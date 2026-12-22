@@ -8,6 +8,8 @@
 use std::path::Path;
 
 use super::super::frames::ExportFailure;
+use super::file::{ExrFile, bad};
+use super::{CHUNK_HEADER, chunk_header};
 use crate::ExportError;
 
 /// Magic of an OpenEXR file.
@@ -105,7 +107,7 @@ pub fn encode(width: u32, height: u32, layers: &[Layer]) -> Result<Vec<u8>, Expo
     let scanline_bytes = width as usize * channels.len() * 4;
     let table_start = 8 + header.len();
     let block_start = table_start + height as usize * 8;
-    let block_size = 4 + scanline_bytes;
+    let block_size = CHUNK_HEADER + scanline_bytes;
 
     let mut out = Vec::with_capacity(block_start + height as usize * block_size);
     out.extend_from_slice(&MAGIC.to_le_bytes());
@@ -116,7 +118,7 @@ pub fn encode(width: u32, height: u32, layers: &[Layer]) -> Result<Vec<u8>, Expo
         out.extend_from_slice(&offset.to_le_bytes());
     }
     for y in 0..height as usize {
-        out.extend_from_slice(&(y as i32).to_le_bytes());
+        chunk_header(&mut out, y, scanline_bytes);
         for channel in &channels {
             for x in 0..width as usize {
                 let value = channel.layer.rgba[(y * width as usize + x) * 4 + channel.slot];
@@ -193,128 +195,30 @@ pub fn read_exr_layers(path: &Path) -> Result<(u32, u32, Vec<Layer>), ExportFail
 
 /// Parses a multi-layer file in memory.
 pub fn decode(bytes: &[u8]) -> Result<(u32, u32, Vec<Layer>), ExportFailure> {
-    let bad = |text: &str| ExportFailure::Frames(format!("EXR: {text}"));
-    if bytes.len() < 8 || u32::from_le_bytes(bytes[0..4].try_into().unwrap()) != MAGIC {
-        return Err(bad("not an OpenEXR file"));
-    }
-    let mut cursor = 8usize;
-    let mut window = None;
-    let mut names: Vec<String> = Vec::new();
-    loop {
-        let Some((name, next)) = read_cstring(bytes, cursor) else {
-            return Err(bad("truncated header"));
-        };
-        cursor = next;
-        if name.is_empty() {
-            break;
-        }
-        let Some((_kind, next)) = read_cstring(bytes, cursor) else {
-            return Err(bad("truncated attribute type"));
-        };
-        cursor = next;
-        let size = read_i32(bytes, &mut cursor).ok_or_else(|| bad("truncated size"))? as usize;
-        let data = bytes
-            .get(cursor..cursor + size)
-            .ok_or_else(|| bad("truncated attribute"))?;
-        cursor += size;
-        match name.as_str() {
-            "dataWindow" => {
-                let values: Vec<i32> = data
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|chunk| i32::from_le_bytes(*chunk))
-                    .collect();
-                if values.len() == 4 {
-                    window = Some((
-                        (values[2] - values[0] + 1) as u32,
-                        (values[3] - values[1] + 1) as u32,
-                    ));
-                }
-            }
-            "channels" => names = parse_channels(data),
-            _ => {}
-        }
-    }
-    let (width, height) = window.ok_or_else(|| bad("no dataWindow"))?;
+    let file = ExrFile::parse(bytes)?;
     // Group the channels by the part before the last dot.
     let mut layers: Vec<Layer> = Vec::new();
     let mut slots: Vec<(usize, usize)> = Vec::new();
-    for name in &names {
-        let (layer_name, suffix) = match name.rsplit_once('.') {
-            Some((layer, suffix)) => (layer.to_string(), suffix.to_string()),
-            None => return Err(bad(&format!("channel {name} has no layer"))),
+    for channel in &file.channels {
+        let Some((layer, suffix)) = channel.name.rsplit_once('.') else {
+            return Err(bad(&format!("channel {} has no layer", channel.name)));
         };
-        let slot = match suffix.as_str() {
-            "R" => 0,
-            "G" => 1,
-            "B" => 2,
-            "A" => 3,
-            other => return Err(bad(&format!("unknown channel suffix {other}"))),
+        let Some((_, slot)) = SUFFIXES.iter().find(|(name, _)| *name == suffix) else {
+            return Err(bad(&format!("unknown channel suffix {suffix}")));
         };
-        let index = match layers.iter().position(|layer| layer.name == layer_name) {
+        let index = match layers.iter().position(|entry| entry.name == layer) {
             Some(index) => index,
             None => {
-                layers.push(Layer::new(&layer_name, width, height));
+                layers.push(Layer::new(layer, file.width, file.height));
                 layers.len() - 1
             }
         };
-        slots.push((index, slot));
+        slots.push((index, *slot));
     }
-    let plane = width as usize * height as usize * 4;
-    let mut flat = vec![0.0f32; layers.len() * plane];
-    for y in 0..height as usize {
-        let offset =
-            read_u64(bytes, cursor + y * 8).ok_or_else(|| bad("truncated table"))? as usize;
-        let mut at = offset + 4;
-        for &(index, slot) in &slots {
-            for x in 0..width as usize {
-                let value = read_f32(bytes, at).ok_or_else(|| bad("truncated scanline"))?;
-                flat[index * plane + (y * width as usize + x) * 4 + slot] = value;
-                at += 4;
-            }
-        }
-    }
-    for (index, layer) in layers.iter_mut().enumerate() {
-        layer
-            .rgba
-            .copy_from_slice(&flat[index * plane..(index + 1) * plane]);
-    }
-    Ok((width, height, layers))
-}
-
-fn parse_channels(data: &[u8]) -> Vec<String> {
-    let mut names = Vec::new();
-    let mut at = 0usize;
-    while let Some((name, next)) = read_cstring(data, at) {
-        if name.is_empty() {
-            break;
-        }
-        names.push(name);
-        at = next + 16;
-    }
-    names
-}
-
-fn read_cstring(bytes: &[u8], from: usize) -> Option<(String, usize)> {
-    let rest = bytes.get(from..)?;
-    let end = rest.iter().position(|&byte| byte == 0)?;
-    Some((
-        String::from_utf8_lossy(&rest[..end]).into_owned(),
-        from + end + 1,
-    ))
-}
-
-fn read_i32(bytes: &[u8], cursor: &mut usize) -> Option<i32> {
-    let value = i32::from_le_bytes(bytes.get(*cursor..*cursor + 4)?.try_into().ok()?);
-    *cursor += 4;
-    Some(value)
-}
-
-fn read_u64(bytes: &[u8], at: usize) -> Option<u64> {
-    Some(u64::from_le_bytes(bytes.get(at..at + 8)?.try_into().ok()?))
-}
-
-fn read_f32(bytes: &[u8], at: usize) -> Option<f32> {
-    Some(f32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?))
+    let width = file.width as usize;
+    file.values(|channel, x, y, value| {
+        let (layer, slot) = slots[channel];
+        layers[layer].rgba[(y * width + x) * 4 + slot] = value;
+    })?;
+    Ok((file.width, file.height, layers))
 }

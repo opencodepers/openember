@@ -58,6 +58,40 @@ fn the_header_is_a_single_part_scanline_image() {
     let _ = std::fs::remove_dir_all(folder);
 }
 
+/// Walks the chunks the way libOpenEXR does: every table offset points at
+/// `[i32 y][i32 packed size][pixels]`, chunk after chunk, up to the file end.
+fn check_chunks(bytes: &[u8], height: usize, scanline_bytes: usize) {
+    let int = |at: usize| i32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+    let first = bytes.len() - height * (8 + scanline_bytes);
+    for y in 0..height {
+        let entry = first - (height - y) * 8;
+        let offset = u64::from_le_bytes(bytes[entry..entry + 8].try_into().unwrap()) as usize;
+        assert_eq!(
+            offset,
+            first + y * (8 + scanline_bytes),
+            "offset of row {y}"
+        );
+        assert_eq!(int(offset), y as i32, "y of row {y}");
+        assert_eq!(int(offset + 4), scanline_bytes as i32, "size of row {y}");
+    }
+}
+
+#[test]
+fn every_scanline_chunk_has_its_packed_size() {
+    let (width, height) = (5u32, 3u32);
+    let rgba = vec![1.0f32; (width * height * 4) as usize];
+    let full = exr::encode(width, height, &rgba).expect("float");
+    check_chunks(&full, 3, 5 * 4 * 4);
+    let half = exr::encode_half(width, height, &rgba).expect("half");
+    check_chunks(&half, 3, 5 * 4 * 2);
+    let layers = [
+        exr::Layer::new("beauty", width, height),
+        exr::Layer::new("density", width, height),
+    ];
+    let layered = exr::layers::encode(width, height, &layers).expect("layers");
+    check_chunks(&layered, 3, 5 * 8 * 4);
+}
+
 #[test]
 fn a_wrong_buffer_is_refused() {
     let folder = scratch("exr-bad");
