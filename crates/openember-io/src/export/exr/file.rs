@@ -5,7 +5,11 @@
 //! the bytes that are there before it is an offset or reserves memory.
 
 use super::super::frames::ExportFailure;
-use super::{CHUNK_HEADER, MAGIC, NO_COMPRESSION, PIXEL_FLOAT, PIXEL_HALF};
+use super::{CHUNK_HEADER, MAGIC, NO_COMPRESSION, PIXEL_FLOAT, PIXEL_HALF, VERSION};
+
+/// Version flag of a file with names over 31 bytes. The other flags mark tiled,
+/// deep and multi-part files, which have another layout.
+const LONG_NAMES: u32 = 0x400;
 
 /// One channel of the file, in file order.
 pub(super) struct Channel {
@@ -29,6 +33,12 @@ pub(super) struct ExrFile<'a> {
     pub height: u32,
     /// Channels in file order.
     pub channels: Vec<Channel>,
+    /// Floats in one RGBA image of this size.
+    pub rgba_len: usize,
+    /// The `y` coordinate of the first row.
+    top: i32,
+    /// Bytes of pixels in one row.
+    row_bytes: usize,
     /// Where the line offset table starts.
     table: usize,
 }
@@ -44,9 +54,13 @@ impl<'a> ExrFile<'a> {
         if word(bytes, 0) != Some(MAGIC) {
             return Err(bad("not an OpenEXR file"));
         }
+        if word(bytes, 4).map(|version| version & !LONG_NAMES) != Some(VERSION) {
+            return Err(bad("not a version 2 file with one scanline image"));
+        }
         let mut cursor = 8usize;
         let mut window = None;
         let mut channels = Vec::new();
+        let mut plain = false;
         loop {
             let name = text(bytes, &mut cursor).ok_or_else(|| bad("truncated header"))?;
             if name.is_empty() {
@@ -63,32 +77,41 @@ impl<'a> ExrFile<'a> {
             match name.as_str() {
                 "dataWindow" => window = Some(window_size(data)?),
                 "channels" => channels = channel_list(data)?,
-                "compression" if data != [NO_COMPRESSION] => {
-                    return Err(bad("compressed files are not read"));
-                }
+                "compression" if data == [NO_COMPRESSION] => plain = true,
+                "compression" => return Err(bad("compressed files are not read")),
                 _ => {}
             }
         }
-        let (width, height) = window.ok_or_else(|| bad("no dataWindow"))?;
-        let file = Self {
+        if !plain {
+            return Err(bad("no compression attribute"));
+        }
+        let (width, height, top) = window.ok_or_else(|| bad("no dataWindow"))?;
+        // The pixels are not compressed, so the file is at least as big as the
+        // image. This keeps a false size from reserving memory.
+        let too_large = || bad("the image is larger than the file");
+        let (columns, rows) = (width as usize, height as usize);
+        let pixel: usize = channels.iter().map(Channel::bytes).sum();
+        let row_bytes = pixel.checked_mul(columns).ok_or_else(too_large)?;
+        let needed = row_bytes
+            .checked_add(8 + CHUNK_HEADER)
+            .and_then(|row| row.checked_mul(rows));
+        if channels.is_empty() || needed.is_none_or(|needed| needed > bytes.len()) {
+            return Err(too_large());
+        }
+        let rgba_len = columns
+            .checked_mul(rows)
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or_else(too_large)?;
+        Ok(Self {
             bytes,
             width,
             height,
             channels,
+            rgba_len,
+            top,
+            row_bytes,
             table: cursor,
-        };
-        // The pixels are not compressed, so the file is at least as big as the
-        // image. This keeps a false size from reserving memory.
-        let rows = (file.row_bytes() as u64 + 8 + CHUNK_HEADER as u64) * u64::from(height);
-        if file.channels.is_empty() || rows > bytes.len() as u64 {
-            return Err(bad("the image is larger than the file"));
-        }
-        Ok(file)
-    }
-
-    fn row_bytes(&self) -> usize {
-        let pixel: usize = self.channels.iter().map(Channel::bytes).sum();
-        pixel * self.width as usize
+        })
     }
 
     /// Calls `put(channel, x, y, value)` for every value in the file.
@@ -104,11 +127,20 @@ impl<'a> ExrFile<'a> {
                 .and_then(|slice| slice.try_into().ok())
                 .map(u64::from_le_bytes)
                 .ok_or_else(|| bad("truncated table"))?;
-            let mut row = usize::try_from(offset)
+            let chunk = usize::try_from(offset)
                 .ok()
-                .and_then(|offset| offset.checked_add(CHUNK_HEADER))
-                .and_then(|start| Some(start..start.checked_add(self.row_bytes())?))
-                .and_then(|range| self.bytes.get(range))
+                .and_then(|start| self.bytes.get(start..))
+                .ok_or_else(|| bad("truncated scanline"))?;
+            let int = |at: usize| word(chunk, at).map(|value| i64::from(value as i32));
+            if int(0) != Some(i64::from(self.top) + y as i64) {
+                return Err(bad("a scanline is not the row the table says"));
+            }
+            if int(4) != i64::try_from(self.row_bytes).ok() {
+                return Err(bad("a scanline has a wrong packed size"));
+            }
+            let mut row = chunk
+                .get(CHUNK_HEADER..)
+                .and_then(|pixels| pixels.get(..self.row_bytes))
                 .ok_or_else(|| bad("truncated scanline"))?;
             for (index, channel) in self.channels.iter().enumerate() {
                 let (values, rest) = row.split_at(channel.bytes() * self.width as usize);
@@ -139,8 +171,8 @@ pub(super) fn from_half(bits: u16) -> f32 {
     }
 }
 
-/// Width and height of a `box2i` attribute.
-fn window_size(data: &[u8]) -> Result<(u32, u32), ExportFailure> {
+/// Width, height and first row of a `box2i` attribute.
+fn window_size(data: &[u8]) -> Result<(u32, u32, i32), ExportFailure> {
     let side = |low: usize, high: usize| {
         let low = i64::from(word(data, low * 4)? as i32);
         let high = i64::from(word(data, high * 4)? as i32);
@@ -148,17 +180,25 @@ fn window_size(data: &[u8]) -> Result<(u32, u32), ExportFailure> {
     };
     side(0, 2)
         .zip(side(1, 3))
+        .zip(word(data, 4))
+        .map(|((width, height), top)| (width, height, top as i32))
         .ok_or_else(|| bad("the dataWindow has no size"))
 }
 
 fn channel_list(data: &[u8]) -> Result<Vec<Channel>, ExportFailure> {
     let mut channels = Vec::new();
     let mut at = 0usize;
-    while let Some(name) = text(data, &mut at) {
+    loop {
+        let name = text(data, &mut at).ok_or_else(|| bad("the channel list has no end"))?;
         if name.is_empty() {
-            break;
+            return Ok(channels);
         }
-        let half = match word(data, at).map(|kind| kind as i32) {
+        // The pixel type, four bytes that change no value, and two samplings.
+        let entry = data
+            .get(at..)
+            .and_then(|rest| rest.get(..16))
+            .ok_or_else(|| bad("truncated channel list"))?;
+        let half = match word(entry, 0).map(|kind| kind as i32) {
             Some(PIXEL_HALF) => true,
             Some(PIXEL_FLOAT) => false,
             _ => return Err(bad(&format!("channel {name} is not half or float"))),
@@ -166,7 +206,6 @@ fn channel_list(data: &[u8]) -> Result<Vec<Channel>, ExportFailure> {
         channels.push(Channel { name, half });
         at += 16;
     }
-    Ok(channels)
 }
 
 /// The text up to the next zero byte. Moves the cursor past it.

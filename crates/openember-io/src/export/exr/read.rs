@@ -30,7 +30,7 @@ pub fn decode(bytes: &[u8]) -> Result<(u32, u32, Vec<f32>), ExportFailure> {
         })
         .collect::<Result<Vec<usize>, _>>()?;
     let width = file.width as usize;
-    let mut out = vec![0.0f32; width * file.height as usize * 4];
+    let mut out = vec![0.0f32; file.rgba_len];
     file.values(|channel, x, y, value| out[(y * width + x) * 4 + slots[channel]] = value)?;
     Ok((file.width, file.height, out))
 }

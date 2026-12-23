@@ -31,6 +31,15 @@ const CHANNELS: [&str; 4] = ["A", "B", "G", "R"];
 /// the size of the pixel data, both 32-bit integers.
 pub(super) const CHUNK_HEADER: usize = 8;
 
+/// Bytes of pixels in one scanline. The file keeps this size as an `i32`, so a
+/// longer scanline is an error.
+pub(super) fn scanline_size(width: u32, pixel_bytes: usize) -> Result<usize, ExportFailure> {
+    (width as usize)
+        .checked_mul(pixel_bytes)
+        .filter(|size| i32::try_from(*size).is_ok())
+        .ok_or_else(|| ExportFailure::Settings("the image is too wide for an EXR file".into()))
+}
+
 /// Writes the head of one scanline chunk. With no compression the packed size
 /// is the plain size of the scanline.
 pub(super) fn chunk_header(out: &mut Vec<u8>, y: usize, scanline_bytes: usize) {
@@ -109,7 +118,7 @@ pub fn to_half(value: f32) -> u16 {
 /// Builds a 16-bit file in memory.
 pub fn encode_half(width: u32, height: u32, rgba: &[f32]) -> Result<Vec<u8>, ExportFailure> {
     let header = header_with(width, height, PIXEL_HALF);
-    let scanline_bytes = width as usize * CHANNELS.len() * 2;
+    let scanline_bytes = scanline_size(width, CHANNELS.len() * 2)?;
     let table_start = 8 + header.len();
     let block_start = table_start + height as usize * 8;
     let block_size = CHUNK_HEADER + scanline_bytes;
@@ -175,7 +184,7 @@ pub fn write_exr_rgba(
 /// Builds the file in memory.
 pub fn encode(width: u32, height: u32, rgba: &[f32]) -> Result<Vec<u8>, ExportFailure> {
     let header = header(width, height);
-    let scanline_bytes = width as usize * CHANNELS.len() * 4;
+    let scanline_bytes = scanline_size(width, CHANNELS.len() * 4)?;
     let table_start = 8 + header.len();
     let block_start = table_start + height as usize * 8;
     let block_size = CHUNK_HEADER + scanline_bytes;
@@ -320,5 +329,121 @@ mod tests {
                 let _ = layers::decode(&broken);
             }
         }
+    }
+
+    /// A file built by hand: these channels, this data window, these chunks.
+    fn by_hand(channels: &[u8], window: [i32; 4], chunks: &[(i32, &[u8])]) -> Vec<u8> {
+        let mut out = MAGIC.to_le_bytes().to_vec();
+        out.extend_from_slice(&VERSION.to_le_bytes());
+        attribute(&mut out, "channels", "chlist", channels);
+        attribute(&mut out, "compression", "compression", &[NO_COMPRESSION]);
+        let window: Vec<u8> = window.iter().flat_map(|side| side.to_le_bytes()).collect();
+        attribute(&mut out, "dataWindow", "box2i", &window);
+        out.push(0);
+        let mut offset = out.len() + chunks.len() * 8;
+        for (_, pixels) in chunks {
+            out.extend_from_slice(&(offset as u64).to_le_bytes());
+            offset += CHUNK_HEADER + pixels.len();
+        }
+        for (y, pixels) in chunks {
+            out.extend_from_slice(&y.to_le_bytes());
+            out.extend_from_slice(&(pixels.len() as i32).to_le_bytes());
+            out.extend_from_slice(pixels);
+        }
+        out
+    }
+
+    #[test]
+    fn a_file_must_say_it_is_not_compressed() {
+        let mut bytes = encode(2, 2, &[0.5; 16]).expect("encode");
+        let name = b"compression";
+        let at = bytes
+            .windows(name.len())
+            .position(|window| window == name)
+            .expect("the attribute");
+        bytes[at] = b'x';
+        assert!(read::decode(&bytes).is_err());
+    }
+
+    #[test]
+    fn only_a_version_2_scanline_file_is_read() {
+        let good = encode(2, 2, &[0.5; 16]).expect("encode");
+        // Another version, then the tiled, deep and multi-part flags.
+        for version in [0u32, 1, 3, 0x202, 0x802, 0x1002] {
+            let mut bytes = good.clone();
+            bytes[4..8].copy_from_slice(&version.to_le_bytes());
+            assert!(read::decode(&bytes).is_err(), "{version:#x}");
+        }
+        // Long names change nothing else in the file.
+        let mut bytes = good;
+        bytes[4..8].copy_from_slice(&0x402u32.to_le_bytes());
+        assert!(read::decode(&bytes).is_ok());
+    }
+
+    #[test]
+    fn a_size_that_overflows_is_an_error() {
+        // One float channel: (row + chunk header + table entry) * height is 2^64.
+        let window = [0, 0, i32::MAX - 4, i32::MAX];
+        for name in ["R", "beauty.R"] {
+            let mut channels = name.as_bytes().to_vec();
+            channels.push(0);
+            for word in [PIXEL_FLOAT, 0, 1, 1] {
+                channels.extend_from_slice(&word.to_le_bytes());
+            }
+            channels.push(0);
+            let bytes = by_hand(&channels, window, &[]);
+            assert!(read::decode(&bytes).is_err());
+            assert!(layers::decode(&bytes).is_err());
+        }
+    }
+
+    #[test]
+    fn a_chunk_must_have_its_row_and_its_size() {
+        let good = encode(1, 2, &[0.5; 8]).expect("encode");
+        let first = good.len() - 2 * (CHUNK_HEADER + 16);
+        for size in [0i32, -1, 15, 17] {
+            let mut bytes = good.clone();
+            bytes[first + 4..first + 8].copy_from_slice(&size.to_le_bytes());
+            assert!(read::decode(&bytes).is_err(), "size {size}");
+        }
+        // Both table entries point at the first chunk.
+        let mut bytes = good;
+        bytes.copy_within(first - 16..first - 8, first - 8);
+        assert!(read::decode(&bytes).is_err());
+    }
+
+    #[test]
+    fn rows_count_from_the_top_of_the_data_window() {
+        let list = channel_list(PIXEL_HALF);
+        let chunks: [(i32, &[u8]); 2] = [(-3, &[0; 8]), (-2, &[0; 8])];
+        let bytes = by_hand(&list, [5, -3, 5, -2], &chunks);
+        assert_eq!(read::decode(&bytes).expect("decode"), (1, 2, vec![0.0; 8]));
+        let bytes = by_hand(&list, [5, 0, 5, 1], &chunks);
+        assert!(read::decode(&bytes).is_err());
+    }
+
+    #[test]
+    fn a_cut_channel_list_is_an_error() {
+        let list = channel_list(PIXEL_HALF);
+        let chunks: [(i32, &[u8]); 1] = [(0, &[0; 8])];
+        assert!(read::decode(&by_hand(&list, [0; 4], &chunks)).is_ok());
+        // Without the empty name at the end, and cut after the last pixel type.
+        for cut in [1, 13] {
+            let bytes = by_hand(&list[..list.len() - cut], [0; 4], &chunks);
+            assert!(read::decode(&bytes).is_err(), "{cut} bytes less");
+        }
+    }
+
+    #[test]
+    fn a_row_too_long_for_its_packed_size_is_refused() {
+        // 2^31 bytes a row, one more than an i32 holds. The size is checked
+        // before the pixels are, so none are needed.
+        assert!(encode(1 << 27, 1, &[]).is_err());
+        assert!(encode_half(1 << 28, 1, &[]).is_err());
+        let layer = Layer {
+            name: "beauty".into(),
+            rgba: Vec::new(),
+        };
+        assert!(layers::encode(1 << 27, 1, &[layer]).is_err());
     }
 }

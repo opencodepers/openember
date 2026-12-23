@@ -9,7 +9,7 @@ use std::path::Path;
 
 use super::super::frames::ExportFailure;
 use super::file::{ExrFile, bad};
-use super::{CHUNK_HEADER, chunk_header};
+use super::{CHUNK_HEADER, chunk_header, scanline_size};
 use crate::ExportError;
 
 /// Magic of an OpenEXR file.
@@ -104,7 +104,7 @@ pub fn encode(width: u32, height: u32, layers: &[Layer]) -> Result<Vec<u8>, Expo
     channels.sort_by(|left, right| left.name.cmp(&right.name));
 
     let header = header(width, height, &channels);
-    let scanline_bytes = width as usize * channels.len() * 4;
+    let scanline_bytes = scanline_size(width, channels.len() * 4)?;
     let table_start = 8 + header.len();
     let block_start = table_start + height as usize * 8;
     let block_size = CHUNK_HEADER + scanline_bytes;
@@ -209,7 +209,10 @@ pub fn decode(bytes: &[u8]) -> Result<(u32, u32, Vec<Layer>), ExportFailure> {
         let index = match layers.iter().position(|entry| entry.name == layer) {
             Some(index) => index,
             None => {
-                layers.push(Layer::new(layer, file.width, file.height));
+                layers.push(Layer {
+                    name: layer.to_string(),
+                    rgba: vec![0.0; file.rgba_len],
+                });
                 layers.len() - 1
             }
         };
