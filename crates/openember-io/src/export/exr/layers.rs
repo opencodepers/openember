@@ -5,6 +5,7 @@
 //! channels into layers. The file is one part, scanline, with no compression,
 //! so a value goes to disk as it was.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use super::super::frames::ExportFailure;
@@ -90,6 +91,17 @@ struct Channel<'a> {
 
 /// Builds the file in memory.
 pub fn encode(width: u32, height: u32, layers: &[Layer]) -> Result<Vec<u8>, ExportFailure> {
+    // Two layers with one name would write every channel twice.
+    let mut names = HashSet::new();
+    if let Some(layer) = layers
+        .iter()
+        .find(|layer| !names.insert(layer.name.as_str()))
+    {
+        return Err(ExportFailure::Settings(format!(
+            "two layers have the name {}",
+            layer.name
+        )));
+    }
     let mut channels: Vec<Channel<'_>> = Vec::with_capacity(layers.len() * 4);
     for layer in layers {
         for (suffix, slot) in SUFFIXES {

@@ -507,7 +507,6 @@ mod tests {
             name: "beauty".into(),
             rgba: vec![0.0; 4],
         };
-        let bytes = layers::encode(1, 1, &[layer.clone(), layer]).expect("encode");
-        assert!(layers::decode(&bytes).is_err());
+        assert!(layers::encode(1, 1, &[layer.clone(), layer]).is_err());
     }
 }
