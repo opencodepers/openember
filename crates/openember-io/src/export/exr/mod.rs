@@ -446,4 +446,68 @@ mod tests {
         };
         assert!(layers::encode(1 << 27, 1, &[layer]).is_err());
     }
+
+    #[test]
+    fn an_attribute_must_have_its_type() {
+        let good = encode(2, 2, &[0.5; 16]).expect("encode");
+        for pair in [
+            "channels\0chlist",
+            "compression\0compression",
+            "dataWindow\0box2i",
+        ] {
+            let at = good
+                .windows(pair.len())
+                .position(|window| window == pair.as_bytes())
+                .expect("the attribute");
+            let mut bytes = good.clone();
+            bytes[at + pair.len() - 1] = b'x';
+            assert!(read::decode(&bytes).is_err(), "{pair:?}");
+        }
+    }
+
+    #[test]
+    fn a_chunk_in_the_header_is_an_error() {
+        // A whole chunk behind the end of the channel list, where no reader looks.
+        let mut list = channel_list(PIXEL_HALF);
+        let hidden = list.len();
+        chunk_header(&mut list, 0, 8);
+        list.extend_from_slice(&[0; 8]);
+        let mut bytes = by_hand(&list, [0; 4], &[(0, &[0; 8])]);
+        assert!(read::decode(&bytes).is_ok());
+        let at = bytes
+            .windows(list.len())
+            .position(|window| window == list)
+            .expect("the list");
+        let entry = bytes.len() - (CHUNK_HEADER + 8) - 8;
+        bytes[entry..entry + 8].copy_from_slice(&((at + hidden) as u64).to_le_bytes());
+        assert!(read::decode(&bytes).is_err());
+    }
+
+    #[test]
+    fn a_channel_must_have_every_pixel() {
+        let good = channel_list(PIXEL_HALF);
+        // The samplings of the first channel: its name and end are two bytes.
+        for at in [2 + 8, 2 + 12] {
+            for sampling in [0i32, -1, 2] {
+                let mut list = good.clone();
+                list[at..at + 4].copy_from_slice(&sampling.to_le_bytes());
+                let bytes = by_hand(&list, [0; 4], &[(0, &[0; 8])]);
+                assert!(read::decode(&bytes).is_err(), "{sampling} at {at}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_channel_name_comes_once() {
+        let mut list = channel_list(PIXEL_HALF);
+        list[0] = b'R';
+        let bytes = by_hand(&list, [0; 4], &[(0, &[0; 8])]);
+        assert!(read::decode(&bytes).is_err());
+        let layer = Layer {
+            name: "beauty".into(),
+            rgba: vec![0.0; 4],
+        };
+        let bytes = layers::encode(1, 1, &[layer.clone(), layer]).expect("encode");
+        assert!(layers::decode(&bytes).is_err());
+    }
 }

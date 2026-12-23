@@ -4,6 +4,8 @@
 //! Every size in a header comes from the file, so each one is checked against
 //! the bytes that are there before it is an offset or reserves memory.
 
+use std::collections::HashSet;
+
 use super::super::frames::ExportFailure;
 use super::{CHUNK_HEADER, MAGIC, NO_COMPRESSION, PIXEL_FLOAT, PIXEL_HALF, VERSION};
 
@@ -66,7 +68,7 @@ impl<'a> ExrFile<'a> {
             if name.is_empty() {
                 break;
             }
-            text(bytes, &mut cursor).ok_or_else(|| bad("truncated attribute type"))?;
+            let kind = text(bytes, &mut cursor).ok_or_else(|| bad("truncated attribute type"))?;
             let size = word(bytes, cursor).ok_or_else(|| bad("truncated size"))? as usize;
             cursor += 4;
             let data = cursor
@@ -74,6 +76,15 @@ impl<'a> ExrFile<'a> {
                 .and_then(|end| bytes.get(cursor..end))
                 .ok_or_else(|| bad("truncated attribute"))?;
             cursor += size;
+            let expected = match name.as_str() {
+                "dataWindow" => "box2i",
+                "channels" => "chlist",
+                "compression" => "compression",
+                _ => continue,
+            };
+            if kind != expected {
+                return Err(bad(&format!("{name} is not a {expected}")));
+            }
             match name.as_str() {
                 "dataWindow" => window = Some(window_size(data)?),
                 "channels" => channels = channel_list(data)?,
@@ -119,6 +130,8 @@ impl<'a> ExrFile<'a> {
         &self,
         mut put: impl FnMut(usize, usize, usize, f32),
     ) -> Result<(), ExportFailure> {
+        // `parse` checked that the table fits in the file.
+        let table_end = self.table + self.height as usize * 8;
         for y in 0..self.height as usize {
             let at = self.table + y * 8;
             let offset = self
@@ -129,8 +142,9 @@ impl<'a> ExrFile<'a> {
                 .ok_or_else(|| bad("truncated table"))?;
             let chunk = usize::try_from(offset)
                 .ok()
+                .filter(|start| *start >= table_end)
                 .and_then(|start| self.bytes.get(start..))
-                .ok_or_else(|| bad("truncated scanline"))?;
+                .ok_or_else(|| bad("a scanline is outside the pixel data"))?;
             let int = |at: usize| word(chunk, at).map(|value| i64::from(value as i32));
             if int(0) != Some(i64::from(self.top) + y as i64) {
                 return Err(bad("a scanline is not the row the table says"));
@@ -187,6 +201,7 @@ fn window_size(data: &[u8]) -> Result<(u32, u32, i32), ExportFailure> {
 
 fn channel_list(data: &[u8]) -> Result<Vec<Channel>, ExportFailure> {
     let mut channels = Vec::new();
+    let mut names = HashSet::new();
     let mut at = 0usize;
     loop {
         let name = text(data, &mut at).ok_or_else(|| bad("the channel list has no end"))?;
@@ -203,6 +218,12 @@ fn channel_list(data: &[u8]) -> Result<Vec<Channel>, ExportFailure> {
             Some(PIXEL_FLOAT) => false,
             _ => return Err(bad(&format!("channel {name} is not half or float"))),
         };
+        if word(entry, 8) != Some(1) || word(entry, 12) != Some(1) {
+            return Err(bad(&format!("channel {name} does not have every pixel")));
+        }
+        if !names.insert(name.clone()) {
+            return Err(bad(&format!("channel {name} is there twice")));
+        }
         channels.push(Channel { name, half });
         at += 16;
     }
