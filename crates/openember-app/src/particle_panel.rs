@@ -188,8 +188,48 @@ pub fn panel(
                 "Emit frozen particles",
                 &mut params.emit_frozen,
             );
+            changed |= checkbox(
+                ui,
+                timeline,
+                frame,
+                "particle.pause_until_unfreeze",
+                "Pause until unfreeze",
+                &mut params.pause_until_unfreeze,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.unfreeze_min_sim_force",
+                "Unfreeze min simulation force",
+                &mut params.unfreeze_min_sim_force,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.unfreeze_min_particles_force",
+                "Unfreeze min particles force",
+                &mut params.unfreeze_min_particles_force,
+            );
+            changed |= checkbox(
+                ui,
+                timeline,
+                frame,
+                "particle.unfreeze_on_collision",
+                "Unfreeze on collision",
+                &mut params.unfreeze_on_collision,
+            );
+            changed |= checkbox(
+                ui,
+                timeline,
+                frame,
+                "particle.unfreeze_on_mask",
+                "Unfreeze on mask",
+                &mut params.unfreeze_on_mask,
+            );
             ui.label(
-                RichText::new("Unfreeze thresholds are listed as an open row in docs/ROADMAP.md.")
+                RichText::new("A zero force threshold disables that unfreeze condition.")
                     .size(theme::FONT_SMALL)
                     .color(theme::faint()),
             );
@@ -501,10 +541,22 @@ pub fn panel(
                 "Render particles",
                 &mut params.render_particles,
             );
-            ui.horizontal(|ui| {
-                changed |= ui.checkbox(&mut params.lit, "Lighting").changed();
-                changed |= ui.checkbox(&mut params.shadows, "Cast Shadows").changed();
-            });
+            changed |= checkbox(
+                ui,
+                timeline,
+                frame,
+                "particle.lit",
+                "Lighting",
+                &mut params.lit,
+            );
+            changed |= checkbox(
+                ui,
+                timeline,
+                frame,
+                "particle.shadows",
+                "Cast Shadows",
+                &mut params.shadows,
+            );
             changed |= key_row(
                 ui,
                 timeline,

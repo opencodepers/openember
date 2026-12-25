@@ -1,6 +1,6 @@
 # OpenEmber — roadmap to 100% of EmberGen
 
-**Current version: 0.28.0** (22 December 2026).
+**Current version: 0.29.0** (25 December 2026).
 
 OpenEmber aims to match EmberGen in its window, its hotkeys and its features.
 The work is split into four groups. A box is ticked only when a test or a
@@ -17,6 +17,8 @@ screenshot proves it, and every tick names its proof.
 | **All** | | **50** | **50** | **100%** |
 
 ## Next three releases
+
+- **0.29.0 — Particle Lighting and Cast Shadows, mesh triangle collision, unfreeze rows.** Particle Emitter Rendering now has real **Lighting** and **Cast Shadows** switches: lit puffs shade with the look key/ambient/point lights in `sprites.wgsl`, and shadow-casting puffs write depth in the particle texture's blue channel and darken the light pass (`shadow.wgsl`) and volume march (`raymarch.wgsl`); off stops both. Puffs sweep against the actual triangles of mesh colliders loaded from OBJ (`ColliderParams.triangles`, `flight.rs` Möller–Trumbore sweep with bounce/friction/kill and analytic proxy fallback), stable at 128³ and 256³ with no tunnelling in tests. Freeze tab adds Pause until unfreeze and the four Unfreeze rows (min simulation force, min particles force, on collision, on mask), keyable and saved in `.ember`, wired to flight and injection. No new speed number (no timing measured). Screenshots: `assets/screenshots/ui_primer_freeze_{dark,light}_1600x1200.png`, `ui_primer_cast_shadows_{dark,light}_1600x1200.png`; fresh showcase renders: `assets/showcase/v0.29.0/`. (shipped)
 
 - **0.28.0 — linked Shape puffs, Force Mode with full particle force math, live channel preview.** A Particle Emitter now samples the Shape node wired into its Shape pin (any primitive or resolved mesh, its placement, rotation and scale, surface or volume per Spawn on surface); without a linked Shape the old fallback is unchanged. Every Force node has EmberGen's **Mode** (Volume, Particles or Both; default Both, old files read as Both); the solver skips particles-only forces and the particle flight skips volume-only forces, and Line, Toroidal, Vector Field and Vorticles run the solver's real math on puffs. The Preview tab shows live front max Density, Temperature and Velocity tiles with toggles and maxima. No new speed number is claimed (no timing was measured). Screenshots: `assets/screenshots/ui_primer_preview_{dark,light}_1600x1200.png`; fresh showcase renders: `assets/showcase/v0.28.0/`. (shipped)
 
@@ -306,16 +308,16 @@ envelope did not change; old files load).
 | --- | --- | --- | --- |
 | Emission | Continuous emission, Burst emission, Burst size, Emission Rate, Jitter Distance, Spawn on surface, Emission style, Entanglement count, Clumped count, Clump size, Sub-frame emission, Seed | None | All listed controls drive the live puff cloud and are tested. |
 | Transform / Shape | Position, Rotation, Scale, Spawn shape (point/box/sphere/mesh surface), Size X/Y/Z, Radius, Size limits, Size min/max limit, Roundness, Sharpness, Size over life curve, Render type | None | All drive birth placement, radius, sprite silhouette or the render pass. |
-| Freeze | Emit frozen particles | Unfreeze threshold rows | The reference lists the Freeze tab but gives no names, ranges or units for unfreeze thresholds; no name was guessed. `Emit frozen particles` is wired. |
+| Freeze | Emit frozen particles, Pause until unfreeze, Unfreeze min simulation force, Unfreeze min particles force, Unfreeze on collision, Unfreeze on mask (0.29.0) | None | Closed in 0.29.0: the five unfreeze rows hold the puff, pause life, skip solver injection and release on force threshold, mask shape or collider contact; keyable and saved in `.ember`. Proof: `particle_controls.rs` unfreeze tests. |
 | Life / Initial forces | Lifetime max/min limits, Timing randomness, Initial speed Type, Speed scale, Velocity X/Y/Z, Min/Max speed, Cone spreading, Cone filling | None | All feed the deterministic flight and are tested. |
 | Active forces | Velocity damping, Gravity multiplier, Wind, Vortex, Drag, Turbulence (strength and scale), Point attractor with falloff, Line, Toroidal, Vector Field, Vorticles, and the per-force Mode row (0.28.0) | None | Closed in 0.28.0: every Force kind acts on puffs according to its Mode, with the solver's math and falloff curves. |
-| Collisions | Analytic box/sphere/plane/cylinder colliders with bounce, friction and kill; Non ground bounds and Ground bound with Ignore/Stop/Bounce/Kill | Static mesh collider triangle collision | The collider compiler stores analytic box/sphere/plane/cylinder surfaces; no triangle-mesh BVH collision is compiled for puffs, so mesh colliders are skipped and analytic colliders/bounds are wired. |
-| Rendering | Render particles, Emissive boost, Display scale multiplier, Opacity, Alpha/Color attenuation over life, Particles blend type (Additive/Translucent/Translucent additive), Color over life ramp; soft round sprites, back-to-front sort, viewport and render pass | Lighting and Cast Shadows toggles | These two rows predate 0.20.0; volume-lit sprite shading and sprite shadow casting are not built, so they remain an open row rather than a hidden stored value. |
+| Collisions | Analytic box/sphere/plane/cylinder colliders with bounce, friction and kill; Non ground bounds and Ground bound with Ignore/Stop/Bounce/Kill; mesh collider triangle collision (0.29.0) | None | Closed in 0.29.0: compiled OBJ mesh triangles (`ColliderParams.triangles`) are swept per puff segment with bounce, friction and kill controls, stable at 128³ and 256³. Proof: `particle_controls.rs` mesh tests. |
+| Rendering | Render particles, Lighting, Cast Shadows (0.29.0), Emissive boost, Display scale multiplier, Opacity, Alpha/Color attenuation over life, Particles blend type (Additive/Translucent/Translucent additive), Color over life ramp; soft round sprites, back-to-front sort, viewport and render pass | None | Closed in 0.29.0: Lighting shades the puff from the look key/ambient/point lights; Cast Shadows darkens the light pass and volume smoke behind the puff. Proof: `crates/openember-render/tests/particle_light_29_gpu.rs`, screenshots `ui_primer_cast_shadows_{dark,light}_1600x1200.png`. |
 | Injection | Fuel, Temperature | None | Both inject into the solver fields through the particle sample. |
 
 ### Tests and proof
 
-- `crates/openember-graph/tests/particle_controls.rs`: 33 headless tests, one
+- `crates/openember-graph/tests/particle_controls.rs`: 47 headless tests, one
   per new control or force/collider/bounds group, plus cut-grid same-seed
   determinism and `.ember` round-trip.
 - `crates/openember-render/tests/sprites_20_gpu.rs`: sprite pixel test for soft

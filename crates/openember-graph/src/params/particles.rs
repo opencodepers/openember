@@ -324,6 +324,18 @@ pub struct ParticleParams {
     pub render_particles: bool,
     /// Emit frozen puffs, without their flight.
     pub emit_frozen: bool,
+    /// Pause particle life until a frozen puff unfreezes.
+    pub pause_until_unfreeze: bool,
+    /// Smallest volumetric force that unfreezes a frozen puff. Zero disables
+    /// this condition.
+    pub unfreeze_min_sim_force: f32,
+    /// Smallest force-node strength that unfreezes a frozen puff. Zero
+    /// disables this condition.
+    pub unfreeze_min_particles_force: f32,
+    /// Unfreeze a frozen puff when it touches a collider.
+    pub unfreeze_on_collision: bool,
+    /// Unfreeze a frozen puff when it enters a linked mask shape.
+    pub unfreeze_on_mask: bool,
     /// Blend weight of this emitter in the mix, 0 to 1. Several emitters that
     /// cover the same cell mix in proportion to their weights, and zero removes
     /// the emitter from the mix.
@@ -401,6 +413,11 @@ impl Default for ParticleParams {
             friction: 0.2,
             render_particles: true,
             emit_frozen: false,
+            pause_until_unfreeze: false,
+            unfreeze_min_sim_force: 0.0,
+            unfreeze_min_particles_force: 0.0,
+            unfreeze_on_collision: false,
+            unfreeze_on_mask: false,
             weight: 1.0,
             linked_shape: false,
         }

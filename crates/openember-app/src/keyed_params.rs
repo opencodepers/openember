@@ -607,13 +607,21 @@ pub(crate) fn row(
 }
 
 /// Particle paths the inspector can key.
-pub const PARTICLE: [(&str, &str); 41] = [
+pub const PARTICLE: [(&str, &str); 43] = [
     ("particle.rate", "Emission Rate"),
     ("particle.spread", "Jitter Distance"),
     ("particle.clump_size", "Clump size"),
     ("particle.timing_randomness", "Timing randomness"),
     ("particle.life", "Lifetime max limits"),
     ("particle.life_min", "Lifetime min limits"),
+    (
+        "particle.unfreeze_min_sim_force",
+        "Unfreeze min simulation force",
+    ),
+    (
+        "particle.unfreeze_min_particles_force",
+        "Unfreeze min particles force",
+    ),
     ("particle.min_speed", "Min speed"),
     ("particle.max_speed", "Max speed"),
     ("particle.cone_spreading", "Cone spreading"),
@@ -659,6 +667,8 @@ pub const PARTICLE_PATHS: &[&str] = &[
     "particle.timing_randomness",
     "particle.life",
     "particle.life_min",
+    "particle.unfreeze_min_sim_force",
+    "particle.unfreeze_min_particles_force",
     "particle.min_speed",
     "particle.max_speed",
     "particle.cone_spreading",
@@ -733,6 +743,8 @@ pub fn particle_field<'a>(
         "particle.timing_randomness" => &mut params.timing_randomness,
         "particle.life" => &mut params.life,
         "particle.life_min" => &mut params.life_min,
+        "particle.unfreeze_min_sim_force" => &mut params.unfreeze_min_sim_force,
+        "particle.unfreeze_min_particles_force" => &mut params.unfreeze_min_particles_force,
         "particle.min_speed" => &mut params.min_speed,
         "particle.max_speed" => &mut params.max_speed,
         "particle.cone_spreading" => &mut params.cone_spreading,

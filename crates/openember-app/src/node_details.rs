@@ -103,6 +103,9 @@ pub fn spec(label: &str) -> Option<Spec> {
         "Rate (puffs/s)" | "Emission Rate" => Spec::new(250.0, 0.0, 5000.0),
         "Life (s)" | "Lifetime max limits" => Spec::new(1.6, 0.05, 20.0),
         "Lifetime min limits" => Spec::new(0.0, 0.0, 20.0),
+        "Unfreeze min simulation force" | "Unfreeze min particles force" => {
+            Spec::new(0.0, 0.0, 100.0)
+        }
         "Size (m)" | "Size limits" => Spec::new(0.05, 0.001, 1.0),
         "Size min limit" => Spec::new(0.0, 0.0, 1.0),
         "Size max limit" => Spec::new(0.0, 0.0, 1.0),
@@ -140,6 +143,10 @@ pub fn spec(label: &str) -> Option<Spec> {
             Spec::new(1.0, 0.0, 1.0)
         }
         "Burst emission" | "Spawn on surface" | "Emit frozen particles" => Spec::new(0.0, 0.0, 1.0),
+        "Pause until unfreeze" | "Unfreeze on collision" | "Unfreeze on mask" => {
+            Spec::new(0.0, 0.0, 1.0)
+        }
+        "Lighting" | "Cast Shadows" => Spec::new(1.0, 0.0, 1.0),
         "Emission style" => Spec::new(0.0, 0.0, 2.0),
         "Initial speed Type" => Spec::new(1.0, 0.0, 2.0),
         "Non ground bounds" | "Ground bound" => Spec::new(0.0, 0.0, 3.0),
@@ -306,6 +313,13 @@ fn write_particle(
         "Rate (puffs/s)" | "Emission Rate" => params.rate = value.max(0.0),
         "Life (s)" | "Lifetime max limits" => params.life = value.clamp(0.05, 20.0),
         "Lifetime min limits" => params.life_min = value.clamp(0.0, 20.0),
+        "Unfreeze min simulation force" => params.unfreeze_min_sim_force = value.max(0.0),
+        "Unfreeze min particles force" => params.unfreeze_min_particles_force = value.max(0.0),
+        "Pause until unfreeze" => params.pause_until_unfreeze = value >= 0.5,
+        "Unfreeze on collision" => params.unfreeze_on_collision = value >= 0.5,
+        "Unfreeze on mask" => params.unfreeze_on_mask = value >= 0.5,
+        "Lighting" => params.lit = value >= 0.5,
+        "Cast Shadows" => params.shadows = value >= 0.5,
         "Size (m)" | "Size limits" => params.size = value.max(0.0),
         "Size min limit" => params.size_min = value.max(0.0),
         "Size max limit" => params.size_max = value.max(0.0),

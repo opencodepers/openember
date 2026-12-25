@@ -17,6 +17,7 @@ struct VertexOut {
     @builtin(position) position: vec4<f32>,
     @location(0) local: vec2<f32>,
     @location(1) depth: f32,
+    @location(2) shadows: f32,
 };
 
 @vertex
@@ -40,6 +41,7 @@ fn vs_main(
     output.position = sprites.view_projection * vec4<f32>(centre, 1.0);
     output.local = corner;
     output.depth = length(at.xyz - sprites.eye.xyz);
+    output.shadows = select(0.0, 1.0, mode.z > 0.5);
     return output;
 }
 
@@ -49,6 +51,10 @@ fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
     if (radius > 1.0) {
         discard;
     }
-    // A soft puff still covers the volume inside its round mask.
-    return vec4<f32>(input.depth, input.depth, input.depth, 1.0);
+    // Red is the nearest particle depth for volume occlusion, blue is the
+    // nearest shadow-casting particle depth for the light pass, and alpha is
+    // the soft coverage of the puff.
+    let soft = clamp(1.0 - radius, 0.0, 1.0);
+    let shadow_depth = select(10000.0, input.depth, input.shadows > 0.5);
+    return vec4<f32>(input.depth, input.depth, shadow_depth, soft);
 }

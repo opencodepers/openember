@@ -2,6 +2,58 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.29.0] — 2026-12-25
+
+OpenEmber 0.29.0 closes the three particle gaps left open after 0.28.0:
+Particle **Lighting** and **Cast Shadows** are real renderer switches, puffs
+collide against the actual triangles of a linked or imported OBJ mesh, and the
+Particle Emitter Freeze tab has the full EmberGen unfreeze row set wired to the
+solver. Golden look hash (`0x48a7b2e9b41e16c4`, 372 floats), the 32³ sums
+(`2392.1367 / -44307.55`) and old particle tests are unchanged. No speed number
+is claimed: no performance change was measured.
+
+### Added
+
+- **Particle Lighting and Cast Shadows.** The Particle Emitter Rendering tab
+  has proper checkboxes named **Lighting** and **Cast Shadows**. `SpriteInstance`
+  carries both flags (`with_lighting`, `with_shadows`, packed in the free mode
+  slots); `sprite_map.rs` passes `params.lit` and `params.shadows` for every
+  puff. A lit puff shades with the look's key light direction, ambient and
+  point lights in `sprites.wgsl`; a shadow-casting puff writes its depth in the
+  blue channel of the particle depth texture and the shadow light pass
+  (`shadow.wgsl`) plus the volume march (`raymarch.wgsl`) attenuate light
+  behind it. Turning a switch off removes its effect.
+- **Mesh collider triangle collision for puffs.** `ColliderParams.triangles`
+  (`#[serde(skip)]`) is filled from the mesh OBJ at compile time (centred on its
+  bounds when placed inside, scaled in place otherwise). Puffs sweep their
+  segment against every triangle (Möller–Trumbore), resolve at the nearest
+  point with the collider's bounce, friction and kill controls, and fall back
+  to the analytic proxy for primitive collider shapes. No tunnelling at the
+  test speeds, stable on 128³ and 256³ grids.
+- **Unfreeze rows.** Particle Freeze tab now has **Pause until unfreeze**,
+  **Unfreeze min simulation force**, **Unfreeze min particles force**,
+  **Unfreeze on collision** and **Unfreeze on mask** beside **Emit frozen
+  particles**. They are keyframeable, saved in `.ember` with serde defaults
+  (old files read as off/zero), and wired to the flight and injection: frozen
+  puffs hold, skip solver injection, and release when the force threshold,
+  mask shape or collider contact is met.
+- **Screenshots and renders.** New headless Primer dark/light captures
+  `assets/screenshots/ui_primer_freeze_{dark,light}_1600x1200.png` and
+  `ui_primer_cast_shadows_{dark,light}_1600x1200.png` (1600x1200, Particle
+  Emitter Freeze and Rendering tabs) on `uw5bp8rgty` with Mesa lavapipe 25.2.8
+  software Vulkan. Fresh 640x360 renders of all eight sample scenes under
+  `assets/showcase/v0.29.0/` (CPU fallback, 32³ proof frames, 0.46–1.03 s each
+  in the debug build on the same VM). Sample `.ember` files re-saved with
+  `saved_by` 0.29.0.
+
+### Tests
+
+- `particle_controls.rs` grows to 47 tests: mesh triangle bounce/no-tunnelling,
+  128³/256³ stability, unfreeze force thresholds and solver injection, mask,
+  collision, pause and `.ember` round-trip.
+- `crates/openember-render/tests/particle_light_29_gpu.rs`: pixel tests for the
+  Lighting and Cast Shadows switches on the wgpu device.
+
 ## [0.28.0-web.1] — 2026-12-25
 
 The first browser build, live at <https://opencodepers.github.io/openember/>.

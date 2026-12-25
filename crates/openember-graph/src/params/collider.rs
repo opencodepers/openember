@@ -87,6 +87,10 @@ pub struct ColliderParams {
     pub colour: [f32; 3],
     /// Primitive used by a mesh collider that has no OBJ file.
     pub shape: ShapeParams,
+    /// Triangles of a mesh collider in its own local frame, filled by the
+    /// compiler from the OBJ file. Not saved in `.ember`: compile rebuilds it.
+    #[serde(skip)]
+    pub triangles: Vec<[[f32; 3]; 3]>,
 }
 
 impl Default for ColliderParams {
@@ -113,6 +117,7 @@ impl Default for ColliderParams {
             preview: true,
             colour: [0.95, 0.47, 0.16],
             shape: ShapeParams::sphere(0.25, [0.0, 0.0, 0.0]),
+            triangles: Vec::new(),
         }
     }
 }

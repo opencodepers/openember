@@ -72,6 +72,8 @@ pub fn parse(args: &[String]) -> Option<Options> {
                     "particles" => ShotView::Particles,
                     "oscillator" => ShotView::Oscillator,
                     "render" => ShotView::Render,
+                    "freeze" => ShotView::Freeze,
+                    "cast-shadows" => ShotView::CastShadows,
                     "preview" => ShotView::Preview,
                     "variations" => ShotView::Variations,
                     "manager" => ShotView::Manager,

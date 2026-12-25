@@ -345,6 +345,10 @@ pub(crate) enum ShotView {
     NodeTabs,
     /// The 0.18.0 Fuel tab open with the Six Point pass in the viewport.
     Fuel,
+    /// The 0.29.0 Particle Emitter Freeze section with the unfreeze rows.
+    Freeze,
+    /// The 0.29.0 Particle Emitter Rendering section with Lighting and Cast Shadows.
+    CastShadows,
     /// The 0.28.0 Preview tab with its live density, temperature and velocity
     /// channel tiles.
     Preview,

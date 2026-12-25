@@ -33,7 +33,14 @@ Scale as a multiplier of the spawn shape.
 
 ## Freeze and Life
 
-- **Emit frozen particles**: puffs hold at their birth position.
+- **Emit frozen particles**: puffs hold at their birth position and inject
+  nothing into the solver until they unfreeze.
+- **Pause until unfreeze**: the puff's age and life stay at birth while frozen.
+- **Unfreeze min simulation force**: local simulation-force strength above
+  which a frozen puff releases; 0 disables.
+- **Unfreeze min particles force**: the same threshold for particle forces.
+- **Unfreeze on collision**: release on contact with a collider.
+- **Unfreeze on mask**: release inside a linked Volume Mask shape.
 - **Lifetime limits / min limit**: seconds. A non-zero min limit gives a random
   life between min and max.
 - **Timing randomness**: 0 to 1 of a birth spacing.
@@ -62,8 +69,11 @@ read as).
 - **Non ground bounds**: Ignore / Stop / Bounce / Kill at the box edge.
 - **Ground bound**: the same choices for the box floor.
 - Colliders from the graph (box, sphere, plane, cylinder) and their Bounce,
-  Friction and Kill on contact rows act on puffs. Mesh collider surfaces are
-  an open row in `docs/ROADMAP.md`.
+  Friction and Kill on contact rows act on puffs. A mesh collider loads its
+  OBJ triangles at compile time and puffs sweep against the actual triangles
+  with the same Bounce, Friction and Kill controls; primitive collider shapes
+  use an analytic proxy. Stable at 128³ and 256³ with no tunnelling in the
+  tests.
 
 Force nodes linked to the Simulation also move puffs, with EmberGen names:
 
@@ -107,6 +117,8 @@ Without a linked Shape:
 | Row | Unit | What it does |
 | --- | --- | --- |
 | Render particles | on/off | Draws the sprite pass in viewport and render. |
+| Lighting | on/off | Shades the puff from the look key, ambient and point lights. |
+| Cast Shadows | on/off | The puff blocks light in the ground/volume shadow pass and the volume march behind it. |
 | Emissive boost | multiplier | Brightness of each sprite. |
 | Display scale multiplier | multiplier | Overall sprite size. |
 | Opacity | 0 to 1 | Base sprite opacity. |
@@ -126,6 +138,7 @@ SrcAlpha/OneMinusSrcAlpha and Translucent additive uses SrcAlpha/One.
 ## Saving and version
 
 All particle rows are plain fields on the Particle Emitter node, with serde
-defaults. The project format stays at version 4 because the `.ember` envelope
-did not change; old files load with the old defaults and new fields save in the
-same file. There is no separate bump for particle fields.
+defaults. The project format stays at version 4 because the `.ember` envelope did not
+change; old files load with the old defaults and the 0.29.0 unfreeze fields
+save in the same file. Mesh collider triangles are rebuilt from the OBJ path at
+compile time and are not saved. There is no separate bump for particle fields.

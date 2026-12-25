@@ -141,7 +141,7 @@ pub fn compile_with_root(graph: &Graph, root: Option<&Path>) -> Result<CompiledG
 
     let emitters = collect_emitters(graph, sim_id, root);
     let forces = collect_forces(graph, sim_id);
-    let mut colliders = collect_colliders(graph, sim_id);
+    let mut colliders = collect_colliders(graph, sim_id, root);
     colliders.extend(mesh_solids(graph, root));
     let masks = collect_masks(graph, sim_id);
     let render = render_of(graph, sim_id);
@@ -174,7 +174,7 @@ pub fn compile_for(
     };
     let emitters = collect_emitters(graph, sim, root);
     let forces = collect_forces(graph, sim);
-    let mut colliders = collect_colliders(graph, sim);
+    let mut colliders = collect_colliders(graph, sim, root);
     colliders.extend(mesh_solids_wired(graph, sim, root));
     let masks = collect_masks(graph, sim);
     Ok(CompiledSim {

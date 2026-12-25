@@ -6,6 +6,7 @@
 //! given seed, time and environment always gives the same position.
 
 use crate::CompiledForce;
+use crate::masks::CompiledMask;
 use crate::params::{
     ColliderKind, ColliderParams, ForceFalloff, ForceKind, ParticleBlend, ParticleBounds,
     ParticleEmissionStyle, ParticleParams, ParticleSpawnShape, ParticleSpeedType, ShapeKind,
@@ -28,6 +29,8 @@ pub(crate) struct Puff {
     pub life: f32,
     /// Velocity in metres per second.
     pub velocity: [f32; 3],
+    /// Still frozen, so it holds at its birth point and injects nothing.
+    pub frozen: bool,
 }
 
 /// One sprite of a particle emitter: where it is, how big, and where it sits
@@ -66,7 +69,21 @@ pub fn sprite_puffs_with_env(
     colliders: &[ColliderParams],
     bounds: Option<[f32; 3]>,
 ) -> Vec<SpritePuff> {
-    puffs_with_env(params, time, samples, forces, colliders, bounds)
+    sprite_puffs_with_scene(params, time, samples, forces, colliders, bounds, &[])
+}
+
+/// As [`sprite_puffs_with_scene`], including the emitter's masks so an
+/// unfreeze-on-mask row can act on frozen puffs.
+pub fn sprite_puffs_with_scene(
+    params: &ParticleParams,
+    time: f32,
+    samples: &[[f32; 3]],
+    forces: &[CompiledForce],
+    colliders: &[ColliderParams],
+    bounds: Option<[f32; 3]>,
+    masks: &[CompiledMask],
+) -> Vec<SpritePuff> {
+    puffs_with_env(params, time, samples, forces, colliders, bounds, masks)
         .into_iter()
         .map(|puff| SpritePuff {
             at: puff.at,
@@ -93,6 +110,7 @@ pub(crate) fn puffs_with_env(
     forces: &[CompiledForce],
     colliders: &[ColliderParams],
     bounds: Option<[f32; 3]>,
+    masks: &[CompiledMask],
 ) -> Vec<Puff> {
     let mut out = Vec::new();
     let (life_min, life_max) = params.lifetime_range();
@@ -123,6 +141,7 @@ pub(crate) fn puffs_with_env(
                 forces,
                 colliders,
                 bounds,
+                masks,
                 time - age,
                 false,
             ) {
@@ -155,6 +174,7 @@ pub(crate) fn puffs_with_env(
                 forces,
                 colliders,
                 bounds,
+                masks,
                 params.burst_time + timing,
                 true,
             ) {
@@ -178,19 +198,27 @@ fn fly(
     forces: &[CompiledForce],
     colliders: &[ColliderParams],
     bounds: Option<[f32; 3]>,
+    masks: &[CompiledMask],
     birth_time: f32,
     burst: bool,
 ) -> Option<Puff> {
-    let life_fraction = (age / life.max(0.05)).clamp(0.0, 1.0);
     let mut at = spawn_point(params, index, samples, burst);
     let mut velocity = initial_velocity(params, index);
-    let steps = if params.emit_frozen {
-        0
-    } else {
-        ((age * STEP_HZ).ceil() as u32).min(MAX_STEPS)
-    };
+    let steps = ((age * STEP_HZ).ceil() as u32).min(MAX_STEPS);
     let dt = if steps == 0 { 0.0 } else { age / steps as f32 };
+    let mut frozen = params.emit_frozen;
+    let mut unfrozen_at = 0.0f32;
     for step in 0..steps {
+        if frozen {
+            let reason = unfreeze_due(params, at, forces, masks, colliders);
+            if reason {
+                frozen = false;
+                unfrozen_at = step as f32 * dt;
+            } else {
+                continue;
+            }
+        }
+        let prev = at;
         crate::params::particle_step(&mut at, &mut velocity, params.drag, params.gravity, dt);
         apply_forces(
             &mut at,
@@ -199,10 +227,20 @@ fn fly(
             birth_time + step as f32 * dt,
             dt,
         );
-        if !resolve_colliders(&mut at, &mut velocity, params, colliders, bounds) {
+        if !resolve_colliders(&mut at, &mut velocity, params, colliders, bounds, prev).alive {
             return None;
         }
     }
+    let active_age = if params.emit_frozen && params.pause_until_unfreeze {
+        (age - unfrozen_at).max(0.0)
+    } else {
+        age
+    };
+    let life_fraction = if params.emit_frozen && params.pause_until_unfreeze && frozen {
+        0.0
+    } else {
+        (active_age / life.max(0.05)).clamp(0.0, 1.0)
+    };
     let r_size = hash_unit(params.seed, index, 31);
     let size = size_min + (size_max - size_min) * r_size;
     Some(Puff {
@@ -210,7 +248,65 @@ fn fly(
         radius: (size * params.size_at(life_fraction)).max(1.0e-4),
         life: life_fraction,
         velocity,
+        frozen,
     })
+}
+
+/// Whether a frozen puff should unfreeze now: a force threshold, a mask
+/// intersection or a collider contact.
+fn unfreeze_due(
+    params: &ParticleParams,
+    at: [f32; 3],
+    forces: &[CompiledForce],
+    masks: &[CompiledMask],
+    colliders: &[ColliderParams],
+) -> bool {
+    if params.unfreeze_min_sim_force > 0.0
+        && force_strength_at(forces, at, true) > params.unfreeze_min_sim_force
+    {
+        return true;
+    }
+    if params.unfreeze_min_particles_force > 0.0
+        && force_strength_at(forces, at, false) > params.unfreeze_min_particles_force
+    {
+        return true;
+    }
+    if params.unfreeze_on_mask
+        && masks
+            .iter()
+            .any(|mask| shape::weight(&mask.shape, at) > 0.0)
+    {
+        return true;
+    }
+    if params.unfreeze_on_collision {
+        for collider in colliders {
+            let mut probe_at = at;
+            let mut probe_velocity = [0.0; 3];
+            let hit = hit_collider(&mut probe_at, &mut probe_velocity, params, collider, at);
+            if hit.killed || hit.hit {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Sum of the active force weights at one point: volumetric forces when
+/// `volume` is true, particle forces otherwise.
+fn force_strength_at(forces: &[CompiledForce], at: [f32; 3], volume: bool) -> f32 {
+    let mut sum = 0.0;
+    for force in forces {
+        let relevant = if volume {
+            force.mode.hits_volume()
+        } else {
+            force.mode.hits_particles()
+        };
+        if !relevant || force.strength == 0.0 {
+            continue;
+        }
+        sum += force.strength.abs() * force_weight(force, at);
+    }
+    sum
 }
 
 /// A deterministic number in 0..1 for one particle and one purpose.
@@ -982,22 +1078,38 @@ fn noise_vector(p: [f32; 3], seed: u32) -> [f32; 3] {
     ]
 }
 
-/// Resolves every collider and the box bounds for one puff. False when the
-/// puff is killed.
+/// What one collision pass did.
+#[derive(Clone, Copy, Debug, Default)]
+struct HitResult {
+    /// The puff survived the pass.
+    alive: bool,
+    /// The puff touched a collider or bound.
+    hit: bool,
+}
+
+/// Resolves every collider and the box bounds for one puff.
 fn resolve_colliders(
     at: &mut [f32; 3],
     velocity: &mut [f32; 3],
     params: &ParticleParams,
     colliders: &[ColliderParams],
     bounds: Option<[f32; 3]>,
-) -> bool {
+    prev: [f32; 3],
+) -> HitResult {
+    let mut result = HitResult {
+        alive: true,
+        hit: false,
+    };
     for collider in colliders {
-        if hit_collider(at, velocity, params, collider) {
-            return false;
+        let hit = hit_collider(at, velocity, params, collider, prev);
+        result.hit |= hit.hit;
+        if hit.killed {
+            result.alive = false;
+            return result;
         }
     }
     let Some(half) = bounds else {
-        return true;
+        return result;
     };
     let bounce = params.bounce.clamp(0.0, 1.0);
     let friction = params.friction.clamp(0.0, 1.0);
@@ -1017,9 +1129,13 @@ fn resolve_colliders(
             continue;
         }
         let normal = if beyond_high { 1.0 } else { -1.0 };
+        result.hit = true;
         match mode {
             ParticleBounds::Ignore => {}
-            ParticleBounds::Kill => return false,
+            ParticleBounds::Kill => {
+                result.alive = false;
+                return result;
+            }
             ParticleBounds::Stop => {
                 at[axis] = normal * limit;
                 velocity[axis] = 0.0;
@@ -1042,16 +1158,27 @@ fn resolve_colliders(
             }
         }
     }
-    true
+    result
 }
 
-/// Resolves one collider. True when the puff is killed on contact.
+/// What one collider did to a puff.
+#[derive(Clone, Copy, Debug, Default)]
+struct HitOutcome {
+    /// The puff was killed on contact.
+    killed: bool,
+    /// The puff touched the collider.
+    hit: bool,
+}
+
+/// Resolves one collider. `prev` is the puff position before this step, so a
+/// fast puff cannot tunnel through a mesh triangle.
 fn hit_collider(
     at: &mut [f32; 3],
     velocity: &mut [f32; 3],
     params: &ParticleParams,
     collider: &ColliderParams,
-) -> bool {
+    prev: [f32; 3],
+) -> HitOutcome {
     let m = shape::rotation_matrix(collider.rotation);
     let d = [
         at[0] - collider.position[0],
@@ -1071,6 +1198,53 @@ fn hit_collider(
     ];
     let bounce = collider.bounce.max(params.bounce).clamp(0.0, 1.0);
     let friction = collider.friction.clamp(0.0, 1.0);
+    if collider.kind == ColliderKind::Mesh {
+        let dp = [
+            prev[0] - collider.position[0],
+            prev[1] - collider.position[1],
+            prev[2] - collider.position[2],
+        ];
+        let prev_local = [
+            m[0][0] * dp[0] + m[1][0] * dp[1] + m[2][0] * dp[2],
+            m[0][1] * dp[0] + m[1][1] * dp[1] + m[2][1] * dp[2],
+            m[0][2] * dp[0] + m[1][2] * dp[1] + m[2][2] * dp[2],
+        ];
+        let response = if !collider.triangles.is_empty() {
+            mesh_response(collider, prev_local, local, lv, bounce, friction)
+        } else {
+            proxy_response(&collider.shape, local, lv, bounce, friction)
+        };
+        let Some((local_after, lv_after)) = response else {
+            return HitOutcome::default();
+        };
+        if collider.kill_on_contact {
+            return HitOutcome {
+                killed: true,
+                hit: true,
+            };
+        }
+        // Back to world space.
+        let world = [
+            m[0][0] * local_after[0] + m[0][1] * local_after[1] + m[0][2] * local_after[2],
+            m[1][0] * local_after[0] + m[1][1] * local_after[1] + m[1][2] * local_after[2],
+            m[2][0] * local_after[0] + m[2][1] * local_after[1] + m[2][2] * local_after[2],
+        ];
+        let world_v = [
+            m[0][0] * lv_after[0] + m[0][1] * lv_after[1] + m[0][2] * lv_after[2],
+            m[1][0] * lv_after[0] + m[1][1] * lv_after[1] + m[1][2] * lv_after[2],
+            m[2][0] * lv_after[0] + m[2][1] * lv_after[1] + m[2][2] * lv_after[2],
+        ];
+        *at = [
+            collider.position[0] + world[0],
+            collider.position[1] + world[1],
+            collider.position[2] + world[2],
+        ];
+        *velocity = world_v;
+        return HitOutcome {
+            killed: false,
+            hit: true,
+        };
+    }
     let mut pushed = None;
     match collider.kind {
         ColliderKind::Box => {
@@ -1130,10 +1304,13 @@ fn hit_collider(
         ColliderKind::Mesh => {}
     }
     let Some((axis, amount)) = pushed else {
-        return false;
+        return HitOutcome::default();
     };
     if collider.kill_on_contact {
-        return true;
+        return HitOutcome {
+            killed: true,
+            hit: true,
+        };
     }
     let mut local_after = local;
     let mut normal_local = [0.0f32; 3];
@@ -1204,7 +1381,286 @@ fn hit_collider(
         collider.position[2] + world[2],
     ];
     *velocity = world_v;
-    false
+    HitOutcome {
+        killed: false,
+        hit: true,
+    }
+}
+
+/// Real per-triangle collision in the collider's local frame: a swept test so
+/// a fast puff cannot tunnel, then a nearest-point push out of the surface.
+fn mesh_response(
+    collider: &ColliderParams,
+    prev: [f32; 3],
+    local: [f32; 3],
+    lv: [f32; 3],
+    bounce: f32,
+    friction: f32,
+) -> Option<([f32; 3], [f32; 3])> {
+    const SKIN: f32 = 0.006;
+    let segment = [local[0] - prev[0], local[1] - prev[1], local[2] - prev[2]];
+    let reach =
+        (segment[0] * segment[0] + segment[1] * segment[1] + segment[2] * segment[2]).sqrt();
+    let mut best: Option<(f32, [f32; 3], [f32; 3])> = None;
+    if reach > 1.0e-6 {
+        for triangle in &collider.triangles {
+            if let Some((t, point)) = segment_triangle(prev, segment, reach, *triangle) {
+                let n = triangle_normal(*triangle);
+                if n == [0.0; 3] {
+                    continue;
+                }
+                let mut normal = n;
+                if dot(normal, segment) > 0.0 {
+                    normal = [-normal[0], -normal[1], -normal[2]];
+                }
+                if best.is_none_or(|(best_t, _, _)| t < best_t) {
+                    best = Some((t, point, normal));
+                }
+            }
+        }
+    }
+    if let Some((_, point, normal)) = best {
+        let local_after = [
+            point[0] + normal[0] * SKIN,
+            point[1] + normal[1] * SKIN,
+            point[2] + normal[2] * SKIN,
+        ];
+        return Some((local_after, reflect(lv, normal, bounce, friction)));
+    }
+    // Already touching or inside the skin of a triangle: push out along the
+    // nearest-point normal.
+    let mut nearest: Option<(f32, [f32; 3], [f32; 3])> = None;
+    for triangle in &collider.triangles {
+        let closest = closest_on_triangle(local, *triangle);
+        let offset = [
+            local[0] - closest[0],
+            local[1] - closest[1],
+            local[2] - closest[2],
+        ];
+        let distance =
+            (offset[0] * offset[0] + offset[1] * offset[1] + offset[2] * offset[2]).sqrt();
+        if distance <= SKIN && nearest.is_none_or(|(best_d, _, _)| distance < best_d) {
+            let mut normal = safe_normal(offset);
+            if normal == [0.0; 3] {
+                normal = triangle_normal(*triangle);
+                if dot(normal, lv) > 0.0 {
+                    normal = [-normal[0], -normal[1], -normal[2]];
+                }
+            }
+            nearest = Some((distance, closest, normal));
+        }
+    }
+    let (_, closest, normal) = nearest?;
+    let local_after = [
+        closest[0] + normal[0] * SKIN,
+        closest[1] + normal[1] * SKIN,
+        closest[2] + normal[2] * SKIN,
+    ];
+    Some((local_after, reflect(lv, normal, bounce, friction)))
+}
+
+/// Reflection of a local velocity off a triangle normal with the collider's
+/// bounce and friction, the same response the analytic colliders use.
+fn reflect(lv: [f32; 3], normal: [f32; 3], bounce: f32, friction: f32) -> [f32; 3] {
+    let normal_speed = dot(lv, normal);
+    if normal_speed < 0.0 {
+        let mut out = [0.0; 3];
+        for i in 0..3 {
+            let tangent = lv[i] - normal[i] * normal_speed;
+            out[i] = tangent * (1.0 - friction) - normal[i] * normal_speed * bounce;
+        }
+        out
+    } else {
+        lv
+    }
+}
+
+/// A primitive mesh collider with no OBJ file: analytic surface response on
+/// its Shape, in the collider's own frame.
+fn proxy_response(
+    shape: &crate::params::ShapeParams,
+    local: [f32; 3],
+    lv: [f32; 3],
+    bounce: f32,
+    friction: f32,
+) -> Option<([f32; 3], [f32; 3])> {
+    let p = [
+        local[0] - shape.position[0],
+        local[1] - shape.position[1],
+        local[2] - shape.position[2],
+    ];
+    match shape.kind {
+        ShapeKind::Box => {
+            let half = [
+                shape.size[0].abs() * 0.5,
+                shape.size[1].abs() * 0.5,
+                shape.size[2].abs() * 0.5,
+            ];
+            if p[0].abs() < half[0] && p[1].abs() < half[1] && p[2].abs() < half[2] {
+                let mut axis = 0usize;
+                let mut best = f32::MAX;
+                for i in 0..3 {
+                    let pen = half[i] - p[i].abs();
+                    if pen < best {
+                        best = pen;
+                        axis = i;
+                    }
+                }
+                let sign = if p[axis] >= 0.0 { 1.0 } else { -1.0 };
+                let mut after = local;
+                after[axis] = shape.position[axis] + sign * half[axis];
+                let mut normal = [0.0; 3];
+                normal[axis] = sign;
+                Some((after, reflect(lv, normal, bounce, friction)))
+            } else {
+                None
+            }
+        }
+        ShapeKind::Sphere => {
+            let radius = shape.radius.abs().max(1.0e-4);
+            let distance = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+            if distance < radius {
+                let normal = if distance > 1.0e-5 {
+                    [p[0] / distance, p[1] / distance, p[2] / distance]
+                } else {
+                    [0.0, 1.0, 0.0]
+                };
+                let after = [
+                    shape.position[0] + normal[0] * radius,
+                    shape.position[1] + normal[1] * radius,
+                    shape.position[2] + normal[2] * radius,
+                ];
+                Some((after, reflect(lv, normal, bounce, friction)))
+            } else {
+                None
+            }
+        }
+        ShapeKind::Cylinder | ShapeKind::Capsule => {
+            let radius = shape.radius.abs().max(1.0e-4);
+            let half = shape.height.abs() * 0.5;
+            let radial = p[0].hypot(p[2]);
+            if radial < radius && p[1].abs() < half {
+                let mut after = local;
+                let normal;
+                if half - p[1].abs() < radius - radial {
+                    let sign = if p[1] >= 0.0 { 1.0 } else { -1.0 };
+                    after[1] = shape.position[1] + sign * half;
+                    normal = [0.0, sign, 0.0];
+                } else {
+                    let r = radial.max(1.0e-5);
+                    normal = [p[0] / r, 0.0, p[2] / r];
+                    after[0] = shape.position[0] + normal[0] * radius;
+                    after[2] = shape.position[2] + normal[2] * radius;
+                }
+                Some((after, reflect(lv, normal, bounce, friction)))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Nearest point on one triangle.
+fn closest_on_triangle(p: [f32; 3], t: [[f32; 3]; 3]) -> [f32; 3] {
+    let (a, b, c) = (t[0], t[1], t[2]);
+    let ab = sub3(b, a);
+    let ac = sub3(c, a);
+    let ap = sub3(p, a);
+    let d1 = dot(ab, ap);
+    let d2 = dot(ac, ap);
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return a;
+    }
+    let bp = sub3(p, b);
+    let d3 = dot(ab, bp);
+    let d4 = dot(ac, bp);
+    if d3 >= 0.0 && d4 <= d3 {
+        return b;
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        let v = d1 / (d1 - d3);
+        return add3(a, scale3(ab, v));
+    }
+    let cp = sub3(p, c);
+    let d5 = dot(ab, cp);
+    let d6 = dot(ac, cp);
+    if d6 >= 0.0 && d5 <= d6 {
+        return c;
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        let w = d2 / (d2 - d6);
+        return add3(a, scale3(ac, w));
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
+        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return add3(b, scale3(sub3(c, b), w));
+    }
+    let sum = va + vb + vc;
+    if !sum.is_finite() || sum == 0.0 {
+        return a;
+    }
+    let v = vb / sum;
+    let w = vc / sum;
+    add3(a, add3(scale3(ab, v), scale3(ac, w)))
+}
+
+/// Ray or swept segment against one triangle, Möller–Trumbore. Returns the
+/// distance along the segment and the hit point.
+fn segment_triangle(
+    origin: [f32; 3],
+    segment: [f32; 3],
+    reach: f32,
+    t: [[f32; 3]; 3],
+) -> Option<(f32, [f32; 3])> {
+    let edge1 = sub3(t[1], t[0]);
+    let edge2 = sub3(t[2], t[0]);
+    let pvec = cross(segment, edge2);
+    let det = dot(edge1, pvec);
+    if det.abs() < 1.0e-9 {
+        return None;
+    }
+    let inv = 1.0 / det;
+    let tvec = sub3(origin, t[0]);
+    let u = dot(tvec, pvec) * inv;
+    if !(-1.0e-6..=1.0 + 1.0e-6).contains(&u) {
+        return None;
+    }
+    let qvec = cross(tvec, edge1);
+    let v = dot(segment, qvec) * inv;
+    if v < -1.0e-6 || u + v > 1.0 + 1.0e-6 {
+        return None;
+    }
+    let along = dot(edge2, qvec) * inv;
+    if along < -1.0e-5 || along > reach + 1.0e-5 {
+        return None;
+    }
+    let along = along.clamp(0.0, reach);
+    let scale = if reach > 1.0e-6 { along / reach } else { 0.0 };
+    Some((along, add3(origin, scale3(segment, scale))))
+}
+
+fn triangle_normal(t: [[f32; 3]; 3]) -> [f32; 3] {
+    safe_normal(cross(sub3(t[1], t[0]), sub3(t[2], t[0])))
+}
+
+fn sub3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn add3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+
+fn scale3(a: [f32; 3], s: f32) -> [f32; 3] {
+    [a[0] * s, a[1] * s, a[2] * s]
+}
+
+fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
 /// Cross product of two vectors.

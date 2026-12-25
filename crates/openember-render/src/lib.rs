@@ -483,6 +483,7 @@ impl VolumeRenderer {
                     count: None,
                 },
                 uniform_entry(3),
+                texture_entry(4, wgpu::TextureViewDimension::D2, true),
             ],
         });
         let shadow_pipeline = make_pipeline_with(
@@ -1507,6 +1508,42 @@ impl VolumeRenderer {
 
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("particle depth"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.particle_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: 10000.0,
+                            g: 10000.0,
+                            b: 10000.0,
+                            a: 0.0,
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            if let Some(viewport) = viewport {
+                pass.set_viewport(viewport[0], viewport[1], viewport[2], viewport[3], 0.0, 1.0);
+            }
+            if self.sprite_count > 0 {
+                pass.set_pipeline(&self.particle_pipeline);
+                pass.set_bind_group(0, &self.sprite_bind_group, &[]);
+                pass.set_vertex_buffer(0, self.sprite_quad.slice(..));
+                pass.set_vertex_buffer(1, self.sprite_buffer.slice(..));
+                pass.draw(0..4, 0..self.sprite_count);
+            }
+        }
+
+        // The light pass reads this frame's particle depth, so a shadow-casting
+        // puff darkens the ground and the smoke behind it.
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("ground shadow"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &hdr.shadow_raw_view,
@@ -1558,40 +1595,6 @@ impl VolumeRenderer {
             pass.set_pipeline(&self.blur_pipeline);
             pass.set_bind_group(0, bind_group, &[]);
             pass.draw(0..3, 0..1);
-        }
-
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("particle depth"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.particle_view,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color {
-                            r: 10000.0,
-                            g: 10000.0,
-                            b: 10000.0,
-                            a: 0.0,
-                        }),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            if let Some(viewport) = viewport {
-                pass.set_viewport(viewport[0], viewport[1], viewport[2], viewport[3], 0.0, 1.0);
-            }
-            if self.sprite_count > 0 {
-                pass.set_pipeline(&self.particle_pipeline);
-                pass.set_bind_group(0, &self.sprite_bind_group, &[]);
-                pass.set_vertex_buffer(0, self.sprite_quad.slice(..));
-                pass.set_vertex_buffer(1, self.sprite_buffer.slice(..));
-                pass.draw(0..4, 0..self.sprite_count);
-            }
         }
 
         {
@@ -1967,28 +1970,6 @@ impl VolumeRenderer {
             dimension: Some(wgpu::TextureViewDimension::D3),
             ..Default::default()
         });
-        let shadow_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("shadow bind group"),
-            layout: &self.shadow_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.uniform.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&density_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&self.sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: self.look_buffer.as_entire_binding(),
-                },
-            ],
-        });
         let blur_h_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("shadow blur x"),
             layout: &self.blur_layout,
@@ -2061,6 +2042,34 @@ impl VolumeRenderer {
         });
         self.particle_view = particle_texture.create_view(&wgpu::TextureViewDescriptor::default());
         self._particle_texture = particle_texture;
+        // The shadow pass must sample the particle depth texture made just
+        // above, not the dummy view from start-up.
+        let shadow_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("shadow bind group"),
+            layout: &self.shadow_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&density_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: self.look_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&self.particle_view),
+                },
+            ],
+        });
         // A blend that is on replaces the smoke for this frame, and for the
         // shadow pass too, so both read the blended volume.
         if let Some((density, temperature, age)) = self.blended.clone() {
@@ -2288,8 +2297,13 @@ impl VolumeRenderer {
         let sprites = SpriteUniform {
             view_projection: (projection * view).to_cols_array_2d(),
             eye: [eye.x, eye.y, eye.z, cell],
-            // The volume's ramp scale, so a sprite reads the same ramp the smoke does.
-            ramp: [self.look.ramp_scale.max(1.0e-4), 0.0, 0.0, 0.0],
+            // The volume's ramp scale, then the key light direction for lit sprites.
+            ramp: [
+                self.look.ramp_scale.max(1.0e-4),
+                self.look.key_direction[0],
+                self.look.key_direction[1],
+                self.look.key_direction[2],
+            ],
             shape: [
                 0.0,
                 0.0,

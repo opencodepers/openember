@@ -7,7 +7,7 @@ use openember_graph::params::{
     ParticleEmissionStyle, ParticleParams, ParticleSpawnShape, ParticleSpeedType, ShapeKind,
     ShapeParams,
 };
-use openember_graph::sample::{sprite_puffs, sprite_puffs_with_env};
+use openember_graph::sample::{sprite_puffs, sprite_puffs_with_env, sprite_puffs_with_scene};
 use openember_graph::{Document, Graph, NodeKind, Pin, PinKind, PinRef, Project};
 
 fn link(
@@ -1109,4 +1109,270 @@ fn force_mode_round_trips_and_old_files_read_as_both() {
     assert_eq!(read_force.mode, ForceMode::Volume);
     let compiled = read.document.compile().expect("compiles");
     assert_eq!(compiled.forces[0].mode, ForceMode::Volume);
+}
+
+#[test]
+fn mesh_collider_triangles_bounce_puffs_without_tunnelling() {
+    use openember_graph::params::ColliderKind;
+    let path = std::env::temp_dir().join(format!(
+        "openember-plane-collider-{}.obj",
+        std::process::id()
+    ));
+    std::fs::write(&path, "v -4 0 -4\nv 4 0 -4\nv 4 0 4\nv -4 0 4\nf 1 2 3 4\n")
+        .expect("write mesh");
+    let collider = ColliderParams {
+        kind: ColliderKind::Mesh,
+        mesh: Some(path.to_string_lossy().into_owned()),
+        mesh_scale: 1.0,
+        bounce: 1.0,
+        friction: 0.0,
+        ..ColliderParams::default()
+    };
+    let mut params = base();
+    params.speed_type = ParticleSpeedType::Range;
+    params.velocity = [0.0, -1.0, 0.0];
+    params.velocity_rate = 20.0;
+    params.life = 0.2;
+    params.shape = ShapeParams::sphere(0.01, [0.0, 1.0, 0.0]);
+    let compiled = compiled_for(params.clone(), &[], &[collider]);
+    assert_eq!(compiled.colliders.len(), 1);
+    assert_eq!(
+        compiled.colliders[0].triangles.len(),
+        2,
+        "the OBJ triangles are compiled for the puff solver"
+    );
+    let emitter = &compiled.emitters[0];
+    let particle = emitter.particles.clone().expect("particles");
+    let cloud = sprite_puffs_with_env(
+        &particle,
+        0.1,
+        &emitter.samples,
+        &[],
+        &compiled.colliders,
+        Some([4.0; 3]),
+    );
+    assert!(!cloud.is_empty());
+    assert!(
+        cloud.iter().all(|puff| puff.at[1] > -0.02),
+        "no puff tunnels through the triangle plane: {:?}",
+        cloud.iter().map(|puff| puff.at[1]).collect::<Vec<_>>()
+    );
+    assert!(
+        cloud.iter().any(|puff| puff.at[1] < 0.9),
+        "the puffs flew down to the mesh"
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn mesh_collider_is_stable_at_128_and_256_grids() {
+    use openember_core::Grid;
+    use openember_graph::colliders::voxelise;
+    use openember_graph::params::ColliderKind;
+    let path =
+        std::env::temp_dir().join(format!("openember-box-collider-{}.obj", std::process::id()));
+    std::fs::write(
+        &path,
+        "v -0.5 0 -0.5\nv 0.5 0 -0.5\nv 0.5 0 0.5\nv -0.5 0 0.5\nf 1 2 3 4\n",
+    )
+    .expect("write mesh");
+    let collider = ColliderParams {
+        kind: ColliderKind::Mesh,
+        mesh: Some(path.to_string_lossy().into_owned()),
+        bounce: 0.8,
+        friction: 0.1,
+        ..ColliderParams::default()
+    };
+    for size in [128u32, 256] {
+        let grid = Grid {
+            size: [size, size, size],
+            cell_size: 2.0 / size as f32,
+        };
+        let masks = voxelise(grid, std::slice::from_ref(&collider), None).expect("voxelise");
+        assert_eq!(masks.len(), 1);
+        assert!(masks[0].iter().all(|value| value.is_finite()));
+    }
+    let mut params = base();
+    params.velocity = [0.0, -1.0, 0.0];
+    params.velocity_rate = 12.0;
+    params.size = 0.02;
+    let compiled = compiled_for(params, &[], &[collider]);
+    let emitter = &compiled.emitters[0];
+    let particle = emitter.particles.clone().expect("particles");
+    for half in [0.5f32, 1.0] {
+        let cloud = sprite_puffs_with_env(
+            &particle,
+            0.3,
+            &emitter.samples,
+            &[],
+            &compiled.colliders,
+            Some([half; 3]),
+        );
+        assert!(
+            cloud
+                .iter()
+                .all(|puff| puff.at.iter().all(|v| v.is_finite()))
+        );
+        assert!(cloud.iter().all(|puff| puff.at[1] > -0.02));
+    }
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn unfreeze_force_thresholds_release_frozen_puffs_to_the_solver() {
+    use openember_core::Grid;
+    use openember_graph::sample::emitter_fields;
+    let wind = ForceParams {
+        kind: ForceKind::Wind,
+        direction: [1.0, 0.0, 0.0],
+        strength: 4.0,
+        position: [0.0, 0.0, 0.0],
+        size: [10.0, 10.0, 10.0],
+        falloff: 0.0,
+        ..ForceParams::default()
+    };
+    let mut params = base();
+    params.speed_type = ParticleSpeedType::None;
+    params.size = 0.2;
+    params.emit_frozen = true;
+    params.unfreeze_min_particles_force = 1.0;
+    let moved = cloud_with(params.clone(), &[wind], &[], None, 0.5);
+    let mean_x: f32 = moved.iter().map(|p| p.at[0]).sum::<f32>() / moved.len().max(1) as f32;
+    assert!(
+        mean_x > 0.05,
+        "a force above the threshold unfreezes: {mean_x}"
+    );
+
+    params.unfreeze_min_particles_force = 20.0;
+    let held = cloud_with(params.clone(), &[wind], &[], None, 0.5);
+    assert!(held.iter().all(|p| p.at[0].abs() < 1.0e-5));
+
+    let grid = Grid {
+        size: [24, 24, 24],
+        cell_size: 0.1,
+    };
+    let with_mask = |unfreeze_on_mask: bool| {
+        let mut graph = Graph::default();
+        let sim = graph
+            .add_node(NodeKind::Simulation(Default::default()))
+            .expect("sim");
+        let emitter = graph
+            .add_node(NodeKind::ParticleEmitter(ParticleParams {
+                unfreeze_on_mask,
+                speed_type: ParticleSpeedType::Range,
+                velocity: [0.0, 1.0, 0.0],
+                velocity_rate: 2.0,
+                ..params.clone()
+            }))
+            .expect("emitter");
+        link(&mut graph, emitter, PinKind::Emitter, sim);
+        let mask = graph
+            .add_node(NodeKind::VolumeMask(Default::default()))
+            .expect("mask");
+        link(&mut graph, mask, PinKind::Mask, emitter);
+        emitter_fields(
+            grid,
+            &Document::new("frozen inject", graph)
+                .compile()
+                .expect("compiles")
+                .emitters,
+            0.5,
+        )
+    };
+    let frozen_sum: f32 = with_mask(false).density.iter().sum();
+    let released_sum: f32 = with_mask(true).density.iter().sum();
+    assert!(
+        released_sum > frozen_sum + 1.0e-4,
+        "frozen puffs inject less into the solver: {frozen_sum} against {released_sum}"
+    );
+}
+
+#[test]
+fn unfreeze_on_mask_collision_and_pause_until_unfreeze_work() {
+    let mut mask_graph = Graph::default();
+    let sim = mask_graph
+        .add_node(NodeKind::Simulation(Default::default()))
+        .expect("sim");
+    let mut params = base();
+    params.speed_type = ParticleSpeedType::Range;
+    params.velocity = [0.0, 1.0, 0.0];
+    params.velocity_rate = 2.0;
+    params.emit_frozen = true;
+    params.unfreeze_on_mask = true;
+    let emitter = mask_graph
+        .add_node(NodeKind::ParticleEmitter(params.clone()))
+        .expect("emitter");
+    link(&mut mask_graph, emitter, PinKind::Emitter, sim);
+    let mask = mask_graph
+        .add_node(NodeKind::VolumeMask(Default::default()))
+        .expect("mask");
+    link(&mut mask_graph, mask, PinKind::Mask, emitter);
+    let document = Document::new("mask unfreeze", mask_graph);
+    let compiled = document.compile().expect("compiles");
+    let source = &compiled.emitters[0];
+    assert_eq!(source.masks.len(), 1, "the linked mask is compiled");
+    let particle = source.particles.clone().expect("particles");
+    let freed = sprite_puffs_with_scene(
+        &particle,
+        0.5,
+        &source.samples,
+        &source.forces,
+        &compiled.colliders,
+        None,
+        &source.masks,
+    );
+    assert!(
+        freed.iter().any(|puff| puff.at[1] > 0.05),
+        "mask intersection unfreezes the puffs"
+    );
+    params.unfreeze_on_mask = false;
+    let stayed = sprite_puffs(&params, 0.5);
+    assert!(stayed.iter().all(|puff| puff.at[1].abs() < 1.0e-5));
+
+    let box_collider = ColliderParams::boxed([2.0, 2.0, 2.0], [0.0, 0.0, 0.0]);
+    params.unfreeze_on_collision = true;
+    let freed = cloud_with(params.clone(), &[], &[box_collider], None, 0.5);
+    assert!(
+        freed.iter().any(|puff| puff.at[1] > 0.05),
+        "collision contact unfreezes the puffs"
+    );
+
+    params.unfreeze_on_collision = false;
+    params.pause_until_unfreeze = true;
+    let paused = sprite_puffs(&params, 0.6);
+    assert!(paused.iter().all(|puff| puff.life == 0.0));
+    params.pause_until_unfreeze = false;
+    let aged = sprite_puffs(&params, 0.6);
+    assert!(aged.iter().any(|puff| puff.life > 0.0));
+}
+
+#[test]
+fn unfreeze_rows_round_trip_through_an_ember_project() {
+    let params = ParticleParams {
+        emit_frozen: true,
+        pause_until_unfreeze: true,
+        unfreeze_min_sim_force: 2.5,
+        unfreeze_min_particles_force: 3.5,
+        unfreeze_on_collision: true,
+        unfreeze_on_mask: true,
+        lit: false,
+        shadows: false,
+        ..base()
+    };
+    let mut graph = Graph::default();
+    let sim = graph
+        .add_node(NodeKind::Simulation(Default::default()))
+        .expect("sim");
+    let emitter = graph
+        .add_node(NodeKind::ParticleEmitter(params.clone()))
+        .expect("emitter");
+    link(&mut graph, emitter, PinKind::Emitter, sim);
+    let project = Project::new(Document::new("unfreeze", graph));
+    let text = project.to_json().expect("project json");
+    let back = Project::parse_json(&text).expect("project reads");
+    let node = back.document.graph.node(emitter).expect("node");
+    let NodeKind::ParticleEmitter(read) = &node.kind else {
+        panic!("not a particle emitter");
+    };
+    assert_eq!(read, &params);
 }

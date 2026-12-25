@@ -90,6 +90,8 @@ On the Shape node, set `mesh.path` to a file and choose a mode:
   sampling is area weighted and seeded, so the same seed gives the same points.
 - `collide` — the mesh is a solid. A closed mesh has a well-defined inside, so
   its inside cells are marked solid; the solver needs no new boundary rule.
+  Particle puffs also collide against the collider mesh's actual OBJ triangles
+  with the collider's Bounce, Friction and Kill rows.
 
 All the fields are used: `mesh.path`, `mesh.samples` (surface points to take),
 `mesh.offset` (metres), `mesh.scale` (uniform), `mesh.density` (0 to 1, the

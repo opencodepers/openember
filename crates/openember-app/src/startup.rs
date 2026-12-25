@@ -143,6 +143,8 @@ impl State {
             ShotView::Particles => {
                 app.shot_particles();
             }
+            ShotView::Freeze => app.shot_particle_tab(2),
+            ShotView::CastShadows => app.shot_particle_tab(8),
             ShotView::Oscillator => {
                 app.shot_node("oscillator_breath", "oscillator", |kind| {
                     matches!(
@@ -513,6 +515,19 @@ impl State {
 
     /// Opens the 0.20.0 particle example and leaves the viewport large, so the
     /// picture shows the soft round sprites with their colour and size over life.
+    /// Picks a Particle Emitter tab for a shot of the 0.29.0 rows.
+    fn shot_particle_tab(&mut self, tab: usize) {
+        self.shot_particles();
+        self.ui.node_tab = tab;
+        self.ui.details_scroll = 0.0;
+        self.library.settings.splits.graph = 0.30;
+        self.library.settings.splits.top = 0.20;
+        self.library.settings.splits.timeline = 130.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
+    }
+
     fn shot_particles(&mut self) {
         if let Err(error) =
             self.open_scene_path(std::path::Path::new("assets/examples/particles.ember"))

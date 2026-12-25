@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.28.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.28.0)
+[![Release](https://img.shields.io/badge/release-v0.29.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.29.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.28.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.29.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -29,8 +29,10 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > further 256³ solver work, and the v0.27.0 wider OpenVDB support, coarse-first
 > 256³ projection, three cinematic presets with rendered previews, the
 > PNG sequence, MP4 and launch-clip export, the v0.28.0 linked-Shape
-> particle spawns, Force Mode with full particle force math, and live
-> Density/Temperature/Velocity Preview tiles, and the browser build
+> particle spawns, Force Mode with full particle force math and live
+> Density/Temperature/Velocity Preview tiles, the v0.29.0 Particle Lighting and
+> Cast Shadows toggles, real mesh-triangle puff collision and complete unfreeze
+> rows, and the browser build
 > (0.28.0-web.1) that runs the CPU reference solver in WebAssembly with a
 > WebGL 2 volume viewport.
 > Expect things to move. See [Roadmap](#roadmap).
@@ -92,10 +94,10 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-v0.28.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.28.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
-| `openember-v0.28.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-0.28.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.28.0` tag |
+| `openember-v0.29.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.29.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
+| `openember-v0.29.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-0.29.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.29.0` tag |
 
 Windows, macOS and Linux builds are attached to the release, each with a
 `.sha256` file, next to the source archive and a `SHA256SUMS` file that lists
@@ -149,6 +151,9 @@ cargo test --workspace
 - **Linked Shape particle spawns, 0.28.0.** A Particle Emitter now births its puffs from the Shape node wired into its Shape pin: any primitive (Box, Sphere, Cylinder, Cone, Torus, Plane, Capsule) or resolved mesh surface, with the shape's position, rotation and scale, on the surface or in the volume per Spawn on surface. Without a linked Shape the old Spawn shape fallback runs unchanged. The Shape tab shows the linked Shape's name and hides the unused fallback rows.
 - **Force Mode and full particle force math, 0.28.0.** Every Force node has EmberGen's **Mode** row: **volume**, **particles** or **volume and particles** (default; old files read as both). The solver skips particles-only forces and the particle flight skips volume-only forces. Line, Toroidal, Vector Field and Vorticles now run the solver's real math on puffs (segment and ring falloff, fixed seeded value-noise direction, seeded hashed vorticles). See [docs/PARTICLES.md](docs/PARTICLES.md).
 - **Live channel preview, 0.28.0.** The Preview tab shows live front max projections of the solver volume as Density, Temperature and Velocity tiles beside the export card, with channel toggles and the measured maximum of each channel. New screenshots: `assets/screenshots/ui_primer_preview_dark_1600x1200.png` and `ui_primer_preview_light_1600x1200.png`.
+- **Particle Lighting and Cast Shadows, 0.29.0.** The Particle Emitter Rendering tab has working **Lighting** and **Cast Shadows** checkboxes. Lit puffs shade from the look key, ambient and point lights; shadow-casting puffs block light in the ground/volume shadow pass and volume march. Both stop when off. New screenshots: `assets/screenshots/ui_primer_cast_shadows_{dark,light}_1600x1200.png`.
+- **Mesh collider triangle collision, 0.29.0.** Puffs sweep against the actual triangles of a linked or imported OBJ mesh with the collider Bounce, Friction and Kill controls. The solver stays stable at 128³ and 256³ and puffs do not tunnel at preset speeds.
+- **Unfreeze rows, 0.29.0.** Freeze tab: Pause until unfreeze, Unfreeze min simulation force, Unfreeze min particles force, Unfreeze on collision, Unfreeze on mask. Keyable, saved in `.ember`, wired to flight and injection. New screenshots: `assets/screenshots/ui_primer_freeze_{dark,light}_1600x1200.png`.
 - **Wider OpenVDB support, 0.27.0.** The `vdb` command (CLI and MCP) and the app's VDB Import now read and write a `velocity` vector grid, read level-set grids (primary scalar or beside density), write Zip or Blosc compressed files (`--compression none|zip|blosc`), and write grids up to 256 cells an axis and 256³ total. Uncompressed density/temperature up to 128³ keeps its old compact bytes. Samples: `examples/velocity.vdb`, `examples/levelset.vdb` and `examples/plume.vdb`; exact remaining limits are in [docs/VDB.md](docs/VDB.md).
 - **Faster 256³ solver, 0.27.0.** On grids 256³ and above the projection now solves the pressure on the coarse chain first, prolongs it and runs a two-sweep fine correction instead of the old full pre-sweep and post-sweep at the fine level. On the 4 vCPU cloud VM `nzbbxdksu8` with lavapipe software Vulkan at 256³, interleaved ABBA six runs each: median step 6521.3 ms → 5736.1 ms (12.0 percent faster), minimum 3605.3 ms → 3156.4 ms (12.5 percent lower), process CPU time median 52.22 s → 46.20 s (11.5 percent less). The 32³ sums, collider tests, 64³/128³ CPU parity tests and look hash are unchanged; no hardware GPU number is claimed. See [docs/releases/v0.27.0.md](docs/releases/v0.27.0.md).
 - **Cinematic presets with rendered previews, 0.27.0.** Three new presets each ship with a saved camera, a complete sample project and a rendered preview: **Rolling Smoke** (`assets/samples/rolling-smoke.ember`, `assets/previews/rolling_smoke.png`), **Fireball** (`assets/samples/fireball.ember`, `assets/previews/fireball.png`) and **Candle Flame** (`assets/samples/candle-flame.ember`, `assets/previews/candle_flame.png`). See [docs/LOOK-SPEC.md](docs/LOOK-SPEC.md).
@@ -445,10 +450,7 @@ cargo test --workspace
 | Camera, Render, Emitter, Forces, Colliders and the other existing nodes | Every one of the 45 node kinds has the EmberGen tab set and tab order (0.19.0); 28 rows match the reference tab strip exactly and 17 rows are known differences with reasons in [docs/ROADMAP.md](docs/ROADMAP.md). Shared controls use EmberGen names and units; controls with no EmberGen field are not shown as dead rows. |
 | Point light, Directional light, Ambient, Tone curve, Skybox, Ground, Volume Shade, Blur, Remap, Transform, Blend, Import, Mesh Import, VDB Import, Camera Import, MIDI Import, Shape nodes, Force nodes, Particle Emitter, Oscillator | In with their EmberGen tab set (0.19.0), and every tab filled with real controls (0.17.0). |
 
-**Not in this release (0.28.0):** particle unfreeze threshold rows (the
-reference gives no names or units); static mesh collider triangle collision for
-puffs; sprite lighting and cast shadows (the old Lighting and Cast Shadows
-toggles remain an open row); full EmberGen parameter lists on every node (many
+**Not in this release (0.29.0):** full EmberGen parameter lists on every node (many
 rows are subsets and some rows are OpenEmber-only; see the notes column in
 [docs/ROADMAP.md](docs/ROADMAP.md)); the 17 known-difference node rows (generic
 Modulator and its undocumented main tab names, MIDI Import main tab name,
@@ -580,6 +582,9 @@ The plan to EmberGen parity is one checkbox per item in
 hardware GPU performance boxes are marked software Vulkan verified, hardware
 GPU pending). The follow-up pieces:
 
+- [x] Particle Lighting and Cast Shadows toggles (0.29.0; [docs/releases/v0.29.0.md](docs/releases/v0.29.0.md))
+- [x] Mesh collider triangle collision for puffs (0.29.0; [docs/PARTICLES.md](docs/PARTICLES.md))
+- [x] Particle unfreeze rows wired to solver and saved in `.ember` (0.29.0; [docs/PARTICLES.md](docs/PARTICLES.md))
 - [x] Particle Emitter spawns from the linked Shape pin (0.28.0; [docs/PARTICLES.md](docs/PARTICLES.md))
 - [x] Force Mode (Volume / Particles / Both) and full particle force math for every Force kind (0.28.0; [docs/PARTICLES.md](docs/PARTICLES.md))
 - [x] Preview tab live Density, Temperature and Velocity channel tiles (0.28.0; [docs/releases/v0.28.0.md](docs/releases/v0.28.0.md))

@@ -25,6 +25,10 @@ pub struct SpriteInstance {
     pub opacity: f32,
     /// Blend mode code: 0 translucent, 1 additive, 2 translucent additive.
     pub blend: f32,
+    /// True when the puff catches the scene light and lights the scene.
+    pub lit: bool,
+    /// True when the puff casts shadows through the light pass.
+    pub shadows: bool,
 }
 
 impl Default for SpriteInstance {
@@ -41,6 +45,8 @@ impl Default for SpriteInstance {
             colour: [1.0; 3],
             opacity: 1.0,
             blend: 1.0,
+            lit: false,
+            shadows: false,
         }
     }
 }
@@ -66,7 +72,21 @@ impl SpriteInstance {
             colour: [1.0; 3],
             opacity: 1.0,
             blend: 1.0,
+            lit: false,
+            shadows: false,
         }
+    }
+
+    /// Sets the Lighting switch of the sprite.
+    pub fn with_lighting(mut self, lit: bool) -> Self {
+        self.lit = lit;
+        self
+    }
+
+    /// Sets the Cast Shadows switch of the sprite.
+    pub fn with_shadows(mut self, shadows: bool) -> Self {
+        self.shadows = shadows;
+        self
     }
 
     /// Sets the colour over life and opacity over life of the sprite.
@@ -98,8 +118,8 @@ impl SpriteInstance {
             self.colour[2],
             self.opacity,
             self.blend,
-            0.0,
-            0.0,
+            f32::from(u8::from(self.lit)),
+            f32::from(u8::from(self.shadows)),
             0.0,
         ]
     }

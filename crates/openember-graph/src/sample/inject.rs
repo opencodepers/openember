@@ -54,9 +54,15 @@ pub fn emitter_fields(grid: Grid, emitters: &[EmitterSource], time: f32) -> Emit
         .iter()
         .map(|emitter| match (&emitter.burst, &emitter.particles) {
             (Some(burst), _) => burst_puffs(burst, time),
-            (None, Some(params)) => {
-                puffs_with_env(params, time, &emitter.samples, &emitter.forces, &[], None)
-            }
+            (None, Some(params)) => puffs_with_env(
+                params,
+                time,
+                &emitter.samples,
+                &emitter.forces,
+                &[],
+                None,
+                &emitter.masks,
+            ),
             _ => Vec::new(),
         })
         .collect();
@@ -177,6 +183,7 @@ fn burst_puffs(params: &crate::params::BurstParams, time: f32) -> Vec<Puff> {
             radius: particle.radius,
             life: particle.life,
             velocity: particle.velocity,
+            frozen: false,
         })
         .collect()
 }
@@ -192,6 +199,10 @@ fn splat(out: &mut EmitterFields, grid: Grid, cloud: &[Puff], params: &ParticleP
     ];
     let sharpness = params.sharpness.clamp(0.0, 1.0);
     for puff in cloud {
+        // A frozen puff injects nothing until it unfreezes.
+        if puff.frozen {
+            continue;
+        }
         let colour = params.colour_at(puff.life);
         let heat =
             params.heat.max(0.0) * (0.2126 * colour[0] + 0.7152 * colour[1] + 0.0722 * colour[2]);

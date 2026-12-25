@@ -122,8 +122,22 @@ fn vs_main(
     if (tint_rgb.x > 0.999 && tint_rgb.y > 0.999 && tint_rgb.z > 0.999) {
         tint_rgb = ramp;
     }
-    let colour = tint_rgb * max(extra.y, 0.0) * front * show;
+    var colour = tint_rgb * max(extra.y, 0.0) * front * show;
     let alpha = clamp(tint.a, 0.0, 1.0) * front * show;
+    // The Lighting switch: a lit puff catches the key, ambient and point
+    // lights, so it reads as a shaded body and lights the smoke around it.
+    // An unlit puff keeps its flat emissive glow.
+    if (mode.y > 0.5) {
+        let to_light = normalize(sprites.ramp.yzw);
+        let normal = normalize(sprites.eye.xyz - at.xyz);
+        let lambert = max(dot(normal, to_light), 0.0);
+        let center = (sprites.bounds_min.xyz + sprites.bounds_max.xyz) * 0.5;
+        let extent = length(sprites.bounds_max.xyz - sprites.bounds_min.xyz);
+        let lights = look_ambient()
+            + look_key() * (0.35 + 0.65 * lambert)
+            + look_light_at(at.xyz, center, extent);
+        colour = colour * (lights + vec3<f32>(0.05));
+    }
     var output: VertexOut;
     output.position = sprites.view_projection * vec4<f32>(centre, 1.0);
     output.local = corner;

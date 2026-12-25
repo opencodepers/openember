@@ -315,6 +315,15 @@ them to `GpuSolver::apply_masks`, which multiplies density, temperature or a
 velocity component by the factor. A force mask has no per-cell path, so the app
 scales the compiled force strength by `masks::force_scale`.
 
+### Particle 0.29.0 fields
+
+A Particle Emitter node saves `lit` and `shadows` on its rendering parameters,
+and `pause_until_unfreeze`, `unfreeze_min_sim_force`,
+`unfreeze_min_particles_force`, `unfreeze_on_collision` and
+`unfreeze_on_mask` on its particle parameters. All default to false/zero, so
+old `.ember` files load unchanged. Mesh collider triangles are rebuilt from the
+collider's OBJ path and scale at compile time and are not stored in the file.
+
 ### Render look
 
 The Render node carries the look, so it saves and loads with the document:

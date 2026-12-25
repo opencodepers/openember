@@ -1,7 +1,7 @@
 //! The particle emitters of the graph, as camera-facing sprites or as dots.
 
 use openember_graph::params::ParticleParams;
-use openember_graph::sample::sprite_puffs_with_env;
+use openember_graph::sample::sprite_puffs_with_scene;
 use openember_graph::{ColliderParams, CompiledForce, EmitterSource, Graph, ParticleRender};
 use openember_render::SpriteInstance;
 
@@ -94,13 +94,14 @@ fn collect_emitter(
             local_forces.push(force.clone());
         }
     }
-    for puff in sprite_puffs_with_env(
+    for puff in sprite_puffs_with_scene(
         params,
         time,
         &emitter.samples,
         &local_forces,
         colliders,
         bounds,
+        &emitter.masks,
     ) {
         push_sprite(params, puff, list);
     }
@@ -132,7 +133,9 @@ fn push_sprite(
             sharpness,
         )
         .with_colour(puff.colour, puff.opacity)
-        .with_blend(puff.blend.code()),
+        .with_blend(puff.blend.code())
+        .with_lighting(params.lit)
+        .with_shadows(params.shadows),
     );
 }
 

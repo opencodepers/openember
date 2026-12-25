@@ -1,5 +1,14 @@
 # Screenshots from a real window
 
+`assets/screenshots/ui_primer_freeze_dark_1600x1200.png` and
+`ui_primer_freeze_light_1600x1200.png`, plus
+`ui_primer_cast_shadows_dark_1600x1200.png` and
+`ui_primer_cast_shadows_light_1600x1200.png` (v0.29.0) are headless UI captures
+taken with `--ui-shot --view freeze` and `--view cast-shadows` at 1600x1200 on
+Mesa lavapipe 25.2.8 software Vulkan on cloud VM `uw5bp8rgty`. They show the
+Particle Emitter Freeze tab with the unfreeze rows and the Rendering tab with
+the Lighting and Cast Shadows checkboxes.
+
 `assets/screenshots/ui_primer_preview_dark_1600x1200.png` and
 `assets/screenshots/ui_primer_preview_light_1600x1200.png` (v0.28.0) are
 headless UI captures taken with `--ui-shot`: one egui frame drawn with wgpu
@@ -16,6 +25,10 @@ taken on a Linux cloud VM with no hardware GPU.
 
 ## What the pictures show
 
+- **v0.29.0 captures:** the Particle Emitter Freeze tab with Emit frozen
+  particles, Pause until unfreeze, Unfreeze min simulation force, Unfreeze min
+  particles force, Unfreeze on collision and Unfreeze on mask; and the
+  Rendering tab with Render particles, Lighting and Cast Shadows.
 - The Primer dark theme (default) and the Primer light theme
   (`OPENEMBER_LIGHT=1`), both styled from `@primer/primitives` tokens in
   `crates/openember-ui/src/primer.rs` with the real Octicons in
@@ -39,6 +52,17 @@ taken on a Linux cloud VM with no hardware GPU.
   Blend weight row and remain in `assets/screenshots/`.
 
 ## How they were captured
+
+v0.29.0 captures (headless, no display server):
+
+```sh
+export VK_ICD_FILENAMES=/tmp/vkroot/usr/share/vulkan/icd.d/lvp_icd.json
+export LD_LIBRARY_PATH=/tmp/vkroot/usr/lib/x86_64-linux-gnu
+./target/release/openember --ui-shot assets/screenshots/ui_primer_freeze_dark_1600x1200.png --size 1600x1200 --view freeze
+OPENEMBER_LIGHT=1 ./target/release/openember --ui-shot assets/screenshots/ui_primer_freeze_light_1600x1200.png --size 1600x1200 --view freeze
+./target/release/openember --ui-shot assets/screenshots/ui_primer_cast_shadows_dark_1600x1200.png --size 1600x1200 --view cast-shadows
+OPENEMBER_LIGHT=1 ./target/release/openember --ui-shot assets/screenshots/ui_primer_cast_shadows_light_1600x1200.png --size 1600x1200 --view cast-shadows
+```
 
 v0.28.0 Preview captures (headless, no display server):
 
