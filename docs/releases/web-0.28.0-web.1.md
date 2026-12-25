@@ -11,8 +11,10 @@ and the `web/` app, and ships them to GitHub Pages.
 - **`crates/openember-web`** — `cdylib` for `wasm32-unknown-unknown` around the
   repository's own `openember-core` `CpuSolver` and `openember-graph` compiler,
   emitters, masks, colliders and shape sampling. Plain C ABI, no wasm-bindgen.
-  Release build: 1,600,109 bytes (1,563 KB), SHA-256
+  Local release build (Rust 1.95.0): 1,600,109 bytes (1,563 KB), SHA-256
   `1c0f4aebd839f97e7193b6039f5e4adc2b84e1f65b08e18136ca4a5fdfc8f0d0`.
+  The Pages workflow's stable-toolchain build is 1,624,316 bytes (1,586 KB),
+  SHA-256 `666dd7091d0bfa435b0a5ee470094bfc4745ca9973712ee50646737dfd9ac8bc`.
   Three host unit tests (`cargo test -p openember-web`) pass.
 - **`web/`** — plain ES modules plus Primer CSS and real Octicons, dark, light
   and auto themes, custom scrollbars. Holds the 8 sample scenes and New plume;
@@ -38,7 +40,7 @@ its software profile (Auto: 40 steps, 2 shadow taps, 0.66 render scale).
 
 | Measure | Value |
 | --- | --- |
-| WASM solver | 1,600,109 bytes, `openember-core` 0.28.0, `0.28.0-web.1` |
+| WASM solver | local 1,600,109 bytes / live 1,624,316 bytes, `openember-core` 0.28.0, `0.28.0-web.1` |
 | Campfire Night at 32³ | 18 nodes, 8 emitters, 17 wires, 32,768 cells |
 | Solver step, 32³ (campfire, 60 frames) | 12.68 ms per frame (EMA; 6 single Step clicks then a 54-frame run), 1 substep |
 | Solver step, 20-frame scene runs at 32³ | 8.1–18.9 ms per frame (candle-flame 8.2, candle-study 8.1, campfire 11.4, dusk-smoke 10.9, jet 13.8, explosion 15.2, rolling-smoke 18.8, fireball 18.9, New plume 8.8) |
@@ -64,6 +66,24 @@ Screenshots in `web/checks/`:
 - `desktop-webgl1-1440.png`
 - `phone-dark-390.png`, `phone-light-390.png`, `phone-export-390.png`, `phone-graph-390.png`
 - `report.json` — every check result and the numbers above
+
+## Live-site check
+
+After the Pages workflow deployed commit `a28f3da`, the live URL was driven
+again in headless Chromium: boot from <https://opencodepers.github.io/openember/>
+with WebGL 2, RGBA16F, 32³ (32,768 cells), 18 nodes, 8 emitters, `wasmBytes`
+1,624,316; a 640 × 360 PNG (217,300 bytes) and an 18-node `.ember` file
+downloaded; a 90-frame run at High quality drew a 1,072 × 603 canvas (probe
+mean 35.32, 277 bright and 43 warm pixels) with an 8.33 ms/frame step readout;
+the phone layout at 390 px ran 24³ (13,824 cells), 60 frames, 486 × 364 canvas
+(probe mean 37.27, 335 bright, 47 warm pixels), scrollWidth 390/390; zero
+failed requests and zero console errors.
+
+The live check also showed that two quick edits to different nodes (Buoyancy,
+then Exposure within 900 ms) merged into one undo step, because the coalescing
+key used the row's binding index. Fixed after the check in the next commit:
+the coalescing key now includes the selected node; the 42-check suite passes
+again and the Pages workflow redeploys.
 
 ## Limits stated in the app
 

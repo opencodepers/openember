@@ -1220,7 +1220,9 @@ function onDetailsInput(e) {
       else if (document.activeElement !== other || e.type === "change") other.value = String(value);
     });
     if (spec.get() === value) return;
-    applyEdit(() => spec.set(value), { coalesce: "ctl" + el.dataset.bind });
+    // Coalesce rapid changes to the same row of the same node, never across nodes
+    // (binding ids restart at b0 in every details panel).
+    applyEdit(() => spec.set(value), { coalesce: `ctl:${state.selected?.kind}:${state.selected?.id ?? state.selected?.index}:${spec.label}` });
   } else if (spec.kind === "select") {
     if (e.type !== "change") return;
     const value = el.value;
@@ -1236,7 +1238,7 @@ function onDetailsInput(e) {
     const rgb = hexToRgb01(el.value);
     const cur = spec.get();
     if (cur.every((v, i) => Math.abs(v - rgb[i]) < 0.002)) return;
-    applyEdit(() => spec.set(rgb), { coalesce: "col" + el.dataset.bind });
+    applyEdit(() => spec.set(rgb), { coalesce: `col:${state.selected?.kind}:${state.selected?.id ?? state.selected?.index}:${spec.label}` });
   }
 }
 function onDetailsClick(e) {
