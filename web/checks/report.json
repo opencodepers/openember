@@ -1,12 +1,12 @@
 {
   "app": "openember-web",
-  "checkedAt": "2026-12-25T21:10:35.018Z",
+  "checkedAt": "2026-12-25T21:17:14.708Z",
   "node": "v24.22.1",
   "platform": "linux x64",
   "browser": "chromium 161.0.8219.4",
-  "passed": 42,
+  "passed": 43,
   "failed": 0,
-  "total": 42,
+  "total": 43,
   "results": [
     {
       "name": "boots with the Rust/WASM solver and WebGL 2",
@@ -16,7 +16,7 @@
     {
       "name": "WASM is the repo's solver, not a mock",
       "ok": true,
-      "detail": "1563 KB, openember-core 0.28.0, sha256 1c0f4aebd839f97e…, 0.28.0-web.1+a28f3da"
+      "detail": "1563 KB, openember-core 0.28.0, sha256 1c0f4aebd839f97e…, 0.28.0-web.1+edd6b8f"
     },
     {
       "name": "default scene is Campfire Night (18 nodes, 8 emitters, 17 wires)",
@@ -36,7 +36,7 @@
     {
       "name": "per-frame solver cost is measured live",
       "ok": true,
-      "detail": "10.90 ms/frame at 32³ (32768 cells), 1 substep(s), software GL in this check"
+      "detail": "10.39 ms/frame at 32³ (32768 cells), 1 substep(s), software GL in this check"
     },
     {
       "name": "selecting Simulation fills the details panel",
@@ -52,6 +52,11 @@
       "name": "Undo and Redo buttons restore the edit and the input value",
       "ok": true,
       "detail": "undo → 1.3 (input \"1.3\"), redo → 4.2, undo → 1.3"
+    },
+    {
+      "name": "switching nodes right after typing leaves the other node alone and keeps undo steps separate",
+      "ok": true,
+      "detail": "buoyancy 3.5, switch to Render → exposure stays 1.5, undo 1; undo → buoyancy 3.5, exposure 1.5 (undo 1); undo → buoyancy 1.3"
     },
     {
       "name": "editing Exposure on the Render node darkens the canvas, undo restores it",
@@ -101,7 +106,7 @@
     {
       "name": "Viewport clip records a real video file",
       "ok": true,
-      "detail": "campfire-night-clip-2s-708x398.webm, 5 KB, EBML/WebM header"
+      "detail": "campfire-night-clip-2s-708x398.webm, 4 KB, EBML/WebM header"
     },
     {
       "name": "Add Emitter adds a linked Shape + Emitter and selects it",
@@ -126,47 +131,47 @@
     {
       "name": "scene campfire-night: loads, steps and renders",
       "ok": true,
-      "detail": "18 nodes, 8 emitters; density 120.54, Tmax 2.839; 31.81 mean, 33 warm px; 12.8 ms/step"
+      "detail": "18 nodes, 8 emitters; density 116.58, Tmax 2.84; 31.75 mean, 32 warm px; 9.3 ms/step"
     },
     {
       "name": "scene candle-flame: loads, steps and renders",
       "ok": true,
-      "detail": "4 nodes, 1 emitters; density 15.36, Tmax 2.21; 11.46 mean, 19 warm px; 10.8 ms/step"
+      "detail": "4 nodes, 1 emitters; density 14.17, Tmax 2.238; 11.39 mean, 17 warm px; 8.0 ms/step"
     },
     {
       "name": "scene candle-study: loads, steps and renders",
       "ok": true,
-      "detail": "4 nodes, 1 emitters; density 26.17, Tmax 2.821; 31.66 mean, 17 warm px; 22.1 ms/step"
+      "detail": "4 nodes, 1 emitters; density 26.17, Tmax 2.821; 31.66 mean, 17 warm px; 19.3 ms/step"
     },
     {
       "name": "scene dusk-smoke: loads, steps and renders",
       "ok": true,
-      "detail": "11 nodes, 1 emitters; density 782.74, Tmax 0.393; 36.33 mean, 0 warm px; 8.4 ms/step"
+      "detail": "11 nodes, 1 emitters; density 782.74, Tmax 0.393; 36.33 mean, 0 warm px; 8.2 ms/step"
     },
     {
       "name": "scene explosion-breakdown: loads, steps and renders",
       "ok": true,
-      "detail": "4 nodes, 1 emitters; density 1606.45, Tmax 2.681; 41.15 mean, 101 warm px; 14.8 ms/step"
+      "detail": "4 nodes, 1 emitters; density 1606.45, Tmax 2.681; 41.15 mean, 101 warm px; 20.8 ms/step"
     },
     {
       "name": "scene fireball: loads, steps and renders",
       "ok": true,
-      "detail": "4 nodes, 1 emitters; density 1019.65, Tmax 2.29; 23.76 mean, 116 warm px; 26.1 ms/step"
+      "detail": "4 nodes, 1 emitters; density 1019.65, Tmax 2.29; 23.76 mean, 116 warm px; 19.4 ms/step"
     },
     {
       "name": "scene jet-afterburner: loads, steps and renders",
       "ok": true,
-      "detail": "4 nodes, 1 emitters; density 434.51, Tmax 2.845; 37 mean, 33 warm px; 17.6 ms/step"
+      "detail": "4 nodes, 1 emitters; density 451.07, Tmax 2.829; 37.28 mean, 35 warm px; 21.0 ms/step"
     },
     {
       "name": "scene rolling-smoke: loads, steps and renders",
       "ok": true,
-      "detail": "4 nodes, 1 emitters; density 2048.08, Tmax 0.448; 28.8 mean, 0 warm px; 10.3 ms/step"
+      "detail": "4 nodes, 1 emitters; density 2006.05, Tmax 0.448; 28.64 mean, 0 warm px; 13.7 ms/step"
     },
     {
       "name": "scene __new__: loads, steps and renders",
       "ok": true,
-      "detail": "5 nodes, 1 emitters; density 0.66, Tmax 0.475; 27.96 mean, 0 warm px; 7.6 ms/step"
+      "detail": "5 nodes, 1 emitters; density 0.66, Tmax 0.475; 27.96 mean, 0 warm px; 15.4 ms/step"
     },
     {
       "name": "theme button cycles dark → light → auto → dark and repaints with Primer tokens",
@@ -186,7 +191,7 @@
     {
       "name": "phone: 24³ grid, real edit and Step tap work",
       "ok": true,
-      "detail": "res=24 (13824 cells), buoyancy 1.3 → 3, frame 6 → 7 (paused=true)"
+      "detail": "res=24 (13824 cells), buoyancy 1.3 → 3, frame 2 → 3 (paused=true)"
     },
     {
       "name": "phone layout: no sideways scroll and no clipped text with Parameters open",
@@ -230,7 +235,7 @@
       "wasmBytes": 1600109,
       "version": "0.28.0-web.1",
       "coreVersion": "0.28.0",
-      "commit": "a28f3da",
+      "commit": "edd6b8f",
       "wasmSha256": "1c0f4aebd839f97e7193b6039f5e4adc2b84e1f65b08e18136ca4a5fdfc8f0d0"
     },
     "campfire": {
@@ -286,7 +291,7 @@
         "canvasWidth": 708,
         "canvasHeight": 398
       },
-      "stepMs": 10.9,
+      "stepMs": 10.39,
       "substeps": 1
     },
     "buoyancy": {
@@ -294,6 +299,23 @@
       "hot4_2": 147.75,
       "baseSpeed": 8915.04,
       "hotSpeed": 9066.59
+    },
+    "undoIsolation": {
+      "afterSwitch": {
+        "buoyancy": 3.5,
+        "exposure": 1.5,
+        "undo": 1
+      },
+      "afterUndo1": {
+        "buoyancy": 3.5,
+        "exposure": 1.5,
+        "undo": 1
+      },
+      "afterUndo2": {
+        "buoyancy": 1.3,
+        "exposure": 1.5,
+        "undo": 0
+      }
     },
     "look": {
       "meanBase": 33.14,
@@ -396,7 +418,7 @@
     },
     "exportClip": {
       "name": "campfire-night-clip-2s-708x398.webm",
-      "bytes": 4846
+      "bytes": 4168
     },
     "graphEdit": {
       "before": 18,
@@ -439,13 +461,13 @@
         "nodes": 18,
         "emitters": 8,
         "res": 32,
-        "densitySum": 120.54,
-        "temperatureMax": 2.839,
-        "speedMax": 1.128,
-        "stepMs": 12.8,
-        "probeMean": 31.81,
+        "densitySum": 116.58,
+        "temperatureMax": 2.84,
+        "speedMax": 1.1,
+        "stepMs": 9.34,
+        "probeMean": 31.75,
         "brightPixels": 201,
-        "warmPixels": 33,
+        "warmPixels": 32,
         "emission": 0.175
       },
       {
@@ -453,13 +475,13 @@
         "nodes": 4,
         "emitters": 1,
         "res": 32,
-        "densitySum": 15.36,
-        "temperatureMax": 2.21,
-        "speedMax": 0.979,
-        "stepMs": 10.79,
-        "probeMean": 11.46,
+        "densitySum": 14.17,
+        "temperatureMax": 2.238,
+        "speedMax": 0.976,
+        "stepMs": 8,
+        "probeMean": 11.39,
         "brightPixels": 19,
-        "warmPixels": 19,
+        "warmPixels": 17,
         "emission": 1.15
       },
       {
@@ -470,7 +492,7 @@
         "densitySum": 26.17,
         "temperatureMax": 2.821,
         "speedMax": 2.229,
-        "stepMs": 22.07,
+        "stepMs": 19.28,
         "probeMean": 31.66,
         "brightPixels": 173,
         "warmPixels": 17,
@@ -484,7 +506,7 @@
         "densitySum": 782.74,
         "temperatureMax": 0.393,
         "speedMax": 1.484,
-        "stepMs": 8.39,
+        "stepMs": 8.15,
         "probeMean": 36.33,
         "brightPixels": 289,
         "warmPixels": 0,
@@ -498,7 +520,7 @@
         "densitySum": 1606.45,
         "temperatureMax": 2.681,
         "speedMax": 3.596,
-        "stepMs": 14.78,
+        "stepMs": 20.83,
         "probeMean": 41.15,
         "brightPixels": 257,
         "warmPixels": 101,
@@ -512,7 +534,7 @@
         "densitySum": 1019.65,
         "temperatureMax": 2.29,
         "speedMax": 3.016,
-        "stepMs": 26.05,
+        "stepMs": 19.43,
         "probeMean": 23.76,
         "brightPixels": 173,
         "warmPixels": 116,
@@ -523,13 +545,13 @@
         "nodes": 4,
         "emitters": 1,
         "res": 32,
-        "densitySum": 434.51,
-        "temperatureMax": 2.845,
-        "speedMax": 3.989,
-        "stepMs": 17.63,
-        "probeMean": 37,
-        "brightPixels": 213,
-        "warmPixels": 33,
+        "densitySum": 451.07,
+        "temperatureMax": 2.829,
+        "speedMax": 3.975,
+        "stepMs": 20.96,
+        "probeMean": 37.28,
+        "brightPixels": 215,
+        "warmPixels": 35,
         "emission": 1.7
       },
       {
@@ -537,12 +559,12 @@
         "nodes": 4,
         "emitters": 1,
         "res": 32,
-        "densitySum": 2048.08,
+        "densitySum": 2006.05,
         "temperatureMax": 0.448,
-        "speedMax": 1.587,
-        "stepMs": 10.25,
-        "probeMean": 28.8,
-        "brightPixels": 152,
+        "speedMax": 1.581,
+        "stepMs": 13.72,
+        "probeMean": 28.64,
+        "brightPixels": 147,
         "warmPixels": 0,
         "emission": 0
       },
@@ -554,7 +576,7 @@
         "densitySum": 0.66,
         "temperatureMax": 0.475,
         "speedMax": 0.144,
-        "stepMs": 7.62,
+        "stepMs": 15.45,
         "probeMean": 27.96,
         "brightPixels": 125,
         "warmPixels": 0,
@@ -596,10 +618,10 @@
       "probe": {
         "w": 48,
         "h": 32,
-        "mean": 38.55,
-        "max": 172.33333333333334,
-        "brightPixels": 359,
-        "warmPixels": 50,
+        "mean": 38.2,
+        "max": 173.66666666666666,
+        "brightPixels": 349,
+        "warmPixels": 51,
         "total": 1536,
         "canvasWidth": 736,
         "canvasHeight": 552

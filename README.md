@@ -80,7 +80,7 @@ than Simulation, Emitter/Particle Emitter/Burst, Shape, Render, Collider and
 Mask. Not tested on a hardware GPU, iOS Safari, Firefox or a physical phone.
 
 `node web/scripts/check-web.mjs` drives headless Chromium with real pointer,
-keyboard and file events: 42 checks, all passing — screenshots and the JSON
+keyboard and file events: 43 checks, all passing — screenshots and the JSON
 report are in [web/checks/](web/checks/report.json). See
 [docs/releases/web-0.28.0-web.1.md](docs/releases/web-0.28.0-web.1.md) for the
 numbers from this machine.

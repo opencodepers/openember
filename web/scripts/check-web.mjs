@@ -198,6 +198,27 @@ try {
   ok("Undo and Redo buttons restore the edit and the input value", stUndo.sim.buoyancy === 1.3 && buoyInput === "1.3" && stUndo.undo === 0 && stUndo.redo === 1 && stRedo.sim.buoyancy === 4.2 && stRedo.undo === 1 && stUndo2.sim.buoyancy === 1.3,
     `undo → ${stUndo.sim.buoyancy} (input "${buoyInput}"), redo → ${stRedo.sim.buoyancy}, undo → ${stUndo2.sim.buoyancy}`);
 
+  // ---- typing in a number field, then switching nodes at once, must keep the edit
+  // on the edited node and keep undo steps separate (a stale `change` event from the
+  // removed field used to land on the new panel's first row)
+  await page.evaluate(() => window.__openember.selectNode(1));
+  await page.locator('input[aria-label="Buoyancy value"]').fill("3.5");
+  await page.evaluate(() => window.__openember.selectNode(18));
+  const sw = await page.evaluate(() => ({ st: window.__openember.status(), look: window.__openember.look() }));
+  await page.locator('input[aria-label="Exposure value"]').fill("0.6");
+  await page.click("#btn-undo");
+  const u1 = await page.evaluate(() => ({ st: window.__openember.status(), look: window.__openember.look() }));
+  await page.click("#btn-undo");
+  const u2 = await page.evaluate(() => ({ st: window.__openember.status(), look: window.__openember.look() }));
+  numbers.undoIsolation = { afterSwitch: { buoyancy: sw.st.sim.buoyancy, exposure: sw.look.exposure, undo: sw.st.undo }, afterUndo1: { buoyancy: u1.st.sim.buoyancy, exposure: u1.look.exposure, undo: u1.st.undo }, afterUndo2: { buoyancy: u2.st.sim.buoyancy, exposure: u2.look.exposure, undo: u2.st.undo } };
+  ok("switching nodes right after typing leaves the other node alone and keeps undo steps separate", sw.st.sim.buoyancy === 3.5 && sw.look.exposure === 1.5 && sw.st.undo === 1 && u1.st.sim.buoyancy === 3.5 && u1.look.exposure === 1.5 && u1.st.undo === 1 && u2.st.sim.buoyancy === 1.3 && u2.look.exposure === 1.5 && u2.st.undo === 0,
+    `buoyancy 3.5, switch to Render → exposure stays ${sw.look.exposure}, undo ${sw.st.undo}; undo → buoyancy ${u1.st.sim.buoyancy}, exposure ${u1.look.exposure} (undo ${u1.st.undo}); undo → buoyancy ${u2.st.sim.buoyancy}`);
+  // Put the scene and history back to the baseline the next checks expect.
+  await page.click("#btn-redo");
+  await page.click("#btn-redo");
+  await page.click("#btn-undo");
+  await page.click("#btn-undo");
+
   // ---- edit Render look (exposure, background colour) and check pixels change
   await page.click("#btn-reset");
   await page.evaluate(() => window.__openember.stepFrames(48));

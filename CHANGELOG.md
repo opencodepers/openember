@@ -31,7 +31,7 @@ numbers: [docs/releases/web-0.28.0-web.1.md](docs/releases/web-0.28.0-web.1.md).
   viewport clip through MediaRecorder, and `.ember` save/open checked by the
   repository's project reader.
 - **Checks and delivery.** `web/scripts/check-web.mjs` drives headless Chromium
-  with real edits and exports (42 checks: solver, physics/look edits, undo/redo,
+  with real edits and exports (43 checks: solver, physics/look edits, undo/redo, node-switch isolation,
   node edits, save/open, PNG/flipbook/clip downloads, all scenes, themes,
   WebGL 1, 1440 px and 390 px layout, console errors). A `web` job in `ci.yml`
   runs it on every push; `.github/workflows/pages.yml` builds the WASM and

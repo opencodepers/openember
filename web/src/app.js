@@ -368,27 +368,37 @@ function detailsForOther(node) {
     <div class="oe-info-box"><strong>Read-only here.</strong> The desktop app edits every parameter of this node. In the browser build, select the Simulation, an Emitter, a Shape or the Render node to edit the scene.</div>`;
 }
 
+// Replace the details panel and tag its inputs with a generation token. Chromium
+// fires a `change` event when a focused, edited number field is removed by the
+// re-render; that stale event must not resolve against the new panel's bindings.
+function applyDetailsHtml(details, html) {
+  state.detailsGen = (state.detailsGen || 0) + 1;
+  const gen = String(state.detailsGen);
+  details.innerHTML = html;
+  details.querySelectorAll("[data-bind]").forEach((el) => { el.dataset.gen = gen; });
+}
+
 function renderDetails() {
   state.bindings = [];
   const details = $("#details");
   const g = graph();
-  if (!g || !state.selected) { details.innerHTML = ""; return; }
+  if (!g || !state.selected) { applyDetailsHtml(details, ""); return; }
   if (state.selected.kind === "link") {
     const link = g.links[state.selected.index];
     const src = link ? nodeById(link.from?.node) : null;
     const dst = link ? nodeById(link.to?.node) : null;
     $("#details-title").textContent = "Wire";
     $("#details-type").textContent = link?.from?.pin?.kind ? `${link.from.pin.kind} wire` : "wire";
-    details.innerHTML = link
+    applyDetailsHtml(details, link
       ? `<p class="oe-info">${esc(src?.name || "node")} → ${esc(dst?.name || "node")} (${esc(link.from?.pin?.kind || "link")}).</p>
          <div class="oe-info-box">Wires feed links into a node's input pins. Remove the selected wire with Delete. A Simulation node accepts emitter, force, collider and mask wires; an Emitter accepts a shape wire; the Render node accepts simulation and scene wires.</div>
          <div class="oe-btn-row"><button class="btn btn-sm" type="button" data-action="delete-selection"><span data-icon="trash"></span> Delete wire</button></div>`
-      : `<p class="oe-info">This wire is no longer in the graph.</p>`;
+      : `<p class="oe-info">This wire is no longer in the graph.</p>`);
     return;
   }
   let node = nodeById(state.selected.id);
   if (!node) { state.selected = { kind: "node", id: simNode()?.id }; node = nodeById(state.selected.id); }
-  if (!node) { details.innerHTML = ""; return; }
+  if (!node) { applyDetailsHtml(details, ""); return; }
   const meta = nodeMeta(node.type);
   $("#details-title").textContent = node.name || meta.label;
   $("#details-type").textContent = meta.label;
@@ -398,7 +408,7 @@ function renderDetails() {
   else if (node.type === "shape") html = detailsForShape(node);
   else if (node.type === "render") html = detailsForRender(node);
   else html = detailsForOther(node);
-  details.innerHTML = html;
+  applyDetailsHtml(details, html);
 }
 
 // ---------- state sync with the engine ----------
@@ -1204,6 +1214,7 @@ function renderStatus() {
 function onDetailsInput(e) {
   const el = e.target.closest("[data-bind]");
   if (!el) return;
+  if (el.dataset.gen !== String(state.detailsGen)) return; // event from a previous panel
   const spec = state.bindings[Number(String(el.dataset.bind).slice(1))];
   if (!spec) return;
   if (spec.kind === "range") {
