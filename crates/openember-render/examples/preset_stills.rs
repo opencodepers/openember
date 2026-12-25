@@ -159,14 +159,18 @@ fn regions(volume: &Volume, grid: Grid, threshold: f32, emission: bool) -> (usiz
     let cells = (nx * ny * nz) as usize;
     let mut mask = vec![false; cells];
     let mut bright = 0;
-    for i in 0..cells {
+    for ((slot, temperature), density) in mask
+        .iter_mut()
+        .zip(volume.temperature.iter())
+        .zip(volume.density.iter())
+    {
         let lit = if emission {
-            volume.temperature[i] > threshold && volume.density[i] > 0.05
+            *temperature > threshold && *density > 0.05
         } else {
-            volume.density[i] > threshold
+            *density > threshold
         };
         if lit {
-            mask[i] = true;
+            *slot = true;
             bright += 1;
         }
     }

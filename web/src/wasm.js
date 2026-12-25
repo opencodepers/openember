@@ -1,0 +1,97 @@
+// Loader for the OpenEmber WebAssembly solver (crates/openember-web).
+//
+// The module is plain Rust compiled to wasm32-unknown-unknown with no imports:
+// the engine lives in the module, project JSON goes in through a shared input
+// buffer, and field addresses come back as numbers the page wraps in typed
+// array views over the module's memory. Views are made fresh after every call
+// because a growing memory detaches old ArrayBuffers.
+
+export async function loadEngine(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`could not load the solver (${response.status} ${response.statusText})`);
+  const bytes = await response.arrayBuffer();
+  const { instance } = await WebAssembly.instantiate(bytes, {});
+  const ex = instance.exports;
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  const memory = () => ex.memory.buffer;
+
+  function writeInput(text) {
+    const data = encoder.encode(text);
+    const ptr = ex.oe_input_ptr(data.length);
+    new Uint8Array(memory(), ptr, data.length).set(data);
+    return data.length;
+  }
+
+  function message() {
+    const len = ex.oe_message_len();
+    if (!len) return "";
+    return decoder.decode(new Uint8Array(memory(), ex.oe_message_ptr(), len));
+  }
+
+  function output() {
+    return decoder.decode(new Uint8Array(memory(), ex.oe_output_ptr(), ex.oe_output_len()));
+  }
+
+  function call(code) {
+    if (code !== 0) throw new Error(message() || "the solver rejected the call");
+  }
+
+  return {
+    exports: ex,
+    wasmBytes: bytes.byteLength,
+
+    /** New built-in plume project; returns canonical project JSON. */
+    newProject(name) {
+      call(ex.oe_new_project(writeInput(name), 0));
+      return output();
+    },
+
+    /** Validates project JSON with the repo's project reader; returns canonical JSON. */
+    normalizeProject(json) {
+      call(ex.oe_normalize_project(writeInput(json)));
+      return output();
+    },
+
+    /** Parses a project and starts a fresh run at `resolution` cells per axis. */
+    loadProject(json, resolution) {
+      call(ex.oe_load_project(writeInput(json), resolution));
+    },
+
+    /** Recompiles a changed project, keeping the running fields when the grid size matches. */
+    updateProject(json) {
+      call(ex.oe_update_project(writeInput(json)));
+    },
+
+    setResolution(resolution) {
+      call(ex.oe_set_resolution(resolution));
+    },
+
+    reset() {
+      call(ex.oe_reset());
+    },
+
+    step(frames = 1) {
+      call(ex.oe_step(frames));
+    },
+
+    res: () => ex.oe_res(),
+    cells: () => ex.oe_cells(),
+    frame: () => ex.oe_frame(),
+    lastSubsteps: () => ex.oe_last_substeps(),
+
+    /** Fresh typed-array views over the solver fields. Read them before the next call. */
+    fields() {
+      const cells = ex.oe_cells();
+      const buffer = memory();
+      return {
+        res: ex.oe_res(),
+        cells,
+        density: new Float32Array(buffer, ex.oe_density_ptr(), cells),
+        temperature: new Float32Array(buffer, ex.oe_temperature_ptr(), cells),
+        velocity: new Float32Array(buffer, ex.oe_velocity_ptr(), cells * 3),
+        fuel: new Float32Array(buffer, ex.oe_fuel_ptr(), cells),
+      };
+    },
+  };
+}

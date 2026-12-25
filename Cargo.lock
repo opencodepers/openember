@@ -1932,6 +1932,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "openember-web"
+version = "0.28.0"
+dependencies = [
+ "openember-core",
+ "openember-graph",
+]
+
+[[package]]
 name = "orbclient"
 version = "0.3.55"
 source = "registry+https://github.com/rust-lang/crates.io-index"

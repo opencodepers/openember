@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en" data-color-mode="dark" data-light-theme="light" data-dark-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenEmber Web — real-time smoke and fire in your browser</title>
+<meta name="description" content="OpenEmber Web: a free browser fire and smoke simulator. Real 3D grid fluid solver in Rust/WebAssembly, WebGL volume renderer, node graph editing, PNG, flipbook and project export. No install, no account.">
+<link rel="canonical" href="https://opencodepers.github.io/openember/">
+<meta property="og:title" content="OpenEmber Web — real-time smoke and fire in your browser">
+<meta property="og:description" content="Shape a flame, watch it burn, export it. OpenEmber's real solver in your phone or desktop browser.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://opencodepers.github.io/openember/">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="vendor/primer.css">
+<link rel="stylesheet" href="vendor/primer-primitives-dark.css">
+<link rel="stylesheet" href="vendor/primer-primitives-light.css">
+<link rel="stylesheet" href="vendor/fonts.css">
+<link rel="stylesheet" href="src/app.css">
+<script>
+  // Apply the saved colour mode before first paint. Stored locally only.
+  (function () {
+    try {
+      var m = localStorage.getItem("openember-web-theme");
+      if (m === "dark" || m === "light" || m === "auto") document.documentElement.setAttribute("data-color-mode", m);
+    } catch (e) {}
+  })();
+</script>
+</head>
+<body>
+<header class="oe-header">
+  <div class="oe-header-inner">
+    <a class="oe-brand" href="https://github.com/opencodepers/openember" title="OpenEmber on GitHub">
+      <span class="oe-mark" id="brand-icon"></span>
+      <span class="oe-brand-name">OpenEmber</span>
+      <span class="Label Label--accent">Web</span>
+    </a>
+    <span class="oe-build" id="build-id" title="Browser build identifier">web</span>
+    <div class="oe-header-tools">
+      <label class="oe-scene-pick" for="preset-select">
+        <span class="oe-scene-label">Scene</span>
+        <select id="preset-select" class="form-select form-select-sm" aria-label="Scene preset"></select>
+      </label>
+      <button class="btn btn-sm" id="btn-open" type="button" title="Open a .ember project from this device">
+        <span data-icon="upload"></span><span class="oe-btn-label">Open</span>
+      </button>
+      <button class="btn btn-sm" id="btn-export" type="button" title="Export a frame, a flipbook, a clip or the project">
+        <span data-icon="download"></span><span class="oe-btn-label">Export</span>
+      </button>
+      <button class="btn btn-sm" id="btn-status" type="button" title="What works, what is missing, what is untested">
+        <span data-icon="info"></span><span class="oe-btn-label">Status</span>
+      </button>
+      <button class="btn btn-sm oe-theme-btn" id="theme-toggle" type="button" aria-label="Switch colour mode" title="Colour mode: dark">
+        <span id="theme-icon"></span>
+      </button>
+    </div>
+    <input type="file" id="file-open" accept=".ember,.json,.oeg,application/json" hidden>
+  </div>
+  <div class="oe-banner" role="note">
+    <span class="oe-banner-dot" id="banner-dot" aria-hidden="true"></span>
+    <span id="banner-text">Loading the solver…</span>
+    <button class="oe-link-btn" id="banner-status-link" type="button">What works and what is missing</button>
+  </div>
+</header>
+
+<main class="oe-main" id="main" data-mobile-panel="details">
+  <nav class="oe-mobile-tabs" id="mobile-tabs" aria-label="Panels">
+    <button class="oe-mobile-tab is-active" type="button" data-mobile-panel="details">Parameters</button>
+    <button class="oe-mobile-tab" type="button" data-mobile-panel="graph">Node graph</button>
+  </nav>
+
+  <section class="oe-stage" aria-label="Simulation viewport">
+    <div class="Box oe-viewport-box">
+      <div class="oe-viewport-top">
+        <div class="oe-view-tabs" role="tablist" aria-label="View channel">
+          <button class="oe-view-tab is-active" type="button" role="tab" aria-selected="true" data-view="0">Render</button>
+          <button class="oe-view-tab" type="button" role="tab" aria-selected="false" data-view="1">Density</button>
+          <button class="oe-view-tab" type="button" role="tab" aria-selected="false" data-view="2">Temperature</button>
+          <button class="oe-view-tab" type="button" role="tab" aria-selected="false" data-view="3">Velocity</button>
+        </div>
+        <span class="Label oe-grid-chip" id="stat-grid">32³</span>
+      </div>
+      <div class="oe-canvas-wrap" id="canvas-wrap">
+        <canvas id="viewport" aria-label="Fire and smoke viewport"></canvas>
+        <div class="oe-canvas-hint" id="canvas-hint">Drag to orbit · wheel to zoom · double-click to reset camera</div>
+        <div class="oe-zoom-btns" aria-label="Camera zoom">
+          <button class="oe-zoom-btn" id="btn-zoom-in" type="button" aria-label="Zoom in" title="Zoom in">+</button>
+          <button class="oe-zoom-btn" id="btn-zoom-out" type="button" aria-label="Zoom out" title="Zoom out">−</button>
+        </div>
+        <div class="oe-canvas-msg" id="canvas-msg" hidden></div>
+      </div>
+      <div class="oe-transport">
+        <div class="oe-transport-buttons">
+          <button class="btn btn-primary btn-sm oe-play-btn" id="btn-play" type="button" title="Play or pause (Space)">
+            <span id="play-icon" data-icon="play"></span><span id="play-label">Play</span>
+          </button>
+          <button class="btn btn-sm" id="btn-step" type="button" title="Step one frame (Z)">Step</button>
+          <button class="btn btn-sm" id="btn-reset" type="button" title="Clear the fields and restart at frame 0 (R)">
+            <span data-icon="sync"></span><span class="oe-btn-label">Reset</span>
+          </button>
+          <span class="oe-btn-sep" aria-hidden="true"></span>
+          <button class="btn btn-sm oe-icon-only" id="btn-undo" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>
+            <span data-icon="undo"></span>
+          </button>
+          <button class="btn btn-sm oe-icon-only" id="btn-redo" type="button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>
+            <span data-icon="redo"></span>
+          </button>
+        </div>
+        <div class="oe-readout" aria-live="off">
+          <span>Frame <b id="stat-frame">0</b></span>
+          <span><b id="stat-time">0.00</b> s</span>
+          <span><b id="stat-fps">–</b> fps</span>
+          <span>step <b id="stat-step">–</b> ms</span>
+          <span id="stat-substeps"></span>
+        </div>
+      </div>
+    </div>
+    <p class="oe-scene-note text-small color-fg-muted" id="scene-note"></p>
+  </section>
+
+  <div class="oe-side">
+  <section class="oe-panel oe-graph-col" id="panel-graph" aria-label="Node graph">
+    <div class="Box oe-graph-box">
+      <div class="Box-header oe-box-head">
+        <h2 class="Box-title"><span data-icon="graph"></span> Node graph <span class="Counter" id="graph-count">0</span></h2>
+        <div class="oe-graph-tools">
+          <button class="btn btn-sm" id="btn-add-emitter" type="button" title="Add a linked Shape and Emitter node">
+            <span data-icon="plus"></span><span class="oe-btn-label">Emitter</span>
+          </button>
+          <button class="btn btn-sm oe-icon-only" id="btn-delete" type="button" title="Delete the selected node or wire (Delete)" aria-label="Delete selection" disabled>
+            <span data-icon="trash"></span>
+          </button>
+          <button class="btn btn-sm oe-icon-only" id="btn-fit" type="button" title="Fit the graph to the panel" aria-label="Fit graph">
+            <span data-icon="screen-full"></span>
+          </button>
+        </div>
+      </div>
+      <div class="oe-graph-wrap" id="graph-wrap">
+        <svg id="graph" role="img" aria-label="Node graph. Drag nodes, drag wires between dots, select and delete."></svg>
+      </div>
+      <p class="oe-graph-hint text-small color-fg-muted">Drag to pan, wheel to zoom. Drag a wire from an output dot to an input dot. Select a node or wire, then Delete removes it.</p>
+    </div>
+  </section>
+
+  <section class="oe-panel oe-details-col" id="panel-details" aria-label="Node details">
+    <div class="Box oe-details-box">
+      <div class="Box-header oe-box-head">
+        <h2 class="Box-title"><span data-icon="table"></span> <span id="details-title">Details</span></h2>
+        <span class="Label" id="details-type">—</span>
+      </div>
+      <div class="oe-details-scroll" id="details"></div>
+    </div>
+  </section>
+  </div>
+</main>
+
+<footer class="oe-footer">
+  <span id="foot-note">OpenEmber Web</span>
+  <span class="oe-footer-links">
+    <a href="https://github.com/opencodepers/openember" target="_blank" rel="noopener">Source</a>
+    <a href="https://github.com/opencodepers/openember/blob/main/docs/ROADMAP.md" target="_blank" rel="noopener">Roadmap</a>
+    <a href="https://github.com/opencodepers/openember/releases/latest" target="_blank" rel="noopener">Desktop downloads</a>
+    <span>MIT</span>
+  </span>
+</footer>
+
+<div class="oe-modal" id="modal-export" hidden>
+  <div class="oe-modal-backdrop" data-close="export"></div>
+  <div class="Box oe-modal-box" role="dialog" aria-modal="true" aria-labelledby="export-title">
+    <div class="Box-header oe-box-head">
+      <h2 class="Box-title" id="export-title"><span data-icon="download"></span> Export</h2>
+      <button class="btn btn-sm oe-icon-only" type="button" data-close="export" aria-label="Close export dialog"><span data-icon="x"></span></button>
+    </div>
+    <div class="Box-body oe-modal-body">
+      <div class="oe-export-item">
+        <div class="oe-export-text">
+          <h3>PNG frame</h3>
+          <p>One still of the current view, rendered with the Render node's look.</p>
+        </div>
+        <div class="oe-export-controls">
+          <label class="sr-only" for="export-size">PNG size</label>
+          <select id="export-size" class="form-select form-select-sm">
+            <option value="1280x720">1280 × 720</option>
+            <option value="1920x1080">1920 × 1080</option>
+            <option value="960x540">960 × 540</option>
+            <option value="640x360">640 × 360</option>
+          </select>
+          <button class="btn btn-primary btn-sm" id="btn-export-png" type="button"><span data-icon="image"></span> Download PNG</button>
+        </div>
+      </div>
+      <div class="oe-export-item">
+        <div class="oe-export-text">
+          <h3>Flipbook PNG</h3>
+          <p>16 tiles in a 4 × 4 sheet, 480 × 270 each (1920 × 1080). Steps the simulation forward between tiles.</p>
+        </div>
+        <div class="oe-export-controls">
+          <label class="sr-only" for="flip-stride">Frames between tiles</label>
+          <select id="flip-stride" class="form-select form-select-sm">
+            <option value="2">Every 2 frames</option>
+            <option value="4" selected>Every 4 frames</option>
+            <option value="8">Every 8 frames</option>
+          </select>
+          <button class="btn btn-sm" id="btn-export-flipbook" type="button"><span data-icon="rows"></span> Download flipbook</button>
+        </div>
+      </div>
+      <div class="oe-export-item">
+        <div class="oe-export-text">
+          <h3>Viewport clip</h3>
+          <p id="clip-note">Records the live viewport as the simulation plays, at its current display size.</p>
+        </div>
+        <div class="oe-export-controls">
+          <label class="sr-only" for="clip-length">Clip length</label>
+          <select id="clip-length" class="form-select form-select-sm">
+            <option value="2">2 s</option>
+            <option value="4" selected>4 s</option>
+            <option value="6">6 s</option>
+          </select>
+          <button class="btn btn-sm" id="btn-export-clip" type="button"><span data-icon="play"></span> Record clip</button>
+        </div>
+      </div>
+      <div class="oe-export-item">
+        <div class="oe-export-text">
+          <h3>Project file</h3>
+          <p>A real <code>.ember</code> project (format version 5) checked by the repo's project reader. Opens here and in the desktop app.</p>
+        </div>
+        <div class="oe-export-controls">
+          <button class="btn btn-sm" id="btn-save-project" type="button"><span data-icon="file-binary"></span> Save .ember</button>
+        </div>
+      </div>
+      <div class="flash flash-warn" id="export-flash" hidden></div>
+      <p class="text-small color-fg-muted oe-export-foot">Missing here, desktop only: EXR, VDB, MP4 through ffmpeg, particle sprite sheets and multi-layer compositing.</p>
+    </div>
+  </div>
+</div>
+
+<div class="oe-modal" id="modal-status" hidden>
+  <div class="oe-modal-backdrop" data-close="status"></div>
+  <div class="Box oe-modal-box oe-status-box" role="dialog" aria-modal="true" aria-labelledby="status-title">
+    <div class="Box-header oe-box-head">
+      <h2 class="Box-title" id="status-title"><span data-icon="info"></span> About this web build</h2>
+      <button class="btn btn-sm oe-icon-only" type="button" data-close="status" aria-label="Close status dialog"><span data-icon="x"></span></button>
+    </div>
+    <div class="Box-body oe-modal-body" id="status-body"></div>
+  </div>
+</div>
+
+<div class="oe-toast" id="toast" role="status" aria-live="polite" hidden></div>
+<script type="module" src="src/app.js"></script>
+</body>
+</html>

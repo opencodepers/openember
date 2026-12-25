@@ -957,11 +957,10 @@ fn force_weight(force: &CompiledForce, at: [f32; 3]) -> f32 {
             }
             1 => {
                 let mut w: f32 = 1.0;
-                for axis in 0..3 {
-                    let half = (force.region.size[axis] * 0.5).max(1.0e-4)
-                        + force.region.softness.max(0.0);
-                    let soft = force.region.softness.max(0.0);
-                    w = w.min(((half - rr[axis].abs()) / soft.max(1.0e-4)).clamp(0.0, 1.0));
+                let soft = force.region.softness.max(0.0);
+                for (size, r) in force.region.size.iter().zip(rr.iter()) {
+                    let half = (size * 0.5).max(1.0e-4) + soft;
+                    w = w.min(((half - r.abs()) / soft.max(1.0e-4)).clamp(0.0, 1.0));
                 }
                 w
             }

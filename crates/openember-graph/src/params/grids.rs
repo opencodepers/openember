@@ -28,7 +28,8 @@ impl GridRow {
 
     /// The spec of the extra grid, when there is one.
     pub fn spec(&self) -> Option<GridSpec> {
-        self.extra().then(|| GridSpec::new(self.role, self.divisor))
+        self.extra()
+            .then_some(GridSpec::new(self.role, self.divisor))
     }
 
     /// The word after the name: `main`, `half`, `quarter`.

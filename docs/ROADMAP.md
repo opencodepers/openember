@@ -339,20 +339,22 @@ envelope did not change; old files load).
 | Node examples | 45 `.ember` files, 45 rows in `docs/NODES.md`, a test that all parse, contain their node and compile; all 45 also opened through the app's `OPENEMBER_PROJECT` headless hook and wrote a 320x180 shot | None | The app loads each example through the same project and compile path the window uses, then renders and writes a PNG. The test proves load and compile; the 45 shots prove the app path. |
 | Speed | 256³ step 13180.6 to 11601.8 ms (0.0759 to 0.0862 frames/s at one step per frame) on llvmpipe; look hash and 32³ sums unchanged | Hardware GPU, 30 fps at 256³, 512³ | This machine has no hardware GPU and 7 GB of RAM; the software device is still far from real time. |
 
-## Browser application (planned; not shipped unless checked off)
+## Browser application (shipped web build 0.28.0-web.1; see evidence below)
 
 The native desktop application remains the primary full-capability product. A continuously updated browser version is also a product goal, not merely a marketing page or static demo.
 
-- [ ] Establish a real browser application with its own documented build and deployment pipeline.
-- [ ] Keep the browser build continuously updated from approved changes to this repository; use preview deployments for testing and a stable release channel for users.
-- [ ] Show the browser app's version/build identifier and make release status clear.
-- [ ] Support browser-native project creation, editing, saving, import and export wherever the underlying feature can run safely in a browser.
-- [ ] Use WebAssembly and WebGPU where they are supported and appropriate; provide a clear fallback or explain the limitation when a browser lacks a required capability.
-- [ ] Keep browser work local-first. Do not make an account, subscription, paid service or cloud storage mandatory.
-- [ ] Add browser-specific automated tests and smoke tests, including project round-trips and representative workflows.
-- [ ] Track browser support and limitations explicitly. Do not mark a feature complete merely because the desktop implementation exists; verify it in the browser build.
-- [ ] Preserve the native desktop application and its existing workflows. Browser limitations must not silently reduce desktop functionality.
-- [ ] Do not claim desktop/browser feature parity until each relevant workflow has been tested in both environments.
+Shipped 2026-12-25: <https://opencodepers.github.io/openember/>, tag `web-v0.28.0`, source in `web/` and `crates/openember-web/`. The page runs the repository's `openember-core` CPU reference solver and `openember-graph` compiler as WebAssembly (1,600,109 bytes) with a WebGL 2 volume renderer and a WebGL 1 fallback. Proof: `web/scripts/check-web.mjs` (42/42 checks in headless Chromium, see `web/checks/report.json` and the screenshots in `web/checks/`), the `web` job in `ci.yml`, the Pages workflow, and `docs/releases/web-0.28.0-web.1.md`. It does not have feature parity with the desktop app: the GPU solver, Force nodes, particle sprites, EXR/VDB/MP4/ffmpeg exports, timeline editor, keyframes and the other node kinds are missing and listed in the app's Status dialog and `web/README.md`. Hardware GPU, iOS Safari, Firefox and a physical phone are untested.
+
+- [x] Establish a real browser application with its own documented build and deployment pipeline. (proof: `web/README.md`, `web/scripts/build-web.mjs`, `.github/workflows/pages.yml` deploying `web/dist`; live at <https://opencodepers.github.io/openember/>)
+- [ ] Keep the browser build continuously updated from approved changes to this repository; use preview deployments for testing and a stable release channel for users. (partial: Pages rebuilds on every push to main that touches `web/`, the WASM crates or the lockfile; no separate preview deployment channel yet)
+- [x] Show the browser app's version/build identifier and make release status clear. (proof: header pill `v0.28.0-web.1 · <commit>`, footer with solver and WASM size, Status dialog with build date, commit, renderer and grid)
+- [x] Support browser-native project creation, editing, saving, import and export wherever the underlying feature can run safely in a browser. (proof: New plume and eight samples, Simulation/Emitter/Shape/Render edits with undo/redo, graph add/delete, `.ember` save/open, PNG frame, 4 × 4 flipbook and viewport clip; asserted in `check-web.mjs`)
+- [x] Use WebAssembly and WebGPU where they are supported and appropriate; provide a clear fallback or explain the limitation when a browser lacks a required capability. (proof: Rust/WASM solver in `crates/openember-web`; WebGL 2 with RGBA16F 3D textures and a WebGL 1 fallback with 8-bit slice atlases; no WebGL shows an in-viewport message; no WebGPU solver on the web side, stated in the Status dialog)
+- [x] Keep browser work local-first. Do not make an account, subscription, paid service or cloud storage mandatory. (proof: static site, no network calls besides its own files, theme stored in localStorage, exports go through browser downloads)
+- [x] Add browser-specific automated tests and smoke tests, including project round-trips and representative workflows. (proof: `web/scripts/check-web.mjs` — 42 checks: real solver steps, buoyancy and look edits, undo/redo, add/delete node, save and reopen `.ember`, PNG/flipbook/clip downloads, all scenes, themes, WebGL 1, 1440/390 px layout, console errors; runs as the `web` job in `ci.yml`)
+- [x] Track browser support and limitations explicitly. Do not mark a feature complete merely because the desktop implementation exists; verify it in the browser build. (proof: Status dialog in the app, `web/README.md` "What works" / "What is missing against the desktop app", the Limits section of `docs/releases/web-0.28.0-web.1.md`)
+- [x] Preserve the native desktop application and its existing workflows. Browser limitations must not silently reduce desktop functionality. (proof: desktop crates and app unchanged apart from replacing three lazy `bool::then` closures flagged by Clippy; the `.ember` format is unchanged and the web-only `web` field is ignored by the desktop reader)
+- [x] Do not claim desktop/browser feature parity until each relevant workflow has been tested in both environments. (proof: limits are listed in the app and README; no parity is claimed; hardware GPU, iOS Safari, Firefox and physical phones are untested)
 
 ### Agent instructions
 

@@ -500,12 +500,16 @@ fn open_top_outflow(
 
 fn combust(density: &mut [f32], temperature: &mut [f32], fuel: &mut [f32], p: &SimParams, dt: f32) {
     let burn = (FUEL_BURN_RATE * dt).min(1.0);
-    for i in 0..fuel.len() {
-        if fuel[i] > 0.0 && temperature[i] >= p.ignition_temperature {
-            let burned = fuel[i] * burn;
-            fuel[i] -= burned;
-            temperature[i] += burned * HEAT_RELEASE;
-            density[i] += burned * SMOKE_YIELD;
+    for ((d, t), f) in density
+        .iter_mut()
+        .zip(temperature.iter_mut())
+        .zip(fuel.iter_mut())
+    {
+        if *f > 0.0 && *t >= p.ignition_temperature {
+            let burned = *f * burn;
+            *f -= burned;
+            *t += burned * HEAT_RELEASE;
+            *d += burned * SMOKE_YIELD;
         }
     }
 }
@@ -535,20 +539,25 @@ fn relax(vol: &mut Volume, p: &SimParams, dt: f32) {
 }
 
 fn sanitize(vol: &mut Volume, fuel: &mut [f32]) {
-    for i in 0..fuel.len() {
-        if !vol.density[i].is_finite() {
-            vol.density[i] = 0.0;
+    let rows = vol
+        .density
+        .iter_mut()
+        .zip(vol.temperature.iter_mut())
+        .zip(vol.velocity.iter_mut());
+    for (((density, temperature), velocity), fuel) in rows.zip(fuel.iter_mut()) {
+        if !density.is_finite() {
+            *density = 0.0;
         }
-        if !vol.temperature[i].is_finite() {
-            vol.temperature[i] = 0.0;
+        if !temperature.is_finite() {
+            *temperature = 0.0;
         }
-        for component in &mut vol.velocity[i] {
+        for component in velocity.iter_mut() {
             if !component.is_finite() {
                 *component = 0.0;
             }
         }
-        if !fuel[i].is_finite() {
-            fuel[i] = 0.0;
+        if !fuel.is_finite() {
+            *fuel = 0.0;
         }
     }
 }

@@ -38,8 +38,8 @@ impl LookSettings {
             let distance =
                 (offset[0] * offset[0] + offset[1] * offset[1] + offset[2] * offset[2]).sqrt();
             let falloff = (1.0 - distance / light.radius).clamp(0.0, 1.0);
-            for channel in 0..3 {
-                sum[channel] += light.color[channel] * light.strength * falloff * falloff;
+            for (s, c) in sum.iter_mut().zip(light.color.iter()) {
+                *s += c * light.strength * falloff * falloff;
             }
         }
         sum

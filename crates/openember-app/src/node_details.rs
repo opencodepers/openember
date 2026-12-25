@@ -256,26 +256,27 @@ pub fn write(
             NodeKind::Oscillator(params) => {
                 written |= write_oscillator(label, value, params);
             }
-            NodeKind::Modulator(params) => {
-                if label == "Modulator amount" {
+            NodeKind::Modulator(params) => match label {
+                "Modulator amount" => {
                     params.amount = value;
                     written = true;
-                } else if label == "Value" {
+                }
+                "Value" => {
                     params.value = value;
                     written = true;
-                } else if label == "Rate (Hz)" {
+                }
+                "Rate (Hz)" => {
                     params.rate = value;
                     written = true;
                 }
-            }
+                _ => {}
+            },
             NodeKind::Import(params) => {
                 written |= write_import(label, value, params);
             }
-            NodeKind::Blur(params) => {
-                if label == "Blur radius" {
-                    params.radius = value;
-                    written = true;
-                }
+            NodeKind::Blur(params) if label == "Blur radius" => {
+                params.radius = value;
+                written = true;
             }
             NodeKind::PointLight(params) if label == "Light intensity" => {
                 params.intensity = value;

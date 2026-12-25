@@ -57,8 +57,12 @@ impl MeshImportParams {
     /// Size of the file's bounds along each axis.
     pub fn extent(&self) -> [f32; 3] {
         let mut out = [0.0; 3];
-        for axis in 0..3 {
-            out[axis] = (self.bounds_max[axis] - self.bounds_min[axis]).abs();
+        for ((o, max), min) in out
+            .iter_mut()
+            .zip(self.bounds_max.iter())
+            .zip(self.bounds_min.iter())
+        {
+            *o = (max - min).abs();
         }
         out
     }
@@ -140,8 +144,12 @@ impl ImportParams {
     /// Size of the mesh's bounds along each axis.
     pub fn extent(&self) -> [f32; 3] {
         let mut out = [0.0; 3];
-        for axis in 0..3 {
-            out[axis] = (self.bounds_max[axis] - self.bounds_min[axis]).abs();
+        for ((o, max), min) in out
+            .iter_mut()
+            .zip(self.bounds_max.iter())
+            .zip(self.bounds_min.iter())
+        {
+            *o = (max - min).abs();
         }
         out
     }

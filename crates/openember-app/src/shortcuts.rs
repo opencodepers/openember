@@ -1105,7 +1105,7 @@ pub fn window(ctx: &egui::Context, state: &mut ShortcutsUi, keys: &mut KeyMap) -
                                     state.capture = Some(command);
                                 }
                                 if let Some(partners) = conflicted
-                                    .then(|| keys.conflict_partners(command))
+                                    .then_some(keys.conflict_partners(command))
                                     .filter(|partners| !partners.is_empty())
                                 {
                                     let names: Vec<&str> =

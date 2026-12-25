@@ -29,7 +29,7 @@ impl State {
             gpu_percent: None,
             sim_ms: (self.ui.step_ms > 0.0).then_some(self.ui.step_ms),
             render_ms: (self.stats.render_ms() > 0.0).then_some(self.stats.render_ms()),
-            ui_fps: (self.ui.frame_ms > 0.0).then(|| 1000.0 / self.ui.frame_ms),
+            ui_fps: (self.ui.frame_ms > 0.0).then_some(1000.0 / self.ui.frame_ms),
             particles: Some(self.particle_count),
         };
         let stats_rows: Vec<String> = if self.show_stats {

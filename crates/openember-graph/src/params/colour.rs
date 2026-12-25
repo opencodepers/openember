@@ -255,9 +255,8 @@ impl ColourRampParams {
                 let span = high.at - low.at;
                 let frac = if span > 0.0 { (t - low.at) / span } else { 0.0 };
                 let mut out = [0.0; 3];
-                for channel in 0..3 {
-                    out[channel] =
-                        low.color[channel] + (high.color[channel] - low.color[channel]) * frac;
+                for ((o, lo), hi) in out.iter_mut().zip(low.color.iter()).zip(high.color.iter()) {
+                    *o = lo + (hi - lo) * frac;
                 }
                 return out;
             }

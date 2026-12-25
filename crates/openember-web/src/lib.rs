@@ -1,0 +1,612 @@
+//! Browser engine for OpenEmber.
+//!
+//! This crate is the bridge between the browser page and the real OpenEmber
+//! code. It wraps the reference CPU solver in `openember-core` and the graph
+//! compiler, emitter sampler and mask code in `openember-graph` behind a small
+//! C ABI that a plain JavaScript loader calls. It adds no physics of its own:
+//! every step, sample and projection is the same Rust code the desktop CPU
+//! fallback runs.
+//!
+//! The interface is deliberately free of `wasm-bindgen` and of any dependency
+//! that is not already used by the solver crates, so the module builds for
+//! `wasm32-unknown-unknown` with `cargo build --release -p openember-web`.
+//!
+//! Calls take a project JSON in the shared input buffer and return `0` on
+//! success. On failure they return `1` and write a plain message that the page
+//! reads with [`oe_message_ptr`] and [`oe_message_len`].
+
+// The workspace warns on `unsafe_code`; this crate has no unsafe blocks. The
+// only unsafe syntax is the `#[unsafe(no_mangle)]` attribute that edition 2024
+// requires on every exported C ABI symbol.
+#![allow(unsafe_code)]
+
+use std::cell::RefCell;
+
+use openember_core::{CpuSolver, Grid, SimParams, Solver, Volume};
+use openember_graph::{
+    CompiledMask, EmitterSource, Project, Timeline, apply_masks, emitter_fields_over,
+};
+
+/// World edge length in metres, the same 2.16 m box the desktop app and the CLI
+/// use at every resolution.
+const WORLD_SIZE: f32 = 2.16;
+/// Lowest and highest grid resolution the browser wrapper accepts per axis.
+const MIN_RES: u32 = 8;
+const MAX_RES: u32 = 64;
+
+/// Everything one open project needs to step and to hand its fields to the
+/// renderer.
+struct Engine {
+    project: Project,
+    grid: Grid,
+    sim: SimParams,
+    emitters: Vec<EmitterSource>,
+    masks: Vec<CompiledMask>,
+    solids: Vec<Vec<f32>>,
+    timeline: Timeline,
+    solver: CpuSolver,
+    volume: Volume,
+    frame: u32,
+}
+
+impl Engine {
+    fn new(project: Project, resolution: u32) -> Result<Self, String> {
+        let res = resolution.clamp(MIN_RES, MAX_RES);
+        let compiled = project
+            .document
+            .compile()
+            .map_err(|error| format!("compile: {error}"))?;
+        let grid = Grid {
+            size: [res; 3],
+            cell_size: WORLD_SIZE / res as f32,
+        };
+        let solids = openember_graph::colliders::voxelise(grid, &compiled.colliders, None)
+            .map_err(|error| format!("colliders: {error}"))?;
+        let solver = CpuSolver::new(grid).map_err(|error| format!("solver: {error}"))?;
+        let volume = empty(grid);
+        Ok(Self {
+            timeline: project.document.timeline.clone(),
+            project,
+            grid,
+            sim: compiled.params,
+            emitters: compiled.emitters,
+            masks: compiled.masks,
+            solids,
+            solver,
+            volume,
+            frame: 0,
+        })
+    }
+
+    /// Recompiles a changed project. The fields, the clock and the solver stay
+    /// when the grid size is the same, so a slider change updates the running
+    /// simulation without restarting it.
+    fn update(&mut self, project: Project) -> Result<(), String> {
+        let compiled = project
+            .document
+            .compile()
+            .map_err(|error| format!("compile: {error}"))?;
+        let solids = openember_graph::colliders::voxelise(self.grid, &compiled.colliders, None)
+            .map_err(|error| format!("colliders: {error}"))?;
+        self.timeline = project.document.timeline.clone();
+        self.project = project;
+        self.sim = compiled.params;
+        self.emitters = compiled.emitters;
+        self.masks = compiled.masks;
+        self.solids = solids;
+        Ok(())
+    }
+
+    /// Clears the fields and starts again at frame 0 with the same project.
+    fn reset(&mut self) -> Result<(), String> {
+        let solver = CpuSolver::new(self.grid).map_err(|error| format!("solver: {error}"))?;
+        self.solver = solver;
+        self.volume = empty(self.grid);
+        self.frame = 0;
+        Ok(())
+    }
+
+    /// One output frame: sample the emitters, apply masks, inject, clear
+    /// collider cells and step the solver. This is the same order as the CLI's
+    /// `CpuRunner::step`.
+    fn step_once(&mut self) -> Result<(), String> {
+        let frame = self.frame;
+        let time = frame as f32 * self.sim.dt;
+        let mut fields = emitter_fields_over(
+            self.grid,
+            &self.emitters,
+            &self.timeline,
+            frame as f32,
+            self.sim.substeps,
+            time,
+        );
+        apply_masks(&mut fields, self.grid, &self.masks);
+        let [nx, ny, nz] = self.grid.size;
+        if !fields.size.contains(&0) {
+            for z in 0..fields.size[2] {
+                for y in 0..fields.size[1] {
+                    for x in 0..fields.size[0] {
+                        let cx = fields.min[0] + x;
+                        let cy = fields.min[1] + y;
+                        let cz = fields.min[2] + z;
+                        if cx >= nx || cy >= ny || cz >= nz {
+                            continue;
+                        }
+                        let source = x as usize
+                            + fields.size[0] as usize
+                                * (y as usize + fields.size[1] as usize * z as usize);
+                        let index = (cx + nx * (cy + ny * cz)) as usize;
+                        let w = fields.weight[source].clamp(0.0, 1.0);
+                        self.volume.density[index] +=
+                            (fields.density[source] - self.volume.density[index]) * w;
+                        self.volume.temperature[index] +=
+                            (fields.temperature[source] - self.volume.temperature[index]) * w;
+                        for axis in 0..3 {
+                            self.volume.velocity[index][axis] += (fields.velocity[source][axis]
+                                - self.volume.velocity[index][axis])
+                                * w;
+                        }
+                    }
+                }
+            }
+        }
+        for solid in &self.solids {
+            for (index, value) in solid.iter().enumerate() {
+                if *value > 0.5 {
+                    self.volume.density[index] = 0.0;
+                    self.volume.temperature[index] = 0.0;
+                    self.volume.velocity[index] = [0.0; 3];
+                }
+            }
+        }
+        self.solver
+            .step(&mut self.volume, &self.sim)
+            .map_err(|error| format!("step: {error}"))?;
+        self.frame += 1;
+        Ok(())
+    }
+}
+
+fn empty(grid: Grid) -> Volume {
+    let cells = grid.cell_count();
+    Volume {
+        density: vec![0.0; cells],
+        temperature: vec![0.0; cells],
+        velocity: vec![[0.0; 3]; cells],
+    }
+}
+
+#[derive(Default)]
+struct Shared {
+    engine: Option<Engine>,
+    input: Vec<u8>,
+    output: Vec<u8>,
+    message: Vec<u8>,
+}
+
+thread_local! {
+    static SHARED: RefCell<Shared> = RefCell::new(Shared::default());
+}
+
+fn set_message(text: &str) {
+    SHARED.with(|shared| {
+        let mut shared = shared.borrow_mut();
+        shared.message.clear();
+        shared.message.extend_from_slice(text.as_bytes());
+    });
+}
+
+fn finish(result: Result<(), String>) -> i32 {
+    match result {
+        Ok(()) => {
+            set_message("");
+            0
+        }
+        Err(error) => {
+            set_message(&error);
+            1
+        }
+    }
+}
+
+fn input_text(len: u32) -> Result<String, String> {
+    SHARED.with(|shared| {
+        let shared = shared.borrow();
+        let len = len as usize;
+        if len > shared.input.len() {
+            return Err(format!(
+                "input length {len} is larger than the buffer ({})",
+                shared.input.len()
+            ));
+        }
+        std::str::from_utf8(&shared.input[..len])
+            .map(str::to_owned)
+            .map_err(|error| format!("input is not UTF-8: {error}"))
+    })
+}
+
+fn parse_project(text: &str) -> Result<Project, String> {
+    Project::parse_json(text).map_err(|error| format!("project: {error}"))
+}
+
+/// Reserves `len` bytes in the shared input buffer and returns the address.
+/// The page writes the project JSON there, then calls a function with `len`.
+///
+/// # Safety
+///
+/// The returned pointer is valid until the next call that resizes the input
+/// buffer. The caller must not write more than `len` bytes.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_input_ptr(len: u32) -> u32 {
+    SHARED.with(|shared| {
+        let mut shared = shared.borrow_mut();
+        shared.input.resize(len as usize, 0);
+        shared.input.as_mut_ptr() as usize as u32
+    })
+}
+
+/// Creates a new empty project with the built-in plume and stores its JSON in
+/// the output buffer, ready to pass to [`oe_load_project`]. The input buffer
+/// holds the project name.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_new_project(len: u32, _resolution: u32) -> i32 {
+    let name = match input_text(len) {
+        Ok(name) => name,
+        Err(error) => return finish(Err(error)),
+    };
+    let name = if name.trim().is_empty() {
+        "untitled".to_string()
+    } else {
+        name
+    };
+    let project = Project::new_empty(&name);
+    match project.to_json() {
+        Ok(json) => {
+            SHARED.with(|shared| {
+                shared.borrow_mut().output = json.into_bytes();
+            });
+            finish(Ok(()))
+        }
+        Err(error) => finish(Err(format!("project: {error}"))),
+    }
+}
+
+/// Parses a project from the input buffer and starts a fresh run at
+/// `resolution` cells per axis.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_load_project(len: u32, resolution: u32) -> i32 {
+    let result = (|| {
+        let text = input_text(len)?;
+        let project = parse_project(&text)?;
+        let engine = Engine::new(project, resolution)?;
+        SHARED.with(|shared| shared.borrow_mut().engine = Some(engine));
+        Ok(())
+    })();
+    finish(result)
+}
+
+/// Parses a changed project from the input buffer and keeps the running fields
+/// and solver when the grid size does not change.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_update_project(len: u32) -> i32 {
+    let result = (|| {
+        let text = input_text(len)?;
+        let project = parse_project(&text)?;
+        SHARED.with(|shared| {
+            let mut shared = shared.borrow_mut();
+            let shared = &mut *shared;
+            let Some(engine) = shared.engine.as_mut() else {
+                return Err("no project is loaded".to_string());
+            };
+            engine.update(project)
+        })
+    })();
+    finish(result)
+}
+
+/// Rebuilds the solver at a new resolution with the current project and clears
+/// the fields.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_set_resolution(resolution: u32) -> i32 {
+    let result = SHARED.with(|shared| {
+        let mut shared = shared.borrow_mut();
+        let Some(engine) = shared.engine.as_ref() else {
+            return Err("no project is loaded".to_string());
+        };
+        let project = engine.project.clone();
+        let rebuilt = Engine::new(project, resolution)?;
+        shared.engine = Some(rebuilt);
+        Ok(())
+    });
+    finish(result)
+}
+
+/// Clears the fields and restarts at frame 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_reset() -> i32 {
+    let result = SHARED.with(|shared| {
+        let mut shared = shared.borrow_mut();
+        match shared.engine.as_mut() {
+            Some(engine) => engine.reset(),
+            None => Err("no project is loaded".to_string()),
+        }
+    });
+    finish(result)
+}
+
+/// Advances the simulation by `frames` output frames.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_step(frames: u32) -> i32 {
+    let result = SHARED.with(|shared| {
+        let mut shared = shared.borrow_mut();
+        let Some(engine) = shared.engine.as_mut() else {
+            return Err("no project is loaded".to_string());
+        };
+        for _ in 0..frames {
+            engine.step_once()?;
+        }
+        Ok(())
+    });
+    finish(result)
+}
+
+/// Parses the project in the input buffer with the real project reader and
+/// writes the canonical `.ember` JSON to the output buffer.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_normalize_project(len: u32) -> i32 {
+    let result = (|| {
+        let text = input_text(len)?;
+        let project = parse_project(&text)?;
+        let json = project
+            .to_json()
+            .map_err(|error| format!("project: {error}"))?;
+        SHARED.with(|shared| {
+            shared.borrow_mut().output = json.into_bytes();
+        });
+        Ok(())
+    })();
+    finish(result)
+}
+
+/// Address of the output buffer written by [`oe_new_project`] and
+/// [`oe_normalize_project`].
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_output_ptr() -> u32 {
+    SHARED.with(|shared| shared.borrow().output.as_ptr() as usize as u32)
+}
+
+/// Byte length of the output buffer.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_output_len() -> u32 {
+    SHARED.with(|shared| shared.borrow().output.len() as u32)
+}
+
+/// Address of the last error message, as UTF-8 bytes.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_message_ptr() -> u32 {
+    SHARED.with(|shared| shared.borrow().message.as_ptr() as usize as u32)
+}
+
+/// Byte length of the last error message.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_message_len() -> u32 {
+    SHARED.with(|shared| shared.borrow().message.len() as u32)
+}
+
+/// Cells per axis of the current grid, or 0 before a project loads.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_res() -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine.grid.size[0],
+        None => 0,
+    })
+}
+
+/// Total cells in the current grid.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_cells() -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine.grid.cell_count() as u32,
+        None => 0,
+    })
+}
+
+/// Output frames stepped since the last reset.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_frame() -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine.frame,
+        None => 0,
+    })
+}
+
+/// Substeps the solver chose from the CFL limit on the last step.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_last_substeps() -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine.solver.last_substeps(),
+        None => 0,
+    })
+}
+
+/// Address of the smoke density field, one `f32` per cell.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_density_ptr() -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine.volume.density.as_ptr() as usize as u32,
+        None => 0,
+    })
+}
+
+/// Address of the temperature field, one `f32` per cell.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_temperature_ptr() -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine.volume.temperature.as_ptr() as usize as u32,
+        None => 0,
+    })
+}
+
+/// Address of the velocity field, three `f32` per cell (x, y, z).
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_velocity_ptr() -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine.volume.velocity.as_ptr() as usize as u32,
+        None => 0,
+    })
+}
+
+/// Address of the solver's fuel field, one `f32` per cell.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_fuel_ptr() -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine.solver.fuel().as_ptr() as usize as u32,
+        None => 0,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn put_input(text: &str) -> u32 {
+        let ptr = oe_input_ptr(text.len() as u32);
+        // The test runs on the host: write through the address the buffer
+        // returned. The buffer is a `Vec<u8>` inside `SHARED`.
+        SHARED.with(|shared| shared.borrow_mut().input.copy_from_slice(text.as_bytes()));
+        ptr
+    }
+
+    fn output_text() -> String {
+        SHARED.with(|shared| String::from_utf8(shared.borrow().output.clone()).expect("utf-8"))
+    }
+
+    fn message_text() -> String {
+        SHARED.with(|shared| String::from_utf8(shared.borrow().message.clone()).expect("utf-8"))
+    }
+
+    #[test]
+    fn a_new_project_loads_steps_and_fills_the_fields() {
+        put_input("web-test");
+        assert_eq!(oe_new_project(8, 16), 0);
+        let json = output_text();
+        assert!(json.contains("\"format\": \"ember-project\""));
+        put_input(&json);
+        assert_eq!(
+            oe_load_project(json.len() as u32, 16),
+            0,
+            "{}",
+            message_text()
+        );
+        assert_eq!(oe_res(), 16);
+        assert_eq!(oe_cells(), 4096);
+        for _ in 0..12 {
+            assert_eq!(oe_step(1), 0, "{}", message_text());
+        }
+        assert_eq!(oe_frame(), 12);
+        let sums = SHARED.with(|shared| {
+            let shared = shared.borrow();
+            let engine = shared.engine.as_ref().expect("engine");
+            let density: f32 = engine.volume.density.iter().sum();
+            let temperature: f32 = engine.volume.temperature.iter().sum();
+            (density, temperature)
+        });
+        assert!(sums.0 > 0.0, "density sum was {}", sums.0);
+        assert!(sums.1 > 0.0, "temperature sum was {}", sums.1);
+        assert!(oe_density_ptr() != 0);
+        assert!(oe_last_substeps() >= 1);
+    }
+
+    #[test]
+    fn an_update_keeps_the_run_and_a_reset_clears_it() {
+        put_input("web-update");
+        assert_eq!(oe_new_project(10, 0), 0);
+        let json = output_text();
+        put_input(&json);
+        assert_eq!(
+            oe_load_project(json.len() as u32, 12),
+            0,
+            "{}",
+            message_text()
+        );
+        assert_eq!(oe_step(6), 0, "{}", message_text());
+        assert_eq!(oe_frame(), 6);
+        // Change the project name only: the fields and frame must survive.
+        let edited = json.replacen("\"name\": \"web-update\"", "\"name\": \"renamed\"", 1);
+        assert_ne!(edited, json);
+        put_input(&edited);
+        assert_eq!(
+            oe_update_project(edited.len() as u32),
+            0,
+            "{}",
+            message_text()
+        );
+        assert_eq!(oe_frame(), 6);
+        let density: f32 = SHARED.with(|shared| {
+            let shared = shared.borrow();
+            shared
+                .engine
+                .as_ref()
+                .expect("engine")
+                .volume
+                .density
+                .iter()
+                .sum()
+        });
+        assert!(density > 0.0);
+        assert_eq!(oe_reset(), 0);
+        assert_eq!(oe_frame(), 0);
+        let cleared: f32 = SHARED.with(|shared| {
+            let shared = shared.borrow();
+            shared
+                .engine
+                .as_ref()
+                .expect("engine")
+                .volume
+                .density
+                .iter()
+                .sum()
+        });
+        assert_eq!(cleared, 0.0);
+        assert_eq!(oe_set_resolution(14), 0, "{}", message_text());
+        assert_eq!(oe_res(), 14);
+        assert_eq!(oe_frame(), 0);
+    }
+
+    #[test]
+    fn a_broken_project_is_reported_and_leaves_the_run_alone() {
+        put_input("web-bad");
+        assert_eq!(oe_new_project(7, 0), 0);
+        let json = output_text();
+        put_input(&json);
+        assert_eq!(
+            oe_load_project(json.len() as u32, 10),
+            0,
+            "{}",
+            message_text()
+        );
+        assert_eq!(oe_step(2), 0, "{}", message_text());
+        put_input("{ not json");
+        assert_eq!(oe_update_project(10), 1);
+        assert!(!message_text().is_empty());
+        assert_eq!(oe_frame(), 2);
+        assert_eq!(oe_normalize_project(10), 1);
+        // Unknown fields are ignored by the project reader; canonical output
+        // drops them.
+        let extra = json.replacen(
+            "\"format\": \"ember-project\",",
+            "\"format\": \"ember-project\",\n  \"web\": {\"look\": {\"exposure\": 1.0}},",
+            1,
+        );
+        put_input(&extra);
+        assert_eq!(
+            oe_normalize_project(extra.len() as u32),
+            0,
+            "{}",
+            message_text()
+        );
+        let canonical = output_text();
+        assert!(!canonical.contains("\"web\""));
+        assert!(canonical.contains("\"format\": \"ember-project\""));
+    }
+}

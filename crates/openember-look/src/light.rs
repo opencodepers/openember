@@ -64,8 +64,8 @@ pub fn glow(lights: &[Light], point: [f32; 3]) -> [f32; 3] {
         }
         let reach = (1.0 - distance / light.radius).max(0.0);
         let falloff = reach * reach / (0.05 + distance * distance);
-        for channel in 0..3 {
-            out[channel] += light.color[channel] * light.strength * falloff;
+        for (o, c) in out.iter_mut().zip(light.color.iter()) {
+            *o += c * light.strength * falloff;
         }
     }
     out

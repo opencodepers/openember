@@ -1,0 +1,543 @@
+#!/usr/bin/env node
+// Real-browser check for OpenEmber Web.
+//
+// Serves web/dist, drives headless Chromium with real pointer, keyboard and
+// file-input events, and asserts that the solver, renderer, editor and exports
+// do real work. Writes screenshots and a JSON report into web/checks/.
+//
+// Setup:  npm ci && npx playwright install chromium
+// Run:    node web/scripts/build-web.mjs && node web/scripts/check-web.mjs
+//          (add --no-screenshots to skip the PNG captures)
+
+import { chromium } from "playwright";
+import { startServer } from "./serve-web.mjs";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const CHECKS = path.resolve(here, "..", "checks");
+const WANT_SHOTS = !process.argv.includes("--no-screenshots");
+fs.mkdirSync(CHECKS, { recursive: true });
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "openember-web-check-"));
+
+const results = [];
+const numbers = {};
+let failed = 0;
+function ok(name, pass, detail = "") {
+  const good = Boolean(pass);
+  if (!good) failed++;
+  results.push({ name, ok: good, detail: String(detail) });
+  console.log(`${good ? "ok  " : "FAIL"} ${name}${detail ? "  [" + detail + "]" : ""}`);
+}
+function section(title) {
+  console.log(`\n# ${title}`);
+}
+
+function pngSize(buf) {
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  if (buf.length < 24 || !buf.subarray(0, 8).equals(sig)) return null;
+  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+}
+
+async function grabDownload(page, trigger, timeout = 180000) {
+  const [download] = await Promise.all([page.waitForEvent("download", { timeout }), trigger()]);
+  const name = download.suggestedFilename();
+  const dest = path.join(TMP, `${Date.now()}-${name}`);
+  await download.saveAs(dest);
+  return { name, path: dest, buf: fs.readFileSync(dest) };
+}
+
+async function boot(browser, url, contextOptions, errors) {
+  const context = await browser.newContext({ acceptDownloads: true, ...contextOptions });
+  const page = await context.newPage();
+  page.setDefaultTimeout(90000);
+  page.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text().replace(/\s+/g, " ").slice(0, 240)); });
+  page.on("pageerror", (e) => errors.push("pageerror: " + String(e.message).slice(0, 240)));
+  await page.goto(url, { waitUntil: "load" });
+  await page.waitForFunction(() => window.__openember && window.__openember.status().ready, null, { timeout: 90000 });
+  // Let the first animation frame upload the fields and draw once.
+  await page.waitForTimeout(160);
+  return { context, page };
+}
+
+async function pause(page) {
+  for (let i = 0; i < 4; i++) {
+    const wasPlaying = await page.evaluate(() => {
+      const s = window.__openember.status();
+      if (s.playing) document.querySelector("#btn-play").click();
+      return s.playing;
+    });
+    if (!wasPlaying) break;
+    await page.waitForTimeout(60);
+  }
+  await page.waitForTimeout(60);
+}
+
+async function setTheme(page, want) {
+  for (let i = 0; i < 4; i++) {
+    const cur = await page.evaluate(() => document.documentElement.getAttribute("data-color-mode"));
+    if (cur === want) return cur;
+    await page.click("#theme-toggle");
+    await page.waitForTimeout(70);
+  }
+  return page.evaluate(() => document.documentElement.getAttribute("data-color-mode"));
+}
+
+async function layoutScan(page) {
+  return page.evaluate(() => {
+    const w = window.innerWidth;
+    const bad = [];
+    const skip = ".sr-only, svg, option, select, input, textarea, script, style";
+    const els = document.querySelectorAll("button, a, label, h1, h2, h3, p, span, dt, dd, b, li, code");
+    for (const el of els) {
+      if (el.closest(skip)) continue;
+      const cs = getComputedStyle(el);
+      if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) continue;
+      const text = (el.textContent || "").trim().replace(/\s+/g, " ");
+      if (!text) continue;
+      if (r.right > w + 1 || r.left < -1) {
+        bad.push(`offscreen ${el.tagName}: "${text.slice(0, 34)}" ${Math.round(r.left)}..${Math.round(r.right)}`);
+        continue;
+      }
+      if (el.scrollWidth > el.clientWidth + 1 && cs.overflowX !== "visible") {
+        bad.push(`clipped ${el.tagName}: "${text.slice(0, 34)}"`);
+      }
+    }
+    return {
+      scrollWidth: document.documentElement.scrollWidth,
+      bodyScrollWidth: document.body.scrollWidth,
+      innerWidth: w,
+      scrollHeight: document.documentElement.scrollHeight,
+      innerHeight: window.innerHeight,
+      bad: Array.from(new Set(bad)).slice(0, 8),
+    };
+  });
+}
+
+const PRESETS = ["campfire-night", "candle-flame", "candle-study", "dusk-smoke", "explosion-breakdown", "fireball", "jet-afterburner", "rolling-smoke"];
+
+const { server, port } = await startServer(0);
+const base = `http://127.0.0.1:${port}/`;
+const browser = await chromium.launch({
+  args: [
+    "--no-sandbox",
+    "--disable-dev-shm-usage",
+    "--enable-unsafe-swiftshader",
+    "--ignore-gpu-blocklist",
+  ],
+});
+
+try {
+  // ------------------------------------------------------------------ desktop
+  section("Desktop 1440 x 900");
+  const dErrors = [];
+  const { context: dCtx, page } = await boot(browser, base, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, dErrors);
+
+  const st0 = await page.evaluate(() => window.__openember.status());
+  numbers.boot = {
+    api: st0.api, software: st0.software, gpu: st0.gpu, floatFormat: st0.floatFormat,
+    res: st0.res, cells: st0.cells, wasmBytes: st0.build.wasmBytes, version: st0.build.version,
+    coreVersion: st0.build.coreVersion, commit: st0.build.commit, wasmSha256: st0.build.wasmSha256,
+  };
+  ok("boots with the Rust/WASM solver and WebGL 2", st0.ready && st0.api === "webgl2" && st0.res === 32 && st0.cells === 32768,
+    `api=${st0.api} res=${st0.res} cells=${st0.cells} format=${st0.floatFormat} ${st0.software ? "software GL" : "hardware GL"}`);
+  ok("WASM is the repo's solver, not a mock", st0.build.wasmBytes > 1000000 && st0.build.coreVersion === "0.28.0",
+    `${Math.round(st0.build.wasmBytes / 1024)} KB, openember-core ${st0.build.coreVersion}, sha256 ${String(st0.build.wasmSha256).slice(0, 16)}…, ${st0.build.version}+${st0.build.commit}`);
+  ok("default scene is Campfire Night (18 nodes, 8 emitters, 17 wires)", st0.preset === "campfire-night" && st0.nodes === 18 && st0.links === 17 && st0.emitters === 8,
+    `nodes=${st0.nodes} links=${st0.links} emitters=${st0.emitters}`);
+
+  // ---- solver: reset, real Step button clicks, then a 54-frame run
+  await pause(page);
+  await page.click("#btn-reset");
+  const f0 = await page.evaluate(() => window.__openember.fields());
+  const p0 = await page.evaluate(() => window.__openember.renderNow());
+  for (let i = 0; i < 6; i++) await page.click("#btn-step");
+  const st6 = await page.evaluate(() => window.__openember.status());
+  const f6 = await page.evaluate(() => window.__openember.fields());
+  await page.evaluate(() => window.__openember.stepFrames(54));
+  const st60 = await page.evaluate(() => window.__openember.status());
+  const f60 = await page.evaluate(() => window.__openember.fields());
+  const p60 = await page.evaluate(() => window.__openember.renderNow());
+  await page.waitForTimeout(150);
+  numbers.campfire = { f0, f6, f60, p0, p60, stepMs: st60.stepMs, substeps: st60.substeps };
+  ok("Reset clears the fields; the Step button advances the real solver", f0.densitySum === 0 && f0.temperatureSum === 0 && st6.frame === 6 && f6.densitySum > 0 && f6.temperatureSum > 0,
+    `frame 0 density=${f0.densitySum}; after 6 Step clicks frame=${st6.frame} density=${f6.densitySum} temperature=${f6.temperatureSum}`);
+  ok("60 frames grow the plume (fields and pixels both move)", st60.frame === 60 && f60.densitySum > f6.densitySum * 1.5 && f60.speedMax > 0.2 && (p60.mean - p0.mean) > 3 && p60.warmPixels > p0.warmPixels,
+    `density ${f6.densitySum} → ${f60.densitySum}, tempMax ${f60.temperatureMax}, speedMax ${f60.speedMax} m/s; canvas mean ${p0.mean} → ${p60.mean}, warm px ${p0.warmPixels} → ${p60.warmPixels}`);
+  ok("per-frame solver cost is measured live", st60.stepMs > 0.2 && st60.stepMs < 2000,
+    `${st60.stepMs.toFixed(2)} ms/frame at 32³ (${f60.cells} cells), ${st60.substeps} substep(s), software GL in this check`);
+
+  // ---- edit Simulation Buoyancy through the real number input
+  await page.evaluate(() => window.__openember.selectNode(1));
+  ok("selecting Simulation fills the details panel", (await page.locator("#details-title").textContent()) === "Simulation" && (await page.locator("#details-type").textContent()) === "Simulation");
+  await pause(page);
+  await page.click("#btn-reset");
+  await page.evaluate(() => window.__openember.stepFrames(24));
+  const fBase = await page.evaluate(() => window.__openember.fields());
+  await page.locator('input[aria-label="Buoyancy value"]').fill("4.2");
+  const stBuoy = await page.evaluate(() => window.__openember.status());
+  await page.click("#btn-reset");
+  await page.evaluate(() => window.__openember.stepFrames(24));
+  const fHot = await page.evaluate(() => window.__openember.fields());
+  numbers.buoyancy = { base1_3: fBase.densitySum, hot4_2: fHot.densitySum, baseSpeed: fBase.speedSum, hotSpeed: fHot.speedSum };
+  const densityMoved = Math.abs(fHot.densitySum - fBase.densitySum) > fBase.densitySum * 0.05;
+  const speedMoved = Math.abs(fHot.speedSum - fBase.speedSum) > fBase.speedSum * 0.05;
+  ok("editing Buoyancy in the details panel recompiles and changes the physics", stBuoy.sim.buoyancy === 4.2 && stBuoy.undo === 1 && (densityMoved || speedMoved),
+    `buoyancy 1.3 → 4.2; at frame 24 density sum ${fBase.densitySum} → ${fHot.densitySum}, speed sum ${fBase.speedSum} → ${fHot.speedSum}`);
+  await page.click("#btn-undo");
+  const stUndo = await page.evaluate(() => window.__openember.status());
+  const buoyInput = await page.locator('input[aria-label="Buoyancy value"]').inputValue();
+  await page.click("#btn-redo");
+  const stRedo = await page.evaluate(() => window.__openember.status());
+  await page.click("#btn-undo");
+  const stUndo2 = await page.evaluate(() => window.__openember.status());
+  ok("Undo and Redo buttons restore the edit and the input value", stUndo.sim.buoyancy === 1.3 && buoyInput === "1.3" && stUndo.undo === 0 && stUndo.redo === 1 && stRedo.sim.buoyancy === 4.2 && stRedo.undo === 1 && stUndo2.sim.buoyancy === 1.3,
+    `undo → ${stUndo.sim.buoyancy} (input "${buoyInput}"), redo → ${stRedo.sim.buoyancy}, undo → ${stUndo2.sim.buoyancy}`);
+
+  // ---- edit Render look (exposure, background colour) and check pixels change
+  await page.click("#btn-reset");
+  await page.evaluate(() => window.__openember.stepFrames(48));
+  const pLook0 = await page.evaluate(() => window.__openember.renderNow());
+  await page.evaluate(() => window.__openember.selectNode(18));
+  const renderTitle = await page.locator("#details-title").textContent();
+  await page.locator('input[aria-label="Exposure value"]').fill("0.5");
+  const lookLow = await page.evaluate(() => window.__openember.look());
+  const pLookLow = await page.evaluate(() => window.__openember.renderNow());
+  await page.click("#btn-undo");
+  const lookBack = await page.evaluate(() => window.__openember.look());
+  await page.evaluate(() => {
+    const el = document.querySelector("#details input[type=color]");
+    el.value = "#ff0000";
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const lookRed = await page.evaluate(() => window.__openember.look());
+  const pLookRed = await page.evaluate(() => window.__openember.renderNow());
+  await page.click("#btn-undo");
+  const lookAfter = await page.evaluate(() => window.__openember.look());
+  await page.evaluate(() => window.__openember.renderNow());
+  numbers.look = { meanBase: pLook0.mean, meanExposure0_5: pLookLow.mean, meanRedBackground: pLookRed.mean };
+  ok("editing Exposure on the Render node darkens the canvas, undo restores it", renderTitle === "Render" && lookLow.exposure === 0.5 && (pLook0.mean - pLookLow.mean) > 2 && lookBack.exposure === 1.5,
+    `exposure 1.5 → 0.5: canvas mean ${pLook0.mean} → ${pLookLow.mean}; undo → ${lookBack.exposure}`);
+  ok("editing Top colour repaints the background, undo restores it", lookRed.bgTop[0] > 0.99 && lookRed.bgTop[1] < 0.02 && pLookRed.mean > pLook0.mean + 10 && lookAfter.bgTop[0] === 0.1,
+    `bgTop ${JSON.stringify(lookRed.bgTop.slice(0, 3))}, canvas mean ${pLook0.mean} → ${pLookRed.mean}; undo → ${JSON.stringify(lookAfter.bgTop.slice(0, 3))}`);
+
+  // ---- Render quality select resizes the drawing buffer
+  const qSelect = page.locator('.oe-row:has(label:text-is("Render quality")) select');
+  const probeAuto = await page.evaluate(() => window.__openember.renderNow());
+  await qSelect.selectOption("high");
+  const probeHigh = await page.evaluate(() => window.__openember.renderNow());
+  numbers.quality = { autoBuffer: [probeAuto.canvasWidth, probeAuto.canvasHeight], highBuffer: [probeHigh.canvasWidth, probeHigh.canvasHeight] };
+  await qSelect.selectOption("auto");
+  ok("Render quality High raises the canvas buffer and Auto lowers it again", probeHigh.canvasWidth > probeAuto.canvasWidth && probeHigh.canvasWidth >= 1000,
+    `buffer ${probeAuto.canvasWidth}x${probeAuto.canvasHeight} → ${probeHigh.canvasWidth}x${probeHigh.canvasHeight}`);
+  await page.evaluate(() => window.__openember.renderNow());
+
+  // ---- view channels
+  const views = {};
+  for (const v of [0, 1, 2, 3]) {
+    await page.click(`.oe-view-tab[data-view="${v}"]`);
+    const pr = await page.evaluate(() => window.__openember.renderNow());
+    const vs = await page.evaluate(() => window.__openember.status().view);
+    views[v] = { view: vs, mean: pr.mean, bright: pr.brightPixels, warm: pr.warmPixels };
+  }
+  await page.click('.oe-view-tab[data-view="0"]');
+  numbers.views = views;
+  const distinctViews = new Set([0, 1, 2, 3].map((v) => views[v].mean.toFixed(1))).size;
+  ok("Density, Temperature and Velocity views draw different fields", distinctViews >= 3 && views[1].view === 1 && views[2].view === 2 && views[3].view === 3,
+    `means: render ${views[0].mean}, density ${views[1].mean}, temperature ${views[2].mean}, velocity ${views[3].mean}`);
+
+  // ---- camera orbit, zoom, reset
+  const cam0 = await page.evaluate(() => window.__openember.status().camera);
+  const cbox = await page.locator("#viewport").boundingBox();
+  const ccx = cbox.x + cbox.width / 2;
+  const ccy = cbox.y + cbox.height / 2 - 30;
+  await page.mouse.move(ccx, ccy);
+  await page.mouse.down();
+  await page.mouse.move(ccx + 90, ccy + 24, { steps: 6 });
+  await page.mouse.up();
+  const cam1 = await page.evaluate(() => window.__openember.status().camera);
+  await page.mouse.move(ccx, ccy);
+  await page.mouse.wheel(0, -320);
+  await page.waitForTimeout(80);
+  const cam2 = await page.evaluate(() => window.__openember.status().camera);
+  await page.click("#btn-zoom-out");
+  const cam3 = await page.evaluate(() => window.__openember.status().camera);
+  await page.mouse.dblclick(ccx, ccy);
+  const cam4 = await page.evaluate(() => window.__openember.status().camera);
+  numbers.camera = { start: cam0, afterDrag: cam1, afterWheel: cam2, zoomBtn: cam3, reset: cam4 };
+  ok("dragging orbits the camera, wheel and buttons zoom, double-click resets", Math.abs(cam1.yaw - cam0.yaw) > 0.4 && Math.abs(cam1.pitch - cam0.pitch) > 0.05 && cam2.zoom > cam1.zoom * 1.15 && cam3.zoom < cam2.zoom && Math.abs(cam4.yaw - cam0.yaw) < 1e-6 && Math.abs(cam4.zoom - cam0.zoom) < 1e-6,
+    `yaw ${cam0.yaw.toFixed(2)} → ${cam1.yaw.toFixed(2)}, pitch ${cam0.pitch.toFixed(2)} → ${cam1.pitch.toFixed(2)}, zoom ${cam1.zoom.toFixed(2)} → wheel ${cam2.zoom.toFixed(2)} → button ${cam3.zoom.toFixed(2)} → reset ${cam4.zoom.toFixed(2)}`);
+
+  // ---- save .ember, check it, then reopen it through the file input
+  await page.evaluate(() => window.__openember.selectNode(1));
+  await page.locator('input[aria-label="Buoyancy value"]').fill("2.75");
+  await page.click("#btn-export");
+  const saved = await grabDownload(page, () => page.click("#btn-save-project"));
+  const savedJson = JSON.parse(saved.buf.toString("utf8"));
+  const savedSim = savedJson.document.graph.nodes.find((n) => n.type === "simulation");
+  const flashSaved = await page.locator("#export-flash").textContent();
+  numbers.save = { name: saved.name, bytes: saved.buf.length, nodes: savedJson.document.graph.nodes.length, buoyancy: savedSim.buoyancy, web: savedJson.web };
+  ok("Save .ember downloads a checked project file with the edit", saved.name.endsWith(".ember") && savedJson.document.graph.nodes.length === 18 && savedSim.buoyancy === 2.75 && savedJson.web.resolution === 32 && savedJson.web.app === "openember-web" && /Saved .*\.ember/.test(flashSaved),
+    `${saved.name}, ${saved.buf.length} bytes, buoyancy ${savedSim.buoyancy}, web=${JSON.stringify(savedJson.web)}`);
+  await page.setInputFiles("#file-open", saved.path);
+  await page.waitForFunction(() => { const s = window.__openember.status(); return s.preset === null && s.sim && s.sim.buoyancy === 2.75; }, null, { timeout: 30000 });
+  await pause(page);
+  const stOpen = await page.evaluate(() => window.__openember.status());
+  ok("Open .ember reopens the saved project with the edit intact", stOpen.preset === null && stOpen.sim.buoyancy === 2.75 && stOpen.nodes === 18 && stOpen.undo === 0 && stOpen.frame <= 6 && stOpen.docName === savedJson.document.name,
+    `doc=${stOpen.docName} nodes=${stOpen.nodes} buoyancy=${stOpen.sim.buoyancy} frame=${stOpen.frame} undo=${stOpen.undo}`);
+
+  // ---- exports: PNG frame, 4x4 flipbook, viewport clip
+  await page.selectOption("#export-size", "960x540");
+  const png = await grabDownload(page, () => page.click("#btn-export-png"), 120000);
+  const pngDim = pngSize(png.buf);
+  numbers.exportPng = { name: png.name, bytes: png.buf.length, dim: pngDim };
+  ok("PNG frame export downloads a 960 x 540 PNG", pngDim && pngDim.width === 960 && pngDim.height === 540 && png.buf.length > 20000,
+    `${png.name}, ${pngDim ? pngDim.width + "x" + pngDim.height : "not a PNG"}, ${Math.round(png.buf.length / 1024)} KB`);
+
+  await page.selectOption("#flip-stride", "4");
+  const flipStart = await page.evaluate(() => window.__openember.status().frame);
+  const flip = await grabDownload(page, () => page.click("#btn-export-flipbook"), 300000);
+  await pause(page);
+  const flipEnd = await page.evaluate(() => window.__openember.status().frame);
+  const flipDim = pngSize(flip.buf);
+  numbers.exportFlipbook = { name: flip.name, bytes: flip.buf.length, dim: flipDim, startFrame: flipStart, endFrame: flipEnd };
+  ok("Flipbook export downloads a 1920 x 1080 4 x 4 sheet and advances the sim 60 frames", flipDim && flipDim.width === 1920 && flipDim.height === 1080 && flip.buf.length > 50000 && flip.name.includes("flipbook-4x4") && flipEnd - flipStart === 60,
+    `${flip.name}, ${flipDim ? flipDim.width + "x" + flipDim.height : "not a PNG"}, ${Math.round(flip.buf.length / 1024)} KB, frames ${flipStart} → ${flipEnd}`);
+
+  const clipDisabled = await page.locator("#btn-export-clip").isDisabled();
+  if (clipDisabled) {
+    ok("Viewport clip: skipped (this browser has no MediaRecorder canvas capture)", true, await page.locator("#clip-note").textContent());
+  } else {
+    await page.selectOption("#clip-length", "2");
+    try {
+      const clip = await grabDownload(page, () => page.click("#btn-export-clip"), 90000);
+      await pause(page);
+      numbers.exportClip = { name: clip.name, bytes: clip.buf.length };
+      const webmMagic = clip.buf.length >= 4 && clip.buf[0] === 0x1a && clip.buf[1] === 0x45 && clip.buf[2] === 0xdf && clip.buf[3] === 0xa3;
+      const mp4Magic = clip.buf.length >= 8 && clip.buf.toString("ascii", 4, 8) === "ftyp";
+      ok("Viewport clip records a real video file", clip.buf.length > 4000 && (webmMagic || mp4Magic) && clip.name.includes("clip-2s"),
+        `${clip.name}, ${Math.round(clip.buf.length / 1024)} KB, ${webmMagic ? "EBML/WebM header" : mp4Magic ? "ISO-BMFF/MP4 header" : "unknown container"}`);
+    } catch (err) {
+      await pause(page);
+      ok("Viewport clip records a real video file", false, "no download: " + String(err.message).split("\n")[0].slice(0, 140));
+    }
+  }
+  await page.click('#modal-export .oe-modal-box [data-close="export"]');
+
+  // ---- graph: add an emitter, delete it, undo, redo; drag a node, fit the view
+  await page.evaluate(() => window.__openember.selectNode(1));
+  const n0 = (await page.evaluate(() => window.__openember.status())).nodes;
+  await page.click("#btn-add-emitter");
+  const sAdd = await page.evaluate(() => window.__openember.status());
+  const addedSelected = await page.locator("#details-title").textContent();
+  await page.click("#btn-delete");
+  const sDel = await page.evaluate(() => window.__openember.status());
+  await page.click("#btn-undo");
+  const sUndoAdd = await page.evaluate(() => window.__openember.status());
+  await page.click("#btn-redo");
+  const sRedoAdd = await page.evaluate(() => window.__openember.status());
+  numbers.graphEdit = { before: n0, added: [sAdd.nodes, sAdd.emitters, sAdd.links], deleted: [sDel.nodes, sDel.emitters], undo: [sUndoAdd.nodes, sUndoAdd.emitters], redo: [sRedoAdd.nodes, sRedoAdd.emitters] };
+  ok("Add Emitter adds a linked Shape + Emitter and selects it", sAdd.nodes === n0 + 2 && sAdd.emitters === 9 && sAdd.links === 19 && /Emitter 9/.test(addedSelected),
+    `nodes ${n0} → ${sAdd.nodes}, emitters 8 → ${sAdd.emitters}, links 17 → ${sAdd.links}, selected "${addedSelected}"`);
+  ok("Delete removes the selected emitter; Undo and Redo replay the edit", sDel.nodes === n0 + 1 && sDel.emitters === 8 && sUndoAdd.nodes === n0 + 2 && sUndoAdd.emitters === 9 && sRedoAdd.nodes === n0 + 1 && sRedoAdd.emitters === 8,
+    `delete → ${sDel.nodes} nodes; undo → ${sUndoAdd.nodes} nodes; redo → ${sRedoAdd.nodes} nodes`);
+
+  const node3 = page.locator('#graph g.g-node[data-node="3"]');
+  const rootTransform = () => page.locator("#graph-root").getAttribute("transform");
+  const fitStart = await rootTransform();
+  const beforeDrag = await node3.getAttribute("transform");
+  const nbox = await node3.boundingBox();
+  const gw = await page.locator("#graph-wrap").boundingBox();
+  let dragged = false;
+  if (nbox && nbox.width > 4) {
+    await page.mouse.move(nbox.x + nbox.width / 2, nbox.y + nbox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(nbox.x + nbox.width / 2 + 34, nbox.y + nbox.height / 2 + 16, { steps: 6 });
+    await page.mouse.up();
+    dragged = true;
+  }
+  const afterDrag = await node3.getAttribute("transform");
+  const preWheel = await rootTransform();
+  await page.mouse.move(gw.x + gw.width / 2, gw.y + gw.height / 2);
+  await page.mouse.wheel(0, -500);
+  await page.waitForTimeout(80);
+  const postWheel = await rootTransform();
+  await page.click("#btn-fit");
+  const fitted = await rootTransform();
+  await page.click("#btn-fit");
+  const fittedAgain = await rootTransform();
+  numbers.graphDrag = { beforeDrag, afterDrag, fitStart, preWheel, postWheel, fitted, dragged, nodeBox: nbox };
+  ok("graph: dragging a node moves it, wheel zooms, Fit resets the view", Boolean(dragged && beforeDrag !== afterDrag && preWheel !== postWheel && fitted === fittedAgain && fitted !== postWheel),
+    `node 3 ${beforeDrag} → ${afterDrag}; zoom ${preWheel} → ${postWheel}; fit → ${fitted}`);
+
+  // ---- status dialog
+  await page.click("#btn-status");
+  const statusText = await page.locator("#status-body").innerText();
+  const statusVisible = await page.locator("#modal-status").isVisible();
+  await page.click('#modal-status .oe-modal-box [data-close="status"]');
+  ok("status dialog states what works, what is missing and what is untested", statusVisible && statusText.includes("What works here") && statusText.includes("Missing against the desktop app") && statusText.includes("Not tested yet") && statusText.includes("openember-core 0.28.0"),
+    `${statusText.split("\n").length} lines`);
+
+  // ---- all scenes + new plume
+  section("Scenes");
+  const sceneStats = [];
+  for (const id of [...PRESETS, "__new__"]) {
+    await page.selectOption("#preset-select", id);
+    await page.waitForFunction((p) => window.__openember.status().preset === p, id, { timeout: 30000 });
+    await pause(page);
+    await page.evaluate(() => window.__openember.stepFrames(20));
+    const s = await page.evaluate(() => window.__openember.status());
+    const f = await page.evaluate(() => window.__openember.fields());
+    const look = await page.evaluate(() => window.__openember.look());
+    const p = await page.evaluate(() => window.__openember.renderNow());
+    const row = { id, nodes: s.nodes, emitters: s.emitters, res: s.res, densitySum: f.densitySum, temperatureMax: f.temperatureMax, speedMax: f.speedMax, stepMs: s.stepMs, probeMean: p.mean, brightPixels: p.brightPixels, warmPixels: p.warmPixels, emission: look.emissionStrength };
+    sceneStats.push(row);
+    const warmExpected = look.emissionStrength > 0.1;
+    const pass = s.res === 32 && s.nodes >= 3 && s.emitters >= 1 && f.densitySum > 0.02 && f.temperatureMax > 0.1 && p.brightPixels > 5 && (!warmExpected || p.warmPixels > 0);
+    ok(`scene ${id}: loads, steps and renders`, pass,
+      `${s.nodes} nodes, ${s.emitters} emitters; density ${f.densitySum}, Tmax ${f.temperatureMax}; ${p.mean} mean, ${p.warmPixels} warm px; ${s.stepMs.toFixed(1)} ms/step`);
+  }
+  numbers.scenes = sceneStats;
+
+  // ---- theme cycle
+  section("Theme");
+  await page.selectOption("#preset-select", "campfire-night");
+  await page.waitForFunction(() => window.__openember.status().preset === "campfire-night");
+  await pause(page);
+  const bgOf = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  const th0 = await page.evaluate(() => document.documentElement.getAttribute("data-color-mode"));
+  const bg0 = await bgOf();
+  await page.click("#theme-toggle");
+  await page.waitForTimeout(120);
+  const th1 = await page.evaluate(() => document.documentElement.getAttribute("data-color-mode"));
+  const bg1 = await bgOf();
+  await page.click("#theme-toggle");
+  await page.waitForTimeout(120);
+  const th2 = await page.evaluate(() => document.documentElement.getAttribute("data-color-mode"));
+  await page.click("#theme-toggle");
+  await page.waitForTimeout(120);
+  const th3 = await page.evaluate(() => document.documentElement.getAttribute("data-color-mode"));
+  numbers.theme = { cycle: [th0, th1, th2, th3], darkBg: bg0, lightBg: bg1 };
+  ok("theme button cycles dark → light → auto → dark and repaints with Primer tokens", th0 === "dark" && th1 === "light" && th2 === "auto" && th3 === "dark" && bg0 === "rgb(13, 17, 23)" && bg1 === "rgb(255, 255, 255)",
+    `modes ${[th0, th1, th2, th3].join(" → ")}; body ${bg0} → ${bg1}`);
+  ok("desktop page has no console errors", dErrors.length === 0, dErrors.join(" | ").slice(0, 220));
+
+  // ------------------------------------------------------------------ presets-free screenshots: desktop
+  if (WANT_SHOTS) {
+    section("Screenshots and layout");
+    const shots = [];
+    await page.goto(base, { waitUntil: "load" });
+    await page.waitForFunction(() => window.__openember && window.__openember.status().ready, null, { timeout: 90000 });
+    await pause(page);
+    await page.evaluate(() => window.__openember.selectNode(18));
+    await page.locator('.oe-row:has(label:text-is("Render quality")) select').selectOption("high");
+    await page.click("#btn-reset");
+    await page.evaluate(() => window.__openember.stepFrames(90));
+    const pShot = await page.evaluate(() => window.__openember.renderNow());
+    await page.waitForTimeout(250);
+    const scanD = await layoutScan(page);
+    await page.screenshot({ path: path.join(CHECKS, "desktop-dark-1440.png"), fullPage: true });
+    await setTheme(page, "light");
+    await page.waitForTimeout(150);
+    await page.screenshot({ path: path.join(CHECKS, "desktop-light-1440.png"), fullPage: true });
+    shots.push("desktop-dark-1440.png", "desktop-light-1440.png");
+    numbers.shotDesktop = { probe: pShot, scan: scanD };
+    ok("desktop 1440 layout: no sideways scroll, no clipped or off-screen text (dark and light)", scanD.scrollWidth <= 1440 && scanD.bodyScrollWidth <= 1440 && scanD.bad.length === 0 && scanD.scrollHeight <= scanD.innerHeight + 2,
+      `scrollWidth ${scanD.scrollWidth}/${scanD.innerWidth}, page height ${scanD.scrollHeight}/${scanD.innerHeight}, issues ${scanD.bad.length ? scanD.bad.join(" ; ") : "none"}`);
+
+    // ------------------------------------------------------------------ phone 390
+    section("Phone 390 x 844");
+    const pErrors = [];
+    const { context: pCtx, page: phone } = await boot(browser, base, { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true }, pErrors);
+    await pause(phone);
+    const ps0 = await phone.evaluate(() => window.__openember.status());
+    const scanP0 = await layoutScan(phone);
+    await phone.evaluate(() => window.__openember.selectNode(1));
+    await phone.locator('input[aria-label="Buoyancy value"]').fill("3");
+    await pause(phone);
+    const psEdit = await phone.evaluate(() => window.__openember.status());
+    await phone.click("#btn-step");
+    const psStep = await phone.evaluate(() => window.__openember.status());
+    ok("phone: 24³ grid, real edit and Step tap work", ps0.res === 24 && ps0.cells === 13824 && ps0.api === "webgl2" && psEdit.sim.buoyancy === 3 && psStep.frame === psEdit.frame + 1,
+      `res=${ps0.res} (${ps0.cells} cells), buoyancy 1.3 → ${psEdit.sim.buoyancy}, frame ${psEdit.frame} → ${psStep.frame} (paused=${!psEdit.playing})`);
+    ok("phone layout: no sideways scroll and no clipped text with Parameters open", scanP0.scrollWidth <= 390 && scanP0.bodyScrollWidth <= 390 && scanP0.bad.length === 0,
+      `scrollWidth ${scanP0.scrollWidth}/${scanP0.innerWidth}, issues ${scanP0.bad.length ? scanP0.bad.join(" ; ") : "none"}`);
+
+    await phone.evaluate(() => window.__openember.selectNode(18));
+    await phone.locator('.oe-row:has(label:text-is("Render quality")) select').selectOption("high");
+    await phone.evaluate(() => window.__openember.stepFrames(69));
+    const pPhone = await phone.evaluate(() => window.__openember.renderNow());
+    await phone.waitForTimeout(200);
+    await phone.screenshot({ path: path.join(CHECKS, "phone-dark-390.png"), fullPage: true });
+    await setTheme(phone, "light");
+    await phone.waitForTimeout(150);
+    await phone.screenshot({ path: path.join(CHECKS, "phone-light-390.png"), fullPage: true });
+    await setTheme(phone, "dark");
+    // export dialog on the phone
+    await phone.click("#btn-export");
+    const scanPModal = await layoutScan(phone);
+    const modalBox = await phone.locator("#modal-export .oe-modal-box").boundingBox();
+    await phone.screenshot({ path: path.join(CHECKS, "phone-export-390.png") });
+    await phone.click('#modal-export .oe-modal-box [data-close="export"]');
+    ok("phone layout: export dialog fits 390 px without sideways scroll or clipped text", scanPModal.scrollWidth <= 390 && scanPModal.bad.length === 0 && modalBox && modalBox.x >= 0 && modalBox.x + modalBox.width <= 390,
+      `dialog ${modalBox ? Math.round(modalBox.width) + "px wide at x=" + Math.round(modalBox.x) : "missing"}, issues ${scanPModal.bad.length ? scanPModal.bad.join(" ; ") : "none"}`);
+    // node graph tab
+    await phone.click('.oe-mobile-tab[data-mobile-panel="graph"]');
+    await phone.waitForTimeout(400);
+    const graphVisible = await phone.locator("#panel-graph").isVisible();
+    const detailsVisible = await phone.locator("#panel-details").isVisible();
+    const gNodes = await phone.locator("#graph g.g-node").count();
+    const scanPGraph = await layoutScan(phone);
+    await phone.screenshot({ path: path.join(CHECKS, "phone-graph-390.png"), fullPage: true });
+    ok("phone: Node graph tab swaps panels and draws the 18 nodes", graphVisible && !detailsVisible && gNodes === 18 && scanPGraph.scrollWidth <= 390 && scanPGraph.bad.length === 0,
+      `graph visible=${graphVisible}, details visible=${detailsVisible}, nodes drawn=${gNodes}, scrollWidth ${scanPGraph.scrollWidth}/390`);
+    shots.push("phone-dark-390.png", "phone-light-390.png", "phone-export-390.png", "phone-graph-390.png");
+    numbers.phone = { probe: pPhone, scan: scanP0, modal: scanPModal, graph: scanPGraph, modalBox };
+    ok("phone page has no console errors", pErrors.length === 0, pErrors.join(" | ").slice(0, 220));
+    await pCtx.close();
+
+    // ------------------------------------------------------------------ WebGL 1 fallback
+    section("WebGL 1 fallback");
+    const gErrors = [];
+    const { context: gCtx, page: gl1 } = await boot(browser, `${base}?gl=1`, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, gErrors);
+    await pause(gl1);
+    await gl1.click("#btn-reset");
+    await gl1.evaluate(() => window.__openember.stepFrames(60));
+    const gs = await gl1.evaluate(() => window.__openember.status());
+    const gp = await gl1.evaluate(() => window.__openember.renderNow());
+    const banner = await gl1.locator("#banner-text").textContent();
+    await gl1.waitForTimeout(150);
+    await gl1.screenshot({ path: path.join(CHECKS, "desktop-webgl1-1440.png"), fullPage: true });
+    numbers.webgl1 = { api: gs.api, probe: gp, banner };
+    ok("?gl=1 falls back to WebGL 1, steps the solver and renders the volume", gs.api === "webgl1" && gs.res === 32 && gp.mean > 18 && gp.brightPixels > 40 && gp.warmPixels > 5 && /WebGL 1 fallback/.test(banner || ""),
+      `${gs.api}, 8-bit slice atlases, canvas ${gp.canvasWidth}x${gp.canvasHeight}, mean ${gp.mean}, bright ${gp.brightPixels}, warm ${gp.warmPixels} px`);
+    ok("WebGL 1 page has no console errors", gErrors.length === 0, gErrors.join(" | ").slice(0, 220));
+    await gCtx.close();
+    shots.push("desktop-webgl1-1440.png");
+    numbers.screenshots = shots;
+  }
+} finally {
+  await browser.close();
+  server.close();
+}
+
+const passed = results.filter((r) => r.ok).length;
+const report = {
+  app: "openember-web",
+  checkedAt: new Date().toISOString(),
+  node: process.version,
+  platform: `${os.platform()} ${os.arch()}`,
+  browser: `chromium ${browser.version()}`,
+  passed,
+  failed,
+  total: results.length,
+  results,
+  numbers,
+};
+fs.writeFileSync(path.join(CHECKS, "report.json"), JSON.stringify(report, null, 2) + "\n");
+console.log(`\n${passed}/${results.length} checks passed${failed ? `, ${failed} FAILED` : ""}. Report: web/checks/report.json`);
+if (failed) process.exitCode = 1;

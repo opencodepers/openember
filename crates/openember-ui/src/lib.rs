@@ -2375,7 +2375,7 @@ fn emission_group(ui: &mut Ui, state: &mut UiState) {
         }
     });
     state.touch("emission_source");
-    for index in 0..4 {
+    for (index, stop_id) in EMISSION_STOP_IDS.iter().enumerate() {
         let label = format!("Stop {}", index + 1);
         if !details::row_visible(ui, &label) {
             continue;
@@ -2426,7 +2426,7 @@ fn emission_group(ui: &mut Ui, state: &mut UiState) {
             }
             details::arrived(ui, &label);
         });
-        state.touch(EMISSION_STOP_IDS[index]);
+        state.touch(stop_id);
     }
     state.extras.apply(&mut state.look);
     if reset {

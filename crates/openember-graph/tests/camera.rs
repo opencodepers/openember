@@ -43,8 +43,8 @@ fn the_saved_eye_follows_the_orbit() {
     }
     .with_eye([0.0, 0.0, 0.0], 3.0);
     let direction = camera.direction();
-    for axis in 0..3 {
-        assert!((camera.position[axis] - direction[axis] * 3.0).abs() < 1e-5);
+    for (position, dir) in camera.position.iter().zip(direction.iter()) {
+        assert!((position - dir * 3.0).abs() < 1e-5);
     }
     assert_eq!(camera.target, [0.0, 0.0, 0.0]);
 }

@@ -6,3 +6,5 @@
 *.log
 .DS_Store
 .tools/
+/web/node_modules/
+/web/dist/

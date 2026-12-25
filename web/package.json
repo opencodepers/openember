@@ -1,0 +1,15 @@
+{
+  "name": "openember-web",
+  "version": "0.28.0-web.1",
+  "private": true,
+  "type": "module",
+  "description": "Browser app for OpenEmber: the repo's CPU reference solver in WebAssembly, a WebGL volume renderer and the Primer workspace.",
+  "scripts": {
+    "build": "node scripts/build-web.mjs",
+    "serve": "node scripts/serve-web.mjs 4173",
+    "check": "node scripts/check-web.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}

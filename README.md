@@ -28,9 +28,11 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > setting, trustworthy device benchmark JSON, real OpenVDB read/write and
 > further 256³ solver work, and the v0.27.0 wider OpenVDB support, coarse-first
 > 256³ projection, three cinematic presets with rendered previews, the
-> PNG sequence, MP4 and launch-clip export, and the v0.28.0 linked-Shape
+> PNG sequence, MP4 and launch-clip export, the v0.28.0 linked-Shape
 > particle spawns, Force Mode with full particle force math, and live
-> Density/Temperature/Velocity Preview tiles.
+> Density/Temperature/Velocity Preview tiles, and the browser build
+> (0.28.0-web.1) that runs the CPU reference solver in WebAssembly with a
+> WebGL 2 volume viewport.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window in the Primer dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_primer_interactive_dark_1600x1200.png)
@@ -39,6 +41,48 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
 Both pictures are captures of the real window taken headless under Xvfb and
 software Vulkan; see [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md).
+
+## Try it in your browser
+
+**Live web app:** <https://opencodepers.github.io/openember/> — free, no account,
+no install; works on a phone (390 px) and on a desktop (1440 px). Source and
+build steps: [web/README.md](web/README.md).
+
+![OpenEmber Web in the desktop dark theme: the Campfire Night sample in the WebGL viewport, the node graph next to it and the Render look controls below](web/checks/desktop-dark-1440.png)
+
+![OpenEmber Web on a phone in the light theme](web/checks/phone-light-390.png)
+
+It is not a video or a mock. The simulation runs the repository's own CPU
+reference solver (`openember-core`) and graph compiler (`openember-graph`),
+compiled to WebAssembly (1,563 KB). The viewport raymarches density,
+temperature and fuel in WebGL 2 with RGBA16F 3D textures, blackbody emission,
+smoke self-shadow and ACES tone map, and falls back to WebGL 1 with 8-bit
+slice atlases (`?gl=1` forces it).
+
+- **Scenes:** all eight sample `.ember` projects plus **New plume**, with play,
+  step, reset, undo and redo.
+- **Editing:** node graph (drag, zoom, fit, add a linked Shape + Emitter, delete,
+  drag wires) and the real parameter rows of Simulation, Emitter, Shape and
+  Render nodes. Look changes come from the Render node inside the project.
+- **Views:** Render, Density, Temperature and Velocity; orbit and zoom camera.
+- **Export:** PNG frame (up to 1920 × 1080), 4 × 4 flipbook PNG, viewport clip
+  through MediaRecorder, and `.ember` project save and open checked by the
+  repository's project reader.
+- **Grid:** 24³, 32³, 40³ or 48³ (32³ on desktop, 24³ on a phone by default;
+  32,768 cells at 32³). Render quality Auto/Low/Medium/High.
+
+The **Status** button in the app states what works, what is missing against
+the desktop app and what is not tested yet. Missing here: the wgpu GPU solver
+(128³–768³), Force nodes, particle sprites, EXR and VDB, MP4 through ffmpeg,
+zipped PNG sequences, the timeline editor and keyframes, and node kinds other
+than Simulation, Emitter/Particle Emitter/Burst, Shape, Render, Collider and
+Mask. Not tested on a hardware GPU, iOS Safari, Firefox or a physical phone.
+
+`node web/scripts/check-web.mjs` drives headless Chromium with real pointer,
+keyboard and file events: 42 checks, all passing — screenshots and the JSON
+report are in [web/checks/](web/checks/report.json). See
+[docs/releases/web-0.28.0-web.1.md](docs/releases/web-0.28.0-web.1.md) for the
+numbers from this machine.
 
 ## Download
 
@@ -100,6 +144,7 @@ cargo test --workspace
 
 ## Features
 
+- **Browser app, 0.28.0-web.1.** <https://opencodepers.github.io/openember/> runs the repo's CPU reference solver and graph compiler as WebAssembly (new `openember-web` crate) with a WebGL 2 / WebGL 1 volume viewport and the Primer workspace: all eight samples and New plume, graph and parameter editing with undo/redo, PNG frame, flipbook, clip and `.ember` save/open. See [Try it in your browser](#try-it-in-your-browser) and [web/README.md](web/README.md).
 - **Linked Shape particle spawns, 0.28.0.** A Particle Emitter now births its puffs from the Shape node wired into its Shape pin: any primitive (Box, Sphere, Cylinder, Cone, Torus, Plane, Capsule) or resolved mesh surface, with the shape's position, rotation and scale, on the surface or in the volume per Spawn on surface. Without a linked Shape the old Spawn shape fallback runs unchanged. The Shape tab shows the linked Shape's name and hides the unused fallback rows.
 - **Force Mode and full particle force math, 0.28.0.** Every Force node has EmberGen's **Mode** row: **volume**, **particles** or **volume and particles** (default; old files read as both). The solver skips particles-only forces and the particle flight skips volume-only forces. Line, Toroidal, Vector Field and Vorticles now run the solver's real math on puffs (segment and ring falloff, fixed seeded value-noise direction, seeded hashed vorticles). See [docs/PARTICLES.md](docs/PARTICLES.md).
 - **Live channel preview, 0.28.0.** The Preview tab shows live front max projections of the solver volume as Density, Temperature and Velocity tiles beside the export card, with channel toggles and the measured maximum of each channel. New screenshots: `assets/screenshots/ui_primer_preview_dark_1600x1200.png` and `ui_primer_preview_light_1600x1200.png`.

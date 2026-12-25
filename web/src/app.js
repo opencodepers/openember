@@ -1,0 +1,1585 @@
+// OpenEmber Web application.
+//
+// The page owns the project document (the same .ember JSON the desktop app
+// writes), sends it to the WebAssembly engine for compiling and stepping, and
+// draws the solver fields with the WebGL volume renderer. Every parameter row
+// edits the project document and recompiles through the real Rust compiler.
+
+import { icon } from "./icons.js";
+import { loadEngine } from "./wasm.js";
+import { VolumeRenderer } from "./renderer.js";
+
+const NODE_W = 156;
+const NODE_H = 56;
+const SHAPE_KINDS = ["box", "sphere", "cylinder", "cone", "torus", "plane", "capsule"];
+const RESOLUTIONS = [24, 32, 40, 48];
+const ACCEPTED_RES = RESOLUTIONS;
+const QUALITY_NAMES = ["auto", "low", "medium", "high"];
+const THEMES = ["dark", "light", "auto"];
+const DELETABLE = new Set(["emitter", "particle_emitter", "burst", "shape", "force", "collider", "cylinder_collider", "volume_mask"]);
+
+const NODE_META = {
+  simulation: { label: "Simulation", accepts: ["emitter", "force", "collider", "mask"], out: "simulation" },
+  emitter: { label: "Emitter", accepts: ["shape"], out: "emitter" },
+  particle_emitter: { label: "Particle Emitter", accepts: ["shape"], out: "emitter" },
+  burst: { label: "Burst", accepts: ["shape"], out: "emitter" },
+  shape: { label: "Shape", accepts: [], out: "shape" },
+  render: { label: "Render", accepts: ["simulation", "scene"], out: null },
+  force: { label: "Force", accepts: ["force"], out: "force" },
+  collider: { label: "Collider", accepts: ["collider", "shape"], out: "collider" },
+  cylinder_collider: { label: "Cylinder Collider", accepts: ["collider", "shape"], out: "collider" },
+  volume_mask: { label: "Mask", accepts: ["mask"], out: "mask" },
+  skybox: { label: "Skybox", accepts: [], out: "scene" },
+  ground: { label: "Ground", accepts: [], out: "scene" },
+  directional_light: { label: "Directional Light", accepts: [], out: "scene" },
+  point_light: { label: "Point Light", accepts: [], out: "scene" },
+  spot_light: { label: "Spot Light", accepts: [], out: "scene" },
+  ambient: { label: "Ambient", accepts: [], out: "scene" },
+  camera: { label: "Camera", accepts: [], out: "scene" },
+  tone_curve: { label: "Tone Curve", accepts: [], out: "scene" },
+  volume_shade: { label: "Volume Shade", accepts: [], out: "scene" },
+  camera_look_at: { label: "Camera: Look At", accepts: [], out: "scene" },
+  colour_ramp: { label: "Colour Ramp", accepts: [], out: "colour" },
+  colour: { label: "Colour", accepts: [], out: "colour" },
+  colour_adjust: { label: "Colour Adjust", accepts: [], out: "colour" },
+};
+
+const DEFAULT_SHAPE = {
+  id: 0, name: "Shape", canvas: [0, 0], type: "shape", kind: "sphere", size: [0.4, 0.4, 0.4], radius: 0.14,
+  shell: 0.0, height: 0.4, capped: true, major_radius: 0.3, minor_radius: 0.1, position: [0.0, -0.75, 0.0],
+  rotation: [0.0, 0.0, 0.0], scale: 1.0, density: 1.0, temperature: 1.0, emit_velocity: 1.0,
+  falloff: { mode: "radial", distance: 0.07 }, holes: [],
+  mesh: { mode: "emit", path: "", samples: 2000, offset: [0.0, 0.0, 0.0], scale: 1.0, density: 0.6, temperature: 0.0, seed: 1 },
+  inflate: 0.0, falloff_power: 1.0, blend: { mode: "union", weight: 1.0, other: null },
+  noise: { amplitude: 0.018, frequency: 11.0, seed: 23 }, clip: null,
+};
+const DEFAULT_EMITTER = {
+  id: 0, name: "Emitter", canvas: [0, 0], type: "emitter", fuel: 1.2, rate: 1.0, temperature: 2.2,
+  start_time: 0.0, duration: null, velocity: [0.0, 0.8, 0.0], velocity_rate: 1.0,
+  shape: { ...DEFAULT_SHAPE, id: undefined, name: undefined, canvas: undefined, type: undefined },
+  mask: { kind: "all", size: [1.0, 1.0, 1.0], position: [0.0, 0.0, 0.0] }, weight: 1.0,
+};
+
+const state = {
+  engine: null,
+  renderer: null,
+  build: { version: "dev", coreVersion: "", commit: "", builtAt: "", wasmBytes: 0 },
+  presets: [],
+  project: null,
+  web: { version: 1, resolution: 32, quality: "auto" },
+  camera: { yaw: 0.62, pitch: 0.36, zoom: 0.95 },
+  selected: null,
+  bindings: [],
+  undo: [],
+  redo: [],
+  lastEdit: null,
+  playing: false,
+  view: 0,
+  busy: false,
+  recording: false,
+  frame: 0,
+  substeps: 0,
+  stepMs: 0,
+  fps: 0,
+  fpsAccum: { frames: 0, ms: 0 },
+  fieldsDirty: true,
+  renderDirty: true,
+  lastRenderAt: 0,
+  lastReadout: 0,
+  lastTick: 0,
+  graphView: { tx: 0, ty: 0, k: 1 },
+  graphDrag: null,
+  wire: null,
+  theme: "dark",
+  sceneTitle: "",
+  sceneNote: "",
+  presetId: null,
+  ready: false,
+  autoplay: true,
+  mobilePanel: "details",
+  toastTimer: 0,
+};
+
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+// ---------- small utilities ----------
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+function round2(v) { return Math.round(v * 100) / 100; }
+function clone(v) { return JSON.parse(JSON.stringify(v)); }
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function getPath(obj, path) { return path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj); }
+function setPath(obj, path, value) {
+  const parts = path.split(".");
+  let o = obj;
+  for (let i = 0; i < parts.length - 1; i++) {
+    if (o[parts[i]] == null || typeof o[parts[i]] !== "object") o[parts[i]] = {};
+    o = o[parts[i]];
+  }
+  o[parts[parts.length - 1]] = value;
+}
+function num(v, fallback) { const n = Number(v); return Number.isFinite(n) ? n : fallback; }
+function arr3(v, fallback) { return Array.isArray(v) && v.length >= 3 && v.slice(0, 3).every((x) => Number.isFinite(Number(x))) ? v.slice(0, 3).map(Number) : fallback; }
+function rgbToHex(rgb) {
+  const c = arr3(rgb, [0.1, 0.13, 0.17]).map((v) => clamp(Math.round(v * 255), 0, 255));
+  return "#" + c.map((v) => v.toString(16).padStart(2, "0")).join("");
+}
+function hexToRgb01(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex));
+  if (!m) return [0.1, 0.13, 0.17];
+  const n = parseInt(m[1], 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+function docName() {
+  const raw = (state.project?.document?.name || state.sceneTitle || "openember").toLowerCase();
+  return raw.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "openember";
+}
+function shortError(text) { return String(text).replace(/\s+/g, " ").trim().slice(0, 220); }
+
+// ---------- graph helpers ----------
+function graph() { return state.project?.document?.graph || null; }
+function nodeById(id) { return graph()?.nodes.find((n) => n.id === id) || null; }
+function simNode() { return graph()?.nodes.find((n) => n.type === "simulation") || null; }
+function renderNode() { return graph()?.nodes.find((n) => n.type === "render") || null; }
+function emitterNodes() { return (graph()?.nodes || []).filter((n) => n.type === "emitter" || n.type === "particle_emitter" || n.type === "burst"); }
+function nodeMeta(type) { return NODE_META[type] || { label: String(type || "node").replace(/_/g, " "), accepts: [], out: null }; }
+function shapeNodeFor(emitter) {
+  const g = graph(); if (!g || !emitter) return null;
+  const link = g.links.find((l) => l.to?.node === emitter.id && l.to?.pin?.kind === "shape");
+  return link ? nodeById(link.from.node) : null;
+}
+function linksForSim() {
+  const sim = simNode(); const g = graph(); if (!sim || !g) return [];
+  return g.links.filter((l) => l.to?.node === sim.id && l.to?.pin?.kind === "emitter");
+}
+function ensureNodePositions(g) {
+  let auto = 0;
+  for (const node of g.nodes) {
+    if (!Array.isArray(node.canvas) || node.canvas.length < 2 || !node.canvas.every((v) => Number.isFinite(Number(v)))) {
+      node.canvas = [(auto % 4) * 220, Math.floor(auto / 4) * 92]; auto++;
+    }
+  }
+  g.nodes.forEach((n) => { n.canvas = [Number(n.canvas[0]), Number(n.canvas[1])]; });
+}
+
+// ---------- detail control factories ----------
+function addBinding(spec) {
+  const id = "b" + state.bindings.length;
+  state.bindings.push(spec);
+  return id;
+}
+function rangeRow(target, path, label, min, max, step, hint) {
+  const decimals = Math.max(0, Math.min(4, (String(step).split(".")[1] || "").length));
+  const fmt = (v) => { const n = Number(v); return Number.isFinite(n) ? String(+n.toFixed(decimals)) : String(min); };
+  const spec = {
+    kind: "range", label, hint, min, max, step, decimals,
+    get: () => { const v = Number(getPath(target, path)); return Number.isFinite(v) ? clamp(v, min, max) : min; },
+    set: (v) => setPath(target, path, v),
+  };
+  const id = addBinding(spec);
+  const v = fmt(spec.get());
+  return `<div class="oe-row">
+    <div class="oe-row-head"><label for="${id}"${hint ? ` title="${esc(hint)}"` : ""}>${esc(label)}</label></div>
+    <div class="oe-row-inputs">
+      <input id="${id}" class="oe-range" type="range" data-bind="${id}" min="${min}" max="${max}" step="${step}" value="${v}" aria-label="${esc(label)}">
+      <input class="form-control input-sm oe-num" type="number" data-bind="${id}" min="${min}" max="${max}" step="${step}" value="${v}" aria-label="${esc(label)} value" inputmode="decimal">
+    </div>
+  </div>`;
+}
+function selectHtml(id, label, options, value, hint) {
+  return `<div class="oe-row">
+    <div class="oe-row-head"><label for="${id}"${hint ? ` title="${esc(hint)}"` : ""}>${esc(label)}</label></div>
+    <select id="${id}" class="form-select form-select-sm oe-select" data-bind="${id}">
+      ${options.map((o) => `<option value="${esc(o.value)}"${String(o.value) === String(value) ? " selected" : ""}>${esc(o.label)}</option>`).join("")}
+    </select>
+  </div>`;
+}
+function selectRow(target, path, label, options, hint, rerender = false) {
+  const cur = String(getPath(target, path) ?? options[0].value);
+  const id = addBinding({ kind: "select", label, hint, rerender, get: () => String(getPath(target, path) ?? options[0].value), set: (v) => setPath(target, path, v) });
+  return selectHtml(id, label, options, cur, hint);
+}
+function toggleRow(target, path, label, hint) {
+  const cur = Boolean(getPath(target, path));
+  const id = addBinding({ kind: "toggle", label, hint, get: () => Boolean(getPath(target, path)), set: (v) => setPath(target, path, v) });
+  return `<div class="oe-row-toggle">
+    <label for="${id}"${hint ? ` title="${esc(hint)}"` : ""}>${esc(label)}</label>
+    <input id="${id}" type="checkbox" data-bind="${id}"${cur ? " checked" : ""}>
+  </div>`;
+}
+function colorRow(target, path, label) {
+  let cur = getPath(target, path);
+  if (!Array.isArray(cur)) cur = [0.1, 0.13, 0.17];
+  const id = addBinding({
+    kind: "color", label, get: () => arr3(getPath(target, path), [0.1, 0.13, 0.17]),
+    set: (rgb) => setPath(target, path, rgb.map((v) => +v.toFixed(4))),
+  });
+  return `<div class="oe-color-row"><label for="${id}">${esc(label)}</label><input id="${id}" class="oe-color" type="color" data-bind="${id}" value="${rgbToHex(cur)}"></div>`;
+}
+
+function shapeKindRows(target, prefix, rerenderKind = true) {
+  const kind = String(getPath(target, prefix + "kind") || "sphere");
+  let html = selectRow(target, prefix + "kind", "Kind", SHAPE_KINDS.map((k) => ({ value: k, label: k.charAt(0).toUpperCase() + k.slice(1) })), "Primitive the emitter samples.", rerenderKind);
+  if (kind === "box") {
+    html += rangeRow(target, prefix + "size.0", "Size X", 0.05, 1.6, 0.01);
+    html += rangeRow(target, prefix + "size.1", "Size Y", 0.05, 1.6, 0.01);
+    html += rangeRow(target, prefix + "size.2", "Size Z", 0.05, 1.6, 0.01);
+  } else if (kind === "plane") {
+    html += rangeRow(target, prefix + "size.0", "Size X", 0.05, 1.6, 0.01);
+    html += rangeRow(target, prefix + "size.2", "Size Z", 0.05, 1.6, 0.01);
+  } else if (kind === "sphere") {
+    html += rangeRow(target, prefix + "radius", "Radius", 0.02, 0.8, 0.005);
+  } else if (kind === "torus") {
+    html += rangeRow(target, prefix + "major_radius", "Major radius", 0.05, 0.8, 0.005);
+    html += rangeRow(target, prefix + "minor_radius", "Minor radius", 0.01, 0.4, 0.005);
+  } else {
+    html += rangeRow(target, prefix + "radius", "Radius", 0.02, 0.8, 0.005);
+    html += rangeRow(target, prefix + "height", "Height", 0.05, 1.8, 0.01);
+  }
+  return html;
+}
+
+function shapeTransformRows(target, prefix) {
+  let html = "";
+  html += rangeRow(target, prefix + "position.0", "Position X", -1.1, 1.1, 0.01, "Centre of the shape in the 2.16 m simulation box.");
+  html += rangeRow(target, prefix + "position.1", "Position Y", -1.1, 1.1, 0.01);
+  html += rangeRow(target, prefix + "position.2", "Position Z", -1.1, 1.1, 0.01);
+  html += selectRow(target, prefix + "falloff.mode", "Falloff", [{ value: "none", label: "None" }, { value: "radial", label: "Radial" }], "Radial fades from the centre towards the edge.");
+  html += rangeRow(target, prefix + "falloff.distance", "Falloff distance", 0, 0.5, 0.005);
+  html += rangeRow(target, prefix + "noise.amplitude", "Surface noise", 0, 0.15, 0.002, "Moves the shape edge in and out.");
+  return html;
+}
+
+// ---------- details panel ----------
+function detailsForSim(node) {
+  let h = "";
+  h += `<div class="oe-section"><div class="oe-section-title">Forces</div>`;
+  h += rangeRow(node, "buoyancy", "Buoyancy", 0, 8, 0.05, "Upward force per unit of temperature above ambient.");
+  h += rangeRow(node, "gravity.1", "Gravity Y", -12, 6, 0.1, "Downward acceleration in m/s². Negative pulls smoke down.");
+  h += rangeRow(node, "wind.0", "Wind X", -3, 3, 0.02, "Constant wind along X, in metres per second.");
+  h += rangeRow(node, "wind.1", "Wind Y", -3, 3, 0.02);
+  h += rangeRow(node, "wind.2", "Wind Z", -3, 3, 0.02);
+  h += `</div><div class="oe-section"><div class="oe-section-title">Swirl and turbulence</div>`;
+  h += rangeRow(node, "vorticity_confinement", "Vorticity", 0, 8, 0.05, "Vorticity confinement strength: curls the smoke into eddies.");
+  h += rangeRow(node, "confinement", "Confinement", 0, 6, 0.05, "Extra small-eddy confinement on top of vorticity.");
+  h += rangeRow(node, "turbulence", "Turbulence", 0, 8, 0.05, "Strength of the seeded turbulence force.");
+  h += `</div><div class="oe-section"><div class="oe-section-title">Smoke and heat</div>`;
+  h += rangeRow(node, "temperature_dissipation", "Cooling", 0, 4, 0.01, "How fast heat returns to ambient temperature.");
+  h += rangeRow(node, "smoke_dissipation", "Density dissipation", 0, 2, 0.005, "Smoke density removed per second.");
+  h += rangeRow(node, "velocity_damping", "Velocity damping", 0, 4, 0.05);
+  h += rangeRow(node, "ambient_temperature", "Ambient temperature", 0, 2, 0.05);
+  h += rangeRow(node, "ignition_temperature", "Ignition temperature", 0, 4, 0.05, "Fuel burns where the temperature is at or above this value.");
+  h += `</div><div class="oe-section"><div class="oe-section-title">Solver</div>`;
+  h += rangeRow(node, "pressure_iterations", "Pressure iterations", 4, 40, 1, "Jacobi sweeps per pressure solve.");
+  h += rangeRow(node, "substeps", "Substeps", 1, 8, 1, "Most solver substeps per output frame. Adaptive substeps stay within this limit.");
+  h += toggleRow(node, "mac_cormack", "MacCormack advection", "Second-order advection correction.");
+  h += toggleRow(node, "adaptive_substeps", "Adaptive substeps", "Pick substeps from the flow speed, never above Substeps.");
+  h += `</div>`;
+  return h;
+}
+
+function detailsForEmitter(node) {
+  const linked = shapeNodeFor(node);
+  let h = "";
+  h += `<div class="oe-section"><div class="oe-section-title">Emission</div>`;
+  h += rangeRow(node, "rate", "Rate", 0, 3, 0.01, "Multiplier on emitted fuel and density. Zero turns the emitter off.");
+  h += rangeRow(node, "fuel", "Fuel", 0, 6, 0.01, "Fuel injected into the volume. Burning fuel adds heat and smoke.");
+  h += rangeRow(node, "temperature", "Temperature", 0, 8, 0.05, "Heat carried into the volume; raises buoyancy and starts combustion.");
+  h += rangeRow(node, "weight", "Blend weight", 0, 1, 0.01, "Share of the mix when several emitters fill one cell.");
+  h += `</div><div class="oe-section"><div class="oe-section-title">Emit velocity</div>`;
+  h += rangeRow(node, "velocity.0", "Velocity X", -5, 5, 0.05);
+  h += rangeRow(node, "velocity.1", "Velocity Y", -5, 5, 0.05, "Upward launch speed near the source, in m/s.");
+  h += rangeRow(node, "velocity.2", "Velocity Z", -5, 5, 0.05);
+  h += rangeRow(node, "velocity_rate", "Velocity rate", 0, 5, 0.05);
+  h += `</div><div class="oe-section"><div class="oe-section-title">Timing</div>`;
+  h += rangeRow(node, "start_time", "Start time", 0, 10, 0.05, "Seconds after frame 0 before the emitter starts.");
+  const dur = node.duration;
+  h += `<p class="oe-section-note">${dur == null ? "Duration: unlimited (runs for the whole session)." : `Duration: ${esc(dur)} s (read from the project; edit in the desktop app).`}</p>`;
+  h += `</div>`;
+  h += `<div class="oe-section"><div class="oe-section-title">Shape ${linked ? `(linked: ${esc(linked.name || "Shape")})` : "(fallback)"}</div>`;
+  if (linked) {
+    h += `<p class="oe-section-note">This emitter reads the Shape node wired into its Shape pin. These rows edit that node.</p>`;
+    h += shapeKindRows(linked, "", true);
+    h += shapeTransformRows(linked, "");
+    h += `<div class="oe-btn-row"><button class="btn btn-sm" type="button" data-action="select-node" data-node-id="${linked.id}">Open Shape node</button></div>`;
+  } else {
+    h += `<p class="oe-section-note">No Shape node is wired in. These rows edit the emitter's own fallback shape.</p>`;
+    h += shapeKindRows(node, "shape.", true);
+    h += shapeTransformRows(node, "shape.");
+  }
+  h += `</div>`;
+  return h;
+}
+
+function detailsForShape(node) {
+  let h = "";
+  h += `<div class="oe-section"><div class="oe-section-title">Shape</div>`;
+  h += shapeKindRows(node, "", true);
+  h += `</div><div class="oe-section"><div class="oe-section-title">Transform and falloff</div>`;
+  h += shapeTransformRows(node, "");
+  h += `</div>`;
+  return h;
+}
+
+function detailsForRender(node) {
+  let h = "";
+  h += `<div class="oe-section"><div class="oe-section-title">Look</div><p class="oe-section-note">These rows are the Render node's own parameters from the .ember project.</p>`;
+  h += rangeRow(node, "exposure", "Exposure", 0.2, 4, 0.01, "Brightness of the rendered frame before the tone map.");
+  h += rangeRow(node, "emission_strength", "Emission strength", 0, 2, 0.005, "How bright hot gas and flame glow.");
+  h += rangeRow(node, "smoke_absorption", "Smoke absorption", 0, 6, 0.05, "How thick the smoke hides the background and the flame.");
+  h += rangeRow(node, "scatter_amount", "Scatter amount", 0, 2, 0.02, "Key light scattered by the smoke.");
+  h += rangeRow(node, "ambient_light", "Ambient light", 0, 0.3, 0.002);
+  h += rangeRow(node, "vignette_intensity", "Vignette", 0, 1, 0.01);
+  h += `</div><div class="oe-section"><div class="oe-section-title">Key light</div>`;
+  h += rangeRow(node, "light_azimuth", "Light azimuth", -180, 180, 1, "Degrees around the vertical axis.");
+  h += rangeRow(node, "light_elevation", "Light elevation", 5, 85, 1, "Degrees above the horizon.");
+  h += `</div><div class="oe-section"><div class="oe-section-title">Background</div>`;
+  h += colorRow(node, "background_top", "Top colour");
+  h += colorRow(node, "background_bottom", "Bottom colour");
+  h += `</div>`;
+  h += `<div class="oe-section"><div class="oe-section-title">Browser solver and render</div>`;
+  h += `<p class="oe-section-note">Web-only settings. This page runs the CPU reference solver in WebAssembly, not the desktop GPU solver.</p>`;
+  const rid = addBinding({
+    kind: "select", label: "Grid resolution", rerender: false,
+    get: () => String(state.web.resolution),
+    set: (v) => { state.web.resolution = clamp(Number(v) || 32, 8, 64); syncWeb(); },
+  });
+  h += selectHtml(rid, "Grid resolution", RESOLUTIONS.map((r) => ({ value: r, label: `${r}³ (${r * r * r > 60000 ? "slowest" : r === 24 ? "fastest" : r === 32 ? "default" : `${(r * r * r).toLocaleString("en-US")} cells`})` })), state.web.resolution, "Cells per axis of the 3D grid. Changing it restarts the run.");
+  const qid = addBinding({
+    kind: "select", label: "Render quality", rerender: false,
+    get: () => state.web.quality,
+    set: (v) => { state.web.quality = QUALITY_NAMES.includes(v) ? v : "auto"; syncWeb(); resizeCanvas(); },
+  });
+  h += selectHtml(qid, "Render quality", [{ value: "auto", label: "Auto" }, { value: "low", label: "Low" }, { value: "medium", label: "Medium" }, { value: "high", label: "High" }], state.web.quality, "Raymarch steps and render scale. Auto picks for the screen and the graphics device.");
+  h += `<div class="oe-btn-row"><button class="btn btn-sm" type="button" data-action="reset-camera"><span data-icon="screen-full"></span> Reset camera</button></div>`;
+  h += `</div>`;
+  return h;
+}
+
+function detailsForOther(node) {
+  const meta = nodeMeta(node.type);
+  const supported = {
+    collider: "Collider nodes are voxelised and clear their cells before every solver step.",
+    cylinder_collider: "Collider nodes are voxelised and clear their cells before every solver step.",
+    volume_mask: "Mask nodes scale emitted density and heat where the mask covers the emitter.",
+  }[node.type];
+  const note = supported || `This node is kept in the project for the desktop app. The browser build does not draw or run a ${esc(meta.label)} node.`;
+  return `<p class="oe-info">${note}</p>
+    <div class="oe-info-box"><strong>Read-only here.</strong> The desktop app edits every parameter of this node. In the browser build, select the Simulation, an Emitter, a Shape or the Render node to edit the scene.</div>`;
+}
+
+function renderDetails() {
+  state.bindings = [];
+  const details = $("#details");
+  const g = graph();
+  if (!g || !state.selected) { details.innerHTML = ""; return; }
+  if (state.selected.kind === "link") {
+    const link = g.links[state.selected.index];
+    const src = link ? nodeById(link.from?.node) : null;
+    const dst = link ? nodeById(link.to?.node) : null;
+    $("#details-title").textContent = "Wire";
+    $("#details-type").textContent = link?.from?.pin?.kind ? `${link.from.pin.kind} wire` : "wire";
+    details.innerHTML = link
+      ? `<p class="oe-info">${esc(src?.name || "node")} → ${esc(dst?.name || "node")} (${esc(link.from?.pin?.kind || "link")}).</p>
+         <div class="oe-info-box">Wires feed links into a node's input pins. Remove the selected wire with Delete. A Simulation node accepts emitter, force, collider and mask wires; an Emitter accepts a shape wire; the Render node accepts simulation and scene wires.</div>
+         <div class="oe-btn-row"><button class="btn btn-sm" type="button" data-action="delete-selection"><span data-icon="trash"></span> Delete wire</button></div>`
+      : `<p class="oe-info">This wire is no longer in the graph.</p>`;
+    return;
+  }
+  let node = nodeById(state.selected.id);
+  if (!node) { state.selected = { kind: "node", id: simNode()?.id }; node = nodeById(state.selected.id); }
+  if (!node) { details.innerHTML = ""; return; }
+  const meta = nodeMeta(node.type);
+  $("#details-title").textContent = node.name || meta.label;
+  $("#details-type").textContent = meta.label;
+  let html;
+  if (node.type === "simulation") html = detailsForSim(node);
+  else if (node.type === "emitter" || node.type === "particle_emitter") html = detailsForEmitter(node);
+  else if (node.type === "shape") html = detailsForShape(node);
+  else if (node.type === "render") html = detailsForRender(node);
+  else html = detailsForOther(node);
+  details.innerHTML = html;
+}
+
+// ---------- state sync with the engine ----------
+function syncWeb() {
+  state.project.web = { version: 1, resolution: state.web.resolution, quality: state.web.quality };
+}
+function projectForEngine() {
+  return JSON.stringify({ ...state.project, history: { undo: [], redo: [] }, web: undefined });
+}
+function snapshot() {
+  return { document: clone(state.project.document), render: clone(state.project.render || {}), web: clone(state.web) };
+}
+function restoreSnapshot(snap) {
+  state.project.document = clone(snap.document);
+  state.project.render = clone(snap.render);
+  state.web = clone(snap.web);
+  syncWeb();
+}
+function applyProject() {
+  const json = projectForEngine();
+  try {
+    if (state.engine.res() !== state.web.resolution) {
+      state.engine.loadProject(json, state.web.resolution);
+      state.frame = 0;
+      state.substeps = 0;
+      state.renderer?.clearVolume();
+    } else {
+      state.engine.updateProject(json);
+      state.frame = state.engine.frame();
+    }
+    state.fieldsDirty = true;
+    state.renderDirty = true;
+    state.lastRenderAt = 0;
+    return null;
+  } catch (err) {
+    return err.message || String(err);
+  }
+}
+function applyEdit(mutator, opts = {}) {
+  const before = snapshot();
+  mutator();
+  const error = applyProject();
+  if (error) {
+    restoreSnapshot(before);
+    applyProject();
+    showToast("Edit rejected: " + shortError(error), "error");
+    if (opts.structural) { renderGraph(); renderDetails(); updateChrome(); }
+    return false;
+  }
+  const now = performance.now();
+  const key = opts.coalesce || null;
+  const last = state.lastEdit;
+  if (!(key && last && last.key === key && now - last.time < 900)) {
+    state.undo.push(before);
+    if (state.undo.length > 60) state.undo.shift();
+    state.redo.length = 0;
+  }
+  state.lastEdit = { key, time: now };
+  if (opts.structural) { renderGraph(); renderDetails(); }
+  else if (opts.rerender) renderDetails();
+  updateChrome();
+  return true;
+}
+function undo() {
+  if (!state.undo.length) return;
+  pause();
+  state.redo.push(snapshot());
+  restoreSnapshot(state.undo.pop());
+  state.lastEdit = null;
+  applyProject();
+  afterHistoryJump();
+}
+function redo() {
+  if (!state.redo.length) return;
+  pause();
+  state.undo.push(snapshot());
+  restoreSnapshot(state.redo.pop());
+  state.lastEdit = null;
+  applyProject();
+  afterHistoryJump();
+}
+function afterHistoryJump() {
+  if (state.selected?.kind === "node" && !nodeById(state.selected.id)) state.selected = { kind: "node", id: simNode()?.id };
+  if (state.selected?.kind === "link" && state.selected.index >= (graph()?.links.length || 0)) state.selected = { kind: "node", id: simNode()?.id };
+  if (state.engine.res() !== state.web.resolution) resizeCanvas();
+  renderGraph(); renderDetails(); updateChrome();
+}
+
+// ---------- look and render ----------
+function lookFromRender() {
+  const r = renderNode() || {};
+  return {
+    exposure: num(r.exposure, 1.5),
+    emissionStrength: num(r.emission_strength, 0.175),
+    smokeAbsorption: num(r.smoke_absorption, 2.0),
+    scatter: r.scattering === false ? 0 : num(r.scatter_amount, 1.0),
+    ambient: num(r.ambient_light, 0.04),
+    vignette: num(r.vignette_intensity, 0.22),
+    gamma: num(r.gamma, 2.2),
+    rampPos: num(r.blackbody_ramp_position, 1.0),
+    lightAzimuth: num(r.light_azimuth, -38),
+    lightElevation: num(r.light_elevation, 46),
+    bgTop: arr3(r.background_top, [0.1, 0.13, 0.17]),
+    bgBottom: arr3(r.background_bottom, [0.03, 0.04, 0.055]),
+  };
+}
+function qualityFor() {
+  const narrow = $("#canvas-wrap")?.clientWidth < 700 || window.innerWidth < 700;
+  if (state.web.quality === "low") return { steps: 28, shadow: 0, scale: 0.5, label: "Low" };
+  if (state.web.quality === "medium") return { steps: 48, shadow: 1, scale: 0.75, label: "Medium" };
+  if (state.web.quality === "high") return { steps: 88, shadow: 3, scale: 1.0, label: "High" };
+  const gl1 = state.renderer?.api === "webgl1";
+  const software = state.renderer?.software;
+  if (gl1 && software) return { steps: 44, shadow: 0, scale: 0.5, label: "Auto" };
+  if (gl1) return { steps: 44, shadow: 1, scale: narrow ? 0.6 : 0.78, label: "Auto" };
+  if (software) return { steps: 40, shadow: 2, scale: 0.66, label: "Auto" };
+  if (narrow) return { steps: 44, shadow: 1, scale: 0.66, label: "Auto" };
+  return { steps: 64, shadow: 2, scale: 1.0, label: "Auto" };
+}
+function resizeCanvas() {
+  const wrap = $("#canvas-wrap");
+  if (!wrap || !state.renderer) return;
+  const w = wrap.clientWidth;
+  const h = wrap.clientHeight;
+  if (!w || !h) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const q = qualityFor();
+  const capW = 1600;
+  let bw = w * dpr * q.scale;
+  let bh = h * dpr * q.scale;
+  if (bw > capW) { const f = capW / bw; bw *= f; bh *= f; }
+  state.renderer.resize(bw, bh);
+  state.renderDirty = true;
+  state.lastRenderAt = 0;
+}
+function drawNow(time) {
+  if (!state.renderer || !state.engine) return;
+  if (state.fieldsDirty) {
+    state.renderer.upload(state.engine.fields());
+    state.fieldsDirty = false;
+  }
+  const q = qualityFor();
+  state.renderer.render({ camera: state.camera, look: lookFromRender(), view: state.view, steps: q.steps, shadowSteps: q.shadow, time: time || 0 });
+}
+function stepSim(n = 1) {
+  const t0 = performance.now();
+  try {
+    state.engine.step(n);
+  } catch (err) {
+    setPlaying(false);
+    showToast("The solver stopped: " + shortError(err.message), "error");
+    return;
+  }
+  const ms = (performance.now() - t0) / Math.max(1, n);
+  state.stepMs = state.stepMs ? state.stepMs * 0.75 + ms * 0.25 : ms;
+  state.frame = state.engine.frame();
+  state.substeps = state.engine.lastSubsteps();
+  state.fieldsDirty = true;
+}
+
+function tick(ts) {
+  requestAnimationFrame(tick);
+  const now = ts || performance.now();
+  const dt = now - state.lastTick;
+  state.lastTick = now;
+  if (!state.ready || !state.engine || !state.renderer) return;
+  if (state.playing && !state.busy && !document.hidden) {
+    stepSim(1);
+    state.fpsAccum.frames++;
+    state.fpsAccum.ms += Math.max(1, dt);
+    if (state.fpsAccum.ms >= 500) {
+      state.fps = (state.fpsAccum.frames * 1000) / state.fpsAccum.ms;
+      state.fpsAccum = { frames: 0, ms: 0 };
+    }
+  }
+  const throttle = state.playing && state.renderer.software && !state.recording && !state.busy;
+  const wait = throttle && now - state.lastRenderAt < 260;
+  if ((state.fieldsDirty || state.renderDirty) && !state.busy && !wait) {
+    drawNow(now * 0.001);
+    state.renderDirty = false;
+    state.lastRenderAt = now;
+  }
+  if (now - state.lastReadout > 90) {
+    state.lastReadout = now;
+    updateReadout();
+  }
+}
+
+function updateReadout() {
+  const frameRate = num(simNode()?.frame_rate, 60) || 60;
+  const frame = state.frame || 0;
+  const setText = (id, text) => { const el = document.getElementById(id); if (el && el.textContent !== text) el.textContent = text; };
+  setText("stat-frame", String(frame));
+  setText("stat-time", (frame / frameRate).toFixed(2));
+  setText("stat-fps", state.playing && state.fps ? String(Math.round(state.fps)) : "–");
+  setText("stat-step", state.stepMs ? state.stepMs.toFixed(1) : "–");
+  setText("stat-substeps", state.substeps ? `${state.substeps} substep${state.substeps === 1 ? "" : "s"}` : "");
+}
+
+function updateChrome() {
+  const res = state.engine?.res?.() || state.web.resolution;
+  const q = qualityFor();
+  const api = state.renderer?.api;
+  const setText = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+  setText("build-id", `v${state.build.version} · ${state.build.commit || "local"}`);
+  const parts = [`v${state.build.version}`, "CPU reference solver in Rust/WASM", `${res}³ grid`];
+  if (api) parts.push(api === "webgl2" ? "WebGL 2" : "WebGL 1 fallback");
+  if (state.renderer?.software) parts.push("software GL");
+  setText("banner-text", parts.join(" · "));
+  setText("stat-grid", `${res}³ · ${q.label}`);
+  setText("scene-note", state.sceneNote || "");
+  setText("foot-note", `OpenEmber Web ${state.build.version} · solver openember-core ${state.build.coreVersion || "0.28.0"} (CPU reference, wasm32) · ${Math.round((state.build.wasmBytes || 0) / 1024)} KB WASM`);
+  const g = graph();
+  setText("graph-count", g ? `${g.nodes.length} nodes · ${g.links.length} links` : "0");
+  const undoBtn = $("#btn-undo"); const redoBtn = $("#btn-redo");
+  if (undoBtn) undoBtn.disabled = state.undo.length === 0;
+  if (redoBtn) redoBtn.disabled = state.redo.length === 0;
+  const delBtn = $("#btn-delete");
+  if (delBtn) delBtn.disabled = !canDeleteSelection();
+  updateReadout();
+}
+
+function canDeleteSelection() {
+  const sel = state.selected;
+  const g = graph();
+  if (!sel || !g) return false;
+  if (sel.kind === "link") {
+    const link = g.links[sel.index];
+    if (!link) return false;
+    const src = nodeById(link.from?.node); const dst = nodeById(link.to?.node);
+    return !(src?.type === "simulation" && dst?.type === "render");
+  }
+  const node = nodeById(sel.id);
+  return Boolean(node && DELETABLE.has(node.type));
+}
+
+// ---------- graph drawing and interaction ----------
+function portPos(node, side) {
+  const [x, y] = node.canvas || [0, 0];
+  return side === "out" ? [x + NODE_W, y + NODE_H / 2] : [x, y + NODE_H / 2];
+}
+function nodeSubtitle(node, meta) {
+  if (node.type === "simulation") {
+    const n = linksForSim().length;
+    return `simulation · ${n} emitter${n === 1 ? "" : "s"}`;
+  }
+  if (node.type === "emitter" || node.type === "particle_emitter") {
+    const shape = shapeNodeFor(node);
+    return shape ? `emitter · ${String(shape.kind || "shape")}` : "emitter · no shape";
+  }
+  if (node.type === "shape") return `shape · ${String(node.kind || "sphere")}`;
+  if (node.type === "render") return "render · look";
+  if (node.type === "force") return `force · ${String(node.kind || "force")}`;
+  return String(node.type || "node").replace(/_/g, " ");
+}
+function linkPath(link) {
+  const a = nodeById(link.from?.node); const b = nodeById(link.to?.node);
+  if (!a || !b) return null;
+  const [x1, y1] = portPos(a, "out");
+  const [x2, y2] = portPos(b, "in");
+  const dx = Math.max(36, Math.abs(x2 - x1) * 0.45);
+  return { x1, y1, x2, y2, d: `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}` };
+}
+function renderGraph() {
+  const g = graph(); const svg = $("#graph");
+  if (!g || !svg) return;
+  ensureNodePositions(g);
+  const { tx, ty, k } = state.graphView;
+  const parts = [];
+  g.links.forEach((link, i) => {
+    const path = linkPath(link);
+    if (!path) return;
+    const sel = state.selected?.kind === "link" && state.selected.index === i ? " is-selected" : "";
+    parts.push(`<g class="g-link${sel}" data-link="${i}"><path class="g-link-hit" d="${path.d}"/><path class="g-link-path" d="${path.d}"/></g>`);
+  });
+  for (const node of g.nodes) {
+    const meta = nodeMeta(node.type);
+    const [x, y] = node.canvas;
+    const sel = state.selected?.kind === "node" && state.selected.id === node.id ? " is-selected" : "";
+    const name = String(node.name ?? meta.label).slice(0, 18);
+    const sub = nodeSubtitle(node, meta).slice(0, 23);
+    const inPort = meta.accepts.length ? `<circle class="g-port g-port--in" data-port="in" data-node="${node.id}" cx="0" cy="${NODE_H / 2}" r="6"/>` : "";
+    const outPort = meta.out ? `<circle class="g-port g-port--out" data-port="out" data-node="${node.id}" cx="${NODE_W}" cy="${NODE_H / 2}" r="6"/>` : "";
+    parts.push(`<g class="g-node g-node--${esc(node.type)}${sel}" data-node="${node.id}" transform="translate(${x} ${y})">
+      <rect class="g-card" width="${NODE_W}" height="${NODE_H}" rx="8"/>
+      <rect class="g-strip" x="10" y="0" width="${NODE_W - 20}" height="3" rx="1.5"/>
+      <text class="g-name" x="12" y="25">${esc(name)}</text>
+      <text class="g-type" x="12" y="42">${esc(sub)}</text>
+      ${inPort}${outPort}
+    </g>`);
+  }
+  let wireSvg = "";
+  if (state.wire) {
+    const src = nodeById(state.wire.srcId);
+    if (src) {
+      const [x1, y1] = portPos(src, "out");
+      const x2 = state.wire.x2; const y2 = state.wire.y2;
+      const dx = Math.max(30, Math.abs(x2 - x1) * 0.4);
+      wireSvg = `<path class="g-wire-temp" d="M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}"/>`;
+    }
+  }
+  svg.innerHTML = `<g id="graph-root" transform="translate(${tx} ${ty}) scale(${k})">${parts.join("")}${wireSvg}</g>`;
+  if (state.wire) attachWireTarget();
+}
+function attachWireTarget() {
+  // A live preview does not need extra DOM: pointermove calls updateWire().
+}
+function updateWire(x2, y2) {
+  if (!state.wire) return;
+  state.wire.x2 = x2; state.wire.y2 = y2;
+  const root = $("#graph-root");
+  const src = nodeById(state.wire.srcId);
+  if (!root || !src) return;
+  let path = root.querySelector(".g-wire-temp");
+  if (!path) { path = document.createElementNS("http://www.w3.org/2000/svg", "path"); path.setAttribute("class", "g-wire-temp"); root.appendChild(path); }
+  const [x1, y1] = portPos(src, "out");
+  const dx = Math.max(30, Math.abs(x2 - x1) * 0.4);
+  path.setAttribute("d", `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`);
+}
+function applyGraphTransform() {
+  const root = $("#graph-root");
+  if (root) root.setAttribute("transform", `translate(${state.graphView.tx} ${state.graphView.ty}) scale(${state.graphView.k})`);
+}
+function fitGraph() {
+  const wrap = $("#graph-wrap"); const g = graph();
+  if (!wrap || !g) return;
+  ensureNodePositions(g);
+  const W = wrap.clientWidth || 280; const H = wrap.clientHeight || 300;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const n of g.nodes) {
+    const [x, y] = n.canvas;
+    minX = Math.min(minX, x); minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x + NODE_W); maxY = Math.max(maxY, y + NODE_H);
+  }
+  if (!Number.isFinite(minX)) { state.graphView = { tx: 0, ty: 0, k: 1 }; renderGraph(); return; }
+  const pad = 24;
+  const bw = Math.max(1, maxX - minX); const bh = Math.max(1, maxY - minY);
+  const k = clamp(Math.min((W - pad * 2) / bw, (H - pad * 2) / bh), 0.2, 1.1);
+  state.graphView = { tx: (W - bw * k) / 2 - minX * k, ty: (H - bh * k) / 2 - minY * k, k };
+  renderGraph();
+}
+function svgPoint(e) {
+  const svg = $("#graph"); const rect = svg.getBoundingClientRect();
+  const sx = e.clientX - rect.left; const sy = e.clientY - rect.top;
+  return { sx, sy, gx: (sx - state.graphView.tx) / state.graphView.k, gy: (sy - state.graphView.ty) / state.graphView.k };
+}
+function selectNode(id) {
+  state.selected = { kind: "node", id };
+  renderGraph(); renderDetails(); updateChrome();
+}
+function selectLink(index) {
+  state.selected = { kind: "link", index };
+  renderGraph(); renderDetails(); updateChrome();
+}
+function tryConnect(srcId, dstId) {
+  const src = nodeById(srcId); const dst = nodeById(dstId);
+  if (!src || !dst) { renderGraph(); return; }
+  const kind = nodeMeta(src.type).out;
+  const meta = nodeMeta(dst.type);
+  if (!kind || !meta.accepts.includes(kind)) {
+    showToast(`A ${meta.label} node does not accept a ${kind || "wire"} wire.`, "error");
+    renderGraph();
+    return;
+  }
+  const g = graph();
+  const exists = g.links.some((l) => l.from?.node === srcId && l.to?.node === dstId && l.from?.pin?.kind === kind);
+  if (exists) { renderGraph(); return; }
+  const ok = applyEdit(() => {
+    g.links.push({ from: { node: srcId, pin: { kind, direction: "output" } }, to: { node: dstId, pin: { kind, direction: "input" } } });
+  }, { structural: true });
+  if (ok) selectNode(dstId);
+}
+function addEmitter() {
+  const g = graph(); const sim = simNode();
+  if (!g || !sim) return;
+  const existing = g.nodes.find((n) => n.type === "emitter");
+  const existingShape = existing ? shapeNodeFor(existing) : null;
+  let newId = null;
+  const ok = applyEdit(() => {
+    const maxId = g.nodes.reduce((m, n) => Math.max(m, Number(n.id) || 0), 0);
+    g.next_id = Math.max(Number(g.next_id) || 0, maxId + 1);
+    const nextId = () => g.next_id++;
+    let maxY = -Infinity;
+    for (const n of g.nodes) if (Array.isArray(n.canvas) && Number.isFinite(Number(n.canvas[1]))) maxY = Math.max(maxY, Number(n.canvas[1]));
+    const y = Number.isFinite(maxY) ? maxY + 94 : 0;
+    const shapeCount = g.nodes.filter((n) => n.type === "shape").length;
+    const emitterCount = g.nodes.filter((n) => n.type === "emitter").length;
+    const shape = clone(existingShape || DEFAULT_SHAPE);
+    shape.id = nextId(); shape.name = `Shape ${shapeCount + 1}`; shape.type = "shape"; shape.canvas = [0, y];
+    const pos = arr3(shape.position, [0, -0.75, 0]);
+    shape.position = [clamp(+(pos[0] + (shapeCount % 3) * 0.06 - 0.06).toFixed(3), -0.5, 0.5), pos[1], pos[2]];
+    const emitter = clone(existing || DEFAULT_EMITTER);
+    emitter.id = nextId(); emitter.name = `Emitter ${emitterCount + 1}`; emitter.type = "emitter"; emitter.canvas = [250, y];
+    if (!emitter.mask) emitter.mask = { kind: "all", size: [1, 1, 1], position: [0, 0, 0] };
+    g.nodes.push(shape, emitter);
+    g.links.push({ from: { node: shape.id, pin: { kind: "shape", direction: "output" } }, to: { node: emitter.id, pin: { kind: "shape", direction: "input" } } });
+    g.links.push({ from: { node: emitter.id, pin: { kind: "emitter", direction: "output" } }, to: { node: sim.id, pin: { kind: "emitter", direction: "input" } } });
+    newId = emitter.id;
+  }, { structural: true });
+  if (ok && newId != null) {
+    selectNode(newId);
+    showToast("Added a linked Shape and Emitter. It now feeds the Simulation node.");
+  }
+}
+function deleteSelection() {
+  const sel = state.selected; const g = graph();
+  if (!sel || !g) return;
+  if (sel.kind === "link") {
+    const link = g.links[sel.index];
+    if (!link) return;
+    const src = nodeById(link.from?.node); const dst = nodeById(link.to?.node);
+    if (src?.type === "simulation" && dst?.type === "render") {
+      showToast("The web view always draws the Simulation node's volume, so this wire stays.");
+      return;
+    }
+    applyEdit(() => { g.links.splice(sel.index, 1); }, { structural: true });
+    state.selected = { kind: "node", id: simNode()?.id };
+    renderGraph(); renderDetails(); updateChrome();
+    return;
+  }
+  const node = nodeById(sel.id);
+  if (!node) return;
+  if (node.type === "simulation" || node.type === "render") {
+    showToast("The Simulation and Render nodes stay in the project.");
+    return;
+  }
+  if (!DELETABLE.has(node.type)) {
+    showToast(`A ${nodeMeta(node.type).label} node is read-only in the web build.`);
+    return;
+  }
+  applyEdit(() => {
+    g.nodes = g.nodes.filter((n) => n.id !== node.id);
+    g.links = g.links.filter((l) => l.from?.node !== node.id && l.to?.node !== node.id);
+  }, { structural: true });
+  state.selected = { kind: "node", id: simNode()?.id };
+  renderGraph(); renderDetails(); updateChrome();
+}
+
+// ---------- playback and camera ----------
+function setPlaying(on) {
+  state.playing = Boolean(on && state.engine && state.renderer);
+  const label = $("#play-label"); const ic = $("#play-icon");
+  if (label) label.textContent = state.playing ? "Pause" : "Play";
+  if (ic) ic.innerHTML = icon(state.playing ? "pause" : "play", 16);
+  if (state.playing) { state.fpsAccum = { frames: 0, ms: 0 }; state.fps = 0; } else { state.fps = 0; }
+  state.lastRenderAt = 0;
+  updateReadout();
+}
+function pause() { if (state.playing) setPlaying(false); }
+function togglePlay() {
+  if (!state.engine || !state.renderer) return;
+  setPlaying(!state.playing);
+}
+function stepButton() {
+  if (!state.engine || state.busy) return;
+  pause();
+  stepSim(1);
+  state.lastRenderAt = 0;
+  updateReadout();
+}
+function resetSim() {
+  if (!state.engine || state.busy) return;
+  pause();
+  try { state.engine.reset(); } catch (err) { showToast("Reset failed: " + shortError(err.message), "error"); return; }
+  state.frame = 0; state.substeps = 0; state.stepMs = 0;
+  state.renderer?.clearVolume();
+  state.fieldsDirty = true; state.renderDirty = true; state.lastRenderAt = 0;
+  updateReadout();
+}
+function setView(view) {
+  state.view = clamp(Number(view) || 0, 0, 3);
+  $$(".oe-view-tab").forEach((b) => {
+    const on = Number(b.dataset.view) === state.view;
+    b.classList.toggle("is-active", on);
+    b.setAttribute("aria-selected", on ? "true" : "false");
+  });
+  state.renderDirty = true; state.lastRenderAt = 0;
+}
+function cameraFromProject(project) {
+  const r = project?.render || {};
+  const yaw = Number.isFinite(Number(r.yaw)) ? Number(r.yaw) : 0.62;
+  const pitch = Number.isFinite(Number(r.pitch)) ? clamp(Number(r.pitch), -1.2, 1.25) : 0.36;
+  const zoom = Number.isFinite(Number(r.zoom)) && Number(r.zoom) > 0.2 ? clamp(Number(r.zoom), 0.35, 2.6) : 0.95;
+  return { yaw, pitch, zoom };
+}
+function resetCamera() {
+  state.camera = cameraFromProject(state.project);
+  state.renderDirty = true; state.lastRenderAt = 0;
+}
+
+function bindCanvas() {
+  const canvas = $("#viewport");
+  let drag = null;
+  canvas.addEventListener("pointerdown", (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, yaw: state.camera.yaw, pitch: state.camera.pitch };
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x; const dy = e.clientY - drag.y;
+    state.camera.yaw = drag.yaw - dx * 0.0075;
+    state.camera.pitch = clamp(drag.pitch + dy * 0.0055, -1.2, 1.25);
+    state.renderDirty = true; state.lastRenderAt = 0;
+  });
+  const end = (e) => { if (drag && e.pointerId === drag.id) drag = null; };
+  canvas.addEventListener("pointerup", end);
+  canvas.addEventListener("pointercancel", end);
+  canvas.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const factor = Math.exp(-e.deltaY * 0.0011);
+    state.camera.zoom = clamp(state.camera.zoom * factor, 0.35, 2.6);
+    state.renderDirty = true; state.lastRenderAt = 0;
+  }, { passive: false });
+  canvas.addEventListener("dblclick", () => resetCamera());
+  $("#btn-zoom-in")?.addEventListener("click", () => { state.camera.zoom = clamp(state.camera.zoom * 1.18, 0.35, 2.6); state.renderDirty = true; state.lastRenderAt = 0; });
+  $("#btn-zoom-out")?.addEventListener("click", () => { state.camera.zoom = clamp(state.camera.zoom / 1.18, 0.35, 2.6); state.renderDirty = true; state.lastRenderAt = 0; });
+}
+
+// ---------- toast, flash, modal ----------
+function showToast(text, kind = "info") {
+  const toast = $("#toast");
+  if (!toast) return;
+  toast.textContent = text;
+  toast.className = "oe-toast" + (kind === "error" ? " is-error" : "");
+  toast.hidden = false;
+  clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(() => { toast.hidden = true; }, kind === "error" ? 4600 : 2800);
+}
+function setFlash(text, kind = "warn") {
+  const el = $("#export-flash");
+  if (!el) return;
+  el.hidden = !text;
+  el.textContent = text || "";
+  el.className = "flash " + (kind === "error" ? "flash-error" : kind === "ok" ? "flash-success" : "flash-warn");
+}
+function openModal(name) {
+  $$(".oe-modal").forEach((m) => { m.hidden = m.id !== `modal-${name}`; });
+  if (name === "status") renderStatus();
+}
+function closeModals() { $$(".oe-modal").forEach((m) => { m.hidden = true; }); }
+
+// ---------- presets and projects ----------
+function normalizeResolution(v) {
+  const n = Number(v);
+  if (ACCEPTED_RES.includes(n)) return n;
+  return window.innerWidth <= 760 ? 24 : 32;
+}
+function defaultResolution() { return window.innerWidth <= 760 ? 24 : 32; }
+function populatePresets() {
+  const sel = $("#preset-select");
+  let html = `<option value="__new__">New plume (built-in)</option>`;
+  for (const p of state.presets) html += `<option value="${esc(p.id)}">${esc(p.title)}</option>`;
+  sel.innerHTML = html;
+}
+async function adoptProject(project, { presetId = null, description = "", title = "" } = {}) {
+  if (!project || typeof project !== "object" || !project.document) throw new Error("this is not an OpenEmber project (no document)");
+  const res = normalizeResolution(project.web?.resolution ?? defaultResolution());
+  const quality = QUALITY_NAMES.includes(project.web?.quality) ? project.web.quality : "auto";
+  pause();
+  state.engine.loadProject(JSON.stringify(project), res);
+  state.project = project;
+  state.web = { version: 1, resolution: res, quality };
+  syncWeb();
+  state.camera = cameraFromProject(project);
+  state.presetId = presetId;
+  state.selected = { kind: "node", id: simNode()?.id };
+  state.undo = []; state.redo = []; state.lastEdit = null;
+  state.frame = 0; state.substeps = 0; state.stepMs = 0; state.fps = 0;
+  state.fieldsDirty = true; state.renderDirty = true; state.lastRenderAt = 0;
+  state.sceneTitle = title || project.document.name || "project";
+  const docDesc = project.document.description ? String(project.document.description) : "";
+  state.sceneNote = description || docDesc || "";
+  state.renderer?.clearVolume();
+  const sel = $("#preset-select");
+  if (presetId) {
+    if (!Array.from(sel.options).some((o) => o.value === presetId)) {
+      const opt = document.createElement("option"); opt.value = presetId; opt.textContent = state.sceneTitle; sel.appendChild(opt);
+    }
+    sel.value = presetId;
+  } else {
+    let opt = sel.querySelector('option[value="__file__"]');
+    if (!opt) { opt = document.createElement("option"); opt.value = "__file__"; sel.appendChild(opt); }
+    opt.textContent = `${state.sceneTitle} (opened)`;
+    sel.value = "__file__";
+  }
+  resizeCanvas();
+  fitGraph();
+  renderGraph();
+  renderDetails();
+  updateChrome();
+  if (state.autoplay) setPlaying(true);
+}
+async function loadPreset(id) {
+  try {
+    pause();
+    if (id === "__new__") {
+      const json = state.engine.newProject("untitled");
+      const project = JSON.parse(json);
+      await adoptProject(project, { presetId: "__new__", title: "New plume", description: "Built-in plume template from the desktop app: one emitter, one simulation and one render node." });
+    } else {
+      const meta = state.presets.find((p) => p.id === id);
+      if (!meta) throw new Error("unknown scene");
+      const res = await fetch(meta.file, { cache: "no-cache" });
+      if (!res.ok) throw new Error(`could not load ${meta.file} (${res.status})`);
+      const project = await res.json();
+      await adoptProject(project, { presetId: id, title: meta.title, description: meta.description });
+    }
+    showToast(`Loaded ${state.sceneTitle}.`);
+  } catch (err) {
+    showToast("Could not load the scene: " + shortError(err.message), "error");
+    const sel = $("#preset-select");
+    if (state.presetId) sel.value = state.presetId;
+  }
+}
+async function openProjectFromFile(file) {
+  try {
+    pause();
+    const text = await file.text();
+    let raw = null;
+    try { raw = JSON.parse(text); } catch (err) { raw = null; }
+    const canonical = state.engine.normalizeProject(text);
+    const project = JSON.parse(canonical);
+    if (raw && raw.web && typeof raw.web === "object") project.web = raw.web;
+    await adoptProject(project, { presetId: null, title: project.document.name || file.name, description: project.document.description || "" });
+    showToast(`Opened ${file.name}.`);
+  } catch (err) {
+    showToast("Could not open the project: " + shortError(err.message), "error");
+  }
+}
+
+// ---------- exports ----------
+function downloadBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = name; a.style.display = "none";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+function canvasToBlob(canvasEl, type) {
+  return new Promise((resolve, reject) => {
+    canvasEl.toBlob((blob) => blob ? resolve(blob) : reject(new Error("the browser could not encode the image")), type);
+  });
+}
+async function exportPngFrame(width, height) {
+  if (state.busy) throw new Error("another export is running");
+  if (!state.renderer) throw new Error("no renderer");
+  pause();
+  state.busy = true;
+  try {
+    state.renderer.resize(width, height);
+    state.renderer.upload(state.engine.fields());
+    state.fieldsDirty = false;
+    state.renderer.render({ camera: state.camera, look: lookFromRender(), view: state.view, steps: 120, shadowSteps: 4, time: 0 });
+    const blob = await canvasToBlob($("#viewport"), "image/png");
+    downloadBlob(blob, `${docName()}-frame-${String(state.frame).padStart(4, "0")}-${width}x${height}.png`);
+    return blob;
+  } finally {
+    state.busy = false;
+    resizeCanvas();
+    state.lastRenderAt = 0;
+    state.renderDirty = true;
+  }
+}
+async function exportFlipbook(stride) {
+  if (state.busy) throw new Error("another export is running");
+  if (!state.renderer) throw new Error("no renderer");
+  pause();
+  state.busy = true;
+  const tileW = 480, tileH = 270, cols = 4, rows = 4;
+  const sheet = document.createElement("canvas");
+  sheet.width = tileW * cols; sheet.height = tileH * rows;
+  const ctx = sheet.getContext("2d");
+  ctx.fillStyle = "#000000";
+  ctx.fillRect(0, 0, sheet.width, sheet.height);
+  const canvasEl = $("#viewport");
+  const startFrame = state.frame;
+  try {
+    for (let i = 0; i < cols * rows; i++) {
+      state.renderer.resize(tileW, tileH);
+      state.renderer.upload(state.engine.fields());
+      state.renderer.render({ camera: state.camera, look: lookFromRender(), view: state.view, steps: 96, shadowSteps: 3, time: 0 });
+      ctx.drawImage(canvasEl, (i % cols) * tileW, Math.floor(i / cols) * tileH, tileW, tileH);
+      if (i < cols * rows - 1) {
+        state.engine.step(stride);
+        state.frame = state.engine.frame();
+      }
+    }
+    state.substeps = state.engine.lastSubsteps();
+    state.fieldsDirty = true;
+    const blob = await canvasToBlob(sheet, "image/png");
+    downloadBlob(blob, `${docName()}-flipbook-4x4-f${String(startFrame).padStart(4, "0")}-to-f${String(state.frame).padStart(4, "0")}.png`);
+    return blob;
+  } finally {
+    state.busy = false;
+    resizeCanvas();
+    state.lastRenderAt = 0;
+    state.renderDirty = true;
+    updateChrome();
+  }
+}
+function clipMime() {
+  if (typeof MediaRecorder === "undefined" || !HTMLCanvasElement.prototype.captureStream) return null;
+  const options = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm", "video/mp4"];
+  for (const m of options) if (MediaRecorder.isTypeSupported(m)) return m;
+  return null;
+}
+async function exportClip(seconds) {
+  const mime = clipMime();
+  if (!mime) throw new Error("this browser cannot record a canvas clip");
+  if (state.recording) throw new Error("a clip is already recording");
+  const canvasEl = $("#viewport");
+  const stream = canvasEl.captureStream(30);
+  let rec;
+  try {
+    rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6000000 });
+  } catch (err) {
+    rec = new MediaRecorder(stream);
+  }
+  const chunks = [];
+  rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+  const done = new Promise((resolve) => { rec.onstop = () => resolve(new Blob(chunks, { type: rec.mimeType || mime })); });
+  state.recording = true;
+  try {
+    rec.start();
+    if (state.autoplay || true) setPlaying(true);
+    setFlash(`Recording ${seconds} s at the current viewport size…`, "warn");
+    await new Promise((r) => setTimeout(r, Math.max(1, seconds) * 1000));
+    rec.stop();
+    const blob = await done;
+    const ext = (rec.mimeType || mime).includes("mp4") ? "mp4" : "webm";
+    downloadBlob(blob, `${docName()}-clip-${seconds}s-${canvasEl.width}x${canvasEl.height}.${ext}`);
+    return blob;
+  } finally {
+    state.recording = false;
+    stream.getTracks().forEach((t) => { try { t.stop(); } catch (err) { /* ignore */ } });
+    updateChrome();
+  }
+}
+async function saveProject() {
+  const p = clone(state.project);
+  p.history = { undo: [], redo: [] };
+  p.render = { ...(p.render || {}), yaw: +state.camera.yaw.toFixed(5), pitch: +state.camera.pitch.toFixed(5), zoom: +state.camera.zoom.toFixed(5) };
+  const web = { version: 1, resolution: state.web.resolution, quality: state.web.quality, app: "openember-web", appVersion: state.build.version };
+  const canonical = state.engine.normalizeProject(JSON.stringify({ ...p, web }));
+  const out = JSON.parse(canonical);
+  out.render = { ...(out.render || {}), yaw: p.render.yaw, pitch: p.render.pitch, zoom: p.render.zoom };
+  out.web = web;
+  const text = JSON.stringify(out, null, 2) + "\n";
+  downloadBlob(new Blob([text], { type: "application/json" }), `${docName()}.ember`);
+  return text;
+}
+
+// ---------- status dialog ----------
+function renderStatus() {
+  const body = $("#status-body");
+  if (!body) return;
+  const st = api.status();
+  const mime = clipMime();
+  body.innerHTML = `
+    <div class="oe-status-head">
+      <span class="Label Label--accent">Web build</span>
+      <span class="Label">v${esc(state.build.version)}</span>
+      <span class="Label">${esc(state.build.commit || "local")}</span>
+      <span class="Label">${esc((state.build.builtAt || "").slice(0, 10))}</span>
+      <span class="Label ${st.software ? "Label--attention" : "Label--success"}">${st.api === "webgl2" ? "WebGL 2" : "WebGL 1 fallback"}${st.software ? " · software GL" : ""}</span>
+    </div>
+    <dl class="oe-status-kv">
+      <dt>Solver</dt><dd>openember-core ${esc(state.build.coreVersion)} CPU reference solver + openember-graph ${esc(state.build.coreVersion)} compiler, Rust → WebAssembly (${Math.round((state.build.wasmBytes || 0) / 1024)} KB)</dd>
+      <dt>Renderer</dt><dd>${st.api === "webgl2" ? "WebGL 2, RGBA16F 3D textures, raymarch with smoke self-shadow" : "WebGL 1 fallback, 8-bit slice atlases, fixed 44 steps, two shadow taps"}${st.gpu ? ` · ${esc(st.gpu)}` : ""}</dd>
+      <dt>Grid now</dt><dd>${st.res}³ = ${(st.cells || 0).toLocaleString("en-US")} cells · quality ${esc(st.quality)}</dd>
+      <dt>Page</dt><dd>https://opencodepers.github.io/openember/</dd>
+    </dl>
+    <div class="oe-status-grid">
+      <div class="oe-status-card"><h3>${icon("check-circle", 14)} What works here</h3><ul>
+        <li>Real 3D grid fluid solver from this repo, compiled to WebAssembly: advection, buoyancy, gravity, wind, vorticity + confinement, turbulence, pressure projection, combustion, cooling, dissipation and open-top outflow.</li>
+        <li>Emitters, all seven shape primitives, falloff, surface noise, masks and colliders from the project.</li>
+        <li>Eight sample scenes and the built-in new plume. Node graph: drag nodes, add a linked Shape + Emitter, draw a wire, select and delete. Parameter editing with undo and redo.</li>
+        <li>Views: Render, Density, Temperature and Velocity. Orbit and zoom camera. WebGL 2 first, WebGL 1 fallback.</li>
+        <li>PNG frame up to 1920 × 1080, 4 × 4 flipbook PNG, viewport clip (${mime ? esc(mime.split(";")[0]) : "not supported in this browser"}), and .ember project save and open checked by the repo's project reader.</li>
+      </ul></div>
+      <div class="oe-status-card"><h3>${icon("x-circle", 14)} Missing against the desktop app</h3><ul>
+        <li>The wgpu GPU solver: desktop grids run 128³ to 768³; this page runs the CPU reference solver at 24³ to 48³ (the wrapper accepts up to 64³). No multi-grid.</li>
+        <li>Graph Force nodes are skipped, as in the desktop CPU fallback. Wind, gravity, vorticity and turbulence on the Simulation node do run.</li>
+        <li>Particle Emitters and Bursts inject smoke into the grid, but particle sprites are not drawn.</li>
+        <li>No timeline editor, scrub bar or keyframe animation; an emitter's Start time from the file does run.</li>
+        <li>No EXR, OpenVDB, OBJ mesh import, MP4 through ffmpeg, zipped PNG sequence, Blender bridge, render farm, MCP server, keymap editor, project manager or the other 30-plus node kinds.</li>
+      </ul></div>
+      <div class="oe-status-card"><h3>${icon("alert", 14)} Not tested yet</h3><ul>
+        <li>A physical phone, iOS Safari, Firefox and a hardware GPU. Checks run in headless Chromium at 1440 px and 390 px, dark and light, WebGL 2 and the WebGL 1 fallback.</li>
+        <li>Speed on a mid-range phone is not measured. The step cost shown in the viewport is measured live on your device.</li>
+      </ul></div>
+      <div class="oe-status-card"><h3>${icon("info", 14)} How it is checked</h3><ul>
+        <li><code>node web/scripts/check-web.mjs</code> serves the built page and drives headless Chromium: loads all eight scenes and the new plume, edits solver and look parameters and checks the fields and pixels change, adds and deletes a node, undoes and redoes, plays and steps, saves and reopens a .ember project, exports a PNG frame, a flipbook and a clip, and checks layout at 1440 and 390 px, dark and light, console errors and the WebGL 1 fallback.</li>
+        <li>GitHub Actions runs the same check on every push, and the browser app is deployed to GitHub Pages from the same repo.</li>
+      </ul></div>
+    </div>`;
+}
+
+// ---------- input events for the details panel ----------
+function onDetailsInput(e) {
+  const el = e.target.closest("[data-bind]");
+  if (!el) return;
+  const spec = state.bindings[Number(String(el.dataset.bind).slice(1))];
+  if (!spec) return;
+  if (spec.kind === "range") {
+    let raw = Number(el.value);
+    if (!Number.isFinite(raw)) {
+      if (e.type === "change") { el.value = String(+spec.get().toFixed(spec.decimals)); }
+      return;
+    }
+    const value = +clamp(raw, spec.min, spec.max).toFixed(spec.decimals);
+    const row = el.closest(".oe-row");
+    row?.querySelectorAll("[data-bind]").forEach((other) => {
+      if (other === el) return;
+      if (other.type === "range") other.value = String(value);
+      else if (document.activeElement !== other || e.type === "change") other.value = String(value);
+    });
+    if (spec.get() === value) return;
+    applyEdit(() => spec.set(value), { coalesce: "ctl" + el.dataset.bind });
+  } else if (spec.kind === "select") {
+    if (e.type !== "change") return;
+    const value = el.value;
+    if (spec.get() === value) return;
+    applyEdit(() => spec.set(value), { rerender: Boolean(spec.rerender) });
+  } else if (spec.kind === "toggle") {
+    if (e.type !== "change") return;
+    const value = Boolean(el.checked);
+    if (spec.get() === value) return;
+    applyEdit(() => spec.set(value), {});
+  } else if (spec.kind === "color") {
+    if (e.type !== "input") return;
+    const rgb = hexToRgb01(el.value);
+    const cur = spec.get();
+    if (cur.every((v, i) => Math.abs(v - rgb[i]) < 0.002)) return;
+    applyEdit(() => spec.set(rgb), { coalesce: "col" + el.dataset.bind });
+  }
+}
+function onDetailsClick(e) {
+  const btn = e.target.closest("[data-action]");
+  if (!btn) return;
+  const action = btn.dataset.action;
+  if (action === "reset-camera") resetCamera();
+  else if (action === "delete-selection") deleteSelection();
+  else if (action === "select-node") { const id = Number(btn.dataset.nodeId); if (nodeById(id)) selectNode(id); }
+}
+
+// ---------- theme ----------
+function applyTheme(mode) {
+  const m = THEMES.includes(mode) ? mode : "dark";
+  state.theme = m;
+  document.documentElement.setAttribute("data-color-mode", m);
+  try { localStorage.setItem("openember-web-theme", m); } catch (err) { /* ignore */ }
+  const btn = $("#theme-toggle");
+  if (btn) { btn.dataset.mode = m; btn.title = `Colour mode: ${m}. Click to change.`; }
+  const ic = $("#theme-icon");
+  if (ic) ic.innerHTML = icon(m === "dark" ? "moon" : m === "light" ? "sun" : "circle", 16);
+}
+function cycleTheme() {
+  const i = THEMES.indexOf(state.theme);
+  applyTheme(THEMES[(i + 1) % THEMES.length]);
+}
+
+// ---------- debug API for the check script ----------
+function probeCanvas() {
+  const c = $("#viewport");
+  const t = document.createElement("canvas");
+  t.width = 48; t.height = 32;
+  const ctx = t.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(c, 0, 0, 48, 32);
+  const d = ctx.getImageData(0, 0, 48, 32).data;
+  let sum = 0, max = 0, warm = 0, bright = 0;
+  const n = 48 * 32;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i], g = d[i + 1], b = d[i + 2];
+    const l = (r + g + b) / 3;
+    sum += l; if (l > max) max = l;
+    if (l > 40) bright++;
+    if (r > 60 && r > g * 1.22 && r > b * 1.45) warm++;
+  }
+  return { w: 48, h: 32, mean: +(sum / n).toFixed(2), max, brightPixels: bright, warmPixels: warm, total: n, canvasWidth: c.width, canvasHeight: c.height };
+}
+function fieldStats() {
+  if (!state.engine || !state.engine.res()) return null;
+  const f = state.engine.fields();
+  let dSum = 0, tSum = 0, fSum = 0, dMax = 0, tMax = 0, vSum = 0, vMax = 0;
+  for (let i = 0; i < f.cells; i++) {
+    const d = f.density[i]; dSum += d; if (d > dMax) dMax = d;
+    const t = f.temperature[i]; tSum += t; if (t > tMax) tMax = t;
+    fSum += f.fuel[i];
+    const vx = f.velocity[i * 3], vy = f.velocity[i * 3 + 1], vz = f.velocity[i * 3 + 2];
+    const sp = Math.sqrt(vx * vx + vy * vy + vz * vz);
+    vSum += sp; if (sp > vMax) vMax = sp;
+  }
+  return {
+    cells: f.cells, densitySum: +dSum.toFixed(2), densityMax: +dMax.toFixed(3),
+    temperatureSum: +tSum.toFixed(2), temperatureMax: +tMax.toFixed(3),
+    fuelSum: +fSum.toFixed(2), speedSum: +vSum.toFixed(2), speedMax: +vMax.toFixed(3),
+  };
+}
+const api = {
+  ready: null,
+  version: () => state.build.version,
+  status: () => ({
+    ready: state.ready, preset: state.presetId, docName: state.project?.document?.name || "",
+    frame: state.frame, playing: state.playing, view: state.view,
+    res: state.engine?.res?.() || 0, cells: state.engine?.cells?.() || 0,
+    api: state.renderer?.api || "none", software: Boolean(state.renderer?.software), gpu: state.renderer?.gpuName || "",
+    floatFormat: state.renderer?.floatFormat || "", undo: state.undo.length, redo: state.redo.length,
+    selected: state.selected ? { ...state.selected } : null,
+    nodes: graph()?.nodes.length || 0, links: graph()?.links.length || 0, emitters: emitterNodes().length,
+    substeps: state.substeps || 0, stepMs: +(state.stepMs || 0).toFixed(2), quality: state.web.quality,
+    theme: state.theme, camera: { ...state.camera }, build: state.build,
+    sim: (() => { const s = simNode(); return s ? { buoyancy: s.buoyancy, turbulence: s.turbulence, vorticity: s.vorticity_confinement, gravity: s.gravity, wind: s.wind, pressure_iterations: s.pressure_iterations, substeps: s.substeps } : null; })(),
+  }),
+  probe: probeCanvas,
+  fields: fieldStats,
+  look: lookFromRender,
+  renderNow: () => { state.busy = false; if (state.fieldsDirty) { state.renderer.upload(state.engine.fields()); state.fieldsDirty = false; } drawNow(0); return probeCanvas(); },
+  stepFrames: (n = 1) => { pause(); stepSim(n); state.lastRenderAt = 0; updateReadout(); return state.frame; },
+  selectNode: (id) => selectNode(Number(id)),
+  loadPreset,
+  saveProject,
+  exportPngFrame,
+  exportFlipbook,
+};
+window.__openember = api;
+
+// ---------- events ----------
+function bindEvents() {
+  $("#btn-play").addEventListener("click", togglePlay);
+  $("#btn-step").addEventListener("click", stepButton);
+  $("#btn-reset").addEventListener("click", resetSim);
+  $("#btn-undo").addEventListener("click", undo);
+  $("#btn-redo").addEventListener("click", redo);
+  $$(".oe-view-tab").forEach((b) => b.addEventListener("click", () => setView(Number(b.dataset.view))));
+  $("#theme-toggle").addEventListener("click", cycleTheme);
+  $("#btn-status").addEventListener("click", () => openModal("status"));
+  $("#banner-status-link").addEventListener("click", () => openModal("status"));
+  $("#btn-export").addEventListener("click", () => { setFlash(""); openModal("export"); });
+  $$("[data-close]").forEach((el) => el.addEventListener("click", closeModals));
+  $("#btn-open").addEventListener("click", () => $("#file-open").click());
+  $("#file-open").addEventListener("change", (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (file) openProjectFromFile(file).finally(() => { e.target.value = ""; });
+  });
+  $("#preset-select").addEventListener("change", (e) => { loadPreset(e.target.value); });
+
+  $("#btn-add-emitter").addEventListener("click", addEmitter);
+  $("#btn-delete").addEventListener("click", deleteSelection);
+  $("#btn-fit").addEventListener("click", fitGraph);
+
+  const details = $("#details");
+  details.addEventListener("input", onDetailsInput);
+  details.addEventListener("change", onDetailsInput);
+  details.addEventListener("click", onDetailsClick);
+
+  $$(".oe-mobile-tab").forEach((b) => b.addEventListener("click", () => {
+    state.mobilePanel = b.dataset.mobilePanel;
+    $("#main").dataset.mobilePanel = state.mobilePanel;
+    $$(".oe-mobile-tab").forEach((t) => t.classList.toggle("is-active", t === b));
+    if (state.mobilePanel === "graph") requestAnimationFrame(() => fitGraph());
+  }));
+
+  // Graph pointer handling.
+  const svg = $("#graph");
+  svg.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const portEl = e.target.closest("[data-port]");
+    const nodeEl = e.target.closest("[data-node]");
+    const linkEl = e.target.closest("[data-link]");
+    const pt = svgPoint(e);
+    if (portEl && portEl.dataset.port === "out") {
+      e.preventDefault();
+      const srcId = Number(portEl.dataset.node);
+      const src = nodeById(srcId);
+      if (!src) return;
+      try { svg.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      state.wire = { srcId, x2: pt.gx, y2: pt.gy };
+      state.graphDrag = null;
+      renderGraph();
+      return;
+    }
+    if (nodeEl) {
+      e.preventDefault();
+      const id = Number(nodeEl.dataset.node);
+      const node = nodeById(id);
+      if (!node) return;
+      try { svg.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      selectNode(id);
+      state.graphDrag = { mode: "node", id, start: pt, orig: [...node.canvas], moved: false };
+      return;
+    }
+    if (linkEl) {
+      e.preventDefault();
+      selectLink(Number(linkEl.dataset.link));
+      return;
+    }
+    try { svg.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    svg.classList.add("is-panning");
+    state.graphDrag = { mode: "pan", start: pt, orig: { ...state.graphView } };
+  });
+  svg.addEventListener("pointermove", (e) => {
+    const pt = svgPoint(e);
+    if (state.wire) {
+      updateWire(pt.gx, pt.gy);
+      return;
+    }
+    const drag = state.graphDrag;
+    if (!drag) return;
+    if (drag.mode === "pan") {
+      state.graphView.tx = drag.orig.tx + (pt.sx - drag.start.sx);
+      state.graphView.ty = drag.orig.ty + (pt.sy - drag.start.sy);
+      applyGraphTransform();
+    } else if (drag.mode === "node") {
+      const node = nodeById(drag.id);
+      if (!node) return;
+      node.canvas = [round2(drag.orig[0] + (pt.gx - drag.start.gx)), round2(drag.orig[1] + (pt.gy - drag.start.gy))];
+      if (Math.abs(pt.sx - drag.start.sx) + Math.abs(pt.sy - drag.start.sy) > 3) drag.moved = true;
+      renderGraph();
+    }
+  });
+  const endGraphDrag = (e) => {
+    if (state.wire) {
+      const wire = state.wire;
+      state.wire = null;
+      const under = document.elementFromPoint(e.clientX, e.clientY);
+      const inPort = under && under.closest ? under.closest('[data-port="in"]') : null;
+      state.graphDrag = null;
+      if (inPort && e.type !== "pointercancel") tryConnect(wire.srcId, Number(inPort.dataset.node));
+      else renderGraph();
+      return;
+    }
+    if (state.graphDrag) { state.graphDrag = null; svg.classList.remove("is-panning"); }
+  };
+  svg.addEventListener("pointerup", endGraphDrag);
+  svg.addEventListener("pointercancel", endGraphDrag);
+  svg.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const pt = svgPoint(e);
+    const factor = Math.exp(-e.deltaY * 0.0012);
+    const k = clamp(state.graphView.k * factor, 0.25, 2.5);
+    const tx = pt.sx - (pt.sx - state.graphView.tx) * (k / state.graphView.k);
+    const ty = pt.sy - (pt.sy - state.graphView.ty) * (k / state.graphView.k);
+    state.graphView = { tx, ty, k };
+    applyGraphTransform();
+  }, { passive: false });
+
+  // Export dialog.
+  $("#btn-export-png").addEventListener("click", async () => {
+    const btn = $("#btn-export-png");
+    const [w, h] = String($("#export-size").value).split("x").map(Number);
+    btn.disabled = true; setFlash("Rendering the frame…", "warn");
+    try {
+      const blob = await exportPngFrame(w, h);
+      setFlash(`Saved a ${w} × ${h} PNG (${Math.round(blob.size / 1024)} KB) at frame ${state.frame}.`, "ok");
+    } catch (err) { setFlash("PNG export failed: " + shortError(err.message), "error"); }
+    finally { btn.disabled = false; }
+  });
+  $("#btn-export-flipbook").addEventListener("click", async () => {
+    const btn = $("#btn-export-flipbook");
+    const stride = Number($("#flip-stride").value) || 4;
+    btn.disabled = true; setFlash("Rendering 16 tiles…", "warn");
+    try {
+      const blob = await exportFlipbook(stride);
+      setFlash(`Saved a 4 × 4 flipbook (1920 × 1080, ${Math.round(blob.size / 1024)} KB). The simulation advanced ${15 * stride} frames.`, "ok");
+    } catch (err) { setFlash("Flipbook export failed: " + shortError(err.message), "error"); }
+    finally { btn.disabled = false; }
+  });
+  $("#btn-export-clip").addEventListener("click", async () => {
+    const btn = $("#btn-export-clip");
+    const seconds = Number($("#clip-length").value) || 4;
+    btn.disabled = true; setFlash("Recording…", "warn");
+    try {
+      const blob = await exportClip(seconds);
+      setFlash(`Saved a ${seconds} s clip (${Math.round(blob.size / 1024)} KB).`, "ok");
+    } catch (err) { setFlash("Clip export failed: " + shortError(err.message), "error"); }
+    finally { btn.disabled = false; }
+  });
+  $("#btn-save-project").addEventListener("click", async () => {
+    try {
+      const text = await saveProject();
+      setFlash(`Saved ${docName()}.ember (${Math.round(text.length / 1024)} KB), checked by the project reader.`, "ok");
+    } catch (err) { setFlash("Project save failed: " + shortError(err.message), "error"); }
+  });
+
+  // Keyboard shortcuts.
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { closeModals(); return; }
+    const lower = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && lower === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
+    if ((e.ctrlKey || e.metaKey) && lower === "y") { e.preventDefault(); redo(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const tag = (e.target.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "select" || tag === "textarea" || tag === "button") return;
+    if (e.code === "Space") { e.preventDefault(); togglePlay(); }
+    else if (lower === "z") { stepButton(); }
+    else if (lower === "r") { resetSim(); }
+    else if (e.key === "Delete" || e.key === "Backspace") { deleteSelection(); }
+    else if (lower === "f") { fitGraph(); }
+    else if (["1", "2", "3", "4"].includes(e.key)) setView(Number(e.key) - 1);
+  });
+
+  window.addEventListener("resize", () => { resizeCanvas(); state.renderDirty = true; });
+  if (window.ResizeObserver) new ResizeObserver(() => { resizeCanvas(); }).observe($("#canvas-wrap"));
+  document.addEventListener("visibilitychange", () => { state.lastTick = performance.now(); state.fpsAccum = { frames: 0, ms: 0 }; });
+}
+
+// ---------- start ----------
+async function init() {
+  // Icons.
+  const brand = $("#brand-icon");
+  if (brand) brand.innerHTML = icon("flame", 18);
+  $$("[data-icon]").forEach((el) => { el.innerHTML = icon(el.dataset.icon, 16); });
+  let savedTheme = "dark";
+  try { const t = localStorage.getItem("openember-web-theme"); if (THEMES.includes(t)) savedTheme = t; } catch (err) { /* ignore */ }
+  applyTheme(savedTheme);
+  const params = new URLSearchParams(location.search);
+  const forceGL1 = params.get("gl") === "1";
+  state.autoplay = params.get("autoplay") !== "0" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  api.ready = (async () => {
+    // Build info, presets and the engine load together.
+    const [buildRes, presetsRes, engine] = await Promise.all([
+      fetch("build.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch("presets/index.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+      loadEngine("openember_web.wasm"),
+    ]);
+    if (buildRes) state.build = { ...state.build, ...buildRes };
+    state.presets = Array.isArray(presetsRes) ? presetsRes : [];
+    state.engine = engine;
+    populatePresets();
+
+    // Renderer (WebGL 2 first, WebGL 1 fallback).
+    try {
+      state.renderer = new VolumeRenderer($("#viewport"), { forceGL1 });
+    } catch (err) {
+      state.renderer = null;
+      const msg = $("#canvas-msg");
+      if (msg) { msg.hidden = false; msg.textContent = "WebGL is not available in this browser, so the viewport cannot draw. " + (err.message || ""); }
+      $("#banner-text").textContent = "WebGL is not available in this browser";
+      $("#banner-dot")?.classList.add("is-error");
+    }
+    bindEvents();
+    bindCanvas();
+    resizeCanvas();
+
+    // Initial scene.
+    const wanted = params.get("preset");
+    const ids = state.presets.map((p) => p.id);
+    const initial = wanted && (wanted === "__new__" || ids.includes(wanted)) ? wanted : (ids.includes("campfire-night") ? "campfire-night" : (ids[0] || "__new__"));
+    try {
+      await loadPreset(initial);
+      if (initial === "campfire-night") {
+        // loadPreset shows a toast; clear it for a quiet first load.
+        const toast = $("#toast"); if (toast) toast.hidden = true;
+      }
+    } catch (err) {
+      showToast("Start failed: " + shortError(err.message), "error");
+    }
+    state.ready = true;
+    state.lastTick = performance.now();
+    updateChrome();
+    requestAnimationFrame(tick);
+    // The clip note depends on browser support.
+    if (!clipMime()) {
+      const note = $("#clip-note"); const btn = $("#btn-export-clip");
+      if (note) note.textContent = "This browser has no MediaRecorder canvas recording, so clips are not available here.";
+      if (btn) btn.disabled = true;
+    }
+    return true;
+  })();
+  return api.ready;
+}
+
+init().catch((err) => {
+  console.error(err);
+  const msg = $("#canvas-msg");
+  if (msg) { msg.hidden = false; msg.textContent = "OpenEmber Web could not start: " + (err.message || err); }
+  const banner = $("#banner-text");
+  if (banner) banner.textContent = "OpenEmber Web could not start: " + (err.message || err);
+});

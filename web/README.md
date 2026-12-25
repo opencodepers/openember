@@ -1,0 +1,120 @@
+# OpenEmber Web
+
+The browser build of OpenEmber, live at <https://opencodepers.github.io/openember/>.
+No install, no account, no server: a static site that runs the repository's own
+CPU reference solver and graph compiler as WebAssembly and draws the volume
+with WebGL.
+
+## What it is
+
+- **Solver:** `crates/openember-web` is a small `cdylib` for
+  `wasm32-unknown-unknown` around `openember-core`'s `CpuSolver` and
+  `openember-graph` (compiler, emitters, masks, colliders, shape sampling).
+  It exposes a plain C ABI (`oe_load_project`, `oe_update_project`, `oe_step`,
+  `oe_density_ptr`, …) and needs no wasm-bindgen. The build is about 1.6 MB.
+- **Renderer:** `web/src/renderer.js` raymarches density, temperature, fuel and
+  velocity. WebGL 2 uses RGBA16F 3D textures with blackbody emission, smoke
+  absorption, a key-light shadow march and ACES tone map, driven by the Render
+  node's own look (`exposure`, `emission_strength`, `smoke_absorption`,
+  `scatter_amount`, `ambient_light`, light azimuth/elevation, background
+  colours, vignette, gamma, blackbody ramp position). WebGL 1 (`?gl=1`, or when
+  WebGL 2 is missing) packs the fields into 8-bit slice atlases and runs a
+  fixed 44-step shader.
+- **App:** plain ES modules in `web/src/app.js`, Primer CSS and real Octicons
+  copied into `web/vendor/`, dark/light/auto theme. The page edits the same
+  `.ember` JSON the desktop app writes; unknown top-level `web` fields are
+  ignored by the desktop reader and re-attached on save.
+- **Grid:** 24³, 32³, 40³ or 48³ cells (default 32³ on desktop, 24³ on narrow
+  screens). The wrapper accepts 8³–64³.
+
+## What works
+
+- Eight sample scenes (`web/dist/presets`) and the built-in **New plume**.
+- Play, pause, step, reset, undo and redo.
+- Node graph: pan, zoom, fit, drag nodes, drag wires from an output dot to an
+  input dot, add a linked Shape + Emitter, delete the selected node or wire.
+- Parameter rows for Simulation, Emitter/Particle Emitter, Shape and Render
+  nodes (sliders, number boxes, selects, toggles, colours), applied through
+  `oe_update_project`.
+- Render, Density, Temperature and Velocity views; orbit, zoom, double-click
+  camera reset.
+- PNG frame (up to 1920 × 1080), 4 × 4 flipbook PNG (16 tiles, 1920 × 1080,
+  simulation steps between tiles), viewport clip through `MediaRecorder`, and
+  `.ember` save/open through the repository's project reader.
+
+## What is missing against the desktop app
+
+- The wgpu GPU solver and multi-grid (desktop grids 128³–768³). This page runs
+  the CPU reference solver at 24³–48³.
+- Graph Force nodes (skipped, as in the desktop CPU fallback). Wind, gravity,
+  vorticity, confinement and turbulence on the Simulation node do run.
+- Particle sprites (Particle Emitters and Bursts inject into the grid only).
+- Timeline editor, scrub bar and keyframes. An emitter's `start_time` does run.
+- EXR, OpenVDB, OBJ mesh import, MP4 through ffmpeg, zipped PNG sequences,
+  Blender bridge, render farm, MCP server, keymap editor, project manager and
+  node kinds beyond Simulation, Emitter, Particle Emitter, Burst, Shape,
+  Render, Collider, Cylinder Collider and Mask.
+- Not tested on a hardware GPU, iOS Safari, Firefox or a physical phone. The
+  check runs in headless Chromium with SwiftShader (software GL).
+
+## Build, serve and check
+
+Requirements: Rust 1.95+ with the `wasm32-unknown-unknown` target, Node 20+.
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo build --release -p openember-web --target wasm32-unknown-unknown
+cd web
+npm ci
+cd ..
+node web/scripts/build-web.mjs     # writes web/dist (presets, wasm, vendor, build.json)
+node web/scripts/serve-web.mjs 4173 # http://127.0.0.1:4173/
+```
+
+Browser check (first run: `cd web && npx playwright install chromium`):
+
+```sh
+node web/scripts/check-web.mjs                  # writes web/checks/*.png and report.json
+node web/scripts/check-web.mjs --no-screenshots # assertions only
+```
+
+The check serves `web/dist` and drives headless Chromium with real pointer,
+keyboard and file-input events. It asserts the solver advances, edits change
+the fields and the pixels, undo/redo work, save/open round-trips, PNG,
+flipbook and clip downloads have the right format and size, all eight scenes
+and New plume run, the WebGL 1 fallback draws, the theme cycles, and 1440 px
+and 390 px layouts have no sideways scroll or clipped text. It exits non-zero
+if any check fails.
+
+## Continuous integration and Pages
+
+- `.github/workflows/ci.yml`, job `web`: builds the WASM, installs the web
+  dependencies and Chromium, builds `web/dist`, runs `check-web.mjs`, and
+  uploads `web/checks/` as an artifact. A failure fails the workflow.
+- `.github/workflows/pages.yml`: on pushes to `main` that touch `web/`, the
+  WASM crates or the lockfile, builds the same way and deploys `web/dist` to
+  GitHub Pages (Settings → Pages → Source: GitHub Actions).
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `crates/openember-web/` | Rust WASM wrapper around `openember-core` + `openember-graph` |
+| `web/index.html` | App shell, ids and dialogs |
+| `web/src/app.js` | State, graph, details panel, playback, exports, status, debug API |
+| `web/src/renderer.js` | WebGL 2 / WebGL 1 volume raymarcher |
+| `web/src/wasm.js` | WASM loader and typed field views |
+| `web/src/icons.js` | Octicon paths (Primer Octicons 19.44.0) |
+| `web/src/app.css` | Layout on Primer tokens, custom scrollbars, narrow layout |
+| `web/vendor/` | Primer CSS, Primer primitives, bundled fonts |
+| `web/scripts/build-web.mjs` | Copies sources, solver presets and WASM into `web/dist` |
+| `web/scripts/serve-web.mjs` | Dependency-free static server |
+| `web/scripts/check-web.mjs` | Real-browser check and screenshots |
+| `web/checks/` | Committed screenshots and `report.json` from the check |
+
+## Debug API
+
+`window.__openember` is used by the check script: `status()`, `fields()`,
+`probe()`, `look()`, `renderNow()`, `stepFrames(n)`, `selectNode(id)`,
+`loadPreset(id)`, `saveProject()`, `exportPngFrame(w, h)`,
+`exportFlipbook(stride)`.

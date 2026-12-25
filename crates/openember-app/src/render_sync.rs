@@ -331,9 +331,9 @@ mod tests {
         assert!((reloaded.exposure - 0.5).abs() < 1.0e-6);
         assert_eq!(reloaded.tonemap, 1);
         let wanted = direction_from_angles(30.0, 10.0);
-        for axis in 0..3 {
+        for (actual, expected) in reloaded.key_direction.iter().zip(wanted.iter()) {
             assert!(
-                (reloaded.key_direction[axis] - wanted[axis]).abs() < 1.0e-4,
+                (actual - expected).abs() < 1.0e-4,
                 "the saved light turns with the row"
             );
         }

@@ -2,6 +2,56 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.28.0-web.1] — 2026-12-25
+
+The first browser build, live at <https://opencodepers.github.io/openember/>.
+Desktop 0.28.0 crates and binaries are unchanged; this adds the
+`openember-web` crate and the `web/` app. Tag: `web-v0.28.0`. Details and
+numbers: [docs/releases/web-0.28.0-web.1.md](docs/releases/web-0.28.0-web.1.md).
+
+### Added
+
+- **`crates/openember-web`.** A `cdylib` for `wasm32-unknown-unknown` (release
+  build 1,600,109 bytes) around the repository's own `openember-core`
+  `CpuSolver` and `openember-graph` compiler, emitters, masks, colliders and
+  shape sampling, behind a plain C ABI (`oe_load_project`, `oe_update_project`,
+  `oe_step`, field pointers) with no wasm-bindgen. Three host unit tests.
+- **Browser app (`web/`).** Plain ES modules and Primer CSS with real Octicons,
+  dark/light/auto themes. All eight sample `.ember` projects plus New plume;
+  play, step, reset, undo, redo; node graph pan/zoom/fit, node drag, wire drag,
+  add a linked Shape + Emitter, delete; parameter rows for Simulation, Emitter,
+  Shape and Render nodes; Render, Density, Temperature and Velocity views;
+  orbit/zoom camera; grid 24³–48³; Render quality Auto/Low/Medium/High; honest
+  Status dialog with works / missing / untested.
+- **Volume renderer (`web/src/renderer.js`).** WebGL 2 raymarcher with RGBA16F
+  3D textures, blackbody emission, smoke absorption, key-light shadow march,
+  ACES tone map and the Render node's own look. WebGL 1 fallback (`?gl=1`)
+  with 8-bit slice atlases and 44 fixed steps.
+- **Exports.** PNG frame (up to 1920 × 1080), 4 × 4 flipbook PNG (1920 × 1080),
+  viewport clip through MediaRecorder, and `.ember` save/open checked by the
+  repository's project reader.
+- **Checks and delivery.** `web/scripts/check-web.mjs` drives headless Chromium
+  with real edits and exports (42 checks: solver, physics/look edits, undo/redo,
+  node edits, save/open, PNG/flipbook/clip downloads, all scenes, themes,
+  WebGL 1, 1440 px and 390 px layout, console errors). A `web` job in `ci.yml`
+  runs it on every push; `.github/workflows/pages.yml` builds the WASM and
+  deploys `web/dist` to GitHub Pages. Screenshots and `web/checks/report.json`.
+
+### Fixed
+
+- Replaced lazy `bool::then` closures flagged by newer Clippy
+  (`clippy::unnecessary_lazy_evaluations`) in
+  `crates/openember-app/src/panels.rs`, `crates/openember-app/src/shortcuts.rs`
+  and `crates/openember-graph/src/params/grids.rs`.
+
+### Limits
+
+- The browser runs the CPU reference solver at 24³–48³, not the wgpu GPU solver
+  (128³–768³). Force nodes, particle sprites, EXR/VDB/OBJ export, MP4 through
+  ffmpeg, zipped sequences, the timeline editor, keyframes and the remaining
+  node kinds are desktop-only. Hardware GPU, iOS Safari, Firefox and a
+  physical phone are not tested.
+
 ## [0.28.0] — 2026-12-22
 
 OpenEmber 0.28.0 closes the three biggest gaps v0.27.0 left against
