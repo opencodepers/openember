@@ -123,6 +123,28 @@ files OpenEmber writes:
 The app's VDB Import node uses the same reader and places the density field in
 the box. It still accepts the old `VDBLITE1` container for older projects.
 
+## Units and axes
+
+- **Unit: metres.** The transform is a uniform scale of `cell_size` metres. The
+  simulation box is 2.16 m wide, so a 128³ grid has 0.016875 m cells.
+- **Up axis: +Y**. The file stores grid index `(x, y, z)` with no
+  rotation.
+- Grid index (0,0,0) is the centre of the first cell and is at the world
+  origin. The box therefore starts half a cell before the origin, at
+  -0.5 × `cell_size` on each axis, and is not centred on it.
+
+A program with another unit or up axis needs a transform on import:
+
+| Program | Unit, up axis | Scale | Rotation |
+| --- | --- | --- | --- |
+| Unreal Engine | cm, Z | ×100 | roll −90° about X |
+
+The Unreal row is a user report, not a check on this project's machines:
+Unreal Engine 5.9 read a 91-frame 128³ sequence from v0.26.0 through its Sparse
+Volume Texture importer and drew it as a Heterogeneous Volume
+([issue 4](https://github.com/opencodepers/openember/issues/4)). Without the
+scale the volume is 2.16 cm wide.
+
 ## What is not covered
 
 - **Writing** level-set grids, staggered MAC grids, points, masks, double or

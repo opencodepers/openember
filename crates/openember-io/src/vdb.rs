@@ -30,7 +30,7 @@ const NO_COMPRESSION: u8 = 6;
 /// Largest grid the compact single-node writer supports.
 const MAX_SIZE: u32 = 128;
 /// Largest grid the dense input volume can write, on one axis.
-const MAX_AXIS: u32 = 256;
+pub const MAX_AXIS: u32 = 256;
 /// Largest number of cells the writer accepts.
 const MAX_CELLS: u64 = 256 * 256 * 256;
 

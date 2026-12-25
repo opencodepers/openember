@@ -51,6 +51,18 @@ Flags:
 - `--bit-depth 16|32`: bits per channel for EXR, default 32.
 - `--samples <n>`: accumulated samples per PNG or EXR frame on the GPU
   renderer, default 8. The CPU fallback draws one front projection.
+- `--res <n>`: simulation grid size along one axis, 1 to 1024. It is also the
+  VDB grid. The default is the Render node `render_resolution` (256 unless the
+  project changes it), **not** the Simulation node's grid, so a project can
+  preview at 128³ and publish at 256³. VDB output holds at most 256³; a larger
+  grid stops with an error before the simulation starts. On the CPU fallback
+  the grid is capped at 32³.
+- `--name <text>`: the `{name}` part of the output file names. The default is
+  the job name, sequence name, project export name, document name, then
+  `frame`. It is **not** the `.ember` file name: two copies of one project
+  write the same file names, so give each variant its own `--name` or `--out`.
+  The name is literal text without `{` or `}`, and the pattern must contain
+  `{name}`; otherwise the run stops with an error.
 - `--job <job.json>`: read a job file. Explicit CLI flags override its fields.
 - `--json`: print one JSON result object on stdout. Progress lines then go to
   stderr; in text mode progress lines go to stdout.
@@ -96,7 +108,11 @@ A job file is one JSON object. It describes one run:
 - `out` is the output folder. It is relative to the job file's folder.
 - `format` is `png`, `exr` or `vdb`.
 - `resolution` is `WIDTHxHEIGHT` or `[width, height]`.
-- `bit_depth`, `samples`, `name`, `pattern` and `camera` are optional.
+- `bit_depth`, `samples`, `name`, `pattern` and `camera` are
+  optional. A `name` or `pattern` that leaves the output folder is refused,
+  also through a link inside that folder. `--out` itself may be a link. An
+  absolute path, a `..` part and a part that ends in a dot or a space are always
+  refused, even if the file would land inside the folder.
 - Relative paths in a job file (`project`, `sequence`, `out`) resolve against
   the folder that holds the job file, not the current directory. A CLI flag
   path resolves against the current directory.
@@ -136,7 +152,7 @@ A job file is one JSON object. It describes one run:
   `name` and `pattern` can also appear at the top level.
 - `output.pattern` understands `{name}`, `{ext}`, `{frame}` and `{frame:0N}`
   (zero-padded to N digits). Without `{ext}`, the format extension is added.
-  The default pattern is `{name}_{frame:04}.{ext}`. The default name is the
+  The default pattern is `{name}_{frame:04}.{ext}`. `--name` wins; without it the name is the
   job name, sequence name, project export name, document name, then `frame`.
 - `bit_depth` and `samples` may be set in the sequence like in a job file.
 

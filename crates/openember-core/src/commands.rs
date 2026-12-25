@@ -416,6 +416,18 @@ pub const COMMANDS: &[CommandSpec] = &[
                 default: None,
                 help: "Accumulated samples per png or exr frame (default 8).",
             },
+            FlagSpec {
+                name: "--res",
+                kind: Some(ArgKind::UInt),
+                default: None,
+                help: "Simulation grid size along one axis, 1 to 1024, also the VDB grid (at most 256 for vdb); default is the Render node render_resolution.",
+            },
+            FlagSpec {
+                name: "--name",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Value of {name} in the output file names; default is the job, sequence, project export or document name.",
+            },
         ],
     },
     CommandSpec {

@@ -23,8 +23,8 @@ pub use scene::{
     parse_scene, preset_path, save_scene,
 };
 pub use vdb::{
-    VdbCompression, VdbExporter, encode_vdb, encode_vdb_with_options, write_vdb,
-    write_vdb_with_background, write_vdb_with_options,
+    MAX_AXIS as VDB_MAX_AXIS, VdbCompression, VdbExporter, encode_vdb, encode_vdb_with_options,
+    write_vdb, write_vdb_with_background, write_vdb_with_options,
 };
 pub use vdb_read::{VdbGridInfo, VdbLevelSet, VdbVolume, decode_vdb, read_vdb};
 

@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use openember_core::SimParams;
 use openember_io::export::{ExportFailure, ExportSettings, Format, Frame, FrameSource, export};
-use openember_io::{density_front, write_sheet_png, write_vdb};
+use openember_io::{VDB_MAX_AXIS, density_front, write_sheet_png, write_vdb};
 use serde_json::json;
 
 use crate::CliError;
@@ -184,6 +184,15 @@ pub fn export_vdb(parsed: &Parsed) -> Result<Output, CliError> {
     let frames = parsed.number("--frames");
     let (mut backend, res) = sim::select(parsed.number("--res"), parsed.switch("--allow-large"))?;
     let grid = sim::grid(res);
+    if res > VDB_MAX_AXIS {
+        // Said before the frames are simulated, not after the last one.
+        return Err(CliError::new(
+            "vdb",
+            format!(
+                "VDB output holds at most {VDB_MAX_AXIS}^3 cells; pass --res {VDB_MAX_AXIS} or lower"
+            ),
+        ));
+    }
     let mut engine = sim::engine(&mut backend, grid)?;
     let start = Instant::now();
     let mut last = None;
