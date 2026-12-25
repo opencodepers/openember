@@ -6,8 +6,9 @@ fixed `1 / frame_rate` step, and writes one file per requested frame. It uses a
 headless GPU device when one exists and falls back to a CPU path when no
 adapter is found.
 
-The command is in `openember-cli` and is also forwarded by the app binary, so
-both forms below work after install:
+The command is in `openember-cli`. The app binary forwards every
+`openember-cli` command and prints the same help with `--help`, so both forms
+below work after install:
 
 ```sh
 openember render --project x.ember --frame 0..120 --out frames --format png
@@ -57,7 +58,9 @@ Flags:
 
 Exit code is `0` when every requested frame was written. Bad input (unknown
 format, reversed frame range, missing project, broken JSON) exits with code
-`1` and one `error:` line on stderr. A bad `--format` or range fails before
+`1` and one `error:` line on stderr. With `--json` the error is instead one
+JSON object on stdout, with `ok` false and an `error` that has a `code` and a
+`message`. A bad `--format` or range fails before
 any simulation starts.
 
 Each frame prints one progress line, for example:

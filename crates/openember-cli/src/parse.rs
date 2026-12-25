@@ -41,7 +41,7 @@ impl Parsed {
 }
 
 /// Finds the longest command name at the front of `argv`.
-fn match_command(argv: &[String]) -> Result<&'static CommandSpec, CliError> {
+pub(crate) fn match_command(argv: &[String]) -> Result<&'static CommandSpec, CliError> {
     let mut found = None;
     for spec in COMMANDS {
         let words: Vec<&str> = spec.name.split(' ').collect();

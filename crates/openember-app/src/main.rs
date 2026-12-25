@@ -112,46 +112,18 @@ fn main() -> ExitCode {
         println!("openember {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
+    if openember_cli::asks_for_help(&args) {
+        println!(
+            "openember with no arguments opens the window. It also runs every command below,\n\
+             the same as openember-cli.\n"
+        );
+        print!("{}", openember_core::help_text());
+        return ExitCode::SUCCESS;
+    }
     // The app binary also forwards every headless CLI command, so one binary
     // is enough for the window, the render farm and the Blender bridge.
-    const CLI_COMMANDS: [&str; 11] = [
-        "blender",
-        "doctor",
-        "new",
-        "run",
-        "step",
-        "set",
-        "export",
-        "render",
-        "params",
-        "preset",
-        "benchmark",
-    ];
-    if let Some(first) = args.first().map(String::as_str)
-        && CLI_COMMANDS.contains(&first)
-    {
-        return match openember_cli::execute(&args) {
-            Ok(output) => {
-                let want_json = args.iter().any(|arg| arg == "--json");
-                if want_json {
-                    let mut object = serde_json::Map::new();
-                    object.insert("version".to_owned(), serde_json::json!(1));
-                    object.insert("command".to_owned(), serde_json::json!(first));
-                    object.insert("ok".to_owned(), serde_json::json!(true));
-                    if let serde_json::Value::Object(fields) = output.value {
-                        object.extend(fields);
-                    }
-                    println!("{}", serde_json::Value::Object(object));
-                } else {
-                    println!("{}", output.text);
-                }
-                ExitCode::SUCCESS
-            }
-            Err(error) => {
-                eprintln!("error: {}", error.message);
-                ExitCode::FAILURE
-            }
-        };
+    if openember_cli::is_command(&args) {
+        return openember_cli::run(&args);
     }
     if let Some(options) = ui_shot::parse(&args) {
         return match ui_shot::run(&options) {
