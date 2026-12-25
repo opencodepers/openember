@@ -71,15 +71,21 @@ Screenshots in `web/checks/`:
 
 ## Live-site check
 
-After the Pages workflow deployed commit `a28f3da`, the live URL was driven
-again in headless Chromium: boot from <https://opencodepers.github.io/openember/>
+After the Pages workflow deployed commit `259c275`, the live URL was driven
+in headless Chromium: boot from <https://opencodepers.github.io/openember/>
 with WebGL 2, RGBA16F, 32³ (32,768 cells), 18 nodes, 8 emitters, `wasmBytes`
-1,624,316; a 640 × 360 PNG (217,300 bytes) and an 18-node `.ember` file
-downloaded; a 90-frame run at High quality drew a 1,072 × 603 canvas (probe
-mean 35.32, 277 bright and 43 warm pixels) with an 8.33 ms/frame step readout;
-the phone layout at 390 px ran 24³ (13,824 cells), 60 frames, 486 × 364 canvas
-(probe mean 37.27, 335 bright, 47 warm pixels), scrollWidth 390/390; zero
-failed requests and zero console errors.
+1,624,316, build time 2026-12-25T21:18:44Z; zero failed requests and zero
+console errors.
+
+- Edit check: Buoyancy 3.5 → switch to Render: Exposure stays 1.5, undo 1;
+  Exposure 0.6 drops canvas mean 30.22 → 29.60; undo once → buoyancy 3.5,
+  exposure 1.5 (undo 1); undo again → buoyancy 1.3 (undo 0).
+- Exports: 640 × 360 PNG (217,300 bytes) and an 18-node `.ember` file (with the
+  Buoyancy edit intact) downloaded.
+- Desktop 1440: 90 frames at High quality, 1,072 × 603 canvas, probe mean 36.44,
+  288 bright and 44 warm pixels, 14.28 ms/frame step readout, layout 1440 × 900.
+- Phone 390: 24³ (13,824 cells), 60 frames, 486 × 364 canvas, probe mean 37.1,
+  330 bright, 47 warm pixels, scrollWidth 390/390.
 
 The live check also exposed two web-only edit bugs, both fixed and covered by
 the 43-check suite:
