@@ -338,3 +338,22 @@ envelope did not change; old files load).
 | Render farm | `render` command with `--project`, `--frame 0..120`, `--sequence`, `--job`, `--out`, `--format png|exr|vdb`, `--resolution`, `--bit-depth`, `--samples`; progress lines; exit 0/1; PNG byte repeat test | Separate Scene-node look, particle sprite drawing, non-default camera FOV, and full Force parity on the CPU fallback | The farm maps the Render node look and applies emitters, particles, bursts, masks, colliders, forces and camera orbit/zoom; Scene nodes and sprites are app-only, the offscreen lens is fixed at 42°, and the CPU fallback is capped at 32³ and skips graph Force nodes. |
 | Node examples | 45 `.ember` files, 45 rows in `docs/NODES.md`, a test that all parse, contain their node and compile; all 45 also opened through the app's `OPENEMBER_PROJECT` headless hook and wrote a 320x180 shot | None | The app loads each example through the same project and compile path the window uses, then renders and writes a PNG. The test proves load and compile; the 45 shots prove the app path. |
 | Speed | 256³ step 13180.6 to 11601.8 ms (0.0759 to 0.0862 frames/s at one step per frame) on llvmpipe; look hash and 32³ sums unchanged | Hardware GPU, 30 fps at 256³, 512³ | This machine has no hardware GPU and 7 GB of RAM; the software device is still far from real time. |
+
+## Browser application (planned; not shipped unless checked off)
+
+The native desktop application remains the primary full-capability product. A continuously updated browser version is also a product goal, not merely a marketing page or static demo.
+
+- [ ] Establish a real browser application with its own documented build and deployment pipeline.
+- [ ] Keep the browser build continuously updated from approved changes to this repository; use preview deployments for testing and a stable release channel for users.
+- [ ] Show the browser app's version/build identifier and make release status clear.
+- [ ] Support browser-native project creation, editing, saving, import and export wherever the underlying feature can run safely in a browser.
+- [ ] Use WebAssembly and WebGPU where they are supported and appropriate; provide a clear fallback or explain the limitation when a browser lacks a required capability.
+- [ ] Keep browser work local-first. Do not make an account, subscription, paid service or cloud storage mandatory.
+- [ ] Add browser-specific automated tests and smoke tests, including project round-trips and representative workflows.
+- [ ] Track browser support and limitations explicitly. Do not mark a feature complete merely because the desktop implementation exists; verify it in the browser build.
+- [ ] Preserve the native desktop application and its existing workflows. Browser limitations must not silently reduce desktop functionality.
+- [ ] Do not claim desktop/browser feature parity until each relevant workflow has been tested in both environments.
+
+### Agent instructions
+
+Treat this file as the canonical roadmap for this repository. Update the existing sections and checkboxes in place; do not create a competing roadmap or copy this roadmap into another file. Preserve the current release history, evidence requirements, known limitations and project-specific scope. Never mark work as done without implementation and verification evidence. Browser work is planned until the relevant checkbox is checked with proof. Do not infer that a browser version already exists from this roadmap entry.
