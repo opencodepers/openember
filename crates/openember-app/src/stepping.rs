@@ -146,8 +146,21 @@ impl State {
             submission_index: None,
             timeout: None,
         });
-        self.timing
-            .record_step(started.elapsed().as_secs_f32() * 1000.0);
+        let step_ms = started.elapsed().as_secs_f32() * 1000.0;
+        self.timing.record_step(step_ms);
+        let mut record = openember_core::FrameRecord::new(
+            self.ui.frame,
+            self.grid.size,
+            openember_core::Solver::threads(&self.solver),
+            self.adapter_name.clone(),
+            self.solver.last_substeps(),
+        );
+        let times = self.solver.profile_times();
+        for pass in openember_core::ProfilePass::ALL {
+            record.set(pass, times[pass.index()]);
+        }
+        record.total_sim_ms = step_ms;
+        self.pending_profile = Some(record);
         Ok(())
     }
 

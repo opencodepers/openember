@@ -104,6 +104,9 @@ impl State {
         let viewport_tab = &mut self.viewport_tab;
         let preview = &mut self.preview;
         let statistics_open = &mut self.statistics_open;
+        let profiler = &mut self.profiler;
+        let profiler_panel_open = &mut self.profiler_panel_open;
+        let profiler_note = &mut self.profiler_note;
         let mut render_settings_open = self.render_settings_open;
         let mut queue_open = self.queue_ui.open;
         let mut layout_changed = false;
@@ -615,6 +618,11 @@ impl State {
         let preferences_changed =
             crate::preferences::window(ui.ctx(), preferences_ui, &mut library.settings.preferences);
         crate::statistics::window(ui.ctx(), statistics_open, &statistics_live);
+        if let Some(message) =
+            crate::profiler_panel::window(ui.ctx(), profiler_panel_open, profiler, profiler_note)
+        {
+            menu.message = Some(message);
+        }
         self.render_settings_open |= render_settings_open;
         let render_settings_open = &mut self.render_settings_open;
         crate::render_settings_panel::window(

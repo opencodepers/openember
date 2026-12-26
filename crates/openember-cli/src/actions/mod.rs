@@ -11,6 +11,7 @@ mod export;
 mod keys;
 mod node;
 mod presets;
+mod prof;
 mod project;
 mod queue;
 mod render;
@@ -76,6 +77,7 @@ pub fn dispatch(parsed: &Parsed) -> Result<Output, CliError> {
         "preset list" => presets::preset_list(),
         "preset apply" => presets::preset_apply(parsed),
         "benchmark" => bench::benchmark(parsed),
+        "profile" => prof::profile(parsed),
         other => Err(CliError::usage(format!("command {other} has no handler"))),
     }
 }

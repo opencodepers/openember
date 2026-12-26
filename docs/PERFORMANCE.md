@@ -4,6 +4,109 @@ Release benchmark data for 0.30.0 (solver benchmark on `uw5bp8rgty`, real
 ffmpeg exports, chunked VDB 300³ round-trip): [docs/benchmarks/v0.30.0.md](benchmarks/v0.30.0.md)
 and [docs/benchmarks/v0.30.0.json](benchmarks/v0.30.0.json).
 
+## Profiling and solver performance, v0.39.0 (host `uw5bp8rgty`)
+
+Machine: cloud VM host `uw5bp8rgty`, 4 vCPU / 4 cores (1 thread per core, AMD
+Ryzen 7 3800X 8-Core Processor), 15 GiB RAM, Ubuntu 24.04, no hardware GPU.
+Linux x86_64. The shared VM was noisy during the runs (load average 1.2–2.2
+and individual passes moved by up to 2× between blocks). CPU release build,
+4 worker threads reported by the solver, `--substeps 1`, seeded explosion
+scene, `--budget 16`.
+
+Workload and method:
+
+```sh
+openember-cli profile --backend cpu --res 64  --frames 120 --warmup 30 --substeps 1 --budget 16 --json
+openember-cli profile --backend cpu --res 128 --frames 120 --warmup 30 --substeps 1 --budget 16 --json
+```
+
+Each run does 30 warm-up steps, then captures 120 frames; `aggregates.steady`
+skips the first 30 captured frames, so every figure below is the median over
+90 frames. **Before** is the release build taken earlier in the same session
+before the buffer-pool, weight-cache and task-pool changes (one 120-frame run
+per grid). **After** is the final 0.39.0 release build; three full runs per
+grid, and the table gives the median of the three per-run medians. Raw run
+totals after: 64³ 16.44 / 16.28 / 16.38 ms, 128³ 104.88 / 121.30 / 115.08 ms.
+The before and after runs were not interleaved, so the small 64³ difference
+is inside run-to-run noise.
+
+| Pass (median ms) | 64³ before | 64³ after | 128³ before | 128³ after |
+| --- | ---: | ---: | ---: | ---: |
+| Advection | 3.279 | 3.014 | 25.214 | 22.741 |
+| Buoyancy / forces | 2.100 | 2.228 | 14.816 | 14.095 |
+| Vorticity | 2.048 | 2.005 | 15.527 | 12.936 |
+| Pressure projection | 7.413 | 7.473 | 52.300 | 48.531 |
+| Density | 0.005 | 0.004 | 0.016 | 0.016 |
+| Temperature / combustion | 0.176 | 0.136 | 1.766 | 1.406 |
+| Self-shadow / particles / volume raymarch / UI draw | 0 (CPU CLI) | 0 | 0 (CPU CLI) | 0 |
+| **Total frame** | **16.112** | **16.380** | **127.460** | **115.080** |
+| Total mean / p95 | 16.918 / 21.645 | 17.340 / 22.300 | 133.366 / 183.810 | 119.120 / 177.800 |
+
+At 64³ the change is **equal within noise** (median 16.112 → 16.380 ms,
++1.7%, and the after mean 17.340 ms is inside the earlier run's spread). At
+128³ the median is 9.7% lower (127.460 → 115.080 ms) and the mean 10.7% lower
+(133.366 → 119.120 ms): advection 25.21 → 22.74 ms, vorticity 15.53 → 12.94
+ms, pressure projection 52.30 → 48.53 ms, temperature 1.77 → 1.41 ms; forces
+is roughly flat (14.82 → 14.10 ms). These are the passes where the
+zero-allocation borrowed-task pool and the cached prolongation weights act.
+No speedup is claimed for 64³.
+
+What changed and what is proved:
+
+- **Grid buffers and allocations:** `CpuSolver` already held its grid buffers
+  across frames; the remaining per-frame allocations were one boxed closure
+  per worker slab and fresh prolongation weight vectors per pressure level.
+  The pool now runs borrowed slab tasks through a thin task pointer and the
+  prolongation weights are cached on each `PressureLevel`. The integration
+  test `crates/openember-core/tests/allocations.rs` installs a counting global
+  allocator, warms a 64³ 4-thread solver, and asserts **0 heap allocations**
+  across 10 steady-state frames and across 5 warm-start frames (2 tests, both
+  pass). Output is bit-identical: the worker-count and determinism tests pass
+  unchanged.
+- **Threading:** the persistent pool uses `threads * 4` slabs per pass (the
+  finer split balances the 4-thread runs better than one slab per thread);
+  the profile records `threads: 4` and `device: "CPU reference solver"`.
+- **Redundant uploads/copies:** the GPU inject pass now reuses its host
+  packing buffer (`InjectParts.packed`) across frames and slabs instead of
+  allocating a fresh `Vec<f32>` per slab. This is a host-side copy removal;
+  its effect is not separately timed here.
+- **Pressure warm start and convergence control:** the default CPU path is
+  still the zero-initialised, one V-cycle, no-measurement path, so the look
+  and the golden hashes do not move. The opt-in path (`--pressure-warm-start`,
+  `--pressure-tolerance`, `--pressure-cycles`) changes the initial guess and
+  the number of V-cycles, so it would change the output; it stays off by
+  default. Measured at 64³ in the same session (last captured frame cycles and
+  residual; ms is the steady median):
+
+| 64³ pressure mode | Cycles | Residual | Pressure ms | Total ms |
+| --- | ---: | ---: | ---: | ---: |
+| Default (cold, fixed 1 cycle) | 1 | not measured | 7.47 | 16.38 |
+| Cold, tolerance 0.5, max 8 | 3 | 0.4914 | 20.99 | 29.64 |
+| Cold, tolerance 0.05, max 8 | 8 (ceiling) | 0.1486 | 48.29 | 57.08 |
+| Warm start, tolerance 0.05, max 8 | 1 | 0.0048 | 7.12 | 15.97 |
+
+At 128³, cold with tolerance 0.5 hit the 8-cycle ceiling (residual 0.5898,
+pressure 413.24 ms, total 486.97 ms), while warm start with tolerance 0.05
+stopped after 1 cycle at residual 0.0094 (pressure 92.89 ms, total 169.53 ms
+in a noisy run; the default fixed-cycle run was 48.53 ms pressure / 115.08 ms
+total). Warm start therefore improves the residual reached for a given cycle
+count and shows a small 64³ win, but it is not claimed as a stable speedup;
+the reason to keep it opt-in is output change, not speed. The residual is the
+maximum absolute residual of the smoother equation after each V-cycle.
+
+GPU figures are **software Vulkan only**: Mesa lavapipe 25.2.8, adapter
+`llvmpipe (LLVM 20.1.2, 256 bits) | Vulkan | Cpu`, no hardware GPU. Headless
+`openember-cli profile --backend gpu --res 64 --frames 20 --warmup 5
+--substeps 1 --budget 16 --json` (20 captured frames, so the `all` aggregate
+is used because the 30-frame steady skip leaves `steady` empty): total frame
+median **54.44 ms**, p95 69.14 ms; per-pass medians are CPU encode/submit
+times: advection 0.079, buoyancy/forces 0.019, vorticity 0.016, pressure
+projection 0.230, density 0.014, temperature 0.008 ms, self-shadow / particles
+/ volume raymarch / UI draw 0 in the headless CLI. **No hardware-GPU number is
+claimed.** The full app screenshots ran on the same lavapipe software adapter;
+their `total_sim_ms` includes waiting for the software GPU queue, while the
+per-pass GPU entries are host encode/submit times.
+
 ## The 8 ms hardware gate
 
 **Status: OPEN. No hardware GPU was measured.**

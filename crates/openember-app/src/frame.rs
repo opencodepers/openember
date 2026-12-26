@@ -46,8 +46,9 @@ impl State {
         let mut full = ctx.run_ui(raw_input, |ui| {
             out = self.draw_ui(ui);
         });
-        self.timing
-            .record_ui(ui_started.elapsed().as_secs_f32() * 1000.0);
+        let ui_ms = ui_started.elapsed().as_secs_f32() * 1000.0;
+        self.last_ui_ms = ui_ms;
+        self.timing.record_ui(ui_ms);
         let ui_output = UiOutput {
             viewport: out.ui_output.viewport,
             step: out.ui_output.step,

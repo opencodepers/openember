@@ -1,20 +1,44 @@
 //! A small persistent worker pool for the CPU solver.
 //!
-//! Passes split the grid into z slabs and hand one job per slab to this pool.
+//! Passes split the grid into z slabs and hand one slab index to this pool.
 //! Workers stay alive for the life of the solver, so a sweep does not pay a
-//! thread spawn on every call. Every job finishes before `run` returns.
+//! thread spawn on every call. The pool holds one borrowed task per dispatch;
+//! it boxes no job and allocates nothing, so a steady-state solver frame makes
+//! no heap transfers at all. Every slab finishes before a dispatch returns.
 //!
-//! The pool only runs jobs and waits for them. It does no reduction, so the
+//! The pool only runs slabs and waits for them. It does no reduction, so the
 //! float result of a pass is the same for any worker count.
 
-use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 
-type Job = Box<dyn FnOnce() + Send + 'static>;
+/// A borrowed task pointer and the instantiation that calls its concrete
+/// closure type. The pointer's lifetime is erased only inside `run_slabs`,
+/// which joins every worker before returning.
+#[derive(Clone, Copy)]
+struct TaskPtr {
+    data: *const (),
+    call: unsafe fn(*const (), usize),
+}
+
+// SAFETY: the pointer is only set while `run_slabs` holds the dispatch lock,
+// and cleared only after every worker has finished the task, so the referent
+// outlives every use and the shared state lock orders all access.
+#[allow(unsafe_code)]
+unsafe impl Send for TaskPtr {}
+
+#[allow(unsafe_code)]
+unsafe fn call_task<F: Fn(usize) + Sync>(data: *const (), index: usize) {
+    // SAFETY: `data` points at the `F` borrowed by `run_slabs` for the whole
+    // dispatch; the worker calls it before decrementing `remaining`.
+    let task = unsafe { &*(data as *const F) };
+    task(index);
+}
 
 struct State {
-    queue: VecDeque<Job>,
+    task: Option<TaskPtr>,
+    next: usize,
+    total: usize,
     remaining: usize,
     shutdown: bool,
 }
@@ -33,6 +57,7 @@ pub(crate) struct Pool {
     threads: usize,
 }
 
+#[allow(unsafe_code)]
 impl Pool {
     /// Builds a pool with `threads` workers. One means the caller runs inline.
     pub(crate) fn new(threads: usize) -> Self {
@@ -41,7 +66,9 @@ impl Pool {
         let threads = threads.clamp(1, 64);
         let inner = Arc::new(Inner {
             state: Mutex::new(State {
-                queue: VecDeque::new(),
+                task: None,
+                next: 0,
+                total: 0,
                 remaining: 0,
                 shutdown: false,
             }),
@@ -72,39 +99,161 @@ impl Pool {
         self.threads
     }
 
-    /// Runs all jobs and waits for every one to finish.
+    /// Runs `task(0..count)` and waits for every slab to finish.
     ///
-    /// Jobs borrow caller data through their closures. The lifetime is erased
-    /// only while dispatching and the wait below guarantees that no worker can
-    /// still hold a job when this function returns, so the borrows stay valid.
-    #[allow(unsafe_code)]
-    pub(crate) fn run<'a>(&self, jobs: Vec<Box<dyn FnOnce() + Send + 'a>>) {
-        if jobs.is_empty() {
+    /// The task reference is erased to a raw pointer only while dispatching.
+    /// All workers are joined by the wait loop before this function returns,
+    /// so no worker can still hold the borrow when the caller drops `task`.
+    fn run_slabs<F: Fn(usize) + Sync>(&self, count: usize, task: &F) {
+        if count == 0 {
             return;
         }
-        if self.threads <= 1 || jobs.len() == 1 {
-            for job in jobs {
-                job();
+        if self.threads <= 1 || count == 1 {
+            for index in 0..count {
+                task(index);
             }
             return;
         }
-        let _guard = self.dispatch.lock().expect("solver pool dispatch lock");
-        // SAFETY: `run` waits until every queued job has finished before it
-        // returns, so a job cannot outlive the `'a` borrows it captured.
-        let jobs: Vec<Job> = jobs
-            .into_iter()
-            .map(|job| {
-                let job: Box<dyn FnOnce() + Send + 'a> = job;
-                unsafe { std::mem::transmute::<Box<dyn FnOnce() + Send + 'a>, Job>(job) }
-            })
-            .collect();
+        let _dispatch = self.dispatch.lock().expect("solver pool dispatch lock");
+        let task = TaskPtr {
+            data: task as *const F as *const (),
+            call: call_task::<F>,
+        };
+        {
+            let mut state = self.inner.state.lock().expect("solver pool state lock");
+            state.task = Some(task);
+            state.next = 0;
+            state.total = count;
+            state.remaining = count;
+            self.inner.ready.notify_all();
+        }
         let mut state = self.inner.state.lock().expect("solver pool state lock");
-        state.remaining = jobs.len();
-        state.queue.extend(jobs);
-        self.inner.ready.notify_all();
         while state.remaining > 0 {
             state = self.inner.done.wait(state).expect("solver pool wait");
         }
+        state.task = None;
+    }
+
+    /// Runs `body` over disjoint chunks of `out`, one chunk per z slab.
+    ///
+    /// `stride` is the number of elements in one full slab. The last slab may
+    /// be shorter when `out.len()` is not a multiple of `stride`.
+    pub(crate) fn for_each_chunk<T: Send>(
+        &self,
+        out: &mut [T],
+        stride: usize,
+        body: impl Fn(usize, &mut [T]) + Sync,
+    ) {
+        if out.is_empty() || stride == 0 {
+            return;
+        }
+        let total = out.len();
+        let slabs = total.div_ceil(stride);
+        let ptr = out.as_mut_ptr() as usize;
+        self.run_slabs(slabs, &|index| {
+            let start = index * stride;
+            let end = (start + stride).min(total);
+            // SAFETY: every index owns a disjoint range of `out`, `T: Send`,
+            // and run_slabs joins every slab before this borrow ends.
+            let chunk =
+                unsafe { std::slice::from_raw_parts_mut((ptr as *mut T).add(start), end - start) };
+            body(index, chunk);
+        });
+    }
+
+    /// The same split for two outputs that share one z-slab range.
+    pub(crate) fn for_each_chunk2<A: Send, B: Send>(
+        &self,
+        first: &mut [A],
+        second: &mut [B],
+        stride: usize,
+        body: impl Fn(usize, &mut [A], &mut [B]) + Sync,
+    ) {
+        if first.is_empty() || second.is_empty() || stride == 0 {
+            return;
+        }
+        let first_len = first.len();
+        let second_len = second.len();
+        let slabs = first_len.div_ceil(stride).min(second_len.div_ceil(stride));
+        let first_ptr = first.as_mut_ptr() as usize;
+        let second_ptr = second.as_mut_ptr() as usize;
+        self.run_slabs(slabs, &|index| {
+            let start = index * stride;
+            let first_end = (start + stride).min(first_len);
+            let second_end = (start + stride).min(second_len);
+            // SAFETY: each slab owns disjoint ranges of both outputs.
+            let a = unsafe {
+                std::slice::from_raw_parts_mut((first_ptr as *mut A).add(start), first_end - start)
+            };
+            let b = unsafe {
+                std::slice::from_raw_parts_mut(
+                    (second_ptr as *mut B).add(start),
+                    second_end - start,
+                )
+            };
+            body(index, a, b);
+        });
+    }
+
+    /// The same split for four outputs that share one z-slab range.
+    pub(crate) fn for_each_chunk4<A: Send, B: Send, C: Send, D: Send>(
+        &self,
+        first: &mut [A],
+        second: &mut [B],
+        third: &mut [C],
+        fourth: &mut [D],
+        stride: usize,
+        body: impl Fn(usize, &mut [A], &mut [B], &mut [C], &mut [D]) + Sync,
+    ) {
+        if first.is_empty()
+            || second.is_empty()
+            || third.is_empty()
+            || fourth.is_empty()
+            || stride == 0
+        {
+            return;
+        }
+        let lengths = [first.len(), second.len(), third.len(), fourth.len()];
+        let slabs = lengths
+            .iter()
+            .map(|len| len.div_ceil(stride))
+            .min()
+            .unwrap_or(0);
+        let ptrs = [
+            first.as_mut_ptr() as usize,
+            second.as_mut_ptr() as usize,
+            third.as_mut_ptr() as usize,
+            fourth.as_mut_ptr() as usize,
+        ];
+        self.run_slabs(slabs, &|index| {
+            let start = index * stride;
+            // SAFETY: each slab owns disjoint ranges of all four outputs.
+            let a = unsafe {
+                std::slice::from_raw_parts_mut(
+                    (ptrs[0] as *mut A).add(start),
+                    (start + stride).min(lengths[0]) - start,
+                )
+            };
+            let b = unsafe {
+                std::slice::from_raw_parts_mut(
+                    (ptrs[1] as *mut B).add(start),
+                    (start + stride).min(lengths[1]) - start,
+                )
+            };
+            let c = unsafe {
+                std::slice::from_raw_parts_mut(
+                    (ptrs[2] as *mut C).add(start),
+                    (start + stride).min(lengths[2]) - start,
+                )
+            };
+            let d = unsafe {
+                std::slice::from_raw_parts_mut(
+                    (ptrs[3] as *mut D).add(start),
+                    (start + stride).min(lengths[3]) - start,
+                )
+            };
+            body(index, a, b, c, d);
+        });
     }
 }
 
@@ -113,6 +262,7 @@ impl Drop for Pool {
         {
             let mut state = self.inner.state.lock().expect("solver pool state lock");
             state.shutdown = true;
+            state.task = None;
         }
         self.inner.ready.notify_all();
         for worker in self.workers.drain(..) {
@@ -123,18 +273,28 @@ impl Drop for Pool {
 
 fn worker(shared: Arc<Inner>) {
     loop {
-        let job = {
+        let (task, index) = {
             let mut state = shared.state.lock().expect("solver pool state lock");
-            while state.queue.is_empty() && !state.shutdown {
+            loop {
+                if state.shutdown {
+                    return;
+                }
+                if let Some(task) = state.task
+                    && state.next < state.total
+                {
+                    let index = state.next;
+                    state.next += 1;
+                    break (task, index);
+                }
                 state = shared.ready.wait(state).expect("solver pool wait");
             }
-            if let Some(job) = state.queue.pop_front() {
-                job
-            } else {
-                return;
-            }
         };
-        job();
+        // SAFETY: run_slabs keeps the task alive and keeps the dispatch lock
+        // until the remaining counter reaches zero.
+        #[allow(unsafe_code)]
+        unsafe {
+            (task.call)(task.data, index);
+        }
         let mut state = shared.state.lock().expect("solver pool state lock");
         state.remaining -= 1;
         if state.remaining == 0 {

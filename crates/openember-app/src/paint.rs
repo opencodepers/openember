@@ -126,7 +126,9 @@ impl State {
             crate::scene_view::bare()
         };
         let mut jobs: Vec<egui::ClippedPrimitive> = paint_jobs.to_vec();
-        if draw_scene {
+        // The Performance panel is a full overlay; keep the viewport gizmos from
+        // painting on top of it.
+        if draw_scene && !self.profiler_panel_open {
             let colliders = crate::collider_gizmo::shapes(&self.document.graph);
             jobs.extend(crate::collider_gizmo::jobs(
                 &self.egui_ctx,
@@ -192,6 +194,8 @@ impl State {
         }
 
         let mut accumulated = self.renderer.samples();
+        let mut render_wait_ms = 0.0f32;
+        let mut render_passes = [0.0f32; openember_core::ProfilePass::COUNT];
         if draw_scene {
             let interacting = self.is_interacting();
             let choice = self.library.settings.preferences.interactive_scale;
@@ -403,6 +407,8 @@ impl State {
                 timeout: None,
             });
             let render_ms = render_started.elapsed().as_secs_f32() * 1000.0;
+            render_wait_ms = render_ms;
+            render_passes = self.renderer.profile_times();
             self.stats
                 .record(self.timing.mean_step_ms(), volume_ms, render_ms);
             self.ui.samples = accumulated;
@@ -426,6 +432,7 @@ impl State {
             });
         }
 
+        let ui_submit_started = std::time::Instant::now();
         let user_command_buffers =
             self.egui_renderer
                 .update_buffers(&self.device, &self.queue, encoder, &jobs, &screen);
@@ -449,6 +456,27 @@ impl State {
             self.egui_renderer
                 .render(&mut pass.forget_lifetime(), &jobs, &screen);
         }
+        let ui_submit_ms = ui_submit_started.elapsed().as_secs_f32() * 1000.0;
+        let mut record = self.pending_profile.take().unwrap_or_else(|| {
+            openember_core::FrameRecord::new(
+                self.ui.frame,
+                self.grid.size,
+                openember_core::Solver::threads(&self.solver),
+                self.adapter_name.clone(),
+                openember_core::Solver::last_substeps(&self.solver),
+            )
+        });
+        for pass in [
+            openember_core::ProfilePass::SelfShadow,
+            openember_core::ProfilePass::Particles,
+            openember_core::ProfilePass::VolumeRaymarch,
+        ] {
+            record.set(pass, render_passes[pass.index()]);
+        }
+        let ui_ms = self.last_ui_ms + ui_submit_ms;
+        record.set(openember_core::ProfilePass::UiDraw, ui_ms);
+        record.total_render_ms = render_wait_ms + ui_submit_ms;
+        self.profiler.push_frame(record);
 
         Ok((
             user_command_buffers,

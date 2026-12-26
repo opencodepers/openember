@@ -91,6 +91,46 @@ impl Engine {
                 .map_err(|error| CliError::new("sim", error.to_string())),
         }
     }
+
+    /// Per-pass times of the last step, indexed by `ProfilePass::index`.
+    pub fn profile_times(&self) -> [f32; openember_core::ProfilePass::COUNT] {
+        match self {
+            Self::Gpu(solver) => solver.profile_times(),
+            Self::Cpu(solver) => solver.profile_times(),
+        }
+    }
+
+    /// Pressure V-cycles the last step ran; zero on the fixed GPU path.
+    pub fn pressure_cycles(&self) -> u32 {
+        match self {
+            Self::Gpu(_) => 0,
+            Self::Cpu(solver) => solver.pressure_cycles(),
+        }
+    }
+
+    /// Pressure residual at the end of the last projection, when measured.
+    pub fn pressure_residual(&self) -> f32 {
+        match self {
+            Self::Gpu(_) => 0.0,
+            Self::Cpu(solver) => solver.pressure_residual(),
+        }
+    }
+
+    /// Turns the opt-in pressure warm start on or off.
+    pub fn set_pressure_warm_start(&mut self, on: bool) {
+        match self {
+            Self::Gpu(solver) => solver.set_pressure_warm_start(on),
+            Self::Cpu(solver) => solver.set_pressure_warm_start(on),
+        }
+    }
+
+    /// Sets the CPU pressure convergence control. A GPU solver keeps its
+    /// fixed sweep count from the projection preset.
+    pub fn set_pressure_convergence(&mut self, tolerance: f32, max_cycles: u32) {
+        if let Self::Cpu(solver) = self {
+            solver.set_pressure_convergence(tolerance, max_cycles);
+        }
+    }
 }
 
 /// Checks the voxel budget, picks a backend and caps the resolution on a CPU

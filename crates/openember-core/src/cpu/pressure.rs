@@ -27,6 +27,10 @@ pub(crate) struct PressureLevel {
     pub(crate) next: Vec<f32>,
     /// Restricted right-hand side (unused at level 0).
     pub(crate) rhs: Vec<f32>,
+    /// Prolongation weights along x, y and z from the next coarser level.
+    weights_x: Vec<(usize, usize, f32)>,
+    weights_y: Vec<(usize, usize, f32)>,
+    weights_z: Vec<(usize, usize, f32)>,
 }
 
 impl PressureLevel {
@@ -41,6 +45,9 @@ impl PressureLevel {
                 pressure: vec![0.0; cells],
                 next: vec![0.0; cells],
                 rhs: vec![0.0; cells],
+                weights_x: Vec::new(),
+                weights_y: Vec::new(),
+                weights_z: Vec::new(),
             });
             if current.nx <= COARSEST as usize
                 && current.ny <= COARSEST as usize
@@ -50,8 +57,64 @@ impl PressureLevel {
             }
             current = current.coarse();
         }
+        // The interpolation weights depend only on the two level sizes, so
+        // build them once here instead of on every prolongation.
+        for index in 0..levels.len().saturating_sub(1) {
+            let fine = levels[index].dims;
+            let coarse = levels[index + 1].dims;
+            levels[index].weights_x = prolong_weights(coarse.nx, fine.nx);
+            levels[index].weights_y = prolong_weights(coarse.ny, fine.ny);
+            levels[index].weights_z = prolong_weights(coarse.nz, fine.nz);
+        }
         levels
     }
+}
+
+/// Weights of one prolongation axis: low index, high index and blend.
+fn prolong_weights(count: usize, target: usize) -> Vec<(usize, usize, f32)> {
+    (0..target)
+        .map(|position| {
+            let g = position as f32 * 0.5 - 0.25;
+            let low = g.floor();
+            let high = low + 1.0;
+            let t = (g - low).clamp(0.0, 1.0);
+            let low = (low.max(0.0) as usize).min(count - 1);
+            let high = (high.max(0.0) as usize).min(count - 1);
+            (low, high, t)
+        })
+        .collect()
+}
+
+/// Options for the CPU pressure projection.
+///
+/// The default (`warm_start` off, `tolerance` zero, one cycle) is the exact
+/// fixed-sweep solve every release before 0.39.0 ran. Turning warm start on
+/// keeps the previous pressure as the starting guess; a positive tolerance
+/// runs further V-cycles up to `max_cycles` until the largest pressure
+/// residual is at or below the tolerance.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PressureOptions {
+    pub warm_start: bool,
+    pub tolerance: f32,
+    pub max_cycles: u32,
+}
+
+impl Default for PressureOptions {
+    fn default() -> Self {
+        Self {
+            warm_start: false,
+            tolerance: 0.0,
+            max_cycles: 1,
+        }
+    }
+}
+
+/// What one projection did: V-cycles run and the final residual when the
+/// convergence control measured it (zero otherwise).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct PressureOutcome {
+    pub cycles: u32,
+    pub residual: f32,
 }
 
 /// Makes `velocity` divergence free with a recursive V-cycle.
@@ -60,7 +123,11 @@ impl PressureLevel {
 /// velocity becomes a displacement of cells per substep. Solid walls use a
 /// zero normal velocity and a zero normal pressure gradient. The top uses a
 /// zero pressure and an open outflow.
+///
 /// Makes `velocity` divergence free, with a relaxation per Jacobi sweep.
+/// With [`PressureOptions::default`] this is the fixed-sweep path and gives
+/// the same numbers as before; the options add an opt-in warm start and a
+/// residual-driven cycle limit.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn project_with_relax(
     velocity: &mut [[f32; 3]],
@@ -72,11 +139,63 @@ pub(crate) fn project_with_relax(
     relax: f32,
     k: f32,
     pool: &Pool,
-) {
+    options: PressureOptions,
+) -> PressureOutcome {
     let coarse_sweeps = if iterations <= 2 { 1 } else { SWEEPS };
     compute_divergence(velocity, grid_velocity, divergence, d, k, pool);
-    levels[0].pressure.fill(0.0);
-    vcycle(levels, 0, divergence, SWEEPS, coarse_sweeps, relax, pool);
+    let max_cycles = options.max_cycles.max(1);
+    let measure = options.tolerance > 0.0;
+    if !options.warm_start {
+        levels[0].pressure.fill(0.0);
+        for level in levels.iter_mut().skip(1) {
+            level.pressure.fill(0.0);
+        }
+    }
+    let mut cycles = 0u32;
+    let mut residual = 0.0f32;
+    // Warm start keeps the fine-grid pressure from the previous frame, but
+    // each V-cycle still starts its coarse correction from zero. Measured
+    // convergence always clears the coarse levels so the residual falls.
+    let clear_levels = !options.warm_start || measure;
+    if !options.warm_start && !measure && max_cycles == 1 {
+        vcycle(
+            levels,
+            0,
+            divergence,
+            SWEEPS,
+            coarse_sweeps,
+            relax,
+            pool,
+            clear_levels,
+            measure,
+        );
+        cycles = 1;
+    } else {
+        loop {
+            vcycle(
+                levels,
+                0,
+                divergence,
+                SWEEPS,
+                coarse_sweeps,
+                relax,
+                pool,
+                clear_levels,
+                measure,
+            );
+            cycles += 1;
+            if !measure {
+                if cycles >= max_cycles {
+                    break;
+                }
+                continue;
+            }
+            residual = residual_max(&levels[0].pressure, divergence, d);
+            if residual <= options.tolerance || cycles >= max_cycles {
+                break;
+            }
+        }
+    }
     subtract_gradient(
         velocity,
         grid_velocity,
@@ -85,6 +204,46 @@ pub(crate) fn project_with_relax(
         1.0 / k,
         pool,
     );
+    PressureOutcome {
+        cycles,
+        residual: if measure { residual } else { 0.0 },
+    }
+}
+
+/// Largest absolute pressure residual `rhs - A p` over the grid.
+///
+/// The stencil matches the Jacobi smoother: clamped x and z neighbours, a
+/// zero pressure above the open top, and `rhs` at level 0 is the divergence.
+fn residual_max(pressure: &[f32], rhs: &[f32], d: &Dims) -> f32 {
+    let mut max = 0.0f32;
+    for z in 0..d.nz {
+        for y in 0..d.ny {
+            for x in 0..d.nx {
+                let i = d.index(x, y, z);
+                let xm = if x > 0 { i - 1 } else { i };
+                let xp = if x + 1 < d.nx { i + 1 } else { i };
+                let ym = if y > 0 { i - d.sy } else { i };
+                let yp = if y + 1 < d.ny {
+                    pressure[i + d.sy]
+                } else {
+                    0.0
+                };
+                let zm = if z > 0 { i - d.sz } else { i };
+                let zp = if z + 1 < d.nz { i + d.sz } else { i };
+                let sum =
+                    pressure[xm] + pressure[xp] + pressure[ym] + yp + pressure[zm] + pressure[zp];
+                // The smoother's fixed point is A p = -rhs with A p = 6p - sum, so the
+                // residual of that equation is -rhs - (6p - sum).
+                let residual = -(rhs[i] + (6.0 * pressure[i] - sum));
+                if residual.is_finite() {
+                    max = max.max(residual.abs());
+                } else {
+                    return f32::INFINITY;
+                }
+            }
+        }
+    }
+    max
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -96,6 +255,8 @@ fn vcycle(
     coarse_sweeps: u32,
     relax: f32,
     pool: &Pool,
+    clear_coarse: bool,
+    corrected: bool,
 ) {
     let last = levels.len() - 1;
     let sweeps = if level == 0 {
@@ -117,6 +278,7 @@ fn vcycle(
             pressure,
             next,
             rhs,
+            ..
         } = &mut levels[level];
         smooth(pressure, next, rhs, *dims, sweeps, relax, pool);
     }
@@ -133,9 +295,12 @@ fn vcycle(
                 &fine.dims,
                 &rest[0].dims,
                 pool,
+                corrected,
             );
         }
-        levels[level + 1].pressure.fill(0.0);
+        if clear_coarse {
+            levels[level + 1].pressure.fill(0.0);
+        }
         vcycle(
             levels,
             level + 1,
@@ -144,16 +309,28 @@ fn vcycle(
             coarse_sweeps,
             relax,
             pool,
+            clear_coarse,
+            corrected,
         );
         {
             let (current, rest) = levels.split_at_mut(level + 1);
-            let fine = &mut current[level];
+            let PressureLevel {
+                dims: fine_dims,
+                pressure: fine_pressure,
+                weights_x,
+                weights_y,
+                weights_z,
+                ..
+            } = &mut current[level];
             let coarse = &rest[0];
             prolong_add(
-                &mut fine.pressure,
+                fine_pressure,
                 &coarse.pressure,
-                &fine.dims,
+                fine_dims,
                 &coarse.dims,
+                weights_x,
+                weights_y,
+                weights_z,
                 pool,
             );
         }
@@ -173,6 +350,7 @@ fn vcycle(
             pressure,
             next,
             rhs,
+            ..
         } = &mut levels[level];
         smooth(pressure, next, rhs, *dims, sweeps, relax, pool);
     }
@@ -325,6 +503,7 @@ fn restrict_residual(
     d: &Dims,
     c: &Dims,
     pool: &Pool,
+    corrected: bool,
 ) {
     parallel_rows(c, coarse, pool, |z_start, out| {
         let rows = out.len() / c.sz;
@@ -367,7 +546,11 @@ fn restrict_residual(
                                         + yp
                                         + pressure[zm]
                                         + pressure[zp]);
-                                sum += rhs[i] - applied;
+                                sum += if corrected {
+                                    applied + rhs[i]
+                                } else {
+                                    rhs[i] - applied
+                                };
                                 count += 1.0;
                             }
                         }
@@ -379,25 +562,17 @@ fn restrict_residual(
     });
 }
 
-fn prolong_add(pressure: &mut [f32], coarse: &[f32], d: &Dims, c: &Dims, pool: &Pool) {
-    // The interpolation weights depend only on the axis, so build the three
-    // tables once per call instead of per cell.
-    let weights = |count: usize, target: usize| -> Vec<(usize, usize, f32)> {
-        (0..target)
-            .map(|position| {
-                let g = position as f32 * 0.5 - 0.25;
-                let low = g.floor();
-                let high = low + 1.0;
-                let t = (g - low).clamp(0.0, 1.0);
-                let low = (low.max(0.0) as usize).min(count - 1);
-                let high = (high.max(0.0) as usize).min(count - 1);
-                (low, high, t)
-            })
-            .collect()
-    };
-    let wx = weights(c.nx, d.nx);
-    let wy = weights(c.ny, d.ny);
-    let wz = weights(c.nz, d.nz);
+#[allow(clippy::too_many_arguments)]
+fn prolong_add(
+    pressure: &mut [f32],
+    coarse: &[f32],
+    d: &Dims,
+    c: &Dims,
+    wx: &[(usize, usize, f32)],
+    wy: &[(usize, usize, f32)],
+    wz: &[(usize, usize, f32)],
+    pool: &Pool,
+) {
     parallel_rows(d, pressure, pool, |z_start, out| {
         let rows = out.len() / d.sz;
         let (sy, sz) = (d.sy, d.sz);
@@ -496,13 +671,10 @@ fn parallel_rows<T: Copy + Default + Send>(
         body(0, out);
         return;
     }
-    let rows = d.nz.div_ceil(threads.saturating_mul(4)).max(1);
-    let mut jobs: Vec<Box<dyn FnOnce() + Send + '_>> = Vec::new();
-    for (index, slab) in out.chunks_mut(rows * d.sz).enumerate() {
-        let body = &body;
-        jobs.push(Box::new(move || body(index * rows, slab)));
-    }
-    pool.run(jobs);
+    let rows = d.nz.div_ceil(threads * 4).max(1);
+    pool.for_each_chunk(out, rows * d.sz, |index, slab| {
+        body(index * rows, slab);
+    });
 }
 
 /// The same split for two outputs that share one z-slab range.
@@ -518,16 +690,8 @@ fn parallel_rows2<A: Copy + Default + Send, B: Copy + Default + Send>(
         body(0, first, second);
         return;
     }
-    let rows = d.nz.div_ceil(threads.saturating_mul(4)).max(1);
-    let mut jobs: Vec<Box<dyn FnOnce() + Send + '_>> = Vec::new();
-    let mut first_chunks = first.chunks_mut(rows * d.sz);
-    let mut second_chunks = second.chunks_mut(rows * d.sz);
-    let mut index = 0usize;
-    while let (Some(a), Some(b)) = (first_chunks.next(), second_chunks.next()) {
-        let body = &body;
-        let start = index * rows;
-        jobs.push(Box::new(move || body(start, a, b)));
-        index += 1;
-    }
-    pool.run(jobs);
+    let rows = d.nz.div_ceil(threads * 4).max(1);
+    pool.for_each_chunk2(first, second, rows * d.sz, |index, a, b| {
+        body(index * rows, a, b);
+    });
 }

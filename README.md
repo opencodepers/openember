@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.38.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.38.0)
+[![Release](https://img.shields.io/badge/release-v0.39.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.39.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.38.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.39.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -119,10 +119,10 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-v0.38.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.38.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
-| `openember-v0.38.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-0.38.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.38.0` tag |
+| `openember-v0.39.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.39.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
+| `openember-v0.39.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-0.39.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.39.0` tag |
 
 Windows, macOS and Linux builds are attached to the release, each with a
 `.sha256` file, next to the source archive and a `SHA256SUMS` file that lists
@@ -258,6 +258,37 @@ captures:
 ![A lit render of the Campfire Ring preset with a Volumetric Light shining through the smoke, dark theme](assets/screenshots/ui_primer_lit_render_dark_1440x900.png)
 
 ![The same lit render in the light theme](assets/screenshots/ui_primer_lit_render_light_1440x900.png)
+
+## Profiling and solver performance (0.39.0)
+
+Version 0.39.0 measures frames before it speeds them up. A profiler in
+`openember-core` records ten passes (advection, buoyancy/forces, vorticity,
+pressure projection, density, temperature/combustion, self-shadow, particles,
+volume raymarch and UI draw) into a 240-frame ring and a capture, with
+min/median/mean/p95/max aggregates, a 30-frame steady-state skip, a frame
+budget with over-budget warnings, and a JSON report with schema version 1.
+`openember profile --frames 120 --json` and `--export openember-profile.json`
+print and write the same report headlessly, and the MCP `profile` tool comes
+from the shared command table. The **J** hotkey toggles the Primer Performance
+panel and its capture ([docs/HOTKEYS.md](docs/HOTKEYS.md)); the panel has a
+budget bar, per-pass table with 120-frame sparklines, aggregate rows, warning
+badges, capture controls, export and a budget field. Light and dark 1440×900
+captures: `assets/screenshots/ui_primer_profiler_{dark,light}_1440x900.png`.
+
+The solver now runs its worker pool over borrowed slab tasks with no per-pass
+boxes and no per-frame allocations (proven by a counting-allocator test: 0
+allocations in a steady-state 64³ 4-thread frame), caches prolongation weights
+and keeps 4× finer slabs for work stealing. An opt-in CPU pressure warm start
+and residual convergence control report V-cycles and residual; the default
+one-cycle path stays unchanged and the opt-in stays off by default because it
+changes the pressure initial guess. Before/after per-pass numbers at 64³ and
+128³ on `uw5bp8rgty` (CPU release, median after warm-up; GPU figures are
+software Vulkan only, no hardware GPU is claimed) are in
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md) and
+[docs/releases/v0.39.0.md](docs/releases/v0.39.0.md). Golden look hash
+`0x48a7b2e9b41e16c4` and full hash `0xef27bc9c0005b1fe` are unchanged, and the
+animated-frame second-run test remains byte-identical. Full details are in
+[docs/PROFILER.md](docs/PROFILER.md).
 
 ## Animation curves and timeline polish (0.38.0)
 

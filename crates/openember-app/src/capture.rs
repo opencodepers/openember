@@ -3,6 +3,58 @@
 use crate::app::{AppError, State};
 
 impl State {
+    /// Draws `frames` full frames into an offscreen target so the Performance
+    /// panel has a full capture, aggregate rows and 120-frame sparklines.
+    pub(crate) fn warm_profiler(
+        &mut self,
+        width: u32,
+        height: u32,
+        frames: u32,
+    ) -> Result<(), AppError> {
+        let (width, height) = (width.max(1), height.max(1));
+        self.size = [width, height];
+        let target = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("profiler warm target"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        for step in 0..frames {
+            let mut input = self.raw_input();
+            input.time = Some(step as f64);
+            let (full, output) = self.run_frame(input)?;
+            let jobs = self
+                .egui_ctx
+                .tessellate(full.shapes, self.egui_ctx.pixels_per_point());
+            for id in &full.textures_delta.free {
+                self.egui_renderer.free_texture(id);
+            }
+            let mut encoder = self
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("profiler warm frame"),
+                });
+            let (buffers, _) = self.paint(&mut encoder, &view, &output, &jobs)?;
+            let index = self
+                .queue
+                .submit(buffers.into_iter().chain(std::iter::once(encoder.finish())));
+            let _ = self.device.poll(wgpu::PollType::Wait {
+                submission_index: Some(index),
+                timeout: None,
+            });
+        }
+        Ok(())
+    }
+
     /// Draws one frame into an offscreen texture and returns its RGBA8 pixels.
     /// No window and no surface are needed.
     pub(crate) fn capture(&mut self, width: u32, height: u32) -> Result<Vec<u8>, AppError> {

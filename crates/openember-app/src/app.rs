@@ -131,6 +131,16 @@ pub(crate) struct State {
     pub(crate) show_stats: bool,
     /// True while the Statistics window is open.
     pub(crate) statistics_open: bool,
+    /// The frame profiler: ring buffer, active capture and budget.
+    pub(crate) profiler: openember_core::Profiler,
+    /// True while the Performance panel is open.
+    pub(crate) profiler_panel_open: bool,
+    /// Last status line the Performance panel wrote.
+    pub(crate) profiler_note: String,
+    /// UI layout and tessellation time of the last egui frame.
+    pub(crate) last_ui_ms: f32,
+    /// The profile record the current frame is assembling.
+    pub(crate) pending_profile: Option<openember_core::FrameRecord>,
     pub(crate) render_settings_open: bool,
     /// The render queue window and its job file.
     pub(crate) queue_ui: crate::queue_panel::QueueUi,
@@ -405,6 +415,9 @@ pub(crate) enum ShotView {
     QueueRunning,
     /// The 0.34.0 render queue window with no jobs.
     QueueEmpty,
+    /// The 0.39.0 Performance panel with a live capture, sparklines and
+    /// steady-state aggregates.
+    Profiler,
 }
 
 /// What one drawn frame asked the app to do.

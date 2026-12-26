@@ -32,7 +32,9 @@ pub use mask::MaskField;
 use std::sync::mpsc;
 
 use bytemuck::{Pod, Zeroable};
-use openember_core::{Grid, SimError, SimParams, Solver, Volume};
+use openember_core::{
+    Grid, PassTimes, ProfilePass, SimError, SimParams, Solver, Volume, elapsed_ms, now,
+};
 
 use crate::GpuError;
 
@@ -284,6 +286,10 @@ pub struct GpuSolver {
     host_y: Vec<f32>,
     host_z: Vec<f32>,
     host_noise: [Vec<f32>; 3],
+    /// Per-pass CPU time spent submitting each solver pass in the last step.
+    pass_ms: PassTimes,
+    /// Opt-in pressure warm start: keep the previous pressure as the guess.
+    pressure_warm_start: bool,
 }
 
 /// The `true` entry means a read-only storage binding.
@@ -1138,7 +1144,34 @@ impl GpuSolver {
             host_y: zero.clone(),
             host_z: zero.clone(),
             host_noise: [Vec::new(), Vec::new(), Vec::new()],
+            pass_ms: PassTimes::default(),
+            pressure_warm_start: false,
         })
+    }
+
+    /// Per-pass CPU submit times of the last step, indexed by
+    /// [`ProfilePass::index`]. These are the times spent encoding and
+    /// submitting each pass group, not GPU kernel durations.
+    pub fn profile_times(&self) -> [f32; ProfilePass::COUNT] {
+        self.pass_ms.ms
+    }
+
+    /// Clears the per-pass submit times before a step records them.
+    pub(crate) fn reset_profile_times(&mut self) {
+        self.pass_ms.reset();
+    }
+
+    /// Turns the opt-in pressure warm start on or off.
+    ///
+    /// The default is off, which clears pressure before every projection and
+    /// keeps the numbers of the releases before 0.39.0 unchanged.
+    pub fn set_pressure_warm_start(&mut self, on: bool) {
+        self.pressure_warm_start = on;
+    }
+
+    /// True when the pressure warm start is on.
+    pub fn pressure_warm_start(&self) -> bool {
+        self.pressure_warm_start
     }
 
     /// The largest storage buffer the device allows, capped by the slab limit.
@@ -1243,6 +1276,7 @@ impl GpuSolver {
     /// back. Use [`GpuSolver::read_volume`] only for export, stills or tests.
     pub fn step_device(&mut self, p: &SimParams) -> Result<(), SimError> {
         self.validate_params(p)?;
+        self.pass_ms.reset();
         self.last_substeps = if p.adaptive_substeps {
             self.device_substeps(p)?
         } else {
@@ -1344,7 +1378,8 @@ impl GpuSolver {
     ///
     /// The shader writes the texture at the cell's own place, so a slab fills
     /// its own stretch of the texture and nothing is copied twice.
-    fn encode_fields(&self, encoder: &mut wgpu::CommandEncoder) {
+    fn encode_fields(&mut self, encoder: &mut wgpu::CommandEncoder) {
+        let started = now();
         let scalars = &self.buffers.scalars;
         for run in &self.advect_runs {
             let slab = run.index;
@@ -1367,6 +1402,7 @@ impl GpuSolver {
             );
             self.run_with(encoder, &self.pipelines.field_to_texture, uniform, &group);
         }
+        self.pass_ms.add(ProfilePass::Density, elapsed_ms(started));
     }
 
     /// Records the emitter once for each slab.
@@ -1470,6 +1506,7 @@ impl GpuSolver {
     /// example to time one frame.
     pub fn step_retained(&mut self, p: &SimParams) -> Result<(), SimError> {
         self.validate_params(p)?;
+        self.pass_ms.reset();
         self.last_substeps = p.substeps.max(1);
         self.time += p.dt;
         self.prepare(p, self.last_substeps);
@@ -2587,8 +2624,12 @@ impl GpuSolver {
     /// dispatch runs all three in the order the step needs: the top plane
     /// loses what leaves, the fuel burns, then the flow cools and damps.
     fn encode_substep(&mut self, encoder: &mut wgpu::CommandEncoder, p: &SimParams) {
+        let started = now();
         self.encode_advect(encoder);
+        self.pass_ms
+            .add(ProfilePass::Advection, elapsed_ms(started));
 
+        let started = now();
         // Sub-grid turbulence sits right after advection, so the flow it makes
         // travels with the smoke of this substep. Strength zero skips it. The
         // advection pass already applied the face boundary rule; sub-grid
@@ -2599,10 +2640,6 @@ impl GpuSolver {
         }
 
         self.encode_force_pass(encoder);
-        if p.vorticity != 0.0 || p.confinement != 0.0 {
-            self.encode_curl(encoder);
-            self.encode_confinement(encoder, &self.pipelines.vorticity_confinement);
-        }
         if p.turbulence != 0.0 {
             // The clamped turbulence pass applies the face rule, so no
             // separate boundary dispatch follows it.
@@ -2610,7 +2647,18 @@ impl GpuSolver {
         } else {
             self.encode_boundaries(encoder);
         }
+        self.pass_ms
+            .add(ProfilePass::BuoyancyForces, elapsed_ms(started));
 
+        let started = now();
+        if p.vorticity != 0.0 || p.confinement != 0.0 {
+            self.encode_curl(encoder);
+            self.encode_confinement(encoder, &self.pipelines.vorticity_confinement);
+        }
+        self.pass_ms
+            .add(ProfilePass::Vorticity, elapsed_ms(started));
+
+        let started = now();
         // The divergence pass writes straight into the level 0 right-hand
         // side, so the Jacobi sweeps read it without a copy.
         self.encode_divergence(encoder);
@@ -2623,11 +2671,16 @@ impl GpuSolver {
             );
         }
         self.encode_projection(encoder);
+        self.pass_ms
+            .add(ProfilePass::PressureProjection, elapsed_ms(started));
         // The combined gradient and scalar pass clamps the face velocity it
         // writes and runs the outflow, combustion and relax rows in the same
         // cell-local dispatch. The scalar step only scales velocity, so zero
         // face values stay zero and no boundary dispatch follows it.
+        let started = now();
         self.encode_gradient_scalars(encoder);
+        self.pass_ms
+            .add(ProfilePass::TemperatureCombustion, elapsed_ms(started));
     }
 
     /// Records the pressure projection for one substep.
@@ -2645,20 +2698,27 @@ impl GpuSolver {
         let [nx, ny, nz] = self.grid.size;
         let coarse_first = nx >= 256 && ny >= 256 && nz >= 256 && self.buffers.levels.len() > 1;
         if !coarse_first {
-            for index in 0..self.buffers.levels[0].pressure[0].buffers().len() as u32 {
-                encoder.clear_buffer(self.buffers.levels[0].pressure[0].slab(index), 0, None);
+            if !self.pressure_warm_start {
+                for index in 0..self.buffers.levels[0].pressure[0].buffers().len() as u32 {
+                    encoder.clear_buffer(self.buffers.levels[0].pressure[0].slab(index), 0, None);
+                }
             }
             self.encode_vcycle(encoder, 0);
             return;
         }
         // Start from zero fine pressure so the first restriction is a plain
-        // average of the right-hand side into the coarse right-hand side.
-        for index in 0..self.buffers.levels[0].pressure[0].buffers().len() as u32 {
-            encoder.clear_buffer(self.buffers.levels[0].pressure[0].slab(index), 0, None);
+        // average of the right-hand side into the coarse right-hand side,
+        // unless the opt-in warm start keeps the previous pressure.
+        if !self.pressure_warm_start {
+            for index in 0..self.buffers.levels[0].pressure[0].buffers().len() as u32 {
+                encoder.clear_buffer(self.buffers.levels[0].pressure[0].slab(index), 0, None);
+            }
         }
         self.encode_restrict(encoder, 0);
-        for index in 0..self.buffers.levels[1].pressure[0].buffers().len() as u32 {
-            encoder.clear_buffer(self.buffers.levels[1].pressure[0].slab(index), 0, None);
+        if !self.pressure_warm_start {
+            for index in 0..self.buffers.levels[1].pressure[0].buffers().len() as u32 {
+                encoder.clear_buffer(self.buffers.levels[1].pressure[0].slab(index), 0, None);
+            }
         }
         // The recursive chain now starts at level 1; level 0 is not smoothed
         // before the coarse solve.
@@ -2676,12 +2736,14 @@ impl GpuSolver {
         self.encode_smooth(encoder, level, self.sweeps);
         if level + 1 < self.buffers.levels.len() {
             self.encode_restrict(encoder, level);
-            for index in 0..self.buffers.levels[level + 1].pressure[0].buffers().len() as u32 {
-                encoder.clear_buffer(
-                    self.buffers.levels[level + 1].pressure[0].slab(index),
-                    0,
-                    None,
-                );
+            if !self.pressure_warm_start {
+                for index in 0..self.buffers.levels[level + 1].pressure[0].buffers().len() as u32 {
+                    encoder.clear_buffer(
+                        self.buffers.levels[level + 1].pressure[0].slab(index),
+                        0,
+                        None,
+                    );
+                }
             }
             self.encode_vcycle_from(encoder, level + 1);
             self.encode_prolong(encoder, level);
@@ -2693,12 +2755,14 @@ impl GpuSolver {
         self.encode_smooth(encoder, level, self.sweeps);
         if level + 1 < self.buffers.levels.len() {
             self.encode_restrict(encoder, level);
-            for index in 0..self.buffers.levels[level + 1].pressure[0].buffers().len() as u32 {
-                encoder.clear_buffer(
-                    self.buffers.levels[level + 1].pressure[0].slab(index),
-                    0,
-                    None,
-                );
+            if !self.pressure_warm_start {
+                for index in 0..self.buffers.levels[level + 1].pressure[0].buffers().len() as u32 {
+                    encoder.clear_buffer(
+                        self.buffers.levels[level + 1].pressure[0].slab(index),
+                        0,
+                        None,
+                    );
+                }
             }
             self.encode_vcycle(encoder, level + 1);
             self.encode_prolong(encoder, level);
@@ -2938,6 +3002,7 @@ impl Solver for GpuSolver {
 
     fn step(&mut self, vol: &mut Volume, p: &SimParams) -> Result<(), SimError> {
         self.validate(vol, p)?;
+        self.pass_ms.reset();
         self.last_substeps = cfl_substeps(vol, p, self.grid.cell_size);
         self.time += p.dt;
         self.prepare(p, self.last_substeps);

@@ -12,6 +12,7 @@ mod exporter;
 mod grid;
 mod multigrid;
 mod params;
+mod profile;
 mod projection;
 mod solver;
 mod volume;
@@ -27,6 +28,11 @@ pub use exporter::Exporter;
 pub use grid::Grid;
 pub use multigrid::{GridPlan, GridRole, GridSpec, MAX_DIVISOR, MIN_AXIS};
 pub use params::SimParams;
+pub use profile::{
+    FrameRecord, PROFILE_CAPTURE_CAP, PROFILE_RING, PROFILE_SCHEMA_VERSION, PROFILE_SPARKLINE,
+    PROFILE_WARMUP_SKIP, PassTimes, ProfileAggregate, ProfileAggregates, ProfilePass,
+    ProfileReport, Profiler, TimingSummary, aggregate_frames, elapsed_ms, now,
+};
 pub use projection::{ProjectionPreset, level_sweeps};
 pub use solver::Solver;
 pub use volume::Volume;

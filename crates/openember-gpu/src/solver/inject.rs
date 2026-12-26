@@ -104,10 +104,12 @@ impl GpuSolver {
             let depth = per_slab.min(size[2] - z);
             let first = z as usize * plane as usize;
             let take = (size[0] * size[1] * depth) as usize;
-            let mut packed = Vec::with_capacity(take * 6);
+            let parts = &mut self.inject.parts;
+            parts.packed.clear();
+            parts.packed.reserve(take * 6);
             for index in first..first + take {
                 let v = source.velocity[index];
-                packed.extend_from_slice(&[
+                parts.packed.extend_from_slice(&[
                     source.density[index],
                     source.temperature[index],
                     v[0],
@@ -117,7 +119,7 @@ impl GpuSolver {
                 ]);
             }
             self.queue
-                .write_buffer(&self.inject.parts.source, 0, bytemuck::cast_slice(&packed));
+                .write_buffer(&parts.source, 0, bytemuck::cast_slice(&parts.packed));
             let uniforms = InjectUniforms {
                 nx: grid[0],
                 ny: grid[1],

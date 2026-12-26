@@ -90,6 +90,8 @@ pub enum Command {
     DeleteBack,
     HotkeyHelp,
     Quit,
+    // Profiling
+    Profiler,
 }
 
 /// A group of commands, in the order the Shortcuts window lists them.
@@ -135,7 +137,7 @@ impl Section {
 
 impl Command {
     /// Every command, in list order.
-    pub const ALL: [Command; 68] = [
+    pub const ALL: [Command; 69] = [
         Self::PlayPause,
         Self::Reset,
         Self::NextFrame,
@@ -204,6 +206,7 @@ impl Command {
         Self::DeleteBack,
         Self::HotkeyHelp,
         Self::Quit,
+        Self::Profiler,
     ];
 
     /// The name the command is saved under. It never changes.
@@ -277,6 +280,7 @@ impl Command {
             Self::DeleteBack => "delete_back",
             Self::HotkeyHelp => "hotkey_help",
             Self::Quit => "quit",
+            Self::Profiler => "profiler",
         }
     }
 
@@ -351,6 +355,7 @@ impl Command {
             Self::DeleteBack => "Delete (Backspace)",
             Self::HotkeyHelp => "Hotkey help",
             Self::Quit => "Quit",
+            Self::Profiler => "Performance profiler",
         }
     }
 
@@ -424,6 +429,7 @@ impl Command {
             Self::Delete | Self::DeleteBack => "delete the selected nodes",
             Self::HotkeyHelp => "show this hotkey list",
             Self::Quit => "close OpenEmber",
+            Self::Profiler => "toggle the Performance panel and start or stop a capture",
         }
     }
 
@@ -495,7 +501,8 @@ impl Command {
             | Self::Delete
             | Self::DeleteBack
             | Self::HotkeyHelp
-            | Self::Quit => Section::Edit,
+            | Self::Quit
+            | Self::Profiler => Section::Edit,
         }
     }
 
@@ -624,6 +631,9 @@ impl Command {
             Self::DeleteBack => plain(Key::Backspace),
             Self::HotkeyHelp => ctrl(Key::Slash),
             Self::Quit => ctrl(Key::Q),
+            // J is free in v0.38.0 and earlier; it opens the Performance
+            // panel and starts a capture, and the same key closes both.
+            Self::Profiler => plain(Key::J),
         }
     }
 }
@@ -1326,6 +1336,16 @@ impl crate::app::State {
 
     pub(crate) fn run_shortcut(&mut self, command: Command) {
         match command {
+            Command::Profiler => {
+                self.profiler_panel_open = !self.profiler_panel_open;
+                if self.profiler_panel_open {
+                    self.profiler.start_capture();
+                    self.profiler_note = "Capture started".to_string();
+                } else {
+                    self.profiler.stop_capture();
+                    self.profiler_note = "Capture stopped".to_string();
+                }
+            }
             Command::PlayPause => {
                 self.ui.playing = !self.ui.playing;
                 if self.ui.playing {

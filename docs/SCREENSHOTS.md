@@ -1,5 +1,19 @@
 # Screenshots from a real window
 
+`assets/screenshots/ui_primer_profiler_dark_1440x900.png` and
+`ui_primer_profiler_light_1440x900.png` (v0.39.0) are fresh headless UI
+captures at **1440x900** on Mesa lavapipe 25.2.8 software Vulkan on cloud VM
+`uw5bp8rgty` (no hardware GPU), taken with `--ui-shot --size 1440x900 --view
+profile` (40 warm frames, then the captured frame). They show the Primer
+Performance panel in dark and light: the **Performance** header with its
+Octicon clock, the `J` hotkey badge, Frame budget (16.0 ms), Stop capture,
+Export JSON, the Capturing badge (41 frames, 11 steady), the red over-budget
+frame bar, the per-pass table with pass name, Now ms, % frame, Last 120
+sparkline, min/median/mean/p95/max and warn column, warning badges for the
+frame and total, Total frame row and Capture started footer. No typed glyphs
+or emoji are used; both images were viewed before release. The viewport
+gizmos are hidden while the panel is open so they cannot draw over it.
+
 `assets/screenshots/ui_primer_timeline_dark_1440x900.png`,
 `ui_primer_timeline_light_1440x900.png` and
 `ui_primer_render_queue_animation_1440x900.png` (v0.36.0) are fresh headless

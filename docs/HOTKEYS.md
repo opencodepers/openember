@@ -1,4 +1,4 @@
-# OpenEmber hotkeys (0.38.0)
+# OpenEmber hotkeys (0.39.0)
 
 Every key lives in one place, `Command::default_binding` in
 `crates/openember-app/src/shortcuts.rs`. The Edit → Keybindings… window edits
@@ -31,6 +31,7 @@ Modifier names: `Ctrl` is Control on Windows/Linux and Command on macOS;
 | Delete | Delete | Delete the selected nodes |
 | Delete (Backspace) | Backspace | Delete the selected nodes |
 | Hotkey help | Ctrl+/ | Show the small hotkey help dialog |
+| Performance profiler | J | Toggle the Performance panel and start or stop a capture |
 | Quit | Ctrl+Q | Close OpenEmber |
 
 ## Timeline

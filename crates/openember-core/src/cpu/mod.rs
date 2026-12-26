@@ -32,9 +32,12 @@ mod pressure;
 mod solids;
 mod subgrid;
 
-use crate::{ColliderSolid, Grid, SimError, SimParams, Solver, Volume};
+use crate::{
+    ColliderSolid, Grid, PassTimes, ProfilePass, SimError, SimParams, Solver, Volume, elapsed_ms,
+    now,
+};
 use pool::{Pool, default_threads};
-use pressure::PressureLevel;
+use pressure::{PressureLevel, PressureOptions, PressureOutcome};
 
 /// Fraction of the remaining fuel that burns per second.
 const FUEL_BURN_RATE: f32 = 3.0;
@@ -125,6 +128,14 @@ pub struct CpuSolver {
     solids: Vec<ColliderSolid>,
     /// Persistent workers for the z-slab passes.
     pool: Pool,
+    /// Per-pass times of the last step, summed over its substeps.
+    pass_ms: PassTimes,
+    /// Pressure control: warm start and convergence limit.
+    pressure: PressureOptions,
+    /// Pressure V-cycles the last frame ran, summed over substeps.
+    last_pressure_cycles: u32,
+    /// Pressure residual at the end of the last projection, when measured.
+    last_pressure_residual: f32,
 }
 
 impl CpuSolver {
@@ -185,7 +196,54 @@ impl CpuSolver {
             last_substeps: 1,
             time: 0.0,
             pool: Pool::new(threads),
+            pass_ms: PassTimes::default(),
+            pressure: PressureOptions::default(),
+            last_pressure_cycles: 0,
+            last_pressure_residual: 0.0,
         })
+    }
+
+    /// Turns the opt-in pressure warm start on or off.
+    ///
+    /// With warm start on, each projection keeps the previous pressure as
+    /// its starting guess. The default is off, which reproduces the fixed
+    /// zero-initialised solve and keeps every saved scene's output unchanged.
+    pub fn set_pressure_warm_start(&mut self, on: bool) {
+        self.pressure.warm_start = on;
+    }
+
+    /// Sets the convergence control: a residual tolerance in grid divergence
+    /// units and the largest number of V-cycles per projection. A tolerance
+    /// of zero runs exactly `max_cycles` cycles without measuring a residual.
+    pub fn set_pressure_convergence(&mut self, tolerance: f32, max_cycles: u32) {
+        self.pressure.tolerance = tolerance.max(0.0);
+        self.pressure.max_cycles = max_cycles.max(1);
+    }
+
+    /// The pressure settings this solver runs with: warm start, tolerance and
+    /// maximum cycles.
+    pub fn pressure_settings(&self) -> (bool, f32, u32) {
+        (
+            self.pressure.warm_start,
+            self.pressure.tolerance,
+            self.pressure.max_cycles,
+        )
+    }
+
+    /// Per-pass times of the last step, indexed by [`ProfilePass::index`].
+    pub fn profile_times(&self) -> [f32; ProfilePass::COUNT] {
+        self.pass_ms.ms
+    }
+
+    /// Pressure V-cycles the last step ran, summed over its substeps.
+    pub fn pressure_cycles(&self) -> u32 {
+        self.last_pressure_cycles
+    }
+
+    /// Largest pressure residual after the last projection; zero when the
+    /// convergence control did not measure one.
+    pub fn pressure_residual(&self) -> f32 {
+        self.last_pressure_residual
     }
 
     /// The grid this solver was built for.
@@ -305,6 +363,7 @@ impl CpuSolver {
         let cell = self.grid.cell_size;
         let k = dt / cell;
 
+        let started = now();
         advect::advect(
             &dims,
             &vol.velocity,
@@ -327,7 +386,10 @@ impl CpuSolver {
             std::mem::swap(&mut self.fuel, &mut self.scratch.fuel);
         }
         apply_velocity_boundaries(&mut vol.velocity, &dims);
+        self.pass_ms
+            .add(ProfilePass::Advection, elapsed_ms(started));
 
+        let started = now();
         if p.subgrid_strength != 0.0 {
             subgrid::apply(
                 &mut vol.velocity,
@@ -354,6 +416,21 @@ impl CpuSolver {
             dt,
             &self.pool,
         );
+        if p.turbulence != 0.0 {
+            forces::turbulence(
+                &mut vol.velocity,
+                &self.noise,
+                p.turbulence,
+                dt,
+                &dims,
+                self.time,
+                &self.pool,
+            );
+        }
+        self.pass_ms
+            .add(ProfilePass::BuoyancyForces, elapsed_ms(started));
+
+        let started = now();
         if p.vorticity != 0.0 || p.confinement != 0.0 {
             forces::curl(
                 &vol.velocity,
@@ -388,19 +465,12 @@ impl CpuSolver {
                 );
             }
         }
-        if p.turbulence != 0.0 {
-            forces::turbulence(
-                &mut vol.velocity,
-                &self.noise,
-                p.turbulence,
-                dt,
-                &dims,
-                self.time,
-                &self.pool,
-            );
-        }
+        self.pass_ms
+            .add(ProfilePass::Vorticity, elapsed_ms(started));
         apply_velocity_boundaries(&mut vol.velocity, &dims);
-        pressure::project_with_relax(
+
+        let started = now();
+        let outcome: PressureOutcome = pressure::project_with_relax(
             &mut vol.velocity,
             &mut self.scratch.grid_velocity,
             &mut self.scratch.divergence,
@@ -410,8 +480,17 @@ impl CpuSolver {
             p.projection_relax,
             k,
             &self.pool,
+            self.pressure,
         );
         apply_velocity_boundaries(&mut vol.velocity, &dims);
+        self.last_pressure_cycles += outcome.cycles;
+        if self.pressure.tolerance > 0.0 {
+            self.last_pressure_residual = outcome.residual;
+        }
+        self.pass_ms
+            .add(ProfilePass::PressureProjection, elapsed_ms(started));
+
+        let started = now();
         open_top_outflow(
             &mut vol.density,
             &mut vol.temperature,
@@ -420,6 +499,9 @@ impl CpuSolver {
             &dims,
             k,
         );
+        self.pass_ms.add(ProfilePass::Density, elapsed_ms(started));
+
+        let started = now();
         if fuel_active {
             combust(
                 &mut vol.density,
@@ -441,6 +523,8 @@ impl CpuSolver {
             );
         }
         apply_velocity_boundaries(&mut vol.velocity, &dims);
+        self.pass_ms
+            .add(ProfilePass::TemperatureCombustion, elapsed_ms(started));
     }
 }
 
@@ -491,6 +575,9 @@ impl CpuSolver {
         mut hook: Option<SubstepHook<'_, '_>>,
     ) -> Result<(), SimError> {
         self.validate(vol, p)?;
+        self.pass_ms.reset();
+        self.last_pressure_cycles = 0;
+        self.last_pressure_residual = 0.0;
         sanitize(vol, &mut self.fuel);
         let fuel_active = self.fuel.iter().any(|&value| value != 0.0);
 

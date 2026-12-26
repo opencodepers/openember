@@ -2,6 +2,80 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.39.0] — 2026-12-26
+
+OpenEmber 0.39.0 is the profiling and solver performance release. A real
+profiler records per-pass times for the CPU solver, the GPU submission groups,
+the renderer and the UI in a 240-frame ring; a Primer **Performance** panel
+(J) shows the frame budget bar, a per-pass table with 120-frame sparklines,
+steady-state aggregates, warning badges, capture start/stop, budget field and
+JSON export; and `openember profile` and the MCP `profile` tool return the same
+schema-version-1 report with `--json` and `--export`. The CPU solver replaces
+its per-slab boxed tasks with a zero-allocation borrowed-task pool and caches
+pressure prolongation weights; allocation tests prove 0 allocations across
+steady-state frames. Pressure warm start and convergence control are opt-in
+because they change the output. The default solver path and the golden hashes
+`0x48a7b2e9b41e16c4` and `0xef27bc9c0005b1fe` are unchanged.
+
+### Added
+
+- **Profiler core** (`openember-core::profile`): ten passes (`advection`,
+  `buoyancy_forces`, `vorticity`, `pressure_projection`, `density`,
+  `temperature_combustion`, `self_shadow`, `particles`, `volume_raymarch`,
+  `ui_draw`), a 240-frame ring, a capture list capped at 10,000 frames, and a
+  `FrameRecord` with frame index, per-pass ms, total sim ms, total render ms,
+  grid dimensions, thread count, device name, substeps, pressure cycles and
+  pressure residual. `all` and `steady` aggregates report min, median, mean,
+  p95 and max per pass and overall; `steady` skips the first 30 captured
+  frames. A frame budget in ms flags passes whose median is over budget.
+- **Performance panel** (Primer, light and dark tokens, Octicons only): frame
+  budget bar, per-pass table (pass, Now ms, % frame, 120-frame sparkline,
+  min/median/mean/p95/max, Warn), over-budget badges, capture start/stop,
+  Export JSON (`openember-profile.json` in the current folder), editable
+  budget field and a capture status footer. Toggled by the new **J** hotkey
+  (`Command::Profiler`, id `profiler`, default `plain(Key::J)`), which also
+  starts and stops a capture; documented in `docs/HOTKEYS.md` and the
+  keybinding editor. Viewport gizmos do not paint over the panel.
+- **`openember profile`** with `--json` (stable CLI envelope plus report),
+  `--export path.json` (schema version 1 report), `--res`, `--allow-large`,
+  `--frames` (default 120), `--warmup` (default 30), `--substeps`, `--budget`
+  (default 16 ms), `--backend auto|cpu|gpu`, `--threads 1..64`,
+  `--pressure-warm-start`, `--pressure-tolerance`, `--pressure-cycles`. The
+  shared command table grows to 34 commands, so MCP exposes `profile` with the
+  same arguments and returns the same JSON in `structuredContent`.
+- **Pressure controls**: `CpuSolver::set_pressure_warm_start`,
+  `set_pressure_convergence(tolerance, max_cycles)`, `pressure_settings`,
+  `pressure_cycles` and `pressure_residual`; measured absolute smoother
+  residual with early stop; GPU solver opt-in warm start (skips pressure
+  clears).
+- **Allocation proof**: `crates/openember-core/tests/allocations.rs` with a
+  counting global allocator asserts 0 heap allocations across 10 steady-state
+  frames and 5 warm-start frames at 64³ with 4 threads.
+  `crates/openember-core/tests/pressure_control.rs` covers the default path
+  and convergence control.
+- **Docs**: `docs/PROFILER.md`, the v0.39.0 section in
+  `docs/PERFORMANCE.md`, README profiling section, `docs/HOTKEYS.md`,
+  `docs/ROADMAP.md`, `docs/SCREENSHOTS.md`, `docs/releases/v0.39.0.md` and
+  this entry.
+- **Screenshots**:
+  `assets/screenshots/ui_primer_profiler_dark_1440x900.png` and
+  `assets/screenshots/ui_primer_profiler_light_1440x900.png`, 1440×900
+  headless captures from the release build on `uw5bp8rgty` under Mesa
+  lavapipe 25.2.8 software Vulkan, viewed before release.
+
+### Changed
+
+- **CPU solver threading**: the worker pool runs borrowed slab tasks through a
+  thin task pointer (`Pool::for_each_chunk`, `for_each_chunk2`,
+  `for_each_chunk4`) instead of boxing a closure per slab; pressure
+  prolongation weights are cached per level. Output is bit-identical. Same
+  session release measurements on `uw5bp8rgty` (4 threads, 90 steady frames):
+  64³ total median 16.112 → 16.380 ms (equal within noise), 128³ 127.460 →
+  115.080 ms (-9.7% median, -10.7% mean).
+- **GPU inject pass** reuses its host packing buffer across frames and slabs
+  instead of allocating a new `Vec<f32>` per slab.
+- Version 0.39.0 in every crate and the lockfile.
+
 ## [0.38.0] — 2026-12-26
 
 OpenEmber 0.38.0 is the animation curves and timeline polish release. A Primer

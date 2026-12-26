@@ -68,14 +68,9 @@ fn parallel_rows<T: Copy + Default + Send>(
         work(0, out);
         return;
     }
-    let rows = d.nz.div_ceil(threads.saturating_mul(4)).max(1);
+    let rows = d.nz.div_ceil(threads * 4).max(1);
     let stride = rows * d.sz;
-    let mut jobs: Vec<Box<dyn FnOnce() + Send + '_>> = Vec::new();
-    for (index, chunk) in out.chunks_mut(stride).enumerate() {
-        let work = &work;
-        jobs.push(Box::new(move || work(index * rows, chunk)));
-    }
-    pool.run(jobs);
+    pool.for_each_chunk(out, stride, |index, chunk| work(index * rows, chunk));
 }
 
 /// Writes the curl of the velocity and its magnitude.
@@ -141,18 +136,11 @@ pub(crate) fn curl(
         work(0, curl, magnitude);
         return;
     }
-    let rows = d.nz.div_ceil(threads.saturating_mul(4)).max(1);
+    let rows = d.nz.div_ceil(threads * 4).max(1);
     let stride = rows * d.sz;
-    let mut jobs: Vec<Box<dyn FnOnce() + Send + '_>> = Vec::new();
-    let mut curl_chunks = curl.chunks_mut(stride);
-    let mut magnitude_chunks = magnitude.chunks_mut(stride);
-    let mut index = 0usize;
-    while let (Some(c), Some(m)) = (curl_chunks.next(), magnitude_chunks.next()) {
-        let work = &work;
-        jobs.push(Box::new(move || work(index * rows, c, m)));
-        index += 1;
-    }
-    pool.run(jobs);
+    pool.for_each_chunk2(curl, magnitude, stride, |index, c, m| {
+        work(index * rows, c, m);
+    });
 }
 
 /// Adds the vorticity confinement force.

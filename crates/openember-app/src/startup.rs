@@ -164,6 +164,12 @@ impl State {
                 app.statistics_open = true;
                 app.show_stats = false;
             }
+            ShotView::Profiler => {
+                app.profiler_panel_open = true;
+                app.profiler.start_capture();
+                app.profiler_note = "Capture started".to_string();
+                app.show_stats = false;
+            }
             ShotView::Queue => {
                 app.shot_queue(false, false);
             }
@@ -1375,6 +1381,11 @@ impl State {
             adaptive: crate::stats::Adaptive::default(),
             show_stats: std::env::var("OPENEMBER_STATS").is_ok(),
             statistics_open: false,
+            profiler: openember_core::Profiler::new(),
+            profiler_panel_open: false,
+            profiler_note: String::new(),
+            last_ui_ms: 0.0,
+            pending_profile: None,
             render_settings_open: false,
             queue_ui: crate::queue_panel::QueueUi::new(),
             picked_resolution,

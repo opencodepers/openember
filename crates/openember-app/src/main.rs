@@ -62,6 +62,7 @@ mod pass_kind;
 mod preferences;
 mod preset_source;
 mod preview_channels;
+mod profiler_panel;
 mod project_file;
 mod project_manager;
 mod queue_panel;
@@ -118,7 +119,7 @@ fn main() -> ExitCode {
     }
     // The app binary also forwards every headless CLI command, so one binary
     // is enough for the window, the render farm and the Blender bridge.
-    const CLI_COMMANDS: [&str; 11] = [
+    const CLI_COMMANDS: [&str; 12] = [
         "blender",
         "doctor",
         "new",
@@ -130,6 +131,7 @@ fn main() -> ExitCode {
         "params",
         "preset",
         "benchmark",
+        "profile",
     ];
     if let Some(first) = args.first().map(String::as_str)
         && CLI_COMMANDS.contains(&first)

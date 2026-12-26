@@ -255,6 +255,8 @@ pub struct VolumeRenderer {
     samples: u32,
     time: f32,
     look: LookSettings,
+    /// CPU submit time of each render pass group in the last render.
+    pass_ms: openember_core::PassTimes,
 }
 
 impl VolumeRenderer {
@@ -876,6 +878,7 @@ impl VolumeRenderer {
             samples: 0,
             time: 0.0,
             look: LookSettings::legacy(),
+            pass_ms: openember_core::PassTimes::default(),
         })
     }
 
@@ -1399,6 +1402,7 @@ impl VolumeRenderer {
         reset: bool,
         paused: bool,
     ) -> u32 {
+        self.pass_ms.reset();
         if size[0] == 0 || size[1] == 0 {
             return self.samples;
         }
@@ -1510,6 +1514,7 @@ impl VolumeRenderer {
         let Some(hdr) = self.hdr.as_ref() else {
             return self.samples;
         };
+        let started = openember_core::now();
 
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1544,9 +1549,14 @@ impl VolumeRenderer {
                 pass.draw(0..4, 0..self.sprite_count);
             }
         }
+        self.pass_ms.add(
+            openember_core::ProfilePass::Particles,
+            openember_core::elapsed_ms(started),
+        );
 
         // The light pass reads this frame's particle depth, so a shadow-casting
         // puff darkens the ground and the smoke behind it.
+        let started = openember_core::now();
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("ground shadow"),
@@ -1601,7 +1611,12 @@ impl VolumeRenderer {
             pass.set_bind_group(0, bind_group, &[]);
             pass.draw(0..3, 0..1);
         }
+        self.pass_ms.add(
+            openember_core::ProfilePass::SelfShadow,
+            openember_core::elapsed_ms(started),
+        );
 
+        let started = openember_core::now();
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("volume raymarch"),
@@ -1626,9 +1641,14 @@ impl VolumeRenderer {
             pass.set_bind_group(0, &self.volume_bind_group, &[]);
             pass.draw(0..3, 0..1);
         }
+        self.pass_ms.add(
+            openember_core::ProfilePass::VolumeRaymarch,
+            openember_core::elapsed_ms(started),
+        );
 
         // The particle sprites, added over the volume so smoke in front of a
         // sprite dims it and bloom catches the bright ones.
+        let started = openember_core::now();
         if self.sprite_count > 0 {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("particle sprites"),
@@ -1662,7 +1682,12 @@ impl VolumeRenderer {
                 }
             }
         }
+        self.pass_ms.add(
+            openember_core::ProfilePass::Particles,
+            openember_core::elapsed_ms(started),
+        );
 
+        let started = openember_core::now();
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("accumulate"),
@@ -1814,6 +1839,10 @@ impl VolumeRenderer {
             },
         );
 
+        self.pass_ms.add(
+            openember_core::ProfilePass::VolumeRaymarch,
+            openember_core::elapsed_ms(started),
+        );
         self.samples = (self.samples + 1).min(SAMPLE_BUDGET);
         self.samples
     }
@@ -1821,6 +1850,14 @@ impl VolumeRenderer {
     /// Samples in the current history.
     pub fn samples(&self) -> u32 {
         self.samples
+    }
+
+    /// CPU submit times of the last render, indexed by
+    /// `openember_core::ProfilePass::index`: self-shadow, particles and the
+    /// volume raymarch chain. These are command-encoding times, not GPU
+    /// kernel durations.
+    pub fn profile_times(&self) -> [f32; openember_core::ProfilePass::COUNT] {
+        self.pass_ms.ms
     }
 
     /// The linear radiance of the last `render`, as RGBA `f32` rows from the

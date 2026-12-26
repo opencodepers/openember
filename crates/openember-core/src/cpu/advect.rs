@@ -94,26 +94,16 @@ pub(crate) fn advect(
         work(0, out_velocity, out_density, out_temperature, out_fuel);
         return;
     }
-    let rows = d.nz.div_ceil(threads.saturating_mul(4)).max(1);
+    let rows = d.nz.div_ceil(threads * 4).max(1);
     let stride = rows * d.sz;
-    let mut jobs: Vec<Box<dyn FnOnce() + Send + '_>> = Vec::new();
-    let mut velocity_chunks = out_velocity.chunks_mut(stride);
-    let mut density_chunks = out_density.chunks_mut(stride);
-    let mut temperature_chunks = out_temperature.chunks_mut(stride);
-    let mut fuel_chunks = out_fuel.chunks_mut(stride);
-    let mut index = 0usize;
-    while let (Some(ov), Some(od), Some(ot), Some(of)) = (
-        velocity_chunks.next(),
-        density_chunks.next(),
-        temperature_chunks.next(),
-        fuel_chunks.next(),
-    ) {
-        let work = &work;
-        let z_start = index * rows;
-        jobs.push(Box::new(move || work(z_start, ov, od, ot, of)));
-        index += 1;
-    }
-    pool.run(jobs);
+    pool.for_each_chunk4(
+        out_velocity,
+        out_density,
+        out_temperature,
+        out_fuel,
+        stride,
+        |index, ov, od, ot, of| work(index * rows, ov, od, ot, of),
+    );
 }
 
 #[inline(always)]

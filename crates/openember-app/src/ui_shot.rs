@@ -110,6 +110,7 @@ pub fn parse(args: &[String]) -> Option<Options> {
                     "volume-blend" => ShotView::VolumeBlend,
                     "mesh-mask-velocity" => ShotView::MeshMaskVelocity,
                     "statistics" => ShotView::Statistics,
+                    "profile" | "profiler" => ShotView::Profiler,
                     "queue" => ShotView::Queue,
                     "queue-running" => ShotView::QueueRunning,
                     "queue-empty" => ShotView::QueueEmpty,
@@ -164,6 +165,13 @@ pub fn run(options: &Options) -> Result<(), String> {
         && state.ui.frame != u64::from(target)
     {
         state.seek(target);
+    }
+    if matches!(options.view, ShotView::Profiler) {
+        // Fill the profiler ring and the 120-frame sparklines with measured
+        // frames before the captured frame is drawn.
+        state
+            .warm_profiler(options.size[0], options.size[1], 40)
+            .map_err(|error| error.to_string())?;
     }
     if matches!(
         options.view,

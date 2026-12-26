@@ -59,14 +59,9 @@ pub(crate) fn apply(
         work(0, velocity);
         return;
     }
-    let rows = d.nz.div_ceil(threads.saturating_mul(4)).max(1);
+    let rows = d.nz.div_ceil(threads * 4).max(1);
     let stride = rows * d.sz;
-    let mut jobs: Vec<Box<dyn FnOnce() + Send + '_>> = Vec::new();
-    for (index, chunk) in velocity.chunks_mut(stride).enumerate() {
-        let work = &work;
-        jobs.push(Box::new(move || work(index * rows, chunk)));
-    }
-    pool.run(jobs);
+    pool.for_each_chunk(velocity, stride, |index, chunk| work(index * rows, chunk));
 }
 
 #[cfg(test)]

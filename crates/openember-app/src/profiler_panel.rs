@@ -1,0 +1,574 @@
+//! The Performance panel: live frame budget, per-pass times with sparklines,
+//! steady-state aggregates, capture controls and JSON export.
+//!
+//! Everything here is drawn with Primer tokens and Octicon SVGs from
+//! `openember_ui`, so the panel follows the light and dark themes.
+
+use egui::{Align, Layout, RichText, Sense, Stroke, Ui, pos2, vec2};
+
+use openember_core::{
+    FrameRecord, PROFILE_SPARKLINE, PROFILE_WARMUP_SKIP, ProfileAggregate, ProfilePass, Profiler,
+    TimingSummary,
+};
+use openember_ui::{icons, theme};
+
+/// File the Export button writes, in the current folder.
+pub(crate) const EXPORT_FILE: &str = "openember-profile.json";
+
+/// Draws the Performance window. `open` is the window's close state. Returns a
+/// status line when the user exported the profile or an action changed state.
+pub(crate) fn window(
+    ctx: &egui::Context,
+    open: &mut bool,
+    profiler: &mut Profiler,
+    note: &mut String,
+) -> Option<String> {
+    let mut message = None;
+    let frame = egui::Frame::window(&ctx.style_of(egui::Theme::Dark))
+        .fill(theme::surface())
+        .stroke(Stroke::new(1.0, theme::line()));
+    egui::Window::new("Performance")
+        .open(open)
+        .fade_in(false)
+        .order(egui::Order::Foreground)
+        .frame(frame)
+        .default_pos([220.0, 84.0])
+        .default_size([1000.0, 650.0])
+        .min_width(960.0)
+        .resizable(true)
+        .show(ctx, |ui| {
+            header(ui);
+            ui.add_space(10.0);
+            controls(ui, profiler, note, &mut message);
+            ui.add_space(10.0);
+            budget_section(ui, profiler);
+            ui.add_space(12.0);
+            table_section(ui, profiler);
+            if !note.is_empty() {
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new(note.as_str())
+                        .size(theme::FONT_SMALL)
+                        .color(theme::muted()),
+                );
+            }
+        });
+    // Closing the window ends a capture so it never runs unseen.
+    if !*open && profiler.is_capturing() {
+        profiler.stop_capture();
+    }
+    message
+}
+
+fn header(ui: &mut Ui) {
+    ui.horizontal(|ui| {
+        icons::icon(ui, "clock", 20.0, theme::accent());
+        ui.add_space(4.0);
+        ui.vertical(|ui| {
+            ui.label(
+                RichText::new("Performance")
+                    .size(theme::FONT_TITLE)
+                    .strong()
+                    .color(theme::text()),
+            );
+            ui.label(
+                RichText::new("Per-pass frame profile, budget and steady-state aggregates")
+                    .size(theme::FONT_SMALL)
+                    .color(theme::muted()),
+            );
+        });
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            theme::badge(ui, "J", theme::surface_3(), theme::muted())
+                .on_hover_text("Toggle the Performance panel and capture");
+        });
+    });
+}
+
+fn controls(ui: &mut Ui, profiler: &mut Profiler, note: &mut String, message: &mut Option<String>) {
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Frame budget")
+                .size(theme::FONT_LABEL)
+                .color(theme::muted()),
+        );
+        let mut budget = profiler.budget_ms();
+        let response = ui.add(
+            egui::DragValue::new(&mut budget)
+                .speed(0.5)
+                .range(0.1..=100_000.0)
+                .suffix(" ms")
+                .max_decimals(1),
+        );
+        if response.changed() {
+            profiler.set_budget_ms(budget);
+        }
+        ui.add_space(12.0);
+        let capturing = profiler.is_capturing();
+        let (glyph, label) = if capturing {
+            ("stop", "Stop capture")
+        } else {
+            ("play", "Start capture")
+        };
+        if icons::icon_text_button(
+            ui,
+            glyph,
+            13.0,
+            label,
+            theme::FONT_LABEL,
+            theme::accent_deep(),
+            "Start or stop a capture. The active hotkey toggles the panel and the capture together.",
+        )
+        .clicked()
+        {
+            let now = profiler.toggle_capture();
+            *note = if now {
+                "Capture started".to_string()
+            } else {
+                "Capture stopped".to_string()
+            };
+        }
+        ui.add_space(4.0);
+        let has_frames = !profiler.records().is_empty();
+        let export = ui.add_enabled(
+            has_frames,
+            egui::Button::new(
+                RichText::new("Export JSON")
+                    .size(theme::FONT_LABEL)
+                    .color(if has_frames {
+                        theme::text()
+                    } else {
+                        theme::faint()
+                    }),
+            )
+            .corner_radius(theme::RADIUS_CONTROL),
+        );
+        if export
+            .on_hover_text("Write openember-profile.json in the current folder")
+            .clicked()
+        {
+            match export_report(&profiler.report()) {
+                Ok(path) => {
+                    let text = format!(
+                        "Exported {} frames to {}",
+                        profiler.records().len(),
+                        path.display()
+                    );
+                    *note = text.clone();
+                    *message = Some(text);
+                }
+                Err(error) => {
+                    *note = format!("Export failed: {error}");
+                }
+            }
+        }
+        ui.add_space(8.0);
+        let frames = profiler.records().len();
+        let steady = frames.saturating_sub(profiler.warmup_skip());
+        let state = if capturing { "Capturing" } else { "Stopped" };
+        theme::badge(
+            ui,
+            &format!("{state}: {frames} frames, {steady} steady"),
+            if capturing {
+                theme::success_muted()
+            } else {
+                theme::surface_3()
+            },
+            if capturing {
+                theme::positive()
+            } else {
+                theme::muted()
+            },
+        );
+    });
+}
+
+fn export_report(report: &openember_core::ProfileReport) -> Result<std::path::PathBuf, String> {
+    let directory = std::env::current_dir().map_err(|error| error.to_string())?;
+    let path = directory.join(EXPORT_FILE);
+    std::fs::write(&path, report.to_json()).map_err(|error| error.to_string())?;
+    Ok(path)
+}
+
+fn budget_section(ui: &mut Ui, profiler: &Profiler) {
+    let budget = profiler.budget_ms();
+    let last = profiler.last();
+    let total = last.map(FrameRecord::total_ms).unwrap_or(0.0);
+    let over = last.is_some_and(|record| record.total_ms() > budget);
+    let fraction = if budget > 0.0 {
+        (total / budget).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let width = ui.available_width().max(320.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 26.0), Sense::hover());
+    let painter = ui.painter_at(rect);
+    let bar = egui::Rect::from_min_size(
+        pos2(rect.left(), rect.top() + 8.0),
+        vec2(rect.width(), 10.0),
+    );
+    painter.rect_filled(bar, theme::RADIUS_SMALL as f32, theme::track());
+    if fraction > 0.0 {
+        let fill = egui::Rect::from_min_size(
+            bar.min,
+            vec2((bar.width() * fraction).max(2.0), bar.height()),
+        );
+        let colour = if over {
+            theme::negative()
+        } else {
+            theme::accent()
+        };
+        painter.rect_filled(fill, theme::RADIUS_SMALL as f32, colour);
+    }
+    painter.rect_stroke(
+        bar,
+        theme::RADIUS_SMALL as f32,
+        Stroke::new(1.0, theme::line()),
+        egui::StrokeKind::Inside,
+    );
+    ui.horizontal(|ui| match last {
+        Some(record) => {
+            ui.label(
+                RichText::new(format!(
+                    "Frame {}: {:.2} ms of {:.1} ms budget ({:.0}%)",
+                    record.frame,
+                    total,
+                    budget,
+                    if budget > 0.0 {
+                        total / budget * 100.0
+                    } else {
+                        0.0
+                    }
+                ))
+                .size(theme::FONT_LABEL)
+                .strong()
+                .color(theme::text()),
+            );
+            if over {
+                warning_badge(ui, "Over budget");
+            } else {
+                theme::badge(
+                    ui,
+                    "Within budget",
+                    theme::success_muted(),
+                    theme::positive(),
+                );
+            }
+            ui.label(
+                RichText::new(format!(
+                    "sim {:.2} ms / render {:.2} ms",
+                    record.total_sim_ms, record.total_render_ms
+                ))
+                .size(theme::FONT_SMALL)
+                .color(theme::muted()),
+            );
+        }
+        None => {
+            ui.label(
+                RichText::new("Waiting for the first frame to be recorded")
+                    .size(theme::FONT_LABEL)
+                    .color(theme::muted()),
+            );
+        }
+    });
+}
+
+fn warning_badge(ui: &mut Ui, text: &str) {
+    egui::Frame::new()
+        .fill(theme::danger_muted())
+        .corner_radius(egui::CornerRadius::same(theme::RADIUS_SMALL))
+        .inner_margin(egui::Margin::symmetric(6, 2))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                icons::icon(ui, "alert", 12.0, theme::negative());
+                ui.label(
+                    RichText::new(text)
+                        .size(theme::FONT_SMALL)
+                        .strong()
+                        .color(theme::negative()),
+                );
+            });
+        });
+}
+
+fn format_timing(value: f32) -> String {
+    if value >= 100.0 {
+        format!("{value:.0}")
+    } else if value >= 10.0 {
+        format!("{value:.1}")
+    } else {
+        format!("{value:.2}")
+    }
+}
+
+fn table_section(ui: &mut Ui, profiler: &Profiler) {
+    let aggregates = profiler.aggregates();
+    let steady = aggregates.steady.as_ref();
+    let view = steady.or(aggregates.all.as_ref());
+    let last = profiler.last();
+    let budget = profiler.budget_ms();
+    let total_now = last.map(FrameRecord::total_ms).unwrap_or(0.0);
+
+    ui.horizontal(|ui| {
+        let text = match steady {
+            Some(aggregate) => format!(
+                "Steady state: {} frames after the {PROFILE_WARMUP_SKIP}-frame warm-up",
+                aggregate.frames
+            ),
+            None => match aggregates.all.as_ref() {
+                Some(all) => format!(
+                    "Warming up: {} of {PROFILE_WARMUP_SKIP} frames collected",
+                    all.frames.min(PROFILE_WARMUP_SKIP)
+                ),
+                None => "No frames yet".to_string(),
+            },
+        };
+        ui.label(
+            RichText::new(text)
+                .size(theme::FONT_LABEL)
+                .strong()
+                .color(theme::text()),
+        );
+        ui.label(
+            RichText::new(format!(
+                "Budget {:.1} ms. Aggregate warning when the median is over budget.",
+                budget
+            ))
+            .size(theme::FONT_SMALL)
+            .color(theme::muted()),
+        );
+    });
+    ui.add_space(6.0);
+
+    egui::Frame::new()
+        .fill(theme::surface_2())
+        .stroke(Stroke::new(1.0, theme::line()))
+        .corner_radius(theme::RADIUS_PANEL)
+        .inner_margin(egui::Margin::same(10))
+        .show(ui, |ui| {
+            let width = ui.available_width();
+            egui::ScrollArea::vertical()
+                .max_height(430.0)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    egui::Grid::new("openember_profiler_table")
+                        .num_columns(10)
+                        .spacing([8.0, 6.0])
+                        .min_col_width(0.0)
+                        .striped(false)
+                        .show(ui, |ui| {
+                            table_header(ui);
+                            for pass in ProfilePass::ALL {
+                                let now = last.map(|record| record.pass_ms(pass)).unwrap_or(0.0);
+                                let percent = if total_now > 0.0 {
+                                    now / total_now * 100.0
+                                } else {
+                                    0.0
+                                };
+                                let summary = view
+                                    .and_then(|aggregate| aggregate.passes.get(pass.key()))
+                                    .copied()
+                                    .unwrap_or_default();
+                                ui.add_sized(
+                                    [188.0, 18.0],
+                                    egui::Label::new(
+                                        RichText::new(pass.label())
+                                            .size(theme::FONT_LABEL)
+                                            .color(theme::text()),
+                                    )
+                                    .truncate(),
+                                )
+                                .on_hover_text(pass.description());
+                                numeric(ui, &format_timing(now), false);
+                                numeric(ui, &format!("{percent:.1}%"), false);
+                                sparkline(
+                                    ui,
+                                    &profiler.sparkline(pass),
+                                    budget,
+                                    summary.over_budget,
+                                );
+                                aggregate_cells(ui, summary);
+                                if summary.over_budget {
+                                    warning_badge(ui, "Over");
+                                } else {
+                                    ui.label("");
+                                }
+                                ui.end_row();
+                            }
+                            total_row(ui, view, total_now, budget, width);
+                        });
+                });
+        });
+}
+
+fn table_header(ui: &mut Ui) {
+    let label = |ui: &mut Ui, text: &str, width: f32| {
+        ui.add_sized(
+            [width, 18.0],
+            egui::Label::new(
+                RichText::new(text)
+                    .size(theme::FONT_SMALL)
+                    .strong()
+                    .color(theme::muted()),
+            )
+            .truncate(),
+        );
+    };
+    label(ui, "Pass", 188.0);
+    label(ui, "Now ms", 58.0);
+    label(ui, "% frame", 52.0);
+    label(ui, "Last 120", 122.0);
+    label(ui, "min", 48.0);
+    label(ui, "median", 56.0);
+    label(ui, "mean", 52.0);
+    label(ui, "p95", 48.0);
+    label(ui, "max", 48.0);
+    label(ui, "Warn", 44.0);
+    ui.end_row();
+}
+
+fn numeric(ui: &mut Ui, text: &str, strong: bool) {
+    let mut rich = RichText::new(text)
+        .size(theme::FONT_LABEL)
+        .color(theme::text());
+    if strong {
+        rich = rich.strong();
+    }
+    ui.add_sized([54.0, 18.0], egui::Label::new(rich).truncate());
+}
+
+fn aggregate_cells(ui: &mut Ui, summary: TimingSummary) {
+    numeric(ui, &format_timing(summary.min_ms), false);
+    numeric(ui, &format_timing(summary.median_ms), true);
+    numeric(ui, &format_timing(summary.mean_ms), false);
+    numeric(ui, &format_timing(summary.p95_ms), false);
+    numeric(ui, &format_timing(summary.max_ms), false);
+}
+
+fn total_row(
+    ui: &mut Ui,
+    view: Option<&ProfileAggregate>,
+    total_now: f32,
+    budget: f32,
+    width: f32,
+) {
+    let _ = width;
+    let total = view.map(|aggregate| aggregate.total).unwrap_or_default();
+    let over_now = total_now > budget;
+    ui.horizontal(|ui| {
+        icons::icon(ui, "graph", 12.0, theme::accent());
+        ui.label(
+            RichText::new("Total frame")
+                .size(theme::FONT_LABEL)
+                .strong()
+                .color(theme::text()),
+        );
+        if over_now {
+            warning_badge(ui, "Over");
+        }
+    });
+    numeric(ui, &format_timing(total_now), true);
+    let percent = if total_now > 0.0 { 100.0 } else { 0.0 };
+    numeric(ui, &format!("{percent:.1}%"), false);
+    sparkline(ui, &[], budget, total.over_budget);
+    aggregate_cells(ui, total);
+    if total.over_budget {
+        warning_badge(ui, "Over");
+    } else {
+        ui.label("");
+    }
+    ui.end_row();
+}
+
+/// A 120-frame sparkline of one pass, scaled to its own maximum and the budget.
+fn sparkline(ui: &mut Ui, values: &[f32], budget: f32, over_budget: bool) {
+    let (rect, response) = ui.allocate_exact_size(vec2(122.0, 18.0), Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 3.0, theme::surface());
+    let inner = rect.shrink2(vec2(2.0, 3.0));
+    painter.line_segment(
+        [
+            pos2(inner.left(), inner.bottom()),
+            pos2(inner.right(), inner.bottom()),
+        ],
+        Stroke::new(1.0, theme::line_muted()),
+    );
+    if values.is_empty() {
+        return;
+    }
+    let scale = values
+        .iter()
+        .copied()
+        .filter(|value| value.is_finite() && *value > 0.0)
+        .fold(budget.max(0.001), f32::max);
+    let colour = if over_budget {
+        theme::negative()
+    } else {
+        theme::accent()
+    };
+    let count = values.len().min(PROFILE_SPARKLINE);
+    let step = if count > 1 {
+        inner.width() / (PROFILE_SPARKLINE - 1) as f32
+    } else {
+        0.0
+    };
+    let start = PROFILE_SPARKLINE - count;
+    let points: Vec<egui::Pos2> = values
+        .iter()
+        .rev()
+        .take(count)
+        .rev()
+        .enumerate()
+        .map(|(index, value)| {
+            let x = inner.left() + step * (start + index) as f32;
+            let value = if value.is_finite() {
+                value.max(0.0)
+            } else {
+                0.0
+            };
+            let y = inner.bottom() - (value / scale).clamp(0.0, 1.0) * inner.height();
+            pos2(x, y)
+        })
+        .collect();
+    if points.len() == 1 {
+        painter.circle_filled(points[0], 1.5, colour);
+    } else if points.len() > 1 {
+        painter.add(egui::Shape::line(points, Stroke::new(1.25, colour)));
+    }
+    response.on_hover_text(format!(
+        "Last {} frames, peak {:.2} ms",
+        count,
+        values
+            .iter()
+            .copied()
+            .filter(|value| value.is_finite())
+            .fold(0.0f32, f32::max)
+    ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_export_file_name_is_stable() {
+        assert_eq!(EXPORT_FILE, "openember-profile.json");
+    }
+
+    #[test]
+    fn the_panel_icons_are_octicons() {
+        for name in ["clock", "play", "stop", "alert", "graph"] {
+            assert!(icons::has(name), "{name} is not an Octicon");
+        }
+    }
+
+    #[test]
+    fn the_sparkline_accepts_empty_and_short_series() {
+        let ctx = egui::Context::default();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            sparkline(ui, &[], 16.0, false);
+            sparkline(ui, &[1.0], 16.0, false);
+            sparkline(ui, &[1.0, 2.0, 3.0], 16.0, true);
+        });
+        output.textures_delta.clear();
+    }
+}

@@ -32,6 +32,8 @@ pub(crate) struct InjectParts {
     pub(crate) source: wgpu::Buffer,
     /// Cells the source buffer holds, one slab's worth.
     pub(crate) slab_cells: u64,
+    /// Reused host packing buffer, so a steady-state frame allocates none.
+    pub(crate) packed: Vec<f32>,
 }
 
 /// Builds the shader, the pipeline, the uniform and the groups.
@@ -101,6 +103,7 @@ pub(crate) fn build(
         groups,
         source,
         slab_cells: (source_bytes.max(24) / 24).max(1),
+        packed: Vec::new(),
     }
 }
 
