@@ -121,12 +121,20 @@ SHA-256 `556e951cc9781622f80e6e5ce825e51f5bbd50102546fed35a54cb0d58a465f4`.
   140.64 ms upload + draw = 147.2 ms; playing: frame 134 ms, step 11 ms, 7 fps
   (software GL, auto quality). Hardware GPU not tested.
 - 32³ force table: base 7.84 / wind +6.30 / turbulence +29.30 ms (1 substep);
-  48³ recorded slow-vm (2 attempts, worst 207.40 of 168.75 ms); forced guard
-  proof passed all branches. Guard line embedded in the page:
-  `Force-cost guard, last check run 2026-12-26T20:27:00.542Z, v0.40.0-web.1:
-  32³ 1 attempt, no retry, worst factor 0.84 of budget (41.85 of 50 ms);
-  48³ 2 attempts, retry ran, worst factor 1.23 of budget (207.40 of 168.75
-  ms)...`
+  48³: base 29.54 / wind +18.60 / turbulence +48.60 ms. Both tables inside
+  budget after 1 attempt (32³ worst 34.46 of 50 ms = 0.69; 48³ worst 70.18 of
+  168.75 ms = 0.42); forced guard proof passed all branches. Guard line on the
+  page: `Force-cost guard, last check run 2026-12-26T20:31:23.875Z,
+  v0.40.0-web.1: 32³ 1 attempt, no retry, worst factor 0.69 of budget (34.46
+  of 50 ms); 48³ 1 attempt, no retry, worst factor 0.42 of budget (70.18 of
+  168.75 ms)...`
+- Live Pages build (CI toolchain, deployed 2026-12-26T20:57:22.525Z from
+  `d56ae8b`): 1,873,053 bytes (1,829.2 KB), SHA-256
+  `fb332f8b23645af5c282a553df29da606d3d5e16d8a762e280ccdd7d70d4b5ca`. Live
+  check at 1440 and 390: `v0.40.0-web.1 · d56ae8b`, worker active, 48-frame
+  scrub block 4.1 ms, curve right-click menu on key 45, Particle / Burst scope
+  (4 options), guard line matches the report, no sideways scroll, no console
+  errors.
 - Particle / Burst keys (2 frames): density 84.88 base; particle.fuel 0 →
   20.41; burst.fuel 0 → 64.48; both 0 → 0 (heat still sets temperature);
   both heat 0 → temp 0; both weight 0 → density 0, temp 0.

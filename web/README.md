@@ -16,6 +16,10 @@ with WebGL.
   0.40.0-web.1 release build is 1,817,525 bytes (1,774.9 KB), SHA-256
   `556e951cc9781622f80e6e5ce825e51f5bbd50102546fed35a54cb0d58a465f4`
   (0.40.0 core; includes the Particle/Burst key handling in `openember-web`).
+  Live Pages build (CI toolchain, deployed 2026-12-26T20:57:22.525Z from
+  `d56ae8b`): 1,873,053 bytes (1,829.2 KB), SHA-256
+  `fb332f8b23645af5c282a553df29da606d3d5e16d8a762e280ccdd7d70d4b5ca` (the CI
+  toolchain build is 55,528 bytes larger than the local one).
 - **Solver in a Web Worker** (`web/src/solver-worker.js`,
   `web/src/solver-client.js`): playback steps, scrubs, reset, project
   load/update and field packing (RGBA for WebGL 2, raw fields for WebGL 1) run
