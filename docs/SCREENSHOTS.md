@@ -1,5 +1,21 @@
 # Screenshots from a real window
 
+`assets/screenshots/ui_primer_project_manager_dark_1440x900.png`,
+`ui_primer_project_manager_light_1440x900.png` and
+`ui_primer_preset_library_1440x900.png` (v0.35.0) are fresh headless UI
+captures at **1440x900** on Mesa lavapipe 25.2.8 software Vulkan on cloud VM
+`uw5bp8rgty` (no hardware GPU). The Project Manager dark and light captures
+show the Primer dialog with four seeded cards in a two-column grid: three
+recent files with rendered thumbnails (the Candle, Vortex Plume and Plume
+documents saved as two `.ember` projects and one `.json` scene) and one
+missing project with a Remove action, plus the search box, toolbar and
+per-card Open / Rename / Duplicate / Delete actions. The preset library
+capture shows the Library window with the search `smoke` (45 matching
+presets), the tag chips, the size / kind / source / sort filter row and cards
+with a rendered thumbnail, name, one-line description, folder label and tags;
+the six visible thumbnails were warmed on the software renderer in 55.65 s
+and the rest of the match list scrolls below.
+
 `assets/screenshots/ui_primer_render_queue_dark_1440x900.png`,
 `ui_primer_render_queue_light_1440x900.png`,
 `ui_primer_render_queue_running_dark_1440x900.png` and
@@ -135,6 +151,24 @@ taken on a Linux cloud VM with no hardware GPU.
   Blend weight row and remain in `assets/screenshots/`.
 
 ## How they were captured
+
+v0.35.0 captures (headless, no display server, release build):
+
+```sh
+export VK_ICD_FILENAMES=/tmp/vkroot/lvp.json
+export LD_LIBRARY_PATH=/tmp/vkroot/usr/lib/x86_64-linux-gnu
+export XDG_DATA_HOME=/tmp/openember-shot-home
+OPENEMBER_LIBRARY_SEARCH=candle ./target/release/openember --ui-shot assets/screenshots/ui_primer_project_manager_dark_1440x900.png --size 1440x900 --view manager
+OPENEMBER_LIBRARY_SEARCH=candle OPENEMBER_LIGHT=1 ./target/release/openember --ui-shot assets/screenshots/ui_primer_project_manager_light_1440x900.png --size 1440x900 --view manager
+export XDG_DATA_HOME=/tmp/openember-lib-home
+OPENEMBER_LIBRARY_SEARCH=smoke ./target/release/openember --ui-shot assets/screenshots/ui_primer_preset_library_1440x900.png --size 1440x900 --view library
+```
+
+`--view manager` seeds two `.ember` projects and one `.json` scene (with the
+Candle, Vortex Plume and Plume documents) plus one missing entry in the temp
+data folder's recent list and warms their thumbnails; `--view library` opens
+the Library window. `OPENEMBER_LIBRARY_SEARCH` narrows the thumbnail warm to
+the cards the capture shows so the CPU software renderer finishes quickly.
 
 v0.34.0 captures (headless, no display server, release build):
 

@@ -2,6 +2,58 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.35.0] — 2026-12-26
+
+OpenEmber 0.35.0 makes the app a workbench for finding and opening work, in
+EmberGen's own key language: a Project Manager window, one searchable preset
+and example library, grouped document undo and hotkey help, and the same
+project verbs in the CLI and MCP. The golden look hash `0x48a7b2e9b41e16c4`
+and default float hash `0x61cbcf2222d9989c` are unchanged.
+
+### Added
+
+- **Project Manager window** (File → Project Manager…, Ctrl+Shift+O or `Edit →
+  Hotkeys…` list): Primer light and dark dialog listing recent `.ember`
+  projects and `.json` scenes, newest first, each card with a rendered 16:9
+  thumbnail, name, size, kind and modified date, plus search; toolbar New,
+  Open…, Save, Save As…; per-card Open, Rename, Duplicate and Delete with a
+  confirm row. Missing files stay listed with Remove. Empty states use an
+  Octicon. The list persists in `recents.json` between runs.
+- **Shared project file actions** (`openember-library::projects`): recent
+  entries, project/scene detection, date, rename, duplicate and delete for
+  `.ember` projects and `.json` scenes.
+- **Preset library** now lists every built-in preset and every shipped example
+  from `assets/samples/*.ember` and `assets/examples/` in one searchable list
+  with a source filter (All, Built-in, Examples, Saved), a rendered thumbnail
+  per card, its name, a one-line description and a folder label. A card loads
+  into the current document in one action; the preset files remain the single
+  source of truth and the separate sample strip is gone.
+- **EmberGen hotkeys and grouped document undo**: Ctrl+S save, Ctrl+Shift+S
+  save as, Ctrl+O open, Ctrl+N new scene, Ctrl+Shift+O open recent, Ctrl+Z
+  undo, Ctrl+Y or Ctrl+Shift+Z redo. Undo/redo stores whole documents so it
+  covers parameter edits, node add/remove/connect and preset loads; a slider
+  drag records the document at drag start and commits one step on release.
+  Move/Rename actions are keyboard-accessible with visible focus rings.
+- **Hotkey help dialog** (Ctrl+/ or Edit → Hotkeys…), built from the single
+  hotkey table with Octicons and text, no typed glyphs.
+- **Headless CLI/MCP project verbs**: `preset load <name> [--out file]`,
+  `open <path>`, `save <path> [--out path]`, `recent list`, all with `--json`,
+  and the same names as MCP tools.
+- **Docs**: `docs/PROJECTS.md`, `docs/HOTKEYS.md` with the full table,
+  README section, roadmap ticks, `docs/releases/v0.35.0.md`.
+
+### Tests
+
+- Project Manager actions, recent-list persistence, preset load by name and
+  library example ingestion in `openember-library` and `openember-app`.
+- Undo grouping over a slider drag, a node connect, node add/remove and preset
+  loads in `graph_canvas` tests.
+- Hotkey dispatch for every default key in `shortcuts::tests`.
+- Headless CLI (`crates/openember-cli/tests/project.rs`) open/save/recent and a
+  byte-identical PNG proof: a preset loaded by name through `preset load`
+  renders the same bytes as the document the UI library path opens.
+- MCP stdio test (`crates/openember-mcp/tests/project.rs`) lists and calls the
+  four project tools.
 ## [0.34.0-web.3] — 2026-12-26
 
 **OpenEmber Web: per-parameter timeline ticks and exact-frame key entry** at

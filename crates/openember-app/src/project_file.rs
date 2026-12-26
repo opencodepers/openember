@@ -77,8 +77,11 @@ impl State {
         // The history comes back after the preferences set the undo depth.
         // `open_document` cleared the old history, so nothing leaks across
         // projects.
-        self.canvas
-            .set_history(project.history.undo.clone(), project.history.redo.clone());
+        self.canvas.set_history_for(
+            &self.document,
+            project.history.undo.clone(),
+            project.history.redo.clone(),
+        );
         self.document_path = Some(path.clone());
         let variations = self.document.variations.len();
         Ok(format!(
@@ -86,6 +89,41 @@ impl State {
             path.display(),
             variations
         ))
+    }
+
+    /// Opens a `.ember` project, a `.json` project or a legacy `.json` scene.
+    /// Detection is by what the file holds, not by its name alone. The file is
+    /// put into the recent list with its own kind.
+    pub(crate) fn open_any_path(&mut self, path: &std::path::Path) -> Result<String, String> {
+        let kind = if path.extension().and_then(|ext| ext.to_str()) == Some("json") {
+            "scene"
+        } else {
+            "project"
+        };
+        let title = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or("untitled")
+            .to_string();
+        let result = match self.open_project(path.to_path_buf()) {
+            Ok(line) => Ok(line),
+            Err(project_error) => match openember_io::load_scene(path) {
+                Ok(scene) => {
+                    self.document_path = Some(path.to_path_buf());
+                    self.ui.scene_label = Some(scene.preset.clone());
+                    self.document.name = title.clone();
+                    self.apply_scene(scene)?;
+                    self.canvas.clear_history();
+                    Ok(format!("opened {}", path.display()))
+                }
+                Err(scene_error) => Err(format!("{project_error}; {scene_error}")),
+            },
+        };
+        if result.is_ok() {
+            self.recents.touch(path, &title, kind);
+            self.save_recents();
+        }
+        result
     }
 
     /// Writes the recent list beside the settings file.
@@ -98,17 +136,75 @@ impl State {
     /// Does what the Project manager window asked for.
     pub(crate) fn apply_manager_action(&mut self, action: crate::project_manager::Action) {
         use crate::project_manager::Action;
+        let folder = self
+            .library
+            .settings
+            .preferences
+            .default_project_folder
+            .clone();
         let result = match action {
-            Action::OpenProject(path) => match self.open_project(path.clone()) {
-                Ok(line) => {
-                    self.recents.touch(&path, &self.document.name, "project");
+            Action::OpenProject(path) => self.open_any_path(&path),
+            Action::OpenDialog => {
+                self.menu
+                    .open_in(crate::app::DialogKind::OpenProject, &folder);
+                Ok("open project".to_string())
+            }
+            Action::NewProject => self.new_project(),
+            Action::Save => match self.document_path.clone() {
+                Some(path) => match self.save_project(&path) {
+                    Ok(line) => {
+                        self.touch_document(&path);
+                        Ok(line)
+                    }
+                    Err(error) => Err(error),
+                },
+                None => {
+                    self.menu
+                        .open_in(crate::app::DialogKind::SaveProject, &folder);
+                    Ok("save project".to_string())
+                }
+            },
+            Action::SaveAs => {
+                self.menu
+                    .open_in(crate::app::DialogKind::SaveProject, &folder);
+                Ok("save project as".to_string())
+            }
+            Action::Rename { path, title } => match openember_library::rename_file(&path, &title) {
+                Ok(new_path) => {
+                    if self.document_path.as_deref() == Some(path.as_path()) {
+                        self.document_path = Some(new_path.clone());
+                        self.document.name = title.trim().to_string();
+                        self.ui.scene_label = Some(self.document.name.clone());
+                    }
+                    let kind = self.recents_kind(&new_path);
+                    self.recents.remove(&path);
+                    self.recents.touch(&new_path, title.trim(), kind);
                     self.save_recents();
-                    Ok(line)
+                    Ok(format!("renamed to {}", new_path.display()))
                 }
                 Err(error) => Err(error),
             },
-            Action::OpenPreset(id) => self.open_library_preset(&id),
-            Action::NewProject => self.new_project(),
+            Action::Duplicate(path) => match openember_library::duplicate_file(&path) {
+                Ok((copy, title)) => {
+                    let kind = self.recents_kind(&copy);
+                    self.recents.touch(&copy, &title, kind);
+                    self.save_recents();
+                    Ok(format!("duplicated to {}", copy.display()))
+                }
+                Err(error) => Err(error),
+            },
+            Action::Delete(path) => match openember_library::delete_file(&path) {
+                Ok(()) => {
+                    self.recents.remove(&path);
+                    self.save_recents();
+                    if self.document_path.as_deref() == Some(path.as_path()) {
+                        self.document_path = None;
+                        self.ui.scene_label = None;
+                    }
+                    Ok(format!("deleted {}", path.display()))
+                }
+                Err(error) => Err(error),
+            },
             Action::RemoveRecent(path) => {
                 let removed = self.recents.remove(&path);
                 self.save_recents();
@@ -123,6 +219,22 @@ impl State {
             Ok(line) => line,
             Err(error) => error,
         });
+    }
+
+    /// `scene` for a `.json` file, `project` for a `.ember` file.
+    fn recents_kind(&self, path: &std::path::Path) -> &'static str {
+        if path.extension().and_then(|ext| ext.to_str()) == Some("json") {
+            "scene"
+        } else {
+            "project"
+        }
+    }
+
+    /// Puts the saved document at the top of the recent list.
+    fn touch_document(&mut self, path: &std::path::Path) {
+        let kind = self.recents_kind(path);
+        self.recents.touch(path, &self.document.name, kind);
+        self.save_recents();
     }
 
     /// Starts a new project from the plume, with no file behind it.

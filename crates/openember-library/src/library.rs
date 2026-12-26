@@ -40,6 +40,7 @@ impl Library {
                 resolution: meta.resolution,
                 frames: meta.frames,
                 builtin: true,
+                example: false,
                 path: None,
                 folder: String::new(),
                 favourite: settings.is_favourite(meta.name),
@@ -48,6 +49,7 @@ impl Library {
             })
             .collect();
         presets.extend(read_folder(folder, settings));
+        read_shipped_examples(settings, &mut presets);
         Self {
             presets,
             folder: folder.to_path_buf(),
@@ -82,6 +84,42 @@ impl Library {
                 .map_err(|error| error.to_string());
         }
         presets::graph_preset(id).ok_or_else(|| format!("unknown preset {id}"))
+    }
+
+    /// Finds one preset by id, title or file stem, ignoring case. The CLI and
+    /// MCP use this so `preset load` names the same card the library shows.
+    pub fn find_by_name(&self, name: &str) -> Option<&PresetInfo> {
+        let wanted = name.trim();
+        if wanted.is_empty() {
+            return None;
+        }
+        let lower = wanted.to_lowercase();
+        let slug = crate::save::slug(wanted);
+        self.presets
+            .iter()
+            .find(|preset| preset.id.eq_ignore_ascii_case(wanted))
+            .or_else(|| {
+                self.presets
+                    .iter()
+                    .find(|preset| preset.title.eq_ignore_ascii_case(wanted))
+            })
+            .or_else(|| {
+                self.presets.iter().find(|preset| {
+                    let stem = preset.id.rsplit(':').next().unwrap_or(&preset.id);
+                    stem.eq_ignore_ascii_case(&lower)
+                        || stem.eq_ignore_ascii_case(&slug)
+                        || crate::save::slug(&preset.title) == slug
+                })
+            })
+    }
+
+    /// The document of a preset named by id, title or file stem.
+    pub fn document_by_name(&self, name: &str) -> Result<(PresetInfo, Document), String> {
+        let preset = self
+            .find_by_name(name)
+            .ok_or_else(|| format!("unknown preset {name}"))?;
+        let document = self.document(&preset.id)?;
+        Ok((preset.clone(), document))
     }
 
     /// Every tag in the library, sorted, without repeats.
@@ -202,11 +240,199 @@ fn read_into(
             },
             frames: document.timeline.frame_count(),
             builtin: false,
+            example: false,
             path: Some(path),
             folder: folder_name,
             favourite: settings.is_favourite(&id),
             uses: settings.uses_of(&id),
             modified,
         });
+    }
+}
+
+/// Reads the shipped example files: `assets/samples/*.ember` and everything
+/// under `assets/examples/`. The files are the source of truth; their names,
+/// descriptions and tags are read from them, with the sample list providing
+/// the short line for a sample whose file has no description yet.
+fn read_shipped_examples(settings: &Settings, found: &mut Vec<PresetInfo>) {
+    let root = crate::mesh_root::repo_root();
+    let mut seen = std::collections::HashSet::new();
+    for (folder, prefix, label) in [
+        (root.join("assets/samples"), "sample", "samples"),
+        (root.join("assets/examples"), "example", "examples"),
+    ] {
+        read_example_tree(
+            &folder, &folder, prefix, label, 0, settings, &mut seen, found,
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn read_example_tree(
+    root: &Path,
+    folder: &Path,
+    prefix: &str,
+    label: &str,
+    depth: u8,
+    settings: &Settings,
+    seen: &mut std::collections::HashSet<String>,
+    found: &mut Vec<PresetInfo>,
+) {
+    if depth > 2 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+    paths.sort();
+    for path in paths {
+        if path.is_dir() {
+            read_example_tree(root, &path, prefix, label, depth + 1, settings, seen, found);
+            continue;
+        }
+        if path.extension().and_then(|ext| ext.to_str()) != Some(PRESET_EXTENSION) {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(project) = Project::parse_json(&text) else {
+            continue;
+        };
+        let document = project.document;
+        let stem = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or("example");
+        let relative_folder = path
+            .parent()
+            .and_then(|parent| parent.strip_prefix(root).ok())
+            .map(|relative| relative.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default();
+        let mut id = format!("{prefix}:{stem}");
+        if !relative_folder.is_empty() {
+            id = format!("{prefix}:{relative_folder}/{stem}");
+        }
+        if !seen.insert(id.clone()) {
+            continue;
+        }
+        let sample = (prefix == "sample")
+            .then(|| {
+                path.file_name()
+                    .and_then(|name| openember_graph::presets::sample(&name.to_string_lossy()))
+            })
+            .flatten();
+        let title = match sample {
+            Some(sample) => sample.title.to_string(),
+            None => humanise(stem),
+        };
+        let description = match sample {
+            Some(sample) if !sample.description.is_empty() => sample.description.to_string(),
+            _ if !document.description.trim().is_empty() => document.description.clone(),
+            _ => format!("Shipped example scene: {title}."),
+        };
+        let mut tags: Vec<String> = document.tags.clone();
+        if tags.is_empty() {
+            tags.push("example".to_string());
+        }
+        let resolution = document
+            .graph
+            .simulation_settings()
+            .map(|(cells, _)| cells)
+            .unwrap_or(128);
+        let modified = std::fs::metadata(&path)
+            .ok()
+            .and_then(|meta| meta.modified().ok())
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .map(|age| age.as_secs())
+            .unwrap_or(0);
+        let folder_name = if relative_folder.is_empty() {
+            label.to_string()
+        } else {
+            format!("{label}/{relative_folder}")
+        };
+        found.push(PresetInfo {
+            id: id.clone(),
+            title,
+            description,
+            tags,
+            resolution,
+            frames: document.timeline.frame_count(),
+            builtin: false,
+            example: true,
+            path: Some(path),
+            folder: folder_name,
+            favourite: settings.is_favourite(&id),
+            uses: settings.uses_of(&id),
+            modified,
+        });
+    }
+}
+
+/// `campfire-night` -> `Campfire Night`.
+fn humanise(stem: &str) -> String {
+    stem.split(['-', '_'])
+        .filter(|word| !word.is_empty())
+        .map(|word| {
+            let mut chars = word.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[cfg(test)]
+mod example_tests {
+    use super::*;
+
+    #[test]
+    fn the_library_lists_every_builtin_and_every_shipped_example() {
+        let library = Library::load(
+            &std::env::temp_dir().join("openember-no-presets"),
+            &Settings::default(),
+        );
+        let builtin = library
+            .presets
+            .iter()
+            .filter(|preset| preset.builtin)
+            .count();
+        let examples = library
+            .presets
+            .iter()
+            .filter(|preset| preset.example)
+            .count();
+        assert_eq!(builtin, presets::CATALOGUE.len());
+        assert!(
+            examples >= 12,
+            "samples and examples are listed: {examples}"
+        );
+        let sample = library
+            .find_by_name("Campfire Night")
+            .expect("sample by title");
+        assert!(sample.example);
+        assert!(sample.path.as_deref().is_some_and(|path| path.is_file()));
+        let (_, document) = library
+            .document_by_name("Campfire Night")
+            .expect("document");
+        assert_eq!(document.name, "campfire-night");
+        let built = library.find_by_name("candle").expect("builtin by id");
+        assert!(built.builtin);
+        let filter = Filter {
+            source: Some(crate::PresetSource::Example),
+            ..Filter::default()
+        };
+        let examples = library.filtered(&filter);
+        assert!(examples.iter().all(|preset| preset.example));
+        let filter = Filter {
+            source: Some(crate::PresetSource::Builtin),
+            query: "candle".to_string(),
+            ..Filter::default()
+        };
+        let hits = library.filtered(&filter);
+        assert!(hits.iter().any(|preset| preset.id == "candle"));
     }
 }

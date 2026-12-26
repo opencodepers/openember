@@ -51,7 +51,15 @@ fn the_library_lists_the_catalogue_and_every_saved_file() {
     let dir = folder("files");
     let settings = Settings::default();
     let before = Library::load(&dir, &settings);
-    assert_eq!(before.presets.len(), presets::catalogue().len());
+    assert_eq!(
+        before
+            .presets
+            .iter()
+            .filter(|preset| preset.builtin)
+            .count(),
+        presets::catalogue().len()
+    );
+    assert!(before.presets.iter().any(|preset| preset.example));
 
     let document = presets::candle_document();
     let tags = vec!["fire".to_string(), "test".to_string()];
@@ -277,7 +285,11 @@ fn a_broken_file_is_skipped() {
 
     let library = Library::load(&dir, &Settings::default());
     assert_eq!(
-        library.presets.len(),
+        library
+            .presets
+            .iter()
+            .filter(|preset| !preset.example)
+            .count(),
         presets::catalogue().len() + 1,
         "the broken file is not listed"
     );

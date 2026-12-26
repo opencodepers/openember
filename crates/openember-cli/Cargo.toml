@@ -19,6 +19,7 @@ openember-core = { path = "../openember-core" }
 openember-gpu = { path = "../openember-gpu" }
 openember-graph = { path = "../openember-graph" }
 openember-io = { path = "../openember-io" }
+openember-library = { path = "../openember-library" }
 openember-render = { path = "../openember-render" }
 png = "0.18"
 serde_json = "1"

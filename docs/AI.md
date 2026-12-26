@@ -103,6 +103,26 @@ openember-cli queue cancel --id 1 --queue ~/.local/share/openember/queue.json --
   or CLI stopped loads as `paused` with an "interrupted" note, so it can be
   resumed or retried.
 
+The project commands work without a window and share the app's library lookup
+and recent list. `preset load <name> [--out file.ember] [--json]` finds a
+built-in preset, sample scene or shipped example by id, title, file stem or
+slug (case does not matter), opens it through the same library call the card
+uses, saves it as `.ember`, adds it to recents and prints the id, title,
+source, path and byte size. `open <path> [--json]` reads a `.ember` project or
+`.json` scene (the project envelope is tried first), prints its name, kind,
+node count and byte size and touches recents. `save <path> [--out path]
+[--json]` writes the project or scene in place or to another path; the
+extension picks the form. `recent list [--json]` prints name, path, kind, size
+and modified date, newest first. The recent list lives in
+`$XDG_DATA_HOME/openember/recents.json` (else `~/.local/share/openember`).
+
+```sh
+openember-cli preset load "Campfire Night" --out campfire.ember --json
+openember-cli open campfire.ember --json
+openember-cli save campfire.ember --out campfire.json --json
+openember-cli recent list --json
+```
+
 The `vdb` command reads and writes OpenVDB without simulating:
 `openember-cli vdb read <file.vdb> [--out volume.json] [--json]` decodes the
 float `density` and `temperature` grids and prints their metadata and
@@ -255,7 +275,7 @@ The server supports `initialize`, `tools/list`, `tools/call`,
 
 - Tools: one per `COMMANDS` entry, with the same names (including spaces), the
   `summary` as the description, and the input schema built from the typed args
-  and flags. The queue tools are `queue list` (list jobs), `queue add` (add a
+  and flags. The project tools are `open`, `save`, `recent list` and `preset load`, the same names as the CLI. The queue tools are `queue list` (list jobs), `queue add` (add a
   job), `queue start` (run queued jobs), `queue cancel` (cancel a job) and
   `queue status` (read progress), the same names as the CLI. A call is converted to table-order tokens and run through
   `openember_cli::execute`, the same parser and actions as the CLI. Results

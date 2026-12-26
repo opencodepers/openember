@@ -9,6 +9,7 @@ pub mod library;
 pub mod look;
 pub mod mesh_root;
 pub mod meta;
+pub mod projects;
 pub mod recent;
 pub mod save;
 pub mod scene;
@@ -20,7 +21,11 @@ pub mod thumb;
 pub mod thumb_batch;
 
 pub use library::Library;
-pub use meta::{Filter, Kind, PresetInfo, Sort};
+pub use meta::{Filter, Kind, PresetInfo, PresetSource, Sort};
+pub use projects::{
+    ProjectEntry, delete_file, duplicate_file, file_modified, modified_text, project_entries,
+    rename_file,
+};
 pub use recent::{RECENTS_LIMIT, RecentItem, Recents, recents_path, size_text};
 pub use save::{duplicate_title, save_preset, save_preset_in, slug};
 pub use settings::{

@@ -10,6 +10,7 @@ mod emitters;
 mod export;
 mod node;
 mod presets;
+mod project;
 mod queue;
 mod render;
 mod render_farm;
@@ -40,6 +41,10 @@ pub fn dispatch(parsed: &Parsed) -> Result<Output, CliError> {
     match parsed.spec.name {
         "doctor" => doctor::doctor(),
         "new" => presets::new(parsed),
+        "open" => project::open(parsed),
+        "save" => project::save(parsed),
+        "recent list" => project::recent_list(parsed),
+        "preset load" => project::preset_load(parsed),
         "run" => sim_cmds::run(parsed),
         "step" => sim_cmds::step(parsed),
         "set" => sim_cmds::set(parsed),

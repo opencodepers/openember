@@ -2,7 +2,7 @@
 
 use openember_graph::presets::graph_preset;
 use openember_graph::{Document, force_scale, mask_fields};
-use openember_io::{Scene, SceneRender, load_preset, load_scene, save_scene, write_vdb};
+use openember_io::{Scene, SceneRender, load_preset, save_scene, write_vdb};
 use openember_render::LookSettings;
 use openember_ui::{RenderKnobs, ScenePreset};
 
@@ -28,27 +28,22 @@ impl State {
                 save_scene(&path, &scene).map_err(|error| error.to_string())?;
                 Ok(format!("saved {}", path.display()))
             }
-            MenuAction::OpenScene(path) => {
-                let scene = load_scene(&path).map_err(|error| error.to_string())?;
-                self.apply_scene(scene)?;
-                Ok(format!("opened {}", path.display()))
-            }
+            MenuAction::OpenScene(path) => self.open_any_path(&path),
             MenuAction::SaveProject(path) => {
                 let line = self.save_project(&path)?;
                 self.recents.touch(&path, &self.document.name, "project");
                 self.save_recents();
                 Ok(line)
             }
-            MenuAction::OpenProject(path) => {
-                let line = self.open_project(path.clone())?;
-                self.recents.touch(&path, &self.document.name, "project");
-                self.save_recents();
-                Ok(line)
-            }
+            MenuAction::OpenProject(path) => self.open_any_path(&path),
             MenuAction::NewProject => self.new_project(),
             MenuAction::OpenManager => {
                 self.project_manager.open = true;
                 Ok("project manager".to_string())
+            }
+            MenuAction::HotkeyHelp => {
+                self.hotkeys.open = true;
+                Ok("hotkeys".to_string())
             }
             MenuAction::ExportVdb(path) => {
                 let volume = self
@@ -68,7 +63,7 @@ impl State {
             // The plume preset ships as a graph, so it is compiled, not read
             // from the scene file. Both paths give the same numbers.
             MenuAction::LoadPreset("plume") => self.apply_graph(),
-            MenuAction::LoadGraphPreset(name) => self.apply_graph_preset(name),
+            MenuAction::LoadGraphPreset(name) => self.apply_graph_preset_edit(name),
             MenuAction::LoadPreset(name) => {
                 let scene = load_preset(name).map_err(|error| error.to_string())?;
                 self.apply_scene(scene)?;
@@ -134,6 +129,16 @@ impl State {
         self.open_document(document)
     }
 
+    /// Loads a graph preset as an undoable edit, so Ctrl+Z goes back to the
+    /// document that was open before the preset.
+    pub(crate) fn apply_graph_preset_edit(&mut self, name: &str) -> Result<String, String> {
+        let document = graph_preset(name).ok_or_else(|| format!("unknown graph preset {name}"))?;
+        let before = self.document.clone();
+        let line = self.open_document(document)?;
+        self.canvas.push_document(before, &self.document);
+        Ok(line)
+    }
+
     /// Loads a whole document: compiled values, masks, colliders and a fresh grid.
     pub(crate) fn open_document(&mut self, document: Document) -> Result<String, String> {
         let mut document = document;
@@ -188,30 +193,31 @@ impl State {
         ))
     }
 
-    /// Opens a library preset by id and marks it as the open one.
+    /// Opens a library preset by id and marks it as the open one. Loading a
+    /// preset is one undo step back to the document that was open before it.
     pub(crate) fn open_library_preset(&mut self, id: &str) -> Result<String, String> {
         let document = self.library.document(id)?;
+        let before = self.document.clone();
         self.open_document(document)?;
+        self.canvas.push_document(before, &self.document);
         self.library.mark_open(id);
         Ok(format!("opened {}", self.document.name))
     }
 
-    /// Opens a renamed copy of a library preset.
+    /// Opens a renamed copy of a library preset as one undo step.
     pub(crate) fn duplicate_library_preset(&mut self, id: &str) -> Result<String, String> {
         let mut document = self.library.document(id)?;
         let title = self.library.library.duplicate_title(&document.name);
         document.name = title.clone();
+        let before = self.document.clone();
         self.open_document(document)?;
+        self.canvas.push_document(before, &self.document);
         Ok(format!("opened copy {title}"))
     }
 
     /// Opens a scene file from the recents.
     pub(crate) fn open_scene_path(&mut self, path: &std::path::Path) -> Result<String, String> {
-        let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
-        let document = Document::parse_json(&text).map_err(|error| error.to_string())?;
-        self.document_path = Some(path.to_path_buf());
-        self.open_document(document)?;
-        Ok(format!("opened {}", path.display()))
+        self.open_any_path(path)
     }
 
     pub(crate) fn apply_scene(&mut self, scene: Scene) -> Result<(), String> {

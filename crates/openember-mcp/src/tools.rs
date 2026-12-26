@@ -184,6 +184,18 @@ fn tool_error(command: &str, fault: &Fault) -> Value {
 fn update_state(server: &mut Server, name: &str, arguments: &Map<String, Value>, value: &Value) {
     let scene_path = match name {
         "new" | "set" => arguments.get("scene").and_then(Value::as_str),
+        "open" => value
+            .get("path")
+            .and_then(Value::as_str)
+            .or_else(|| arguments.get("path").and_then(Value::as_str)),
+        "save" => value
+            .get("out")
+            .and_then(Value::as_str)
+            .or_else(|| arguments.get("path").and_then(Value::as_str)),
+        "preset load" => value
+            .get("out")
+            .and_then(Value::as_str)
+            .or(Some("preset.ember")),
         "preset apply" => value
             .get("path")
             .and_then(Value::as_str)

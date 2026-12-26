@@ -17,6 +17,12 @@ pub fn matches(preset: &PresetInfo, filter: &Filter) -> bool {
     {
         return false;
     }
+    if filter
+        .source
+        .is_some_and(|source| preset.source() != source)
+    {
+        return false;
+    }
     if !filter
         .tags
         .iter()
@@ -57,6 +63,7 @@ pub fn sort(list: &mut [PresetInfo], order: Sort) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::meta::PresetSource;
 
     fn preset(title: &str, description: &str, tags: &[&str], size: u32) -> PresetInfo {
         PresetInfo {
@@ -68,6 +75,7 @@ mod tests {
             resolution: size,
             frames: 91,
             builtin: true,
+            example: false,
             path: None,
             favourite: false,
             uses: 0,
@@ -141,5 +149,28 @@ mod tests {
             ..Filter::default()
         };
         assert!(!matches(&hot, &filter));
+    }
+
+    #[test]
+    fn a_source_filter_tells_builtin_example_and_saved_apart() {
+        let mut hot = preset("Jet Engine", "A hot exhaust", &["fire", "fast"], 128);
+        hot.example = true;
+        hot.builtin = false;
+        let filter = Filter {
+            source: Some(PresetSource::Example),
+            ..Filter::default()
+        };
+        assert!(matches(&hot, &filter));
+        let filter = Filter {
+            source: Some(PresetSource::Builtin),
+            ..Filter::default()
+        };
+        assert!(!matches(&hot, &filter));
+        hot.example = false;
+        let filter = Filter {
+            source: Some(PresetSource::Saved),
+            ..Filter::default()
+        };
+        assert!(matches(&hot, &filter));
     }
 }

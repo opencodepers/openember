@@ -15,8 +15,6 @@ pub enum CardAction {
     Favourite(String),
     /// Open a scene file from the recents.
     OpenPath(std::path::PathBuf),
-    /// Open a shipped sample project from `assets/samples/`.
-    OpenSample(std::path::PathBuf),
 }
 
 /// Width of one card, thumbnail included.
@@ -95,19 +93,29 @@ pub fn card(
                     );
                 }
             });
-            if !preset.folder.is_empty() {
+            let place = if preset.builtin {
+                "built-in".to_string()
+            } else if preset.example {
+                preset.folder.clone()
+            } else if preset.folder.is_empty() {
+                "saved".to_string()
+            } else {
+                format!("presets / {}", preset.folder)
+            };
+            if !place.is_empty() {
                 ui.label(
-                    RichText::new(format!("presets / {}", preset.folder))
+                    RichText::new(place)
                         .size(theme::FONT_SMALL)
                         .color(theme::muted()),
                 )
-                .on_hover_text("the folder this preset is saved in");
+                .on_hover_text("where this preset comes from");
             }
             ui.label(
-                RichText::new(one_line(&preset.description, 34))
+                RichText::new(one_line(&preset.description, 26))
                     .size(theme::FONT_SMALL)
                     .color(theme::muted()),
-            );
+            )
+            .on_hover_text(&preset.description);
             ui.label(
                 RichText::new(preset.tags.join(" · "))
                     .size(theme::FONT_SMALL)
@@ -134,70 +142,6 @@ pub fn card(
                     action = Some(CardAction::Favourite(preset.id.clone()));
                 }
             });
-        });
-    });
-    action
-}
-
-/// Width of one sample scene card.
-pub const SAMPLE_CARD_WIDTH: f32 = 200.0;
-/// Height of one sample scene card.
-pub const SAMPLE_CARD_HEIGHT: f32 = 104.0;
-
-/// Draws one shipped sample scene card: title, one line about the scene and an
-/// Open button that loads the complete `.ember` project. Same card frame as a
-/// preset card.
-pub fn sample_card(
-    ui: &mut Ui,
-    sample: &openember_graph::presets::SampleScene,
-    path: &std::path::Path,
-    is_open: bool,
-) -> Option<CardAction> {
-    let mut action = None;
-    let frame = egui::Frame::new()
-        .fill(theme::surface_2())
-        .stroke(Stroke::new(
-            if is_open { 2.0 } else { 1.0 },
-            if is_open {
-                theme::accent()
-            } else {
-                theme::card_edge()
-            },
-        ))
-        .corner_radius(theme::RADIUS_PANEL)
-        .inner_margin(egui::Margin::same(theme::SPACE_8 as i8));
-    frame.show(ui, |ui| {
-        ui.set_width(SAMPLE_CARD_WIDTH - 16.0);
-        ui.set_height(SAMPLE_CARD_HEIGHT - 16.0);
-        ui.with_layout(Layout::top_down(Align::Min), |ui| {
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(sample.title)
-                        .size(theme::FONT_SMALL)
-                        .color(theme::text())
-                        .strong(),
-                );
-                if is_open {
-                    ui.label(
-                        RichText::new("open")
-                            .size(theme::FONT_SMALL)
-                            .color(theme::accent()),
-                    );
-                }
-            });
-            ui.label(
-                RichText::new(one_line(sample.description, 44))
-                    .size(theme::FONT_SMALL)
-                    .color(theme::muted()),
-            );
-            ui.label(
-                RichText::new(format!("frame {}", sample.frame))
-                    .size(theme::FONT_SMALL)
-                    .color(theme::faint()),
-            );
-            if theme::primary_button(ui, "Open").clicked() {
-                action = Some(CardAction::OpenSample(path.to_path_buf()));
-            }
         });
     });
     action

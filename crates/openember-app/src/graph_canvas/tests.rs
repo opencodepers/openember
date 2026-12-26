@@ -248,3 +248,117 @@ fn a_drag_snaps_to_the_grid() {
     assert_eq!(snap(pos2(9.0, 31.0)), pos2(0.0, 40.0));
     assert_eq!(snap(pos2(11.0, 29.0)), pos2(20.0, 20.0));
 }
+
+#[test]
+fn one_slider_drag_is_one_undo_step() {
+    let mut document = presets::plume_document();
+    let mut canvas = Canvas::default();
+    let emitter = node_of(&document, "Emitter");
+    let start = match &document.graph.node(emitter).unwrap().kind {
+        NodeKind::Emitter(params) => params.fuel,
+        _ => panic!("emitter"),
+    };
+    // A drag starts at the slider, changes the value on several frames, and
+    // releases at the end.
+    canvas.begin_gesture(&document);
+    assert!(canvas.gesturing());
+    for step in 1..=5 {
+        if let Some(node) = document.graph.node_mut(emitter)
+            && let NodeKind::Emitter(params) = &mut node.kind
+        {
+            params.fuel = start + step as f32 * 0.5;
+        }
+        assert!(
+            !canvas.finish_gesture(true, &document),
+            "the drag is still held"
+        );
+    }
+    let end = match &document.graph.node(emitter).unwrap().kind {
+        NodeKind::Emitter(params) => params.fuel,
+        _ => panic!("emitter"),
+    };
+    assert!((end - (start + 2.5)).abs() < 1.0e-6);
+    assert!(
+        canvas.finish_gesture(false, &document),
+        "release records the drag"
+    );
+    assert!(!canvas.gesturing());
+    assert_eq!(canvas.history().0.len(), 1, "one drag is one step");
+    // A second drag adds a second step, not a fourth or fifth.
+    canvas.begin_gesture(&document);
+    if let Some(node) = document.graph.node_mut(emitter)
+        && let NodeKind::Emitter(params) = &mut node.kind
+    {
+        params.fuel = end + 1.0;
+    }
+    assert!(canvas.finish_gesture(false, &document));
+    assert_eq!(canvas.history().0.len(), 2);
+    // Undo puts the value back to the end of the first drag, then to the start.
+    assert!(canvas.undo(&mut document));
+    let first = match &document.graph.node(emitter).unwrap().kind {
+        NodeKind::Emitter(params) => params.fuel,
+        _ => panic!("emitter"),
+    };
+    assert!((first - end).abs() < 1.0e-6);
+    assert!(canvas.undo(&mut document));
+    let back = match &document.graph.node(emitter).unwrap().kind {
+        NodeKind::Emitter(params) => params.fuel,
+        _ => panic!("emitter"),
+    };
+    assert!((back - start).abs() < 1.0e-6);
+    assert!(canvas.redo(&mut document));
+    let again = match &document.graph.node(emitter).unwrap().kind {
+        NodeKind::Emitter(params) => params.fuel,
+        _ => panic!("emitter"),
+    };
+    assert!((again - end).abs() < 1.0e-6);
+}
+
+#[test]
+fn a_node_connect_is_one_undo_step_and_undo_removes_the_wire() {
+    let mut document = Document::new("wire test", Graph::default());
+    let shape = document
+        .graph
+        .add_node(NodeKind::Shape(Default::default()))
+        .expect("shape");
+    let emitter = document
+        .graph
+        .add_node(NodeKind::Emitter(Default::default()))
+        .expect("emitter");
+    document.graph.set_position(shape, [0.0, 0.0]);
+    document.graph.set_position(emitter, [300.0, 0.0]);
+    let from = PinRef::new(shape, Pin::output(PinKind::Shape));
+    let to = PinRef::new(emitter, Pin::input(PinKind::Shape));
+    let mut canvas = Canvas::default();
+    // The release of a link drag snapshots once, inside the gesture.
+    canvas.begin_gesture(&document);
+    canvas.snapshot(&document);
+    document.graph.add_link(from, to).expect("wire");
+    assert_eq!(document.graph.links().len(), 1);
+    assert!(
+        !canvas.finish_gesture(false, &document),
+        "the explicit snapshot owns the step"
+    );
+    assert_eq!(canvas.history().0.len(), 1);
+    assert!(canvas.undo(&mut document));
+    assert!(document.graph.links().is_empty(), "undo removes the wire");
+    assert!(canvas.redo(&mut document));
+    assert_eq!(document.graph.links().len(), 1, "redo puts the wire back");
+}
+
+#[test]
+fn a_preset_load_is_one_undo_step() {
+    let mut document = presets::plume_document();
+    let name = document.name.clone();
+    let mut canvas = Canvas::default();
+    let loaded = openember_graph::presets::graph_preset("candle").expect("candle preset");
+    let loaded_name = loaded.name.clone();
+    let before = document.clone();
+    document = loaded;
+    assert!(canvas.push_document(before, &document));
+    assert_eq!(canvas.history().0.len(), 1);
+    assert!(canvas.undo(&mut document));
+    assert_eq!(document.name, name);
+    assert!(canvas.redo(&mut document));
+    assert_eq!(document.name, loaded_name);
+}

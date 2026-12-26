@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.34.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.34.0)
+[![Release](https://img.shields.io/badge/release-v0.35.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.35.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.34.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.35.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -43,7 +43,10 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > the v0.33.0 measured speed release (persistent CPU worker pool, all CPU grid
 > passes parallel over z slabs, live Statistics window), the v0.34.0 render
 > queue (app window, headless CLI and MCP tools, persistent job file, parity
-> close-out) and the browser build (0.34.0-web.1) that runs the CPU reference
+> close-out), the v0.35.0 workbench (Project Manager window, one searchable
+> preset and example library, EmberGen hotkeys with grouped document undo and a
+> Ctrl+/ hotkey help dialog, and the same open/save/recent/preset verbs in the
+> CLI and MCP) and the browser build (0.35.0-web.1) that runs the CPU reference
 > solver in WebAssembly with a WebGL 2 volume viewport.
 > Expect things to move. See [Roadmap](#roadmap).
 
@@ -104,10 +107,10 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-v0.34.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.34.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
-| `openember-v0.34.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-0.34.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.34.0` tag |
+| `openember-v0.35.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.35.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
+| `openember-v0.35.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-0.35.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.35.0` tag |
 
 Windows, macOS and Linux builds are attached to the release, each with a
 `.sha256` file, next to the source archive and a `SHA256SUMS` file that lists
@@ -157,6 +160,7 @@ cargo test --workspace
 
 ## Features
 
+- **Workbench: Project Manager, preset library and EmberGen hotkeys, 0.35.0.** The Project Manager window (File → Project Manager…, Ctrl+Shift+O) lists recent `.ember` projects and `.json` scenes with a rendered thumbnail, name, size, kind and modified date, plus New, Open, Save, Save As, Rename, Duplicate, Delete with confirm and search; the list persists between runs. The preset library window shows every built-in preset and every shipped example in one searchable, source-filtered list, each card with a thumbnail rendered from the preset, its name and a one-line description, and loads it into the current document in one action. Ctrl+S save, Ctrl+Shift+S save as, Ctrl+O open, Ctrl+N new, Ctrl+Shift+O open recent, Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo, with whole-document undo covering parameter edits, node add/remove/connect and preset loads and one slider drag as one step; Ctrl+/ opens a small Octicon help dialog built from the single hotkey table. CLI and MCP add `open`, `save`, `recent list` and `preset load <name>`. See [docs/PROJECTS.md](docs/PROJECTS.md), [docs/HOTKEYS.md](docs/HOTKEYS.md) and [docs/releases/v0.35.0.md](docs/releases/v0.35.0.md).
 - **Render queue, 0.34.0.** A persistent render queue shared by the app, the CLI and MCP. Jobs hold a project or scene, an inclusive frame range, an output folder, a name, a pixel size and fps, and write PNG sequence, PNG flipbook or MP4 under `<out>/<name>/` with a manifest. Edit → Render queue… opens a Primer window with Octicons, light and dark, an empty state, progress bars, per-job Pause/Resume/Cancel/Retry and a clear failed-frame message; jobs survive a restart in a small job file. CLI and MCP share the same names: `queue add`, `queue list`, `queue start`, `queue status`, `queue cancel`, all with `--json`. The node-parity ledger closes all 13 remaining known differences (0 remain). See [docs/releases/v0.34.0.md](docs/releases/v0.34.0.md).
 - **Browser app, 0.28.0-web.1.** <https://opencodepers.github.io/openember/> runs the repo's CPU reference solver and graph compiler as WebAssembly (new `openember-web` crate) with a WebGL 2 / WebGL 1 volume viewport and the Primer workspace: all eight samples and New plume, graph and parameter editing with undo/redo, PNG frame, flipbook, clip and `.ember` save/open. See [Try it in your browser](#try-it-in-your-browser) and [web/README.md](web/README.md).
 - **Linked Shape particle spawns, 0.28.0.** A Particle Emitter now births its puffs from the Shape node wired into its Shape pin: any primitive (Box, Sphere, Cylinder, Cone, Torus, Plane, Capsule) or resolved mesh surface, with the shape's position, rotation and scale, on the surface or in the volume per Spawn on surface. Without a linked Shape the old Spawn shape fallback runs unchanged. The Shape tab shows the linked Shape's name and hides the unused fallback rows.
@@ -634,6 +638,8 @@ GPU pending). The follow-up pieces:
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md): benchmark method and tables.
 - [docs/LOOK-SPEC.md](docs/LOOK-SPEC.md): the twelve showcase scenes, saved camera and look ranges.
 - [docs/AI.md](docs/AI.md): CLI command table and MCP setup.
+- [docs/PROJECTS.md](docs/PROJECTS.md): the Project Manager window, `.ember` and `.json` projects, the preset library, recents and the headless project commands.
+- [docs/HOTKEYS.md](docs/HOTKEYS.md): the full default hotkey table and how undo grouping works.
 - [docs/BLENDER-BRIDGE.md](docs/BLENDER-BRIDGE.md): the Blender package command, generated script and manifest.
 - [docs/EMITTERS.md](docs/EMITTERS.md): emitter blend weights, the mix rule and the `emitters` command.
 - [docs/INTERACTIVITY.md](docs/INTERACTIVITY.md): play/pause/step, incremental scrubbing and the interactive render scale.

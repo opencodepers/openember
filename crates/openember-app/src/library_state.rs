@@ -33,8 +33,6 @@ pub struct LibraryState {
     pub worker: Option<Worker>,
     /// Id of the preset that is open now.
     pub open_preset: Option<String>,
-    /// File name of the sample scene that is open now.
-    pub open_sample: Option<String>,
     /// The save-as-preset dialog.
     pub save: SaveDialog,
     /// A short note under the toolbar.
@@ -63,7 +61,6 @@ impl Default for LibraryState {
             requested: HashSet::new(),
             worker: None,
             open_preset: None,
-            open_sample: None,
             save: SaveDialog::default(),
             message: None,
         }
@@ -76,7 +73,8 @@ impl LibraryState {
         self.library.filtered(&self.filter)
     }
 
-    /// Folder that holds the shipped sample scenes.
+    /// Folder that holds the shipped sample scenes. The tests read it.
+    #[cfg(test)]
     pub fn samples_folder() -> PathBuf {
         crate::mesh_root::repo_root().join("assets/samples")
     }
@@ -151,12 +149,7 @@ impl LibraryState {
     /// order, so the grid fills from the top left. The worker starts only when
     /// there is something to render, and one device serves the whole batch.
     pub fn prepare(&mut self, context: &egui::Context) {
-        let ids: Vec<String> = self
-            .library
-            .presets
-            .iter()
-            .map(|preset| preset.id.clone())
-            .collect();
+        let ids: Vec<String> = self.presets().into_iter().map(|preset| preset.id).collect();
         let mut jobs: Vec<(String, openember_graph::Document)> = Vec::new();
         for id in ids {
             if self.keys.contains_key(&id) {

@@ -584,21 +584,14 @@ impl State {
         let base_settings = export.settings().clone();
         let export_changed = export.show(ui, document);
         let variations_changed = variations.show(ui, document, &base_settings);
-        // The Project manager: recent projects and presets in one window.
-        // It shows the same pictures as the library, so the same cache serves it.
+        // The Project manager: recent .ember projects and .json scenes.
         library.prepare(ui.ctx());
-        let presets = library.presets();
-        manager_action = manager_action.or(project_manager.show(
-            ui,
-            recents,
-            &presets,
-            &library.thumbs,
-            &library.keys,
-        ));
+        manager_action = manager_action.or(project_manager.show(ui, recents));
         let library_actions = crate::library_view::window(ui, library);
         shortcuts.open |= shortcuts_open;
         preferences_ui.open |= preferences_open;
         let keys_changed = crate::shortcuts::window(ui.ctx(), shortcuts, &mut self.keys);
+        crate::shortcuts::help_window(ui.ctx(), &mut self.hotkeys, &self.keys);
         let preferences_changed =
             crate::preferences::window(ui.ctx(), preferences_ui, &mut library.settings.preferences);
         crate::statistics::window(ui.ctx(), statistics_open, &statistics_live);

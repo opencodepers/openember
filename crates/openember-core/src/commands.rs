@@ -666,6 +666,67 @@ pub const COMMANDS: &[CommandSpec] = &[
         flags: &[JSON],
     },
     CommandSpec {
+        name: "open",
+        summary: "Read a .ember project or .json scene, print its summary and add it to the recent list.",
+        args: &[ArgSpec {
+            name: "path",
+            kind: ArgKind::Path,
+            required: true,
+            variadic: false,
+            default: None,
+            help: "Project or scene file to open.",
+        }],
+        flags: &[JSON],
+    },
+    CommandSpec {
+        name: "save",
+        summary: "Save a project or scene in the canonical format, in place or to a new path.",
+        args: &[ArgSpec {
+            name: "path",
+            kind: ArgKind::Path,
+            required: true,
+            variadic: false,
+            default: None,
+            help: "Project or scene file to save.",
+        }],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--out",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: "Write the saved file here instead of in place.",
+            },
+        ],
+    },
+    CommandSpec {
+        name: "recent list",
+        summary: "List the recent projects and scenes, newest first.",
+        args: &[],
+        flags: &[JSON],
+    },
+    CommandSpec {
+        name: "preset load",
+        summary: "Load a built-in preset or shipped example by name and write it as an .ember project.",
+        args: &[ArgSpec {
+            name: "name",
+            kind: ArgKind::Text,
+            required: true,
+            variadic: false,
+            default: None,
+            help: "Preset id, title, file stem or sample name, for example candle or Campfire Night.",
+        }],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--out",
+                kind: Some(ArgKind::Path),
+                default: Some("preset.ember"),
+                help: "Project file to write.",
+            },
+        ],
+    },
+    CommandSpec {
         name: "preset list",
         summary: "List the shipped scene presets.",
         args: &[],

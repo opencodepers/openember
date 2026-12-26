@@ -198,9 +198,10 @@ impl State {
                 crate::pass_kind::set_kind(view, "density", crate::pass_kind::PassKind::Data);
             }
             ShotView::Manager => {
-                app.project_manager.open = true;
                 app.start_state = false;
                 app.shot_manager_recents();
+                app.project_manager
+                    .shot_state("", "2 projects · 1 scene · rendered thumbnails");
             }
             ShotView::PresetCard => {
                 app.shot_saved_preset();
@@ -246,7 +247,16 @@ impl State {
     /// in their folders, two projects on disk and one path that has gone.
     fn shot_manager_recents(&mut self) {
         let root = openember_library::presets_folder();
+        self.library.reload();
         let document = self.document.clone();
+        let document_for = |id: &str| {
+            self.library
+                .document(id)
+                .unwrap_or_else(|_| self.document.clone())
+        };
+        let check_doc = document_for("candle");
+        let study_doc = document_for("vortex_plume");
+        let scene_doc = document_for("plume");
         let mut saved = Vec::new();
         for (folder, title, line, tag) in [
             (
@@ -277,14 +287,21 @@ impl State {
         let folder = std::env::temp_dir().join("openember-shots");
         let _ = std::fs::create_dir_all(&folder);
         let mut files = Vec::new();
-        for name in ["ember check", "plume study"] {
+        for (name, doc) in [("ember check", &check_doc), ("plume study", &study_doc)] {
             let path = openember_graph::project::with_project_extension(&folder.join(name));
-            if openember_graph::Project::new(document.clone())
+            if openember_graph::Project::new(doc.clone())
                 .save(&path)
                 .is_ok()
             {
                 files.push((path, name.to_string()));
             }
+        }
+        let scene_path = folder.join("candle-scene.json");
+        if openember_graph::Project::new(scene_doc.clone())
+            .save(&scene_path)
+            .is_ok()
+        {
+            files.push((scene_path, "candle-scene".to_string()));
         }
         // Newest first: the last touch sits at the top of the grid.
         self.recents = openember_library::Recents::default();
@@ -294,7 +311,12 @@ impl State {
             "project",
         );
         for (path, title) in &files {
-            self.recents.touch(path, title, "project");
+            let kind = if path.extension().and_then(|ext| ext.to_str()) == Some("json") {
+                "scene"
+            } else {
+                "project"
+            };
+            self.recents.touch(path, title, kind);
         }
         for (path, title) in &saved {
             self.recents.touch(path, title, "preset");
@@ -1206,6 +1228,7 @@ impl State {
             library,
             keys,
             shortcuts: crate::shortcuts::ShortcutsUi::default(),
+            hotkeys: crate::shortcuts::HelpUi::default(),
             preferences_ui: crate::preferences::PreferencesUi::default(),
             autosave_clock: std::time::Instant::now(),
             hover: None,

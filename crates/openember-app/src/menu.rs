@@ -113,6 +113,14 @@ pub(crate) fn menu_bar(
                 ui.close();
             }
             ui.separator();
+            if ui
+                .button("Hotkeys…")
+                .on_hover_text(tip(keys, Command::HotkeyHelp, "show the small hotkey list"))
+                .clicked()
+            {
+                menu.pending = Some(crate::app::MenuAction::HotkeyHelp);
+                ui.close();
+            }
             if ui.button("Keybindings…").clicked() {
                 *shortcuts_open = true;
                 ui.close();

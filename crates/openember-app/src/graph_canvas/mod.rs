@@ -13,7 +13,7 @@ pub mod menu;
 pub mod shade;
 
 use egui::{Pos2, Rect, Ui};
-use openember_graph::{Document, Graph, Link, NodeId, PinKind, PinRef};
+use openember_graph::{Document, Link, NodeId, PinKind, PinRef};
 
 /// What the pointer is doing right now.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -71,8 +71,11 @@ pub struct Canvas {
     pub edited: bool,
     /// Most edits the undo stack keeps. The Preferences window sets it.
     pub undo_limit: usize,
-    undo: Vec<Graph>,
-    redo: Vec<Graph>,
+    /// Bumped whenever the history or the document changes through an undo step.
+    pub rev: u64,
+    undo: Vec<Document>,
+    redo: Vec<Document>,
+    gesture: Option<(Document, u64)>,
 }
 
 impl Default for Canvas {
@@ -90,8 +93,10 @@ impl Default for Canvas {
             debug_cursor: None,
             edited: false,
             undo_limit: openember_graph::Preferences::UNDO_DEPTH as usize,
+            rev: 0,
             undo: Vec::new(),
             redo: Vec::new(),
+            gesture: None,
         }
     }
 }

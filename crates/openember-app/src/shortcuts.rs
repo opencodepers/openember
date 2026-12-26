@@ -77,6 +77,7 @@ pub enum Command {
     // Project files
     NewProject,
     OpenProject,
+    OpenRecent,
     SaveProject,
     SaveProjectAs,
     ExportProject,
@@ -86,6 +87,7 @@ pub enum Command {
     RedoAlt,
     Delete,
     DeleteBack,
+    HotkeyHelp,
     Quit,
 }
 
@@ -132,7 +134,7 @@ impl Section {
 
 impl Command {
     /// Every command, in list order.
-    pub const ALL: [Command; 65] = [
+    pub const ALL: [Command; 67] = [
         Self::PlayPause,
         Self::Reset,
         Self::NextFrame,
@@ -189,6 +191,7 @@ impl Command {
         Self::OpenProjects,
         Self::NewProject,
         Self::OpenProject,
+        Self::OpenRecent,
         Self::SaveProject,
         Self::SaveProjectAs,
         Self::ExportProject,
@@ -197,6 +200,7 @@ impl Command {
         Self::RedoAlt,
         Self::Delete,
         Self::DeleteBack,
+        Self::HotkeyHelp,
         Self::Quit,
     ];
 
@@ -259,6 +263,7 @@ impl Command {
             Self::OpenProjects => "project_palette",
             Self::NewProject => "new_project",
             Self::OpenProject => "open_project",
+            Self::OpenRecent => "open_recent",
             Self::SaveProject => "save_project",
             Self::SaveProjectAs => "save_project_as",
             Self::ExportProject => "export_project",
@@ -267,6 +272,7 @@ impl Command {
             Self::RedoAlt => "redo_alt",
             Self::Delete => "delete",
             Self::DeleteBack => "delete_back",
+            Self::HotkeyHelp => "hotkey_help",
             Self::Quit => "quit",
         }
     }
@@ -330,6 +336,7 @@ impl Command {
             Self::OpenProjects => "Project palette",
             Self::NewProject => "New project",
             Self::OpenProject => "Open project",
+            Self::OpenRecent => "Open recent",
             Self::SaveProject => "Save project",
             Self::SaveProjectAs => "Save project as",
             Self::ExportProject => "Export project",
@@ -338,6 +345,7 @@ impl Command {
             Self::RedoAlt => "Redo (second key)",
             Self::Delete => "Delete",
             Self::DeleteBack => "Delete (Backspace)",
+            Self::HotkeyHelp => "Hotkey help",
             Self::Quit => "Quit",
         }
     }
@@ -401,13 +409,15 @@ impl Command {
             Self::OpenParameters => "search a parameter on any node",
             Self::OpenProjects => "search and open a preset",
             Self::NewProject => "start a new project",
-            Self::OpenProject => "open a .ember project file",
+            Self::OpenProject => "open a .ember project or .json scene",
+            Self::OpenRecent => "open the Project manager with recent files",
             Self::SaveProject => "save the project, with every setting in it",
             Self::SaveProjectAs => "save the project to another file",
             Self::ExportProject => "open the export window for this project",
             Self::Undo => "undo the last graph change",
             Self::Redo | Self::RedoAlt => "redo the last graph change",
             Self::Delete | Self::DeleteBack => "delete the selected nodes",
+            Self::HotkeyHelp => "show this hotkey list",
             Self::Quit => "close OpenEmber",
         }
     }
@@ -469,6 +479,7 @@ impl Command {
             Self::OpenCommands | Self::OpenParameters | Self::OpenProjects => Section::Graph,
             Self::NewProject
             | Self::OpenProject
+            | Self::OpenRecent
             | Self::SaveProject
             | Self::SaveProjectAs
             | Self::ExportProject => Section::Project,
@@ -477,6 +488,7 @@ impl Command {
             | Self::RedoAlt
             | Self::Delete
             | Self::DeleteBack
+            | Self::HotkeyHelp
             | Self::Quit => Section::Edit,
         }
     }
@@ -589,6 +601,7 @@ impl Command {
             // the EmberGen docs, so it takes Ctrl+E.
             Self::NewProject => ctrl(Key::N),
             Self::OpenProject => ctrl(Key::O),
+            Self::OpenRecent => ctrl_shift(Key::O),
             Self::SaveProject => ctrl(Key::S),
             Self::SaveProjectAs => ctrl_shift(Key::S),
             Self::ExportProject => ctrl(Key::E),
@@ -602,6 +615,7 @@ impl Command {
             },
             Self::Delete => plain(Key::Delete),
             Self::DeleteBack => plain(Key::Backspace),
+            Self::HotkeyHelp => ctrl(Key::Slash),
             Self::Quit => ctrl(Key::Q),
         }
     }
@@ -945,6 +959,113 @@ pub fn tip(keys: &KeyMap, command: Command, action: &str) -> String {
 /// Red used for a conflicting row and its summary line.
 const CONFLICT_RED: egui::Color32 = egui::Color32::from_rgb(240, 82, 82);
 
+/// The short list the Ctrl+/ help dialog shows, in reading order. The keys and
+/// the action names come from the same command table as the whole app.
+pub const QUICK_HELP: &[Command] = &[
+    Command::NewProject,
+    Command::OpenProject,
+    Command::OpenRecent,
+    Command::SaveProject,
+    Command::SaveProjectAs,
+    Command::Undo,
+    Command::Redo,
+    Command::RedoAlt,
+    Command::OpenProjects,
+    Command::HotkeyHelp,
+];
+
+/// What the small hotkey help dialog keeps between frames.
+#[derive(Default)]
+pub struct HelpUi {
+    /// True while the dialog is shown.
+    pub open: bool,
+}
+
+/// Draws the small Ctrl+/ hotkey help dialog. Every row is an Octicon and two
+/// text labels: the action and its key. No typed glyphs are used.
+pub fn help_window(ctx: &egui::Context, state: &mut HelpUi, keys: &KeyMap) {
+    if !state.open {
+        return;
+    }
+    let mut open = state.open;
+    let mut close = false;
+    let frame = egui::Frame::window(&ctx.style_of(egui::Theme::Dark))
+        .fill(openember_ui::theme::surface())
+        .stroke(egui::Stroke::new(1.0, openember_ui::theme::line()));
+    egui::Window::new("Hotkeys")
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .fade_in(false)
+        .order(egui::Order::Foreground)
+        .frame(frame)
+        .fixed_size([420.0, 0.0])
+        .default_pos([510.0, 240.0])
+        .show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                openember_ui::icons::icon(ui, "key", 16.0, openember_ui::theme::accent());
+                ui.label(
+                    egui::RichText::new("EmberGen hotkeys")
+                        .size(openember_ui::theme::FONT_LABEL)
+                        .color(openember_ui::theme::text())
+                        .strong(),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if openember_ui::icons::icon_button(
+                        ui,
+                        "x",
+                        12.0,
+                        openember_ui::theme::muted(),
+                        "Close the hotkey help",
+                    )
+                    .clicked()
+                    {
+                        close = true;
+                    }
+                });
+            });
+            ui.separator();
+            egui::Grid::new("hotkey_help_rows")
+                .num_columns(2)
+                .spacing([18.0, 6.0])
+                .show(ui, |ui| {
+                    for command in QUICK_HELP {
+                        ui.horizontal(|ui| {
+                            openember_ui::icons::icon(
+                                ui,
+                                "chevron-right",
+                                10.0,
+                                openember_ui::theme::muted(),
+                            );
+                            ui.label(
+                                egui::RichText::new(command.label())
+                                    .size(openember_ui::theme::FONT_SMALL)
+                                    .color(openember_ui::theme::text()),
+                            );
+                        });
+                        let binding = keys
+                            .binding(*command)
+                            .map(|binding| binding.label())
+                            .unwrap_or_default();
+                        ui.label(
+                            egui::RichText::new(binding)
+                                .size(openember_ui::theme::FONT_SMALL)
+                                .color(openember_ui::theme::accent())
+                                .strong(),
+                        );
+                        ui.end_row();
+                    }
+                });
+            ui.add_space(4.0);
+            ui.label(
+                egui::RichText::new("The full list is in Edit > Keybindings.")
+                    .size(openember_ui::theme::FONT_SMALL)
+                    .color(openember_ui::theme::muted()),
+            );
+        });
+    state.open = open && !close;
+}
+
 /// What the Keybindings window keeps between frames.
 #[derive(Default)]
 pub struct ShortcutsUi {
@@ -1181,7 +1302,7 @@ impl crate::app::State {
             return;
         }
         // A delete that waits for an answer takes the keys, not the canvas.
-        if self.project_manager.confirming() {
+        if self.project_manager.confirming() || self.project_manager.renaming() {
             return;
         }
         let commands = self.keys.pressed(&self.egui_ctx);
@@ -1348,6 +1469,13 @@ impl crate::app::State {
             Command::OpenCommands => self.palette.open(crate::palette::Kind::Command),
             Command::OpenParameters => self.palette.open(crate::palette::Kind::Parameter),
             Command::OpenProjects => self.palette.open(crate::palette::Kind::Project),
+            Command::OpenRecent => {
+                self.project_manager.open = true;
+                self.menu.message = Some("project manager".into());
+            }
+            Command::HotkeyHelp => {
+                self.hotkeys.open = !self.hotkeys.open;
+            }
             Command::NewProject => match self.new_project() {
                 Ok(line) => self.menu.message = Some(line),
                 Err(error) => self.menu.message = Some(error),
@@ -1769,6 +1897,8 @@ mod tests {
             (Command::ZoomIn, "+"),
             (Command::ZoomOut, "-"),
             (Command::Roll, "9"),
+            (Command::OpenRecent, "Ctrl+Shift+O"),
+            (Command::HotkeyHelp, "Ctrl+/"),
             (Command::Undo, "Ctrl+Z"),
             (Command::Redo, "Ctrl+Y"),
             (Command::RedoAlt, "Ctrl+Shift+Z"),
@@ -1801,5 +1931,74 @@ mod tests {
             tip(&keys, Command::PlayPause, "play the timeline"),
             "play the timeline  (Space)"
         );
+    }
+
+    fn press(key: Key, ctrl: bool, shift: bool) -> Vec<Command> {
+        let ctx = egui::Context::default();
+        let modifiers = egui::Modifiers {
+            ctrl,
+            shift,
+            alt: false,
+            mac_cmd: false,
+            command: false,
+        };
+        let input = egui::RawInput {
+            events: vec![
+                egui::Event::ModifiersChanged(modifiers),
+                egui::Event::Key {
+                    key,
+                    physical_key: Some(key),
+                    pressed: true,
+                    repeat: false,
+                    modifiers,
+                },
+            ],
+            ..Default::default()
+        };
+        let mut full = ctx.run_ui(input, |_ui| {});
+        full.textures_delta.clear();
+        KeyMap::default().pressed(&ctx)
+    }
+
+    #[test]
+    fn the_embergen_hotkeys_dispatch_to_their_commands() {
+        for (key, ctrl, shift, expected) in [
+            (Key::S, true, false, Command::SaveProject),
+            (Key::S, true, true, Command::SaveProjectAs),
+            (Key::O, true, false, Command::OpenProject),
+            (Key::O, true, true, Command::OpenRecent),
+            (Key::N, true, false, Command::NewProject),
+            (Key::Z, true, false, Command::Undo),
+            (Key::Y, true, false, Command::Redo),
+            (Key::Z, true, true, Command::RedoAlt),
+            (Key::Slash, true, false, Command::HotkeyHelp),
+        ] {
+            let commands = press(key, ctrl, shift);
+            assert!(
+                commands.contains(&expected),
+                "{expected:?} was not dispatched by its key: {commands:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_quick_help_dialog_lists_the_project_and_edit_hotkeys() {
+        for command in [
+            Command::SaveProject,
+            Command::SaveProjectAs,
+            Command::OpenProject,
+            Command::OpenRecent,
+            Command::NewProject,
+            Command::Undo,
+            Command::Redo,
+            Command::RedoAlt,
+            Command::HotkeyHelp,
+        ] {
+            assert!(
+                QUICK_HELP.contains(&command),
+                "{} is missing from the help dialog",
+                command.label()
+            );
+        }
     }
 }

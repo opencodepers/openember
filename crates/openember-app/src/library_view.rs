@@ -1,12 +1,10 @@
 //! The Library window: search, filters, recents and the preset grid.
 
 use egui::{RichText, Stroke, Ui};
-use openember_library::{Kind, Sort};
+use openember_library::{Kind, PresetSource, Sort};
 use openember_ui::theme;
 
-use crate::library_card::{
-    CARD_GAP, CARD_HEIGHT, CARD_WIDTH, CardAction, SAMPLE_CARD_HEIGHT, card, sample_card,
-};
+use crate::library_card::{CARD_GAP, CARD_HEIGHT, CARD_WIDTH, CardAction, card};
 
 /// Whole rows the window shows before it scrolls.
 const GRID_ROWS: f32 = 2.0;
@@ -23,10 +21,8 @@ fn grid_height() -> f32 {
 fn chrome_height() -> f32 {
     theme::CONTROL_HEIGHT_SMALL * 3.0
         + theme::CHIP_ROW_HEIGHT * theme::CHIP_ROWS
-        + theme::SPACE_40
         + theme::SPACE_24
         + theme::SPACE_32
-        + SAMPLE_CARD_HEIGHT
         + theme::SPACE_32
 }
 use crate::library_state::LibraryState;
@@ -56,7 +52,6 @@ pub fn window(ui: &mut Ui, state: &mut LibraryState) -> Vec<CardAction> {
         .default_pos(egui::pos2(150.0, 38.0))
         .show(ui.ctx(), |ui| {
             toolbar(ui, state);
-            samples(ui, state, &mut actions);
             recents(ui, state, &mut actions);
             ui.separator();
             // Show the largest number of whole rows that fits, and scroll for
@@ -150,6 +145,22 @@ fn toolbar(ui: &mut Ui, state: &mut LibraryState) {
                 }
             });
         ui.label(
+            RichText::new("source")
+                .size(theme::FONT_SMALL)
+                .color(theme::muted()),
+        );
+        egui::ComboBox::from_id_salt("library_source")
+            .selected_text(match state.filter.source {
+                Some(source) => source.label().to_string(),
+                None => "any".to_string(),
+            })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut state.filter.source, None, "any");
+                for source in PresetSource::ALL {
+                    ui.selectable_value(&mut state.filter.source, Some(source), source.label());
+                }
+            });
+        ui.label(
             RichText::new("sort")
                 .size(theme::FONT_SMALL)
                 .color(theme::muted()),
@@ -167,29 +178,6 @@ fn toolbar(ui: &mut Ui, state: &mut LibraryState) {
                     .size(theme::FONT_SMALL)
                     .color(theme::muted()),
             );
-        }
-    });
-}
-
-/// The shipped sample scenes: complete projects a new user can open in one
-/// click. One compact card each, in the same card style as the preset grid.
-fn samples(ui: &mut Ui, state: &mut LibraryState, actions: &mut Vec<CardAction>) {
-    use openember_graph::presets::SAMPLE_SCENES;
-    ui.label(
-        RichText::new("Sample scenes")
-            .size(theme::FONT_SMALL)
-            .color(theme::muted()),
-    );
-    let folder = LibraryState::samples_folder();
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(CARD_GAP, theme::SPACE_8);
-        for sample in &SAMPLE_SCENES {
-            let path = folder.join(sample.file);
-            let is_open = state.open_sample.as_deref() == Some(sample.file);
-            if let Some(action) = sample_card(ui, sample, &path, is_open) {
-                state.open_sample = Some(sample.file.to_string());
-                actions.push(action);
-            }
         }
     });
 }
@@ -231,9 +219,11 @@ fn grid(ui: &mut Ui, state: &mut LibraryState, actions: &mut Vec<CardAction>) {
     let presets = state.presets();
     if presets.is_empty() {
         ui.label(
-            RichText::new("No preset matches. Clear the search or the filters.")
-                .size(theme::FONT_SMALL)
-                .color(theme::muted()),
+            RichText::new(
+                "No preset matches. Clear the search or the filters, or pick another source.",
+            )
+            .size(theme::FONT_SMALL)
+            .color(theme::muted()),
         );
         return;
     }

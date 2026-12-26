@@ -182,7 +182,7 @@ pub fn run(options: &Options) -> Result<(), String> {
 /// Renders the thumbnails that are not in the cache yet, so the grid is full.
 fn warm(state: &State) -> Result<(), String> {
     let mut pending: Vec<(String, openember_graph::Document)> = Vec::new();
-    for preset in &state.library.library.presets {
+    for preset in state.library.presets() {
         let Ok(document) = state.library.document(&preset.id) else {
             continue;
         };
@@ -191,6 +191,11 @@ fn warm(state: &State) -> Result<(), String> {
             pending.push((key, document));
         }
     }
+    // The manager has its own pictures for the recent project files.
+    state
+        .project_manager
+        .warm(&state.recents)
+        .map_err(|error| error.to_string())?;
     if pending.is_empty() {
         return Ok(());
     }

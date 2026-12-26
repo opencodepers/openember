@@ -137,6 +137,8 @@ pub(crate) struct State {
     pub(crate) keys: crate::shortcuts::KeyMap,
     /// The Keybindings window.
     pub(crate) shortcuts: crate::shortcuts::ShortcutsUi,
+    /// The small Ctrl+/ hotkey help dialog.
+    pub(crate) hotkeys: crate::shortcuts::HelpUi,
     /// The Preferences window.
     pub(crate) preferences_ui: crate::preferences::PreferencesUi,
     /// When the last recovery autosave ran; the Preferences row sets the
@@ -516,6 +518,8 @@ pub(crate) enum MenuAction {
     NewProject,
     /// Open the Project manager window.
     OpenManager,
+    /// Show the small hotkey help dialog.
+    HotkeyHelp,
     SavePreset,
     LoadPreset(&'static str),
     LoadGraphPreset(&'static str),

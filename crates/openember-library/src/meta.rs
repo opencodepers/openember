@@ -2,6 +2,31 @@
 
 use std::path::PathBuf;
 
+/// Where a preset card comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PresetSource {
+    /// A shipped preset built into the app.
+    Builtin,
+    /// A shipped example file in `assets/samples/` or `assets/examples/`.
+    Example,
+    /// A `.ember` or `.oeg` file in the user's preset folder.
+    Saved,
+}
+
+impl PresetSource {
+    /// Word shown on the source filter.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Builtin => "built-in",
+            Self::Example => "example",
+            Self::Saved => "saved",
+        }
+    }
+
+    /// All three, in menu order.
+    pub const ALL: [PresetSource; 3] = [Self::Builtin, Self::Example, Self::Saved];
+}
+
 /// One preset as the library lists it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PresetInfo {
@@ -19,6 +44,8 @@ pub struct PresetInfo {
     pub frames: u32,
     /// True for a shipped preset, false for a file in the preset folder.
     pub builtin: bool,
+    /// True for a shipped example file under `assets/samples` or `assets/examples`.
+    pub example: bool,
     /// File on disk, for a user preset.
     pub path: Option<PathBuf>,
     /// Folder of a saved preset under the presets folder, `""` for a shipped
@@ -30,6 +57,19 @@ pub struct PresetInfo {
     pub uses: u32,
     /// Seconds since the epoch, for the newest sort.
     pub modified: u64,
+}
+
+impl PresetInfo {
+    /// Where this card comes from.
+    pub fn source(&self) -> PresetSource {
+        if self.builtin {
+            PresetSource::Builtin
+        } else if self.example {
+            PresetSource::Example
+        } else {
+            PresetSource::Saved
+        }
+    }
 }
 
 /// The broad kind of an effect, read from the tags.
@@ -107,6 +147,8 @@ pub struct Filter {
     pub size: Option<u32>,
     /// Broad kind, or any.
     pub kind: Option<Kind>,
+    /// Where the card comes from, or any.
+    pub source: Option<PresetSource>,
     /// Grid order.
     pub sort: Sort,
 }
