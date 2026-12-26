@@ -166,27 +166,37 @@ try {
   const f60 = await page.evaluate(() => window.__openember.fields());
   const p60 = await page.evaluate(() => window.__openember.renderNow());
   const frame32 = await page.evaluate(async () => {
-    // Fresh solve + upload + draw per frame, the same work one playback frame does.
-    // The solve time is the solver's own measurement (worker solve, or the
-    // main-thread call when ?worker=0); the draw time is the page's upload+draw.
-    let solve = 0, draw = 0;
+    // Fresh step + upload + draw per frame, the same work one playback frame does.
+    // step is the solver's own measurement; upload and draw are timed separately
+    // in drawNow: upload is the texSubImage3D submit, draw is the raymarch plus
+    // the probe readback that forces the software GL flush.
+    let solve = 0, upload = 0, draw = 0;
     const n = 10;
     for (let i = 0; i < n; i++) {
       const s = await window.__openember.stepTimed(1); solve += s.solveMs || 0;
-      const b = performance.now(); window.__openember.renderNow(); draw += performance.now() - b;
+      const p = window.__openember.renderNow();
+      upload += p.uploadMs || 0; draw += p.drawMs || 0;
     }
-    return { solveMs: +(solve / n).toFixed(2), drawMs: +(draw / n).toFixed(2), frameMs: +((solve + draw) / n).toFixed(1) };
+    return { solveMs: +(solve / n).toFixed(2), uploadMs: +(upload / n).toFixed(2), drawMs: +(draw / n).toFixed(2), frameMs: +((solve + upload + draw) / n).toFixed(1) };
+  });
+  const uploadSkip = await page.evaluate(() => {
+    const a = window.__openember;
+    a.renderNow();
+    const p = a.renderNow();
+    return { uploadMs: p.uploadMs, drawMs: p.drawMs };
   });
   await page.waitForTimeout(150);
-  numbers.campfire = { f0, f6, f60, p0, p60, stepMs: st60.stepMs, renderMs: st60.renderMs, substeps: st60.substeps, frame32 };
+  numbers.campfire = { f0, f6, f60, p0, p60, stepMs: st60.stepMs, renderMs: st60.renderMs, substeps: st60.substeps, frame32, uploadSkip };
   ok("Reset clears the fields; the Step button advances the real solver", f0.densitySum === 0 && f0.temperatureSum === 0 && st6.frame === 6 && f6.densitySum > 0 && f6.temperatureSum > 0,
     `frame 0 density=${f0.densitySum}; after 6 Step clicks frame=${st6.frame} density=${f6.densitySum} temperature=${f6.temperatureSum}`);
   ok("60 frames grow the plume (fields and pixels both move)", st60.frame === 60 && f60.densitySum > f6.densitySum * 1.5 && f60.speedMax > 0.2 && (p60.mean - p0.mean) > 3 && p60.warmPixels > p0.warmPixels,
     `density ${f6.densitySum} → ${f60.densitySum}, tempMax ${f60.temperatureMax}, speedMax ${f60.speedMax} m/s; canvas mean ${p0.mean} → ${p60.mean}, warm px ${p0.warmPixels} → ${p60.warmPixels}`);
   ok("per-frame solver cost is measured live", st60.stepMs > 0.2 && st60.stepMs < 2000,
     `${st60.stepMs.toFixed(2)} ms/frame at 32³ (${f60.cells} cells), ${st60.substeps} substep(s), software GL in this check`);
-  ok("software GL frame (solve + upload + draw) stays interactive", frame32.frameMs > 1 && frame32.frameMs < 250,
-    `${frame32.frameMs} ms/frame = ${frame32.solveMs} ms solve + ${frame32.drawMs} ms upload+draw at 32³, software GL auto quality`);
+  ok("software GL frame (step + upload + draw) stays interactive", frame32.frameMs > 1 && frame32.frameMs < 250,
+    `${frame32.frameMs} ms/frame = ${frame32.solveMs} ms step + ${frame32.uploadMs} ms upload + ${frame32.drawMs} ms draw at 32³, software GL auto quality, no GPU claim`);
+  ok("a render without new fields skips the volume upload", uploadSkip.uploadMs === 0 && uploadSkip.drawMs > 0,
+    `second render on the same fields: upload ${uploadSkip.uploadMs} ms, draw ${uploadSkip.drawMs} ms`);
   // Play for a moment: the status line then shows the real frame rate and
   // frame interval (solver + upload + draw) on this software GL renderer.
   await page.click("#btn-play");

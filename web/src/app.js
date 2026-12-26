@@ -906,10 +906,12 @@ function fieldPayload() {
 function drawNow(time) {
   if (!state.renderer || !state.engine) return;
   const t0 = performance.now();
+  let uploadMs = 0;
   if (state.fieldsDirty) {
     const payload = fieldPayload();
     if (payload) state.renderer.upload(payload);
     state.fieldsDirty = false;
+    uploadMs = performance.now() - t0;
   }
   const q = qualityFor();
   const t = time || 0;
@@ -921,6 +923,7 @@ function drawNow(time) {
   state.renderer.render({ camera: state.camera, look: lookFromRender(), view: state.view, steps: q.steps, shadowSteps: q.shadow, time: t, sprites });
   const ms = performance.now() - t0;
   state.renderMs = state.renderMs ? state.renderMs * 0.75 + ms * 0.25 : ms;
+  state.lastFrame = { frameMs: +ms.toFixed(2), uploadMs: +uploadMs.toFixed(2), drawMs: +(ms - uploadMs).toFixed(2), stepMs: +(state.lastStepMs || 0).toFixed(2) };
 }
 function stepSim(n = 1) {
   if (state.solver.enabled) {
@@ -2664,7 +2667,20 @@ const api = {
     return applyEdit(() => timelineSetInterpolation(path, f, kind), { rerender: true });
   },
   look: lookFromRender,
-  renderNow: () => { state.busy = false; if (state.fieldsDirty) { const payload = fieldPayload(); if (payload) state.renderer.upload(payload); state.fieldsDirty = false; } drawNow(0); state.renderDirty = false; return probeCanvas(); },
+  renderNow: () => {
+    state.busy = false;
+    const t0 = performance.now();
+    drawNow(0);
+    state.renderDirty = false;
+    const p = probeCanvas();
+    const total = performance.now() - t0;
+    const upload = state.lastFrame?.uploadMs ?? 0;
+    p.uploadMs = +upload.toFixed(2);
+    p.drawMs = +(total - upload).toFixed(2);
+    p.frameMs = +total.toFixed(2);
+    state.lastFrame = { ...(state.lastFrame || {}), frameMs: p.frameMs, uploadMs: p.uploadMs, drawMs: p.drawMs };
+    return p;
+  },
   stepFrames: async (n = 1) => {
     pause();
     if (state.solver.enabled) { await stepSim(n); state.lastRenderAt = 0; updateReadout(); return state.frame; }
@@ -2676,11 +2692,13 @@ const api = {
     pause();
     if (state.solver.enabled) {
       await stepSim(n);
+      state.lastStepMs = state.solver.lastSolveMs;
       return { frame: state.frame, solveMs: state.solver.lastSolveMs, steps: n, mode: "worker" };
     }
     const t0 = performance.now();
     stepSim(n);
-    return { frame: state.frame, solveMs: (performance.now() - t0) / Math.max(1, n), steps: n, mode: "main" };
+    state.lastStepMs = (performance.now() - t0) / Math.max(1, n);
+    return { frame: state.frame, solveMs: state.lastStepMs, steps: n, mode: "main" };
   },
   setResolution: (r) => { applyEdit(() => { state.web.resolution = normalizeResolution(r); syncWeb(); }); return state.engine?.res?.() || 0; },
   selectNode: (id) => selectNode(Number(id)),
