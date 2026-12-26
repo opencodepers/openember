@@ -1,4 +1,4 @@
-# OpenEmber hotkeys (0.36.0)
+# OpenEmber hotkeys (0.38.0)
 
 Every key lives in one place, `Command::default_binding` in
 `crates/openember-app/src/shortcuts.rs`. The Edit → Keybindings… window edits
@@ -48,6 +48,23 @@ Modifier names: `Ctrl` is Control on Windows/Linux and Command on macOS;
 | Scrub to start | Home | Jump the playhead to the first frame |
 | Scrub to end | End | Jump the playhead to the last frame |
 | Toggle curve editor | ` | Open or close the curve editor |
+
+### Timeline and curve editor mouse controls
+
+| Where | Control | What it does |
+| --- | --- | --- |
+| Timeline ruler or lane | Click or drag | Scrub the playhead; snapped to whole frames (or the snap step) when Snap is on |
+| Timeline ruler marks | Drag loop in/out mark | Move the loop area edge, snapped like the playhead |
+| Timeline tracks | Ctrl+wheel | Zoom the timeline and curve editor around the pointer |
+| Timeline tracks | Wheel or Shift+wheel | Pan the timeline and curve editor |
+| Timeline view row | Fit keys / Reset zoom | Frame every key, or show the whole range again |
+| Timeline transport row | Maximize | Make the timeline panel fullscreen, or restore it |
+| Curve editor row | Drag a key diamond | Change the key's frame (X) and value (Y) |
+| Curve editor row | Drag a round Bezier handle | Change the handle's frame and value offsets |
+| Curve editor row | Right-click | Add key here, add key at playhead, delete key, set interpolation, reset Bezier handles or fit view |
+| Key list | Frame, value, interpolation fields | Edit that key in place |
+| Key list | Jump button | Move the playhead to the key's frame and select it |
+| Key list | Delete (`x`) | Remove that key |
 
 ## Viewport
 
@@ -111,9 +128,13 @@ Modifier names: `Ctrl` is Control on Windows/Linux and Command on macOS;
 ## Undo and redo
 
 Undo and redo move whole documents: parameter edits, node add, remove and
-connect, and preset loads. A slider drag is one step: the document before the
-drag is recorded when the drag starts, and the step commits once when the mouse
-or key is released. A single click on a control is also one step. Loading a
+connect, preset loads, timeline key drags, Bezier handle drags, key list edits
+and curve editor menu actions. A slider drag is one step: the document before
+the drag is recorded when the drag starts, and the step commits once when the
+mouse or key is released. The same gesture wrapper covers timeline, curve
+editor and key list changes, so a key or handle drag is one step and a menu
+click or field commit is one step. A single click on a control is also one
+step. Loading a
 preset from the library or Project palette records the previous document as one
 step. Edit → Undo/Redo and the Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z keys call the same
 actions.

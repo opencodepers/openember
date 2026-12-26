@@ -1,5 +1,5 @@
 //! The timeline panel: transport, one lane per animated parameter, keys, a
-//! ruler and the playhead.
+//! ruler and the playhead, with snapping, a loop area, zoom and pan.
 //!
 //! The panel is one Primer surface with light and dark tokens. Every button is
 //! a real Octicon from `openember_ui::icons`; there are no typed glyphs.
@@ -18,7 +18,6 @@ const RULER_HEIGHT: f32 = 22.0;
 const ROW_HEIGHT: f32 = 22.0;
 
 /// State the editor keeps between frames.
-#[derive(Default)]
 pub struct TimelineUi {
     /// True while the curve editor window is open.
     pub curve_open: bool,
@@ -35,6 +34,90 @@ pub struct TimelineUi {
     pub selected: Option<String>,
     /// Points per frame of the scrub track, which the key list follows.
     pub pixels_per_frame: f32,
+    /// Horizontal zoom of the timeline and the curve editor: 1 shows the whole
+    /// range, larger values show a shorter window.
+    pub zoom: f32,
+    /// Left edge of the visible window in frames from the range start.
+    pub pan: f32,
+    /// The key the curve editor has selected: (path, frame).
+    pub curve_selected: Option<(String, u32)>,
+}
+
+impl Default for TimelineUi {
+    fn default() -> Self {
+        Self {
+            curve_open: false,
+            scrubbing: None,
+            last_seek: None,
+            show_seconds: false,
+            collapsed: BTreeSet::new(),
+            selected: None,
+            pixels_per_frame: 1.0,
+            zoom: 1.0,
+            pan: 0.0,
+            curve_selected: None,
+        }
+    }
+}
+
+impl TimelineUi {
+    /// The visible frame window as (first frame, span in frames).
+    pub fn view_range(&self, timeline: &Timeline) -> (f32, f32) {
+        let total = timeline.end.saturating_sub(timeline.start).max(1) as f32;
+        let zoom = self.zoom.clamp(1.0, 200.0);
+        let visible = (total / zoom).max(2.0).min(total);
+        let pan = self.pan.clamp(0.0, (total - visible).max(0.0));
+        (timeline.start as f32 + pan, visible)
+    }
+
+    /// Keeps zoom and pan inside what the range allows.
+    pub fn clamp_view(&mut self, timeline: &Timeline) {
+        let total = timeline.end.saturating_sub(timeline.start).max(1) as f32;
+        self.zoom = self.zoom.clamp(1.0, 200.0);
+        let visible = (total / self.zoom).max(2.0).min(total);
+        self.pan = self.pan.clamp(0.0, (total - visible).max(0.0));
+    }
+
+    /// Shows the whole range again.
+    pub fn reset_view(&mut self) {
+        self.zoom = 1.0;
+        self.pan = 0.0;
+    }
+
+    /// Fits the given key frames in view with a little air on each side.
+    pub fn fit_frames(&mut self, timeline: &Timeline, frames: &[u32]) {
+        if frames.is_empty() {
+            self.reset_view();
+            return;
+        }
+        let lo = *frames.iter().min().unwrap_or(&timeline.start) as f32;
+        let hi = *frames.iter().max().unwrap_or(&timeline.end) as f32;
+        let margin = ((hi - lo) * 0.08).max(1.0);
+        let first = (lo - margin).max(timeline.start as f32);
+        let last = (hi + margin).min(timeline.end as f32);
+        let total = timeline.end.saturating_sub(timeline.start).max(1) as f32;
+        let span = (last - first).max(2.0).min(total);
+        self.zoom = (total / span).clamp(1.0, 200.0);
+        self.pan = (first - timeline.start as f32).clamp(0.0, (total - span).max(0.0));
+    }
+
+    /// Zooms by `factor` around a frame, which stays under the pointer.
+    pub fn zoom_at(&mut self, timeline: &Timeline, anchor: f32, factor: f32) {
+        let (start, span) = self.view_range(timeline);
+        let total = timeline.end.saturating_sub(timeline.start).max(1) as f32;
+        let fraction = ((anchor - start) / span.max(1.0e-4)).clamp(0.0, 1.0);
+        let zoom = (self.zoom * factor).clamp(1.0, 200.0);
+        let visible = (total / zoom).max(2.0).min(total);
+        let new_start = anchor - fraction * visible;
+        self.zoom = zoom;
+        self.pan = (new_start - timeline.start as f32).clamp(0.0, (total - visible).max(0.0));
+    }
+
+    /// Moves the visible window by `frames`, clamped to the range.
+    pub fn pan_by(&mut self, timeline: &Timeline, frames: f32) {
+        self.pan += frames;
+        self.clamp_view(timeline);
+    }
 }
 
 /// One thing the user asked the timeline to do.
@@ -52,6 +135,10 @@ pub enum Action {
     End,
     /// Move to one frame.
     Seek(u32),
+    /// Jump to the previous key.
+    PrevKey,
+    /// Jump to the next key.
+    NextKey,
     /// Turn looping on or off.
     Loop(bool),
     /// Open or close the curve editor.
@@ -64,6 +151,8 @@ pub enum Action {
     RemoveKey(String, u32),
     /// Add a full 360 degree orbit over the selected range.
     Turntable,
+    /// A key or timeline field changed directly, so the values need applying.
+    Changed,
 }
 
 /// What the scrub track marks besides the playhead.
@@ -92,6 +181,7 @@ pub fn editor(
     if rect.width() < 4.0 || rect.height() < 4.0 {
         return actions;
     }
+    state.clamp_view(timeline);
     let mut child = ui.new_child(
         egui::UiBuilder::new()
             .max_rect(rect)
@@ -125,6 +215,10 @@ pub fn editor(
         {
             actions.push(Action::Start);
         }
+        let prev_key_tip = tip(keys, Command::PrevKey, "jump to the previous key");
+        if transport_button(ui, "diamond", false, false, &prev_key_tip).clicked() {
+            actions.push(Action::PrevKey);
+        }
         let back_tip = format!(
             "{} · or Arrow Left for the previous key",
             tip(keys, Command::NextFrame, "step one frame")
@@ -150,6 +244,10 @@ pub fn editor(
         .clicked()
         {
             actions.push(Action::Step(1));
+        }
+        let next_key_tip = tip(keys, Command::NextKey, "jump to the next key");
+        if transport_button(ui, "diamond", false, false, &next_key_tip).clicked() {
+            actions.push(Action::NextKey);
         }
         if transport_button(
             ui,
@@ -217,7 +315,7 @@ pub fn editor(
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_space(6.0);
             let curve_tip = tip(keys, Command::CurveEditor, "open the curve editor");
-            if labeled_toggle(ui, "graph", "Curves", state.curve_open, &curve_tip).clicked() {
+            if labeled_toggle(ui, "graph", "Curve editor", state.curve_open, &curve_tip).clicked() {
                 actions.push(Action::Curve);
             }
             ui.add_space(4.0);
@@ -240,6 +338,135 @@ pub fn editor(
             }
         });
     });
+
+    // The view row: snapping, the loop area and the zoom controls.
+    child.add_space(2.0);
+    child.horizontal(|ui| {
+        ui.add_space(6.0);
+        ui.spacing_mut().item_spacing.x = 4.0;
+        if transport_button(
+            ui,
+            "pin",
+            timeline.snap,
+            false,
+            "snap key and loop drags to frames (on by default)",
+        )
+        .clicked()
+        {
+            timeline.snap = !timeline.snap;
+            actions.push(Action::Changed);
+        }
+        ui.label(
+            RichText::new("Snap step")
+                .size(theme::FONT_SMALL - 1.0)
+                .color(theme::muted()),
+        );
+        let step = ui.add_enabled(
+            timeline.snap,
+            egui::DragValue::new(&mut timeline.snap_step)
+                .range(1..=500)
+                .speed(1)
+                .suffix(" f"),
+        );
+        if step.changed() {
+            timeline.snap_step = timeline.snap_step.max(1);
+            actions.push(Action::Changed);
+        }
+        ui.add_space(4.0);
+        let fit_frames = if rail.selected.is_empty() {
+            timeline
+                .keys
+                .iter()
+                .map(|key| key.frame)
+                .collect::<Vec<_>>()
+        } else {
+            rail.selected
+                .iter()
+                .flat_map(|path| key_frames(timeline, path))
+                .collect::<Vec<_>>()
+        };
+        if labeled_toggle(
+            ui,
+            "zoom-in",
+            "Fit keys",
+            false,
+            "fit the keyed frames of the selection in view",
+        )
+        .clicked()
+        {
+            state.fit_frames(timeline, &fit_frames);
+        }
+        if labeled_toggle(
+            ui,
+            "undo",
+            "Reset zoom",
+            false,
+            "show the whole range again",
+        )
+        .clicked()
+        {
+            state.reset_view();
+        }
+        let (view_start, view_span) = state.view_range(timeline);
+        let anchor = view_start + view_span * 0.5;
+        if transport_button(ui, "zoom-out", false, false, "zoom the timeline out").clicked() {
+            state.zoom_at(timeline, anchor, 1.0 / 1.25);
+        }
+        if transport_button(ui, "zoom-in", false, false, "zoom the timeline in").clicked() {
+            state.zoom_at(timeline, anchor, 1.25);
+        }
+        if transport_button(ui, "chevron-left", false, false, "pan the timeline left").clicked() {
+            state.pan_by(timeline, -view_span * 0.25);
+        }
+        if transport_button(ui, "chevron-right", false, false, "pan the timeline right").clicked() {
+            state.pan_by(timeline, view_span * 0.25);
+        }
+        ui.add_space(4.0);
+        let (lo, hi) = timeline.loop_range();
+        if labeled_toggle(
+            ui,
+            "diamond",
+            "Loop in",
+            timeline.loop_in.is_some() && timeline.loop_in == Some(lo),
+            "set the loop in mark to the current frame",
+        )
+        .clicked()
+        {
+            let target = frame as u32;
+            timeline.set_loop_area(Some(target.min(hi)), timeline.loop_out);
+            actions.push(Action::Changed);
+        }
+        if labeled_toggle(
+            ui,
+            "diamond",
+            "Loop out",
+            timeline.loop_out.is_some() && timeline.loop_out == Some(hi),
+            "set the loop out mark to the current frame",
+        )
+        .clicked()
+        {
+            let target = frame as u32;
+            timeline.set_loop_area(timeline.loop_in, Some(target.max(lo)));
+            actions.push(Action::Changed);
+        }
+        ui.label(
+            RichText::new(format!("loop {lo}–{hi}"))
+                .size(theme::FONT_SMALL - 1.0)
+                .color(if timeline.looping {
+                    theme::accent()
+                } else {
+                    theme::muted()
+                }),
+        );
+        if (timeline.loop_in.is_some() || timeline.loop_out.is_some())
+            && icons::small_icon_button(ui, "x", 12.0, theme::muted(), "clear the loop area")
+                .clicked()
+        {
+            timeline.loop_in = None;
+            timeline.loop_out = None;
+            actions.push(Action::Changed);
+        }
+    });
     child.add_space(4.0);
 
     // The body: the parameter tree on the left, lanes on the right.
@@ -251,24 +478,28 @@ pub fn editor(
     let track_min = body.min.x + tree_width;
     let track_width = (body.max.x - track_min).max(1.0);
 
-    // The key list beside the curve editor reads the same scale, so a frame
-    // sits at the same place in both.
-    let frames = timeline.end.saturating_sub(timeline.start) + 1;
-    state.pixels_per_frame = track_width / frames.max(1) as f32;
-    crate::key_list::publish(child.ctx(), rail.selected, state.pixels_per_frame);
+    let (view_start, view_span) = state.view_range(timeline);
+    let view_end = view_start + view_span;
+    state.pixels_per_frame = track_width / view_span.max(1.0);
+    crate::key_list::publish(
+        child.ctx(),
+        rail.selected,
+        state.pixels_per_frame,
+        view_start,
+    );
     for request in crate::key_list::take(child.ctx()) {
         match request {
             crate::key_list::Request::Seek(target) => actions.push(Action::Seek(target)),
             crate::key_list::Request::Remove { path, frame } => {
                 crate::key_list::remove(timeline, &path, frame);
+                actions.push(Action::Changed);
             }
         }
     }
 
-    let span = timeline.end.saturating_sub(timeline.start).max(1) as f32;
-    let x_of = |value: f32| track_min + (value - timeline.start as f32) / span * track_width;
+    let x_of = |value: f32| track_min + (value - view_start) / view_span * track_width;
     let head = x_of(frame as f32);
-    let tick = tick_step(span, track_width);
+    let tick = tick_step(view_span, track_width);
 
     let body_painter = child.painter_at(body);
     body_painter.rect_filled(body, 0.0, theme::surface_2());
@@ -405,8 +636,8 @@ pub fn editor(
                     );
 
                     // Vertical frame grid, kept faint so the keys read first.
-                    let mut grid = (timeline.start as f32 / tick as f32).ceil() * tick as f32;
-                    while grid <= timeline.end as f32 {
+                    let mut grid = (view_start / tick as f32).ceil() * tick as f32;
+                    while grid <= view_end {
                         painter.vline(
                             x_of(grid),
                             lane.y_range(),
@@ -415,6 +646,9 @@ pub fn editor(
                         grid += tick as f32;
                     }
                     for key_frame_value in key_frames(timeline, path) {
+                        if !(view_start..=view_end).contains(&(key_frame_value as f32)) {
+                            continue;
+                        }
                         let key_rect = Rect::from_center_size(
                             pos2(x_of(key_frame_value as f32), row.center().y),
                             vec2(11.0, 11.0),
@@ -483,7 +717,7 @@ pub fn editor(
                     {
                         let t = ((pointer.x - track_min) / track_width).clamp(0.0, 1.0);
                         actions.push(Action::Seek(
-                            timeline.clamp(timeline.start as f32 + t * span),
+                            timeline.snap_frame(view_start + t * view_span),
                         ));
                     }
                     stripe = !stripe;
@@ -521,11 +755,42 @@ pub fn editor(
             ui.add_space(4.0);
         });
 
+    // The loop area shade and its two drag marks on the ruler.
+    let (loop_in, loop_out) = timeline.loop_range();
+    let loop_left = x_of(loop_in as f32).clamp(track_min, body.max.x);
+    let loop_right = x_of(loop_out as f32).clamp(track_min, body.max.x);
+    if loop_right > loop_left {
+        let custom = timeline.loop_in.is_some() || timeline.loop_out.is_some();
+        body_painter.rect_filled(
+            Rect::from_min_max(pos2(loop_left, body.min.y), pos2(loop_right, body.max.y)),
+            0.0,
+            theme::accent().gamma_multiply(if custom { 0.07 } else { 0.025 }),
+        );
+        if custom {
+            body_painter.rect_filled(
+                Rect::from_min_max(
+                    pos2(loop_left, body.min.y),
+                    pos2(loop_left + 2.0, body.max.y),
+                ),
+                0.0,
+                theme::accent().gamma_multiply(0.55),
+            );
+            body_painter.rect_filled(
+                Rect::from_min_max(
+                    pos2(loop_right - 2.0, body.min.y),
+                    pos2(loop_right, body.max.y),
+                ),
+                0.0,
+                theme::accent().gamma_multiply(0.55),
+            );
+        }
+    }
+
     // The ruler numbers, spaced so a label has room.
     let painter = child.painter_at(body);
-    let mut value = (timeline.start as f32 / tick as f32).ceil() * tick as f32;
+    let mut value = (view_start / tick as f32).ceil() * tick as f32;
     let fps = timeline.fps.max(1) as f32;
-    while value <= timeline.end as f32 {
+    while value <= view_end {
         let x = x_of(value);
         painter.vline(
             x,
@@ -548,16 +813,54 @@ pub fn editor(
         }
         value += tick as f32;
     }
+    // The loop marks sit on top of the ruler.
+    if timeline.loop_in.is_some() || timeline.loop_out.is_some() {
+        for (is_out, x) in [(false, loop_left), (true, loop_right)] {
+            let mark = Rect::from_min_max(
+                pos2(x - 4.0, ruler_rect.min.y),
+                pos2(x + 4.0, ruler_rect.min.y + 8.0),
+            );
+            painter.rect_filled(mark, 1.0, theme::accent());
+            let hit = Rect::from_min_max(
+                pos2(x - 7.0, ruler_rect.min.y),
+                pos2(x + 7.0, ruler_rect.max.y),
+            );
+            let response = child.interact(
+                hit,
+                child.scope_id().with(("openember_loop_mark", is_out)),
+                Sense::click_and_drag(),
+            );
+            if response.dragged()
+                && let Some(pointer) = response.interact_pointer_pos()
+            {
+                let t = ((pointer.x - track_min) / track_width).clamp(0.0, 1.0);
+                let target = timeline.snap_frame(view_start + t * view_span);
+                if is_out {
+                    timeline.set_loop_area(timeline.loop_in, Some(target.max(loop_in)));
+                } else {
+                    timeline.set_loop_area(Some(target.min(loop_out)), timeline.loop_out);
+                }
+                actions.push(Action::Changed);
+            }
+            let _ = response.on_hover_text(if is_out {
+                "drag the loop out mark"
+            } else {
+                "drag the loop in mark"
+            });
+        }
+    }
 
     // The tree divider and the blue playhead across the whole panel.
     painter.vline(track_min, body.y_range(), Stroke::new(1.0, theme::line()));
-    let playhead = Stroke::new(1.5, theme::accent());
-    painter.vline(head, body.y_range(), playhead);
-    let tab = Rect::from_min_max(
-        pos2(head - 4.0, body.min.y),
-        pos2(head + 4.0, body.min.y + 8.0),
-    );
-    painter.rect_filled(tab, 2.0, theme::accent());
+    if (view_start..=view_end).contains(&(frame as f32)) {
+        let playhead = Stroke::new(1.5, theme::accent());
+        painter.vline(head, body.y_range(), playhead);
+        let tab = Rect::from_min_max(
+            pos2(head - 4.0, body.min.y),
+            pos2(head + 4.0, body.min.y + 8.0),
+        );
+        painter.rect_filled(tab, 2.0, theme::accent());
+    }
 
     // Clicking or dragging the ruler seeks; the lanes do the same per track.
     let ruler_hit = child.interact(
@@ -570,8 +873,43 @@ pub fn editor(
     {
         let t = ((pointer.x - track_min) / track_width).clamp(0.0, 1.0);
         actions.push(Action::Seek(
-            timeline.clamp(timeline.start as f32 + t * span),
+            timeline.snap_frame(view_start + t * view_span),
         ));
+    }
+
+    // Wheel zoom and pan over the track. Ctrl or Command zooms around the
+    // pointer; Shift or a horizontal wheel pans.
+    let hovered = body.contains(
+        child
+            .ctx()
+            .pointer_interact_pos()
+            .unwrap_or(pos2(-1.0, -1.0)),
+    );
+    if hovered && !child.ctx().egui_wants_keyboard_input() {
+        let (scroll, zoom_held, shift_held, pointer) = child.input(|input| {
+            (
+                input.smooth_scroll_delta,
+                input.modifiers.ctrl || input.modifiers.command,
+                input.modifiers.shift,
+                input.pointer.hover_pos(),
+            )
+        });
+        if let Some(pointer) = pointer
+            && pointer.x >= track_min
+        {
+            let t = ((pointer.x - track_min) / track_width).clamp(0.0, 1.0);
+            let anchor = view_start + t * view_span;
+            if zoom_held && scroll.y != 0.0 {
+                state.zoom_at(timeline, anchor, (scroll.y * 0.006).exp());
+            } else if shift_held || scroll.x != 0.0 {
+                let delta = if scroll.x.abs() > 0.01 {
+                    scroll.x
+                } else {
+                    -scroll.y
+                };
+                state.pan_by(timeline, -delta / state.pixels_per_frame.max(0.01));
+            }
+        }
     }
 
     ui.advance_cursor_after_rect(rect);
@@ -593,7 +931,7 @@ fn label_for(path: &str, last: &str) -> String {
 
 /// The frames on which a path has a key. A vector camera path has a key only
 /// when all three components sit on that frame.
-fn key_frames(timeline: &Timeline, path: &str) -> Vec<u32> {
+pub fn key_frames(timeline: &Timeline, path: &str) -> Vec<u32> {
     if openember_graph::camera_keys::is_vector(path) {
         let mut frames: Vec<u32> = timeline
             .keys_of(&format!("{path}.0"))
@@ -759,6 +1097,126 @@ fn stepper_keys(ui: &Ui, actions: &mut Vec<Action>) {
 mod tests {
     use super::*;
 
+    /// v0.38.0 measurement: timeline scrub frame time and key list load on
+    /// this machine. Run with:
+    /// `cargo test --release -p openember-app --bin openember timeline_scrub_bench -- --ignored --nocapture`
+    #[test]
+    #[ignore = "measurement, run with --ignored --nocapture"]
+    fn timeline_scrub_bench() {
+        use std::time::Instant;
+        let mut timeline = Timeline {
+            start: 0,
+            end: 119,
+            fps: 60,
+            ..Default::default()
+        };
+        timeline.set_loop_area(Some(12), Some(100));
+        let mut groups = Vec::new();
+        for channel in 0..16 {
+            let path: &'static str = Box::leak(format!("sim.channel_{channel}").into_boxed_str());
+            for (index, frame) in [0u32, 20, 45, 70, 95, 119].into_iter().enumerate() {
+                let value = (channel as f32 + 1.0) * (index as f32 * 0.4).sin();
+                timeline.set_key(path, frame, value);
+            }
+            if channel % 3 == 0 {
+                timeline.set_interpolation(path, 20, openember_graph::Interpolation::Bezier);
+                timeline.set_handle(path, 20, true, [8.0, 0.4]);
+            } else if channel % 3 == 1 {
+                timeline.set_interpolation(path, 20, openember_graph::Interpolation::Smooth);
+            }
+            groups.push((format!("Channel {channel}"), vec![path]));
+        }
+        let rail = Rail {
+            selected: &[],
+            notes: &[],
+        };
+        let keys = crate::shortcuts::KeyMap::default();
+        let ctx = egui::Context::default();
+        let rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(1440.0, 360.0));
+        let mut frames = Vec::new();
+        for step in 0..320u32 {
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_max(pos2(0.0, 0.0), pos2(1440.0, 900.0))),
+                ..Default::default()
+            };
+            let started = Instant::now();
+            let _ = ctx.run_ui(raw, |ui| {
+                let mut state = TimelineUi {
+                    zoom: if step % 120 < 60 { 1.0 } else { 2.0 },
+                    ..TimelineUi::default()
+                };
+                let mut child = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(rect)
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                );
+                let _ = editor(
+                    &mut child,
+                    rect,
+                    &mut timeline,
+                    (step % 120) as u64,
+                    false,
+                    &mut state,
+                    &groups,
+                    Rail {
+                        selected: rail.selected,
+                        notes: rail.notes,
+                    },
+                    &keys,
+                );
+            });
+            let elapsed = started.elapsed().as_secs_f64() * 1000.0;
+            if step >= 20 {
+                frames.push(elapsed);
+            }
+        }
+        frames.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let median = frames[frames.len() / 2];
+        let p95 = frames[frames.len() * 95 / 100];
+        let mean = frames.iter().sum::<f64>() / frames.len() as f64;
+        // Key list load: build every row for 1000 keys, median of 200 loads.
+        let mut keys_timeline = Timeline::default();
+        for channel in 0..50 {
+            for frame in 0..20u32 {
+                let path = format!("sim.channel_{channel}");
+                keys_timeline.set_key(&path, frame * 6, frame as f32 * 0.1);
+            }
+        }
+        let mut loads = Vec::new();
+        for _ in 0..200 {
+            let started = Instant::now();
+            let rows = crate::key_list::all_rows(&keys_timeline);
+            std::hint::black_box(rows.len());
+            loads.push(started.elapsed().as_secs_f64() * 1_000_000.0);
+        }
+        loads.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        // Curve evaluation: every channel at every frame, median of 5 runs.
+        let paths: Vec<String> = (0..16).map(|c| format!("sim.channel_{c}")).collect();
+        let mut evals = Vec::new();
+        for _ in 0..5 {
+            let started = Instant::now();
+            let mut calls = 0u32;
+            for _ in 0..20 {
+                for path in &paths {
+                    for frame in 0..120u32 {
+                        let value = timeline.value(path, frame as f32);
+                        std::hint::black_box(value);
+                        calls += 1;
+                    }
+                }
+            }
+            let ns = started.elapsed().as_nanos() as f64 / calls as f64;
+            evals.push(ns);
+        }
+        evals.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        println!(
+            "TIMELINE_BENCH machine={} tracks=16 keys=96 frames=300 ui_median_ms={median:.3} ui_mean_ms={mean:.3} ui_p95_ms={p95:.3} key_list_rows=50 key_list_keys=1000 key_list_median_us={:.1} curve_eval_ns_per_value={:.1}",
+            std::env::var("HOSTNAME").unwrap_or_else(|_| "unknown".into()),
+            loads[loads.len() / 2],
+            evals[evals.len() / 2]
+        );
+    }
+
     #[test]
     fn the_ruler_step_keeps_the_numbers_apart() {
         assert_eq!(tick_step(120.0, 900.0), 10);
@@ -782,5 +1240,30 @@ mod tests {
         timeline.remove_key("camera.position.2", 10);
         assert!(!has_key(&timeline, "camera.position", 10));
         assert!(key_frames(&timeline, "camera.position").is_empty());
+    }
+
+    #[test]
+    fn the_view_window_zooms_pans_and_fits_keys() {
+        let timeline = Timeline {
+            start: 0,
+            end: 100,
+            ..Timeline::default()
+        };
+        let mut state = TimelineUi::default();
+        assert_eq!(state.view_range(&timeline), (0.0, 100.0));
+        state.zoom_at(&timeline, 50.0, 2.0);
+        let (start, span) = state.view_range(&timeline);
+        assert!((span - 50.0).abs() < 0.01, "zoom halves the window");
+        assert!(
+            (start - 25.0).abs() < 0.01,
+            "the anchor stays under the pointer"
+        );
+        state.pan_by(&timeline, 100.0);
+        assert_eq!(state.view_range(&timeline).0, 50.0);
+        state.fit_frames(&timeline, &[40, 60]);
+        let (start, span) = state.view_range(&timeline);
+        assert!(start < 39.0 && start + span > 61.0);
+        state.reset_view();
+        assert_eq!(state.view_range(&timeline), (0.0, 100.0));
     }
 }

@@ -63,11 +63,17 @@ fn keys_round_trip_through_scene_json() {
     document.timeline.end = 47;
     document.timeline.fps = 30;
     document.timeline.looping = true;
+    document.timeline.snap = false;
+    document.timeline.snap_step = 5;
+    document.timeline.set_loop_area(Some(6), Some(40));
     document.timeline.set_key("sim.buoyancy", 0, 0.2);
     document.timeline.set_key("sim.buoyancy", 24, 2.4);
     document
         .timeline
-        .set_interpolation("sim.buoyancy", 0, Interpolation::Smooth);
+        .set_interpolation("sim.buoyancy", 0, Interpolation::Bezier);
+    document
+        .timeline
+        .set_handle("sim.buoyancy", 0, true, [8.0, 0.9]);
     document.timeline.set_key("render.exposure", 12, 2.5);
     document
         .timeline
@@ -82,8 +88,15 @@ fn keys_round_trip_through_scene_json() {
     );
     assert_eq!(
         back.timeline.keys_of("sim.buoyancy")[0].interpolation,
-        Interpolation::Smooth
+        Interpolation::Bezier
     );
+    assert_eq!(
+        back.timeline.keys_of("sim.buoyancy")[0].handle_out,
+        [8.0, 0.9]
+    );
+    assert!(!back.timeline.snap);
+    assert_eq!(back.timeline.snap_step, 5);
+    assert_eq!(back.timeline.loop_range(), (6, 40));
     assert!(back.timeline.has_key_at("sim.buoyancy", 24));
 }
 
@@ -96,4 +109,57 @@ fn an_old_scene_without_a_timeline_loads_unchanged() {
     let back = Document::parse_json(&json.to_string()).expect("parse");
     assert_eq!(back.timeline, Timeline::default());
     assert!(back.timeline.keys.is_empty());
+}
+
+#[test]
+fn a_bezier_curve_uses_its_handles_deterministically() {
+    let mut timeline = curve(Interpolation::Bezier);
+    // Two keys with automatic handles lie along the straight segment.
+    let auto = timeline.value("sim.buoyancy", 5.0).expect("value");
+    assert!((auto - 5.0).abs() < 1.0e-3, "automatic midpoint: {auto}");
+    assert_eq!(
+        timeline.value("sim.buoyancy", 5.0),
+        Some(auto),
+        "the same input always gives the same value"
+    );
+    assert!((timeline.value("sim.buoyancy", 0.0).unwrap()).abs() < 1e-5);
+    assert!((timeline.value("sim.buoyancy", 10.0).unwrap() - 10.0).abs() < 1e-5);
+
+    // An explicit out-handle that rises early bends the curve above the line.
+    assert!(timeline.set_handle("sim.buoyancy", 0, true, [3.0, 4.0]));
+    let high = timeline.value("sim.buoyancy", 5.0).expect("value");
+    assert!(high > 5.2, "a raised out-handle bends the curve: {high}");
+    assert!(timeline.value("sim.buoyancy", 5.0).unwrap() == high);
+
+    // A flat out-handle eases the start, so the midpoint falls below the line.
+    assert!(timeline.set_handle("sim.buoyancy", 0, true, [4.0, 0.0]));
+    let flat = timeline.value("sim.buoyancy", 5.0).expect("value");
+    assert!(flat < auto, "a flat out-handle eases the start: {flat}");
+
+    // Handles are stored on the key and reported by handles_of.
+    let (_, out) = timeline.handles_of("sim.buoyancy", 0);
+    assert_eq!(out, [4.0, 0.0]);
+    assert!(timeline.set_handle("sim.buoyancy", 0, true, [0.0, 0.0]));
+    let (_, reset) = timeline.handles_of("sim.buoyancy", 0);
+    assert!(reset[0] > 0.0, "a zero handle means automatic again");
+}
+
+#[test]
+fn snapping_and_loop_area_come_from_the_timeline() {
+    let mut timeline = Timeline {
+        start: 10,
+        end: 50,
+        ..Timeline::default()
+    };
+    assert_eq!(timeline.snap_frame(12.4), 12);
+    timeline.snap_step = 5;
+    assert_eq!(timeline.snap_frame(12.4), 10);
+    assert_eq!(timeline.snap_frame(13.0), 15);
+    timeline.snap = false;
+    assert_eq!(timeline.snap_frame(12.4), 12);
+    timeline.set_loop_area(Some(30), Some(20));
+    assert_eq!(timeline.loop_range(), (20, 30));
+    let text = serde_json::to_string(&timeline).expect("json");
+    let back: Timeline = serde_json::from_str(&text).expect("parse");
+    assert_eq!(back, timeline);
 }

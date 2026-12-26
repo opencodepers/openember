@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.37.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.37.0)
+[![Release](https://img.shields.io/badge/release-v0.38.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.38.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.37.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.38.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -53,8 +53,12 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > v0.37.0 render quality release (a Volumetric Light node, density
 > self-shadow with a cheap step count, deterministic motion blur on animated
 > renders, bloom and linear/filmic/ACES tone mapping, one Primer render-settings
-> panel with undo/redo, and `render settings` in the CLI and MCP) and the
-> browser build (0.35.0-web.1) that runs the CPU reference
+> panel with undo/redo, and `render settings` in the CLI and MCP), the v0.38.0 animation curves release
+> (a Primer curve editor with draggable keys, Bezier handles and a right-click
+> menu, an editable per-node key list, frame snapping, loop area, zoom and pan,
+> key stepping, a fullscreen timeline and `key edit`, `key remove`,
+> `timeline show` and `timeline edit` in the CLI and MCP) and the browser build
+> (0.35.0-web.1) that runs the CPU reference
 > solver in WebAssembly with a WebGL 2 volume viewport.
 > Expect things to move. See [Roadmap](#roadmap).
 
@@ -115,10 +119,10 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-v0.37.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.37.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
-| `openember-v0.37.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-0.37.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.37.0` tag |
+| `openember-v0.38.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.38.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
+| `openember-v0.38.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-0.38.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.38.0` tag |
 
 Windows, macOS and Linux builds are attached to the release, each with a
 `.sha256` file, next to the source archive and a `SHA256SUMS` file that lists
@@ -255,8 +259,55 @@ captures:
 
 ![The same lit render in the light theme](assets/screenshots/ui_primer_lit_render_light_1440x900.png)
 
+## Animation curves and timeline polish (0.38.0)
+
+Version 0.38.0 makes the timeline an animation editor. **Curves** (or the
+backtick key) opens the Primer **Curve editor** window under the timeline,
+light and dark, with one row per animated channel. Drag keys on X (time) and
+Y (value), drag round **Bezier handles** for the new `bezier` interpolation,
+and right-click a row for **Add key here**, **Add key at playhead**, **Delete
+key**, **Set interpolation** (`linear`, `smooth`, `step`, `bezier`), **Reset
+Bezier handles** and **Fit view**. Every drag and menu action is one document
+undo step, the same grouping as the rest of the app.
+
+The left pane is the **editable key list** for the node picked in the timeline
+tree (every animated path when none is picked): frame, value and interpolation
+fields, a jump button that moves the playhead to the key and selects it, and a
+delete button.
+
+The timeline panel adds **Snap** (on by default) with an optional snap step in
+frames, **Fit keys**, **Reset zoom**, zoom and pan (buttons, Ctrl+wheel and
+Shift+wheel), a **loop area** with draggable in/out marks on the ruler, previous
+and next key buttons, and **Maximize** for a fullscreen timeline panel. Space
+plays and pauses, R resets, Z steps one frame, Left and Right jump between
+keys, L toggles loop and Shift+F switches the clock between frames and seconds;
+the full list is in [docs/HOTKEYS.md](docs/HOTKEYS.md).
+
+```sh
+openember-cli key set project.ember sim.buoyancy 30 3.2 --interp bezier \
+  --handle-in "-9,0.15" --handle-out "11,0.9" --json
+openember-cli key edit project.ember sim.buoyancy 30 --new-frame 36 --value 3.4 --json
+openember-cli key remove project.ember sim.buoyancy 36 --json
+openember-cli key list project.ember --json
+openember-cli timeline show project.ember --json
+openember-cli timeline edit project.ember --loop-in 15 --loop-out 105 \
+  --snap on --snap-step 5 --time-display seconds --json
+```
+
+All commands are also MCP tools from the shared command table and print
+`--json`; existing commands are unchanged. Golden look hash
+`0x48a7b2e9b41e16c4` and full look hash `0xef27bc9c0005b1fe` are unchanged,
+and an animated render stays byte-identical on a second run. The guide is
+[docs/TIMELINE.md](docs/TIMELINE.md); measured numbers are in
+[docs/releases/v0.38.0.md](docs/releases/v0.38.0.md). Fresh 1440×900 captures:
+
+![The Primer curve editor in the dark theme with the key list, Bezier handles, keys and the timeline below](assets/screenshots/ui_primer_curve_editor_dark_1440x900.png)
+
+![The curve editor in the light theme](assets/screenshots/ui_primer_curve_editor_light_1440x900.png)
+
 ## Features
 
+- **Animation curves and timeline polish, 0.38.0.** A Primer curve editor under the timeline with one row per animated channel, draggable keys on X and Y, Bezier interpolation with draggable handles, a right-click menu (add, delete, interpolation, fit view) and undo grouping; an editable per-node key list with jump to key; snap on by default with a step, fit keys, reset zoom, zoom and pan, loop area in/out, previous/next key and fullscreen timeline; Space, R, Z, Left, Right, L and Shift+F hotkeys. CLI and MCP add `key edit`, `key remove`, `timeline show` and `timeline edit`, Bezier handles on `key set`, and full `--json` output. No render or simulation change: the golden look hash `0x48a7b2e9b41e16c4` and full hash `0xef27bc9c0005b1fe` are unchanged. See [docs/TIMELINE.md](docs/TIMELINE.md) and [docs/releases/v0.38.0.md](docs/releases/v0.38.0.md).
 - **Render quality: volumetric light, self-shadow, motion blur, bloom and tone mapping, 0.37.0.** A Volumetric Light node (point or directional) shines through the smoke with named fields for intensity, colour, falloff or angle, position or direction and shadow density; up to four wired lights. Density self-shadow with a cheap `self_shadow_steps` count darkens thick smoke from the inside. Motion blur uses shutter angle and sample count in both the viewport and the animated queue PNG/MP4 export, with evenly spaced taps so a second run is byte-identical. Linear, filmic and ACES-style tone mapping with exposure, gamma and bloom. One Primer Render Settings panel (light and dark, Octicons only) edits everything and is wired to undo/redo. CLI and MCP add `render settings` with `--json` read and write of every field, used by `render` and `render animation`; existing commands are unchanged. The golden look hash `0x48a7b2e9b41e16c4` is unchanged and the full look hash moved deliberately to `0xef27bc9c0005b1fe`. See [docs/RENDER.md](docs/RENDER.md) and [docs/releases/v0.37.0.md](docs/releases/v0.37.0.md).
 - **Animation and capture: keyframes, camera turntable and PNG + MP4 queue job, 0.36.0.** Scalar and vector keys on any numeric or vector parameter with linear, smooth and step interpolation; one Primer timeline panel (dark and light) with tracks, diamond keys, an add/remove key button per row, a frame/seconds ruler, current time, duration, fps and a playhead; play, pause, scrub and loop drive the live viewport. Camera position, target and field of view keys plus a one-click Turntable that adds a full 360° orbit over the timeline range. The render queue adds a PNG + MP4 animated job (one PNG per frame plus an H.264 MP4 through ffmpeg, skipped cleanly when ffmpeg is missing) with progress, pause/resume/cancel/retry and `<out>/<name>/<name>_0000.png` naming. CLI and MCP add `key set`, `key list` and `render animation`, all with `--json`. Tests prove keyed values match samples at every key time and animated frames are byte-identical on a second run. See [docs/TIMELINE.md](docs/TIMELINE.md) and [docs/releases/v0.36.0.md](docs/releases/v0.36.0.md).
 - **Workbench: Project Manager, preset library and EmberGen hotkeys, 0.35.0.** The Project Manager window (File → Project Manager…, Ctrl+Shift+O) lists recent `.ember` projects and `.json` scenes with a rendered thumbnail, name, size, kind and modified date, plus New, Open, Save, Save As, Rename, Duplicate, Delete with confirm and search; the list persists between runs. The preset library window shows every built-in preset and every shipped example in one searchable, source-filtered list, each card with a thumbnail rendered from the preset, its name and a one-line description, and loads it into the current document in one action. Ctrl+S save, Ctrl+Shift+S save as, Ctrl+O open, Ctrl+N new, Ctrl+Shift+O open recent, Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo, with whole-document undo covering parameter edits, node add/remove/connect and preset loads and one slider drag as one step; Ctrl+/ opens a small Octicon help dialog built from the single hotkey table. CLI and MCP add `open`, `save`, `recent list` and `preset load <name>`. See [docs/PROJECTS.md](docs/PROJECTS.md), [docs/HOTKEYS.md](docs/HOTKEYS.md) and [docs/releases/v0.35.0.md](docs/releases/v0.35.0.md).
@@ -552,8 +603,9 @@ captures:
   or square at a rate and an amplitude, and a modulator that writes its output
   onto a chosen parameter of another node.
 - **Timeline:** keys on fuel, rate, temperature, buoyancy, wind, blur radius,
-  light intensity and the render values, with linear, smooth and step reaches
-  and a curve editor.
+  light intensity and the render values, with linear, smooth, step and Bezier
+  reaches, a curve editor, editable key list, snapping, loop area, zoom and
+  pan, and a fullscreen timeline panel.
 
 **EmberGen node list**
 

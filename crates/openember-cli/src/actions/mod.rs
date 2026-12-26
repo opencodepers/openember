@@ -17,6 +17,7 @@ mod render;
 mod render_farm;
 mod render_settings;
 mod sim_cmds;
+mod timeline;
 mod vdb;
 
 use std::path::PathBuf;
@@ -55,6 +56,10 @@ pub fn dispatch(parsed: &Parsed) -> Result<Output, CliError> {
         "export flipbook" => export::export_flipbook(parsed),
         "key set" => keys::set(parsed),
         "key list" => keys::list(parsed),
+        "key edit" => keys::edit(parsed),
+        "key remove" => keys::remove(parsed),
+        "timeline show" => timeline::show(parsed),
+        "timeline edit" => timeline::edit(parsed),
         "render still" => render::render_still(parsed),
         "render settings" => render_settings::render_settings(parsed),
         "render animation" => queue::render_animation(parsed),

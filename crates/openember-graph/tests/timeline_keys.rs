@@ -46,12 +46,16 @@ fn timeline_with(interpolation: Interpolation) -> Timeline {
         frame: 0,
         value: 1.0,
         interpolation,
+        handle_in: [0.0, 0.0],
+        handle_out: [0.0, 0.0],
     });
     timeline.keys.push(openember_graph::Key {
         path: "emitter.fuel".to_string(),
         frame: 10,
         value: 3.0,
         interpolation,
+        handle_in: [0.0, 0.0],
+        handle_out: [0.0, 0.0],
     });
     timeline
 }

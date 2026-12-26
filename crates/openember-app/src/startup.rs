@@ -1053,7 +1053,37 @@ impl State {
         for (frame, value) in [(0u32, 0.4f32), (30, 1.1), (60, 0.7), (90, 1.6)] {
             self.document.timeline.set_key("sim.buoyancy", frame, value);
         }
-        // The window sits over the viewport, where the picture is quiet.
+        self.document.timeline.set_interpolation(
+            "sim.buoyancy",
+            30,
+            openember_graph::Interpolation::Bezier,
+        );
+        self.document
+            .timeline
+            .set_handle("sim.buoyancy", 30, true, [11.0, 0.9]);
+        self.document
+            .timeline
+            .set_handle("sim.buoyancy", 30, false, [-9.0, 0.15]);
+        // A second and third channel give the curve editor more than one row.
+        for (frame, value) in [(0u32, 1.4f32), (30, 2.2), (60, 2.6), (90, 1.8)] {
+            self.document
+                .timeline
+                .set_key("sim.temperature", frame, value);
+        }
+        self.document.timeline.set_interpolation(
+            "sim.temperature",
+            30,
+            openember_graph::Interpolation::Smooth,
+        );
+        for (frame, value) in [(0u32, 0.9f32), (45, 1.6), (90, 1.1)] {
+            self.document.timeline.set_key("sim.fuel", frame, value);
+        }
+        self.document.timeline.set_loop_area(Some(15), Some(105));
+        self.document.timeline.snap_step = 5;
+        self.timeline_ui.curve_selected = Some(("sim.buoyancy".to_string(), 30));
+        self.ui.frame = 45;
+        self.apply_keys();
+        // The window sits above the timeline, over the quiet viewport.
         self.library.settings.splits.timeline = 210.0;
         self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
     }

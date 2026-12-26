@@ -1366,6 +1366,10 @@ impl crate::app::State {
                 };
                 self.canvas.edited |= changed;
                 self.graph_dirty |= changed;
+                if changed {
+                    self.apply_keys();
+                    self.mark_interacting();
+                }
             }
             Command::Redo | Command::RedoAlt => {
                 let changed = self.canvas.redo(&mut self.document);
@@ -1376,6 +1380,10 @@ impl crate::app::State {
                 };
                 self.canvas.edited |= changed;
                 self.graph_dirty |= changed;
+                if changed {
+                    self.apply_keys();
+                    self.mark_interacting();
+                }
             }
             Command::Delete | Command::DeleteBack => {
                 if self.mode == crate::app::ViewMode::Graph {
@@ -1642,7 +1650,7 @@ impl crate::app::State {
 
     /// Moves to the key before or after the playhead, or one frame when the
     /// timeline has no key on that side.
-    fn jump_key(&mut self, forward: bool) {
+    pub(crate) fn jump_key(&mut self, forward: bool) {
         let mut frames: Vec<u32> = self
             .document
             .timeline

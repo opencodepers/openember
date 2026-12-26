@@ -34,6 +34,12 @@ impl State {
                     self.mark_interacting();
                 }
                 crate::timeline_bar::Action::Turntable => self.add_turntable(),
+                crate::timeline_bar::Action::PrevKey => self.jump_key(false),
+                crate::timeline_bar::Action::NextKey => self.jump_key(true),
+                crate::timeline_bar::Action::Changed => {
+                    self.apply_keys();
+                    self.mark_interacting();
+                }
                 // The window handles this one before the actions arrive.
                 crate::timeline_bar::Action::Maximize => {}
             }

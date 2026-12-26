@@ -2,6 +2,104 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.38.0] — 2026-12-26
+
+OpenEmber 0.38.0 is the animation curves and timeline polish release. A Primer
+curve editor sits under the timeline with one row per animated channel,
+draggable keys, Bezier handles and a right-click menu; an editable per-node key
+list table sits beside it; the timeline gains frame snapping with a step, fit
+keys, reset zoom, zoom and pan, a loop area, previous/next key and a fullscreen
+panel; and the CLI and MCP add `key edit`, `key remove`, `timeline show` and
+`timeline edit` with `--json`. No render or simulation behaviour changes: the
+frozen golden look hash `0x48a7b2e9b41e16c4` and the full look hash
+`0xef27bc9c0005b1fe` are unchanged, and an animated render stays byte-identical
+on a second run.
+
+### Added
+
+- **Curve editor** (Primer window "Curve editor", toggled by **Curves** or the
+  backtick key) under the timeline panel: one row per animated channel (scalar
+  and each vector component), sampled curve, grid, zero line and playhead; keys
+  draggable on X (time) and Y (value) with snapping; draggable round Bezier
+  handles for Bezier keys; right-click row menu with Add key here, Add key at
+  playhead, Delete key, Set interpolation (`linear`, `smooth`, `step`,
+  `bezier`), Reset Bezier handles and Fit view; Ctrl+wheel zoom and Shift+wheel
+  pan shared with the timeline. Curve changes propagate to the simulation keys
+  in the same frame and use the existing document frame gesture for undo
+  grouping.
+- **Bezier interpolation**: `Interpolation::Bezier`, per-key `handle_in` and
+  `handle_out` offsets in frames and value, automatic handles when both are
+  zero, and deterministic evaluation with a fixed 24-step bisection.
+- **Editable key list per node** (left pane of the curve editor): every key of
+  the picked node (or every animated path when no node is picked) with editable
+  frame, value and interpolation fields, a jump button and a delete button;
+  vector components are labelled Position X/Y/Z and the strip follows the
+  timeline zoom and pan.
+- **Timeline controls**: Snap on by default with an optional snap step in
+  frames, Fit keys, Reset zoom, zoom -/+ and pan buttons plus wheel gestures, a
+  loop area with draggable in/out marks on the ruler and a clear button,
+  previous key and next key transport buttons, and Maximize (fullscreen
+  timeline panel). Playback wraps from loop out to loop in when looping is on.
+- **Hotkeys**: Space play/pause, R reset, Z next frame, Left/Right previous and
+  next key, K add keyframe, L toggle loop, Shift+F frames/seconds, Home/End and
+  backtick already in the shared table; `docs/HOTKEYS.md` now also lists the
+  timeline, curve editor and key list mouse controls and undo grouping.
+- **CLI and MCP**: `key edit <project> <path> <frame> [--new-frame N] [--value V]
+  [--interp linear|smooth|step|bezier] [--handle-in dx,dy] [--handle-out dx,dy]
+  [--json]`, `key remove <project> <path> <frame> [--json]`, `timeline show
+  <project> [--json]`, `timeline edit <project> [--start N] [--end N] [--fps N]
+  [--loop on|off] [--loop-in frame|off] [--loop-out frame|off] [--snap on|off]
+  [--snap-step N] [--time-display frames|seconds] [--json]`. `key set` accepts
+  `--interp bezier`, `--handle-in` and `--handle-out`; `key list` JSON includes
+  per-key `handle_in`/`handle_out` and a `timeline` object with `snap`,
+  `snap_step`, `loop_in`, `loop_out`, `loop_custom` and `time_display`. The
+  shared command table has 33 commands, so MCP exposes the same tools.
+- **Docs**: `docs/TIMELINE.md` rewritten for 0.38.0 (curves, handles, snapping,
+  loop area, zoom/pan, key list, hotkeys, CLI/MCP, determinism, measurements),
+  README animation curves section, `docs/HOTKEYS.md`, `docs/ROADMAP.md`,
+  `docs/SCREENSHOTS.md`, `docs/releases/v0.38.0.md` and this entry.
+- **Screenshots**: `assets/screenshots/ui_primer_curve_editor_dark_1440x900.png`
+  and `assets/screenshots/ui_primer_curve_editor_light_1440x900.png`, 1440×900
+  headless captures from the release build on `uw5bp8rgty` under Mesa lavapipe
+  25.2.8 software Vulkan, viewed before release.
+
+### Changed
+
+- `Timeline` gains `snap` (default true), `snap_step` (default 1), `loop_in`,
+  `loop_out`, `snap_frame`, `snap_step`, `loop_range` and `set_loop_area`.
+  Older `.ember` files load with snapping on, step 1 and no loop area.
+- `Key` gains `handle_in` and `handle_out`; older project files load them as
+  `[0, 0]` (automatic). `Timeline::move_key` replaces a target key on the same
+  frame and keeps handles and interpolation.
+- Timeline and curve editor share one horizontal view (`TimelineUi::zoom`,
+  `pan`, `view_range`, `clamp_view`, `reset_view`, `fit_frames`, `zoom_at`,
+  `pan_by`); the curve editor's window signature takes the shared view.
+- Undo/Redo shortcuts call `apply_keys()` and mark the simulation dirty when
+  the document changed, so undoing a curve edit redraws the viewport.
+
+### Proof and measurements
+
+- Golden look hash `0x48a7b2e9b41e16c4` and full look hash
+  `0xef27bc9c0005b1fe` unchanged (`crates/openember-render/tests/render_settings.rs`).
+- `crates/openember-graph/tests/timeline.rs`: Bezier handles bend the curve,
+  evaluation is deterministic, snapping rounds to the step, loop area stores
+  and returns; `crates/openember-app/src/timeline_seek.rs` checks playback loops
+  inside the loop area.
+- `crates/openember-app/src/key_list.rs`, `curve_editor.rs` and
+  `timeline_bar.rs`: key list rows and labels, jump/delete, edit grouping,
+  curve rows and Bezier handle storage, view range, zoom/pan/fit/reset, ruler
+  spacing and loop marks.
+- `crates/openember-cli/tests/timeline.rs`: `key edit` moves/adds handles and
+  reports `missing_key`, `key remove`, `key list` handles/timeline JSON,
+  `timeline show`/`timeline edit` loop area, snap step and time display.
+- Measured on `uw5bp8rgty` (Ubuntu 24.04.5 LTS, 4 vCPU AMD Ryzen 7 3800X,
+  15 GiB RAM; release build; UI captures under Mesa lavapipe 25.2.8 software
+  Vulkan): curve evaluation cost, key list load and timeline scrub frame time
+  are in `docs/releases/v0.38.0.md`.
+- Full workspace suite, `cargo fmt --all -- --check` and
+  `cargo clippy --workspace --all-targets -- -D warnings` are clean on the
+  release commit.
+
 ## [0.37.0-web.2] — 2026-12-26
 
 Web release on the 0.37.0 core. No newer upstream release than v0.37.0

@@ -385,3 +385,20 @@ XDG_DATA_HOME=/tmp/openember-capture ./target/release/openember \
 XDG_DATA_HOME=/tmp/openember-capture ./target/release/openember \
   --ui-shot lit_render_dark.png --size 1440x900 --view lit-render
 ```
+
+## v0.38.0 animation curves captures
+
+Fresh 1440×900 headless captures on `uw5bp8rgty` under software Vulkan
+(lavapipe), from the release build with `--ui-shot <path> --size 1440x900
+--view curve-editor`:
+
+- `assets/screenshots/ui_primer_curve_editor_dark_1440x900.png`: the Primer
+  Curve editor in the dark theme over the timeline panel. The left pane is the
+  editable key list (frame, value and interpolation fields, a jump button and a
+  delete button per key). The right pane has one row per animated channel with
+  the sampled curve, grid, playhead, diamond keys and round Bezier handles on
+  the Bezier key. The timeline below shows Snap, the snap step, Fit keys, Reset
+  zoom, zoom/pan, Loop in/out, the shaded loop area with its marks, previous
+  and next key buttons and Maximize.
+- `assets/screenshots/ui_primer_curve_editor_light_1440x900.png`: the same
+  curve editor and timeline in the Primer light theme.

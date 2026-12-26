@@ -1,22 +1,18 @@
 //! The per-node key list beside the curve editor.
 //!
-//! The left side of the Curves window lists the keyed parameters of the node
-//! the timeline tree has picked, one line per key with its frame and value.
-//! A click on a key moves the playhead to that frame and the cross removes
-//! that one key. The frames are laid out on the same scale as the timeline
-//! track, so the list and the track agree on where a frame sits.
-//!
-//! The timeline bar and the curve window draw in different places, so the two
-//! talk through two small egui channels: the bar publishes the picked node's
-//! paths, and the list asks the bar for a seek or a delete. The bar drains the
-//! asks and turns them into the timeline actions the app already applies.
+//! The left side of the curve editor lists the keyed parameters of the node
+//! the timeline tree has picked (or every animated path when no node is
+//! picked). Every key is a row with an editable frame, value and interpolation,
+//! a strip that shows where the key sits on the track, a jump button and a
+//! cross that removes the key. Edits change the timeline directly; the frame
+//! gesture in `frame.rs` groups one drag or typing session into one undo step.
 
 use egui::{Align2, FontId, RichText, Sense, Stroke, Ui, pos2};
-use openember_graph::{Key, Timeline};
+use openember_graph::{Interpolation, Key, Timeline};
 use openember_ui::theme;
 
 /// Width of the list in points.
-pub const WIDTH: f32 = 268.0;
+pub const WIDTH: f32 = 336.0;
 /// Height of the frame ruler above the rows.
 const RULER: f32 = 16.0;
 
@@ -40,11 +36,12 @@ pub enum Request {
     Remove { path: String, frame: u32 },
 }
 
-/// What the bar tells the list about the picked node.
+/// What the bar tells the list about the picked node and the visible window.
 #[derive(Clone, Default)]
 struct Picked {
     paths: Vec<&'static str>,
     pixels_per_frame: f32,
+    view_start: f32,
 }
 
 fn queue_id() -> egui::Id {
@@ -73,9 +70,32 @@ pub fn rows(timeline: &Timeline, paths: &[&str]) -> Vec<Row> {
     rows
 }
 
+/// Every keyed path of the timeline, when no single node is picked.
+pub fn all_rows(timeline: &Timeline) -> Vec<Row> {
+    let paths = timeline.keyed_paths();
+    let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
+    rows(timeline, &refs)
+}
+
 /// A short name for a path: the last segment, with its first letter up.
+/// Vector components become "Position X", "Position Y" and "Position Z".
 pub fn label_of(path: &str) -> String {
-    let last = path.rsplit('.').next().unwrap_or(path);
+    let mut parts = path.rsplitn(2, '.');
+    let last = parts.next().unwrap_or(path);
+    let parent = parts.next().unwrap_or("");
+    if let Some(axis) = match last {
+        "0" => Some("X"),
+        "1" => Some("Y"),
+        "2" => Some("Z"),
+        _ => None,
+    } {
+        let parent_label = parent.rsplit('.').next().unwrap_or(parent);
+        let mut name = parent_label.replace('_', " ");
+        if let Some(first) = name.get(0..1) {
+            name = format!("{}{}", first.to_uppercase(), &name[1..]);
+        }
+        return format!("{name} {axis}");
+    }
     let mut chars = last.chars();
     match chars.next() {
         Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
@@ -89,20 +109,20 @@ pub fn remove(timeline: &mut Timeline, path: &str, frame: u32) -> bool {
     timeline.remove_key(path, frame)
 }
 
-/// The bar publishes the picked node's paths and the track scale each frame.
-pub fn publish(ctx: &egui::Context, paths: &[&'static str], pixels_per_frame: f32) {
+/// The bar publishes the picked node's paths, the track scale and the left
+/// edge of the visible window each frame.
+pub fn publish(
+    ctx: &egui::Context,
+    paths: &[&'static str],
+    pixels_per_frame: f32,
+    view_start: f32,
+) {
     let picked = Picked {
         paths: paths.to_vec(),
         pixels_per_frame,
+        view_start,
     };
     ctx.data_mut(|data| data.insert_temp(picked_id(), picked));
-}
-
-/// The paths the bar published, or an empty list before the first frame.
-pub fn picked(ctx: &egui::Context) -> (Vec<&'static str>, f32) {
-    ctx.data(|data| data.get_temp::<Picked>(picked_id()))
-        .map(|picked| (picked.paths, picked.pixels_per_frame))
-        .unwrap_or((Vec::new(), 1.0))
 }
 
 /// Asks the bar for a seek or a delete at the end of this frame.
@@ -122,150 +142,209 @@ pub fn take(ctx: &egui::Context) -> Vec<Request> {
         .unwrap_or_default()
 }
 
-/// Draws the list. The left edge of the Curves window holds it.
-pub fn panel(ui: &mut Ui, timeline: &mut Timeline, frame: u32) {
-    let (paths, pixels_per_frame) = picked(ui.ctx());
-    let rows = rows(timeline, &paths);
+/// Draws the editable key table. Returns true when an edit changed the
+/// timeline. The left edge of the curve editor holds it.
+pub fn panel(ui: &mut Ui, timeline: &mut Timeline, frame: u32) -> bool {
+    let picked = ui
+        .ctx()
+        .data(|data| data.get_temp::<Picked>(picked_id()))
+        .unwrap_or_default();
+    let paths = picked.paths;
+    let pixels_per_frame = if picked.pixels_per_frame > 0.0 {
+        picked.pixels_per_frame
+    } else {
+        1.0
+    };
+    let view_start = picked.view_start;
+    let rows = if paths.is_empty() {
+        all_rows(timeline)
+    } else {
+        rows(timeline, &paths)
+    };
     let key_count: usize = rows.iter().map(|row| row.keys.len()).sum();
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Key list")
+                .size(theme::FONT_LABEL)
+                .strong()
+                .color(theme::text()),
+        );
+        ui.label(
+            RichText::new(format!("{} keys · {} channels", key_count, rows.len()))
+                .size(theme::FONT_SMALL)
+                .color(theme::muted()),
+        );
+    });
     ui.label(
-        RichText::new("Keys")
-            .size(theme::FONT_LABEL)
-            .strong()
-            .color(theme::muted()),
-    );
-    ui.label(
-        RichText::new(if paths.is_empty() {
-            "pick a node in the timeline tree".to_string()
-        } else if rows.is_empty() {
-            "no keys on this node yet".to_string()
+        RichText::new(if rows.is_empty() {
+            "No keys yet. Use the diamond next to a timeline track or Add key here."
+        } else if paths.is_empty() {
+            "All animated channels. Pick a node to filter the list."
         } else {
-            format!("{} parameter(s), {key_count} key(s)", rows.len())
+            "Selected node. Edit time, value or interpolation in the table."
         })
         .size(theme::FONT_SMALL)
         .color(theme::muted()),
     );
     ui.add_space(2.0);
-    ruler(ui, timeline, frame, pixels_per_frame);
+    ruler(ui, timeline, frame, pixels_per_frame, view_start);
     ui.add_space(2.0);
+    let start = timeline.start;
+    let end = timeline.end;
     egui::ScrollArea::vertical()
         .id_salt("openember_key_list")
-        .max_height(300.0)
+        .max_height(380.0)
         .auto_shrink([false, true])
         .show(ui, |ui| {
             for row in &rows {
-                ui.label(
-                    RichText::new(&row.label)
-                        .size(theme::FONT_SMALL)
-                        .color(theme::text()),
-                )
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(&row.label)
+                            .size(theme::FONT_SMALL)
+                            .strong()
+                            .color(theme::text()),
+                    );
+                    ui.label(
+                        RichText::new(&row.path)
+                            .size(theme::FONT_SMALL - 1.0)
+                            .color(theme::faint()),
+                    );
+                })
+                .response
                 .on_hover_text(row.path.as_str());
                 for key in &row.keys {
-                    key_line(ui, &row.path, key, frame, pixels_per_frame);
+                    let mut current_frame = key.frame;
+                    let mut here = current_frame == frame;
+                    ui.horizontal(|ui| {
+                        // A slim strip: where this key sits on the track.
+                        let (strip, _) =
+                            ui.allocate_exact_size(egui::vec2(26.0, 14.0), Sense::hover());
+                        let painter = ui.painter_at(strip);
+                        painter.rect_filled(strip, 1.0, theme::surface_3());
+                        let left = strip.min.x + 2.0;
+                        let x = left + (current_frame as f32 - view_start) * pixels_per_frame;
+                        if x >= left && x <= strip.max.x - 2.0 {
+                            painter.vline(x, strip.y_range(), Stroke::new(1.0, theme::accent()));
+                        }
+                        // Editable frame.
+                        let frame_edit = ui.add(
+                            egui::DragValue::new(&mut current_frame)
+                                .range(start..=end)
+                                .speed(1.0)
+                                .prefix("f ")
+                                .max_decimals(0),
+                        );
+                        if frame_edit.changed() && current_frame != key.frame {
+                            if timeline.move_key(&row.path, key.frame, current_frame, key.value) {
+                                changed = true;
+                            }
+                            here = current_frame == frame;
+                        }
+                        // Editable value.
+                        let mut value = key.value;
+                        let value_edit =
+                            ui.add(egui::DragValue::new(&mut value).speed(0.01).max_decimals(4));
+                        if value_edit.changed()
+                            && timeline.move_key(&row.path, current_frame, current_frame, value)
+                        {
+                            changed = true;
+                        }
+                        // Editable interpolation.
+                        let mut selected = key.interpolation;
+                        egui::ComboBox::from_id_salt((
+                            "openember_key_list_interp",
+                            row.path.as_str(),
+                            key.frame,
+                        ))
+                        .width(62.0)
+                        .selected_text(selected.label())
+                        .show_ui(ui, |ui| {
+                            for kind in Interpolation::ALL {
+                                if ui
+                                    .selectable_value(&mut selected, kind, kind.label())
+                                    .clicked()
+                                    && timeline.set_interpolation(&row.path, current_frame, kind)
+                                {
+                                    changed = true;
+                                }
+                            }
+                        });
+                        let jump = openember_ui::icons::small_icon_button(
+                            ui,
+                            "chevron-right",
+                            12.0,
+                            if here {
+                                theme::accent()
+                            } else {
+                                theme::muted()
+                            },
+                            &format!("jump the playhead to frame {current_frame}"),
+                        );
+                        if jump.clicked() {
+                            ask(ui.ctx(), Request::Seek(current_frame));
+                        }
+                        if openember_ui::icons::small_icon_button(
+                            ui,
+                            "x",
+                            12.0,
+                            theme::muted(),
+                            &format!("delete the key on frame {current_frame}"),
+                        )
+                        .clicked()
+                        {
+                            ask(
+                                ui.ctx(),
+                                Request::Remove {
+                                    path: row.path.clone(),
+                                    frame: current_frame,
+                                },
+                            );
+                        }
+                    });
                 }
-                ui.add_space(3.0);
+                ui.add_space(4.0);
             }
         });
+    changed
 }
 
 /// The frame ruler: a tick every step frames, and the playhead in accent.
-fn ruler(ui: &mut Ui, timeline: &Timeline, frame: u32, pixels_per_frame: f32) {
+fn ruler(ui: &mut Ui, timeline: &Timeline, frame: u32, pixels_per_frame: f32, view_start: f32) {
     let width = ui.available_width().max(40.0);
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, RULER), Sense::hover());
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, theme::surface_2());
     let step = tick_step(pixels_per_frame);
-    let mut at = timeline.start;
+    let first = ((view_start / step as f32).ceil() * step as f32) as u32;
+    let mut at = first;
     while at <= timeline.end {
-        let x = rect.min.x + at as f32 * pixels_per_frame;
+        let x = rect.min.x + (at as f32 - view_start) * pixels_per_frame;
         if x > rect.max.x {
             break;
         }
-        painter.vline(
-            x,
-            egui::Rangef::new(rect.min.y, rect.min.y + 4.0),
-            Stroke::new(1.0, theme::line()),
-        );
-        if x + 12.0 <= rect.max.x {
-            painter.text(
-                pos2(x + 2.0, rect.max.y - 1.0),
-                Align2::LEFT_BOTTOM,
-                format!("{at}"),
-                FontId::monospace(theme::FONT_SMALL - 1.0),
-                theme::muted(),
+        if x >= rect.min.x {
+            painter.vline(
+                x,
+                egui::Rangef::new(rect.min.y, rect.min.y + 4.0),
+                Stroke::new(1.0, theme::line()),
             );
-        }
-        at += step;
-    }
-    let head = rect.min.x + frame as f32 * pixels_per_frame;
-    if head >= rect.min.x && head <= rect.max.x {
-        painter.vline(head, rect.y_range(), Stroke::new(1.0, theme::accent()));
-    }
-}
-
-/// One key: its frame, its value, a cross to remove it and a click to go there.
-fn key_line(ui: &mut Ui, path: &str, key: &Key, frame: u32, pixels_per_frame: f32) {
-    let here = key.frame == frame;
-    let colour = if here {
-        theme::accent()
-    } else {
-        theme::muted()
-    };
-    ui.horizontal(|ui| {
-        // A slim strip: where this key sits on the track, at the track scale.
-        let (strip, _) = ui.allocate_exact_size(egui::vec2(26.0, 14.0), Sense::hover());
-        let painter = ui.painter_at(strip);
-        painter.rect_filled(strip, 1.0, theme::surface_3());
-        let left = strip.min.x + 2.0;
-        let room = strip.width() - 4.0;
-        if pixels_per_frame > 0.0 {
-            let x = left + key.frame as f32 * pixels_per_frame;
-            if x <= strip.max.x - 2.0 {
-                painter.vline(x, strip.y_range(), Stroke::new(1.0, theme::accent_deep()));
-            } else {
+            if x + 12.0 <= rect.max.x {
                 painter.text(
-                    pos2(strip.max.x - 2.0, strip.center().y),
-                    Align2::RIGHT_CENTER,
-                    "·",
-                    FontId::proportional(10.0),
-                    theme::faint(),
+                    pos2(x + 2.0, rect.max.y - 1.0),
+                    Align2::LEFT_BOTTOM,
+                    format!("{at}"),
+                    FontId::monospace(theme::FONT_SMALL - 1.0),
+                    theme::muted(),
                 );
             }
         }
-        let _ = room;
-        let text = format!("{:>4}  {:>9.4}", key.frame, key.value);
-        if ui
-            .add(
-                egui::Button::new(RichText::new(text).size(theme::FONT_SMALL).monospace())
-                    .frame(false),
-            )
-            .on_hover_text("click to move the playhead to this key")
-            .clicked()
-        {
-            ask(ui.ctx(), Request::Seek(key.frame));
-        }
-        if openember_ui::icons::small_icon_button(
-            ui,
-            "x",
-            12.0,
-            theme::muted(),
-            &format!("delete the key on frame {}", key.frame),
-        )
-        .clicked()
-        {
-            ask(
-                ui.ctx(),
-                Request::Remove {
-                    path: path.to_string(),
-                    frame: key.frame,
-                },
-            );
-        }
-        ui.label(
-            RichText::new(key.interpolation.label())
-                .size(theme::FONT_SMALL)
-                .color(colour),
-        );
-    });
+        at += step;
+    }
+    let head = rect.min.x + (frame as f32 - view_start) * pixels_per_frame;
+    if head >= rect.min.x && head <= rect.max.x {
+        painter.vline(head, rect.y_range(), Stroke::new(1.0, theme::accent()));
+    }
 }
 
 /// A ruler step in frames that leaves at least 46 points between numbers.
@@ -342,6 +421,32 @@ mod tests {
         assert_eq!(fuel.keys.len(), 1);
         // Removing a key twice is not a change the second time.
         assert!(!remove(&mut timeline, "sim.buoyancy", 30));
+    }
+
+    #[test]
+    fn all_rows_lists_every_channel_and_vector_components() {
+        let mut timeline = scene();
+        timeline.set_vector("camera.position", 10, [1.0, 2.0, 3.0]);
+        let listed = all_rows(&timeline);
+        assert_eq!(listed.len(), 6);
+        assert!(listed.iter().any(|row| row.path == "camera.position.0"));
+        assert_eq!(label_of("camera.position.1"), "Position Y");
+        assert_eq!(label_of("sim.buoyancy"), "Buoyancy");
+    }
+
+    #[test]
+    fn the_key_table_move_updates_time_and_value() {
+        let mut timeline = scene();
+        assert!(timeline.move_key("sim.buoyancy", 30, 45, 2.5));
+        let keys = timeline.keys_of("sim.buoyancy");
+        let frames: Vec<u32> = keys.iter().map(|key| key.frame).collect();
+        assert_eq!(frames, vec![0, 45, 90]);
+        assert!((keys[1].value - 2.5).abs() < 1e-6);
+        // Moving onto an existing frame replaces that key instead of duplicating.
+        assert!(timeline.move_key("sim.buoyancy", 45, 90, 4.0));
+        let keys = timeline.keys_of("sim.buoyancy");
+        assert_eq!(keys.len(), 2);
+        assert!((keys[1].value - 4.0).abs() < 1e-6);
     }
 
     #[test]

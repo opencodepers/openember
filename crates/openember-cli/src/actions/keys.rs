@@ -1,4 +1,5 @@
-//! `key set` and `key list`: keyframes on an `.ember` project.
+//! `key set`, `key edit`, `key remove` and `key list`: keyframes on an `.ember`
+//! project.
 //!
 //! A scalar path stores one value per key. A vector path (`camera.position`,
 //! `camera.target`, or any path given a comma separated triple) stores its
@@ -7,7 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
-use openember_graph::{Interpolation, Project};
+use openember_graph::{Interpolation, Project, TimelineUnit};
 use serde_json::{Value, json};
 
 use crate::CliError;
@@ -17,14 +18,12 @@ use super::Output;
 
 /// Parses an interpolation word.
 fn interpolation(text: &str) -> Result<Interpolation, CliError> {
-    match text.trim().to_ascii_lowercase().as_str() {
-        "linear" => Ok(Interpolation::Linear),
-        "smooth" => Ok(Interpolation::Smooth),
-        "step" => Ok(Interpolation::Step),
-        other => Err(CliError::usage(format!(
-            "unknown interpolation {other:?}; use linear, smooth or step"
-        ))),
-    }
+    Interpolation::from_label(text).ok_or_else(|| {
+        CliError::usage(format!(
+            "unknown interpolation {:?}; use linear, smooth, bezier or step",
+            text.trim()
+        ))
+    })
 }
 
 /// Parses one number, finite only.
@@ -37,6 +36,26 @@ fn number(text: &str, field: &str) -> Result<f32, CliError> {
         return Err(CliError::usage(format!("{field} must be a finite number")));
     }
     Ok(value)
+}
+
+/// Parses a Bezier handle as `dx,dy`, finite only.
+fn handle(text: &str, field: &str) -> Result<[f32; 2], CliError> {
+    let body = text
+        .trim()
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'))
+        .unwrap_or_else(|| text.trim());
+    let parts: Vec<&str> = body.split(',').collect();
+    if parts.len() != 2 {
+        return Err(CliError::usage(format!(
+            "{field} needs dx,dy (frames and value), got {:?}",
+            text.trim()
+        )));
+    }
+    Ok([
+        number(parts[0], &format!("{field} dx"))?,
+        number(parts[1], &format!("{field} dy"))?,
+    ])
 }
 
 /// Parses a value as a triple. True when the text carries three components.
@@ -85,6 +104,35 @@ fn save(project: &Project, path: &Path) -> Result<(), CliError> {
     })
 }
 
+/// The unit word the CLI shows for the timeline clock.
+fn unit_word(unit: TimelineUnit) -> &'static str {
+    match unit {
+        TimelineUnit::Frames => "frames",
+        TimelineUnit::Seconds => "seconds",
+    }
+}
+
+/// The timeline summary shared by the key and timeline commands.
+pub(crate) fn timeline_json(project: &Project, _path: &Path) -> Value {
+    let timeline = &project.document.timeline;
+    let (lo, hi) = timeline.loop_range();
+    json!({
+        "start": timeline.start,
+        "end": timeline.end,
+        "fps": timeline.fps,
+        "looping": timeline.looping,
+        "frames": timeline.frame_count(),
+        "snap": timeline.snap,
+        "snap_step": timeline.snap_step,
+        "loop_in": lo,
+        "loop_out": hi,
+        "loop_custom": timeline.loop_in.is_some() || timeline.loop_out.is_some(),
+        "time_display": unit_word(project.preferences.timeline_unit),
+        "keyed_paths": timeline.keyed_paths(),
+        "key_count": timeline.keys.len(),
+    })
+}
+
 /// The keys of the project, optionally filtered to one path.
 fn key_values(project: &Project, track: Option<&str>) -> Vec<Value> {
     let timeline = &project.document.timeline;
@@ -108,6 +156,8 @@ fn key_values(project: &Project, track: Option<&str>) -> Vec<Value> {
                 "frame": key.frame,
                 "value": key.value,
                 "interpolation": key.interpolation.label(),
+                "handle_in": key.handle_in,
+                "handle_out": key.handle_out,
             })
         })
         .collect()
@@ -133,6 +183,14 @@ pub fn set(parsed: &Parsed) -> Result<Output, CliError> {
         .arg(3)
         .ok_or_else(|| CliError::usage("key set needs a value"))?;
     let kind = interpolation(parsed.flag("--interp").unwrap_or("linear"))?;
+    let handle_in = parsed
+        .flag("--handle-in")
+        .map(|text| handle(text, "--handle-in"))
+        .transpose()?;
+    let handle_out = parsed
+        .flag("--handle-out")
+        .map(|text| handle(text, "--handle-out"))
+        .transpose()?;
     let vector = triple(value_text)?;
     let is_vector_path = openember_graph::camera_keys::is_vector(&key_path);
     if is_vector_path && vector.is_none() {
@@ -144,7 +202,14 @@ pub fn set(parsed: &Parsed) -> Result<Output, CliError> {
     let summary = if let Some(values) = vector {
         timeline.set_vector(&key_path, frame, values);
         for axis in 0..3 {
-            timeline.set_interpolation(&format!("{key_path}.{axis}"), frame, kind);
+            let component = format!("{key_path}.{axis}");
+            timeline.set_interpolation(&component, frame, kind);
+            if let Some(handle) = handle_in {
+                timeline.set_handle(&component, frame, false, handle);
+            }
+            if let Some(handle) = handle_out {
+                timeline.set_handle(&component, frame, true, handle);
+            }
         }
         json!({
             "path": key_path.clone(),
@@ -152,16 +217,26 @@ pub fn set(parsed: &Parsed) -> Result<Output, CliError> {
             "vector": values,
             "vector_path": key_path,
             "interpolation": kind.label(),
+            "handle_in": handle_in,
+            "handle_out": handle_out,
         })
     } else {
         let value = number(value_text, "value")?;
         timeline.set_key(&key_path, frame, value);
         timeline.set_interpolation(&key_path, frame, kind);
+        if let Some(handle) = handle_in {
+            timeline.set_handle(&key_path, frame, false, handle);
+        }
+        if let Some(handle) = handle_out {
+            timeline.set_handle(&key_path, frame, true, handle);
+        }
         json!({
             "path": key_path.clone(),
             "frame": frame,
             "value": value,
             "interpolation": kind.label(),
+            "handle_in": handle_in,
+            "handle_out": handle_out,
         })
     };
     save(&project, &path)?;
@@ -173,20 +248,155 @@ pub fn set(parsed: &Parsed) -> Result<Output, CliError> {
         timeline.keys.len(),
         timeline.keyed_paths().len()
     );
+    let timeline_value = timeline_json(&project, &path);
     Ok(Output {
         text,
         value: json!({
             "project": path,
             "key": summary,
-            "timeline": {
-                "start": timeline.start,
-                "end": timeline.end,
-                "fps": timeline.fps,
-                "looping": timeline.looping,
-                "frames": timeline.frame_count(),
-                "keyed_paths": timeline.keyed_paths(),
-                "key_count": timeline.keys.len(),
-            },
+            "timeline": timeline_value,
+        }),
+    })
+}
+
+/// Runs `key edit`: change the time, value, interpolation or handles of one
+/// existing key in place.
+pub fn edit(parsed: &Parsed) -> Result<Output, CliError> {
+    let (mut project, path) = load(parsed)?;
+    let key_path = parsed
+        .arg(1)
+        .ok_or_else(|| CliError::usage("key edit needs a parameter path"))?
+        .trim()
+        .to_string();
+    if key_path.is_empty() {
+        return Err(CliError::usage("the parameter path is empty"));
+    }
+    let frame: u32 = parsed
+        .arg(2)
+        .ok_or_else(|| CliError::usage("key edit needs a frame"))?
+        .parse()
+        .map_err(|_| CliError::usage("the frame must be a whole number of zero or more"))?;
+    let timeline = &mut project.document.timeline;
+    let Some(existing) = timeline
+        .keys
+        .iter()
+        .find(|key| key.path == key_path && key.frame == frame)
+        .cloned()
+    else {
+        return Err(CliError::new(
+            "missing_key",
+            format!("no key on {key_path} at frame {frame}"),
+        ));
+    };
+    if parsed.flag("--new-frame").is_none()
+        && parsed.flag("--value").is_none()
+        && parsed.flag("--interp").is_none()
+        && parsed.flag("--handle-in").is_none()
+        && parsed.flag("--handle-out").is_none()
+    {
+        return Err(CliError::usage(
+            "key edit needs at least one of --new-frame, --value, --interp, --handle-in or --handle-out",
+        ));
+    }
+    let new_frame = match parsed.flag("--new-frame") {
+        Some(text) => text
+            .trim()
+            .parse::<u32>()
+            .map_err(|_| CliError::usage("--new-frame must be a whole number of zero or more"))?,
+        None => frame,
+    };
+    let value = match parsed.flag("--value") {
+        Some(text) => number(text, "--value")?,
+        None => existing.value,
+    };
+    let kind = parsed.flag("--interp").map(interpolation).transpose()?;
+    let handle_in = parsed
+        .flag("--handle-in")
+        .map(|text| handle(text, "--handle-in"))
+        .transpose()?;
+    let handle_out = parsed
+        .flag("--handle-out")
+        .map(|text| handle(text, "--handle-out"))
+        .transpose()?;
+    let moved = timeline.move_key(&key_path, frame, new_frame, value);
+    debug_assert!(moved);
+    if let Some(kind) = kind {
+        timeline.set_interpolation(&key_path, new_frame, kind);
+    }
+    if let Some(handle) = handle_in {
+        timeline.set_handle(&key_path, new_frame, false, handle);
+    }
+    if let Some(handle) = handle_out {
+        timeline.set_handle(&key_path, new_frame, true, handle);
+    }
+    let edited = timeline
+        .keys
+        .iter()
+        .find(|key| key.path == key_path && key.frame == new_frame)
+        .map(|key| {
+            json!({
+                "path": key.path,
+                "frame": key.frame,
+                "value": key.value,
+                "interpolation": key.interpolation.label(),
+                "handle_in": key.handle_in,
+                "handle_out": key.handle_out,
+            })
+        })
+        .unwrap_or(Value::Null);
+    let timeline_value = timeline_json(&project, &path);
+    save(&project, &path)?;
+    let text = format!(
+        "edited key on {} at frame {new_frame} and saved {} ({} key(s))",
+        key_path,
+        path.display(),
+        project.document.timeline.keys.len()
+    );
+    Ok(Output {
+        text,
+        value: json!({
+            "project": path,
+            "key": edited,
+            "moved_from": frame,
+            "timeline": timeline_value,
+        }),
+    })
+}
+
+/// Runs `key remove`.
+pub fn remove(parsed: &Parsed) -> Result<Output, CliError> {
+    let (mut project, path) = load(parsed)?;
+    let key_path = parsed
+        .arg(1)
+        .ok_or_else(|| CliError::usage("key remove needs a parameter path"))?
+        .trim()
+        .to_string();
+    let frame: u32 = parsed
+        .arg(2)
+        .ok_or_else(|| CliError::usage("key remove needs a frame"))?
+        .parse()
+        .map_err(|_| CliError::usage("the frame must be a whole number of zero or more"))?;
+    let removed = project.document.timeline.remove_key(&key_path, frame);
+    if !removed {
+        return Err(CliError::new(
+            "missing_key",
+            format!("no key on {key_path} at frame {frame}"),
+        ));
+    }
+    let timeline_value = timeline_json(&project, &path);
+    save(&project, &path)?;
+    let text = format!(
+        "removed key on {} at frame {frame} and saved {} ({} key(s) left)",
+        key_path,
+        path.display(),
+        project.document.timeline.keys.len()
+    );
+    Ok(Output {
+        text,
+        value: json!({
+            "project": path,
+            "removed": { "path": key_path, "frame": frame },
+            "timeline": timeline_value,
         }),
     })
 }
@@ -228,15 +438,7 @@ pub fn list(parsed: &Parsed) -> Result<Output, CliError> {
     let value = json!({
         "project": path,
         "track": track,
-        "timeline": {
-            "start": timeline.start,
-            "end": timeline.end,
-            "fps": timeline.fps,
-            "looping": timeline.looping,
-            "frames": timeline.frame_count(),
-            "keyed_paths": timeline.keyed_paths(),
-            "key_count": timeline.keys.len(),
-        },
+        "timeline": timeline_json(&project, &path),
         "keys": keys,
     });
     Ok(Output { text, value })

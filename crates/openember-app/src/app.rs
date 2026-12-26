@@ -424,6 +424,8 @@ pub(crate) struct DrawOut {
     pub(crate) palette_action: Option<crate::palette::Action>,
     /// What the Project manager asked for this frame.
     pub(crate) manager_action: Option<crate::project_manager::Action>,
+    /// True when the curve editor changed the timeline this frame.
+    pub(crate) curve_changed: bool,
 }
 
 /// What the central area shows.

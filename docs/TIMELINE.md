@@ -1,9 +1,10 @@
-# Timeline, camera animation and animated capture (0.36.0)
+# Timeline, curves and animated capture (0.38.0)
 
-OpenEmber 0.36.0 makes the timeline a working animation tool: every numeric and
-vector parameter can be keyed, the camera has position, target and field of view
-tracks plus a one-click turntable, playback drives the live viewport, and the
-render queue writes an animated job as one PNG per frame plus an MP4.
+OpenEmber 0.38.0 is the animation curves and timeline polish release. The
+timeline keeps the 0.36.0 keyframes, camera tracks, turntable and PNG + MP4
+animation queue, and adds a curve editor, an editable per-node key list,
+snapping, a loop area, zoom and pan, key stepping, a fullscreen timeline panel,
+Bezier interpolation and full CLI/MCP parity for every new control.
 
 ## Keyframes
 
@@ -15,12 +16,15 @@ Keys live in `Document::timeline` (the `timeline` block of an `.ember` file):
   "end": 119,
   "fps": 60,
   "looping": true,
+  "snap": true,
+  "snap_step": 1,
+  "loop_in": 15,
+  "loop_out": 105,
   "keys": [
     { "path": "sim.buoyancy", "frame": 0, "value": 0.4, "interpolation": "smooth" },
-    { "path": "sim.buoyancy", "frame": 40, "value": 3.2 },
-    { "path": "camera.position.0", "frame": 0, "value": 0.0 },
-    { "path": "camera.position.1", "frame": 0, "value": 0.4 },
-    { "path": "camera.position.2", "frame": 0, "value": 3.0 }
+    { "path": "sim.buoyancy", "frame": 30, "value": 3.2, "interpolation": "bezier",
+      "handle_in": [-9.0, 0.15], "handle_out": [11.0, 0.9] },
+    { "path": "camera.position", "frame": 0, "value": [0.0, 0.4, 3.0] }
   ]
 }
 ```
@@ -32,37 +36,114 @@ Keys live in `Document::timeline` (the `timeline` block of an `.ember` file):
   `<path>.2`). `Timeline::set_vector`, `value_vector` and `remove_vector` read
   and write them as one `[f32; 3]`. Any vector parameter can be keyed this way;
   the camera uses `camera.position` and `camera.target`.
-- **Interpolation**: `linear`, `smooth` (smoothstep ease) and `step` (hold).
-  Each key decides how it reaches the next key. Before the first key and after
-  the last key the nearest value holds.
+- **Interpolation**: `linear`, `smooth` (smoothstep ease), `step` (hold) and
+  `bezier`. Each key decides how it reaches the next key. Before the first key
+  and after the last key the nearest value holds.
+- **Bezier handles** are stored per key in `handle_in` and `handle_out` as
+  `[frame offset, value offset]` from the key. `[0, 0]` means automatic: the
+  curve builds smooth handles from the neighbouring keys. An explicit handle
+  bends the curve. Evaluation uses a fixed 24-step bisection for the curve
+  parameter, so the same input always gives the same number on every run.
 - **Camera tracks**: `camera.position` (metres from the box centre),
   `camera.target` (metres from the box centre) and `camera.fov` (degrees). The
   live viewport, the viewport renderer and the headless export sample the same
   values, so what plays in the window is what renders.
 - **Playback**: play, pause, scrub and loop use the timeline range. Keys are
   applied on every step, so playback drives the live viewport, the solver and
-  the look together.
+  the look together. When a loop area is set, playback wraps from the loop out
+  frame back to the loop in frame.
 
 ## Timeline panel
 
 The timeline is one Primer panel with light and dark tokens, above the status
-row and below the workspace. It has:
+row and below the workspace. It has two toolbar rows:
 
-- a transport row with real Octicons (start, step back, play/pause, step
-  forward, end), the loop toggle, the clock (current frame, current time,
-  duration, frame count and fps), **Curves** and **Turntable**;
+- **Transport row**: real Octicons for start, previous key, step back,
+  play/pause, step forward, next key, end, the loop toggle, the clock (current
+  frame, current time, duration, frame count and fps), **Curves**, **Turntable**
+  and **Maximize** (fullscreen timeline panel; the same button restores it).
+- **View row**: **Snap** (on by default), a **Snap step** field in frames
+  (default 1), **Fit keys**, **Reset zoom**, zoom out, zoom in, pan left and
+  pan right, **Loop in**, **Loop out**, the loop range read-out and a clear
+  (`x`) button for the loop area.
 - a parameter tree with collapsible groups (Camera first, then each node with
   keyable paths); each group shows its key count;
 - one lane per parameter with its keys drawn as diamonds, a faint frame grid,
   a count of keys and an add/remove key button on every row;
 - a ruler in frames or seconds (Shift+F switches) and a blue playhead that
   spans every lane and the ruler;
-- click or drag any lane or the ruler to seek. The key list beside the curve
-  editor follows the same pixel-per-frame scale.
+- click or drag any lane or the ruler to seek. With snap on, every seek, key
+  drag, handle drag and loop mark drag lands on a frame multiple of the snap
+  step.
 
-The add-key button on a row adds a key at the playhead with the value the
-parameter has now (or the interpolated value when the row is already keyed).
-The same button removes the key when one already sits on that frame.
+### Snapping
+
+Snap is on by default (`snap: true`, `snap_step: 1`). The snap step is an
+optional whole number of frames. `Timeline::snap_frame` rounds a frame to the
+nearest allowed frame; `Timeline::snap_step` returns the step. Turn snap off
+for free sub-frame dragging. The ruler and lane scrub use the same snapping, so
+clicking or dragging the playhead lands on a whole frame by default.
+
+### Zoom, pan, fit and reset
+
+The timeline and curve editor share one horizontal view (`TimelineUi::zoom`,
+`pan`, `view_range`, `clamp_view`, `zoom_at`, `pan_by`). Ctrl+wheel over the
+tracks zooms around the pointer; Shift+wheel or the wheel over the track pans.
+**Fit keys** frames the first to the last key with a little air, **Reset zoom**
+shows the whole timeline range again, and zoom -/+ and pan left/right are
+buttons in the view row.
+
+### Loop area
+
+**Loop in** and **Loop out** set the playback loop range to the current frame,
+or clear it when the same mark is pressed again or when `x` is pressed. The
+loop area is shaded on the ruler and lanes, with draggable in and out marks.
+The loop range read-out shows the frames. With looping on, playback wraps from
+loop out to loop in; the buttons work in frames or seconds display.
+
+### Key list per node
+
+The **Curves** window (or the backtick key) opens the curve editor. Its left
+pane is the editable key list for the node picked in the timeline tree; when no
+node is picked it lists every animated path. Every key is one row:
+
+- a frame field (`DragValue`) and a value field (`DragValue`), editable in
+  place;
+- an interpolation picker (`linear`, `smooth`, `step`, `bezier`);
+- a jump button that moves the playhead to the key's frame and selects it in
+  the curve editor;
+- a delete (`x`) button that removes exactly that key.
+
+Rows are grouped by parameter with the short parameter name (`Position X`,
+`Position Y`, `Position Z` for vector components) and show where each key sits
+on a strip that follows the timeline's zoom and pan. A table edit and a
+single drag are one undo step, the same grouping as the rest of the app.
+
+## Curve editor
+
+The curve editor is a Primer window that sits below the timeline panel and
+shares its light and dark tokens and horizontal zoom and pan. It shows:
+
+- **One row per animated channel**: scalar paths and each component of a
+  vector path, with the channel name, full path and value range;
+- the sampled curve, a frame and value grid, a zero line when in range and the
+  playhead;
+- **keys draggable on X (time) and Y (value)**, with snapping;
+- **Bezier handles**: round handles at the ends of each Bezier key segment.
+  Drag a handle to change its frame and value offset; automatic handles show
+  where the curve builder put them. Handles stay on their side of the key and
+  inside the neighbouring key's frame;
+- **a right-click menu** on any curve row: **Add key here** (at the pointer's
+  frame and value), **Add key at playhead**, **Delete key** (the key under the
+  pointer), **Set interpolation** with `linear`, `smooth`, `step` and `bezier`,
+  **Reset Bezier handles** (back to automatic) and **Fit view**;
+- Ctrl+wheel zoom and Shift+wheel pan, matching the timeline.
+
+Every curve edit goes through the same document frame gesture as the timeline
+(record on press, commit on release), so a drag of a key or handle is one
+undo step, a menu click is one step, and Ctrl+Z / Ctrl+Y undo and redo the
+curve, the key list and the timeline together. Curve changes mark the
+simulation keys dirty and redraw the viewport in the same frame.
 
 ## Camera animation and turntable
 
@@ -96,25 +177,53 @@ animation`, or the fourth format button in the Add job form):
 Existing formats `png`, `flipbook` and `mp4` keep working as before. The Export
 window also lists the format as **PNG sequence + MP4**.
 
+## Hotkeys
+
+All keys live in `crates/openember-app/src/shortcuts.rs` and are listed in
+[docs/HOTKEYS.md](HOTKEYS.md): Space play/pause, R reset, Z next frame, Left
+previous key, Right next key, K add keyframe, L toggle loop, Shift+F switch
+frames/seconds, Home/End start/end, backtick toggle the curve editor.
+
 ## CLI and MCP
 
-All three commands are in the shared command table, so the MCP server exposes
-the same names as tools with the same arguments and both print `--json`.
+Every command is in the shared command table, so the MCP server exposes the
+same names as tools with the same arguments and both print `--json`. Existing
+commands keep working; the table now has 33 commands.
 
 ```sh
+# keys: set, edit, remove, list
 openember-cli key set campfire.ember sim.buoyancy 0 0.6 --interp smooth --json
-openember-cli key set campfire.ember camera.position 0 "0,0.4,3.0" --json
-openember-cli key set campfire.ember camera.position 119 "0,0.4,3.0" --interp linear --json
-openember-cli key set campfire.ember camera.fov 119 60 --json
+openember-cli key set campfire.ember sim.buoyancy 30 3.2 --interp bezier \
+  --handle-in "-9,0.15" --handle-out "11,0.9" --json
+openember-cli key edit campfire.ember sim.buoyancy 30 --new-frame 36 \
+  --value 3.4 --interp bezier --handle-out "11,0.9" --json
+openember-cli key remove campfire.ember sim.buoyancy 36 --json
 openember-cli key list campfire.ember --json
 openember-cli key list campfire.ember --track camera.position --json
+
+# timeline: show and edit range, fps, loop, loop area, snap and time display
+openember-cli timeline show campfire.ember --json
+openember-cli timeline edit campfire.ember --loop-in 15 --loop-out 105 \
+  --snap on --snap-step 5 --time-display seconds --json
+openember-cli timeline edit campfire.ember --loop off --loop-in off --loop-out off --snap off --json
 ```
 
-`key set <project> <path> <frame> <value> [--interp linear|smooth|step]` edits
-the `.ember` project in place and returns the key and timeline summary. A
-vector path takes `x,y,z` and writes all three components; any other path can
-also take a triple. `key list <project> [--track <path>]` returns the range,
-fps, looping flag, keyed paths and keys.
+- **`key set`** takes `--interp linear|smooth|step|bezier`, `--handle-in` and
+  `--handle-out` (`frame,value` offsets, `0,0` for automatic). A vector path
+  takes `x,y,z` and writes all three components; any other path can also take a
+  triple.
+- **`key edit`** changes an existing key by path and frame: `--new-frame`,
+  `--value`, `--interp`, `--handle-in`, `--handle-out`. A missing key returns
+  the error code `missing_key`.
+- **`key remove`** removes one key by path and frame and returns whether it was
+  there; **`key list`** returns the keys with `handle_in` and `handle_out` and a
+  `timeline` object with `snap`, `snap_step`, `loop_in`, `loop_out`,
+  `loop_custom`, `time_display`, range, fps and looping.
+- **`timeline show`** reads the timeline summary; **`timeline edit`** sets any
+  of `--start`, `--end`, `--fps`, `--loop` (`on|off`), `--loop-in`,
+  `--loop-out` (frame or `off`), `--snap` (`on|off`), `--snap-step` and
+  `--time-display frames|seconds`. It needs at least one flag and refuses bad
+  values with a usage error.
 
 An animation job file names the project (relative to the job file), output
 folder, name, frame range, resolution and fps:
@@ -141,24 +250,38 @@ frame range, output files, `mp4`, `mp4_skipped` and `ffmpeg` availability.
 
 ## Determinism
 
-The timeline samples purely from the project and frame number. The headless
-exporter uses a fixed step (`1 / frame_rate`), a seeded start and no wall-clock
-input, so the same project and timeline on the same machine and backend give
-byte-identical PNG frames. Two tests prove the two required properties:
+No render or simulation behaviour changed in 0.38.0. Curve editing only
+changes the keys a project stores, and projects that do not use Bezier or the
+new timeline fields sample exactly as before. The timeline samples purely from
+the project and frame number. The headless exporter uses a fixed step, a seeded
+start and no wall-clock input, so the same project and timeline on the same
+machine and backend give byte-identical PNG frames.
 
-- `crates/openember-graph/tests/timeline_keys.rs`:
-  `keyframed_values_match_the_sample_at_every_key_time` checks every scalar key
-  and both camera vector key times against the timeline samples.
+- Golden look hash `0x48a7b2e9b41e16c4` and the full look hash
+  `0xef27bc9c0005b1fe` are unchanged; the render tests in
+  `crates/openember-render/tests/render_settings.rs` hold them.
+- `crates/openember-graph/tests/timeline_keys.rs` checks every scalar key and
+  both camera vector key times against the timeline samples.
+- `crates/openember-graph/tests/timeline.rs` checks Bezier handles change the
+  curve, evaluation is deterministic, snapping rounds to the step, and the loop
+  area is stored and returned.
 - `crates/openember-app/src/export_source_tests.rs`:
   `animated_frames_are_byte_identical_on_a_second_run` exports four frames of a
-  keyed, camera-animated plume twice and compares every PNG byte for byte.
+  keyed, camera-animated plume twice and compares every PNG byte for byte (GPU
+  test, run explicitly with `OPENEMBER_GPU_TESTS=1`).
+- `crates/openember-cli/tests/timeline.rs` checks `key edit`, `key remove`,
+  `key list` handles, `timeline show`/`timeline edit` and the JSON fields.
 
 ## What is checked headless, and what still needs a display or hardware GPU
 
 Checked headless on this host with Mesa lavapipe 25.2.8 software Vulkan: key
-sampling, camera key application, the timeline panel light/dark UI captures,
-the animation queue run (PNG sequence, MP4 when ffmpeg is present and clean
-skip when `PATH` has no ffmpeg), the CLI/MCP commands and byte-identical repeat
-frames. The desktop window, mouse dragging, real-time playback feel and
-hardware-GPU frame rate are not checked on a physical display or hardware GPU
-here; they need a real display and a hardware Vulkan adapter.
+sampling, Bezier curve evaluation and handles, snapping and loop range, the
+timeline/curve-editor/key-list unit tests, the light and dark curve editor UI
+captures, the animation queue run (PNG sequence, MP4 when ffmpeg is present and
+clean skip when `PATH` has no ffmpeg), the CLI/MCP commands and byte-identical
+repeat frames. Measured curve evaluation cost, key list load and timeline scrub
+frame time on `uw5bp8rgty` are in
+[docs/releases/v0.38.0.md](releases/v0.38.0.md). The desktop window, mouse
+dragging, right-click menus, real-time playback feel and hardware-GPU frame
+rate are not checked on a physical display or hardware GPU here; they need a
+real display and a hardware Vulkan adapter.

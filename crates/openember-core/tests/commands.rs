@@ -34,7 +34,11 @@ fn the_table_has_every_required_verb_once() {
         "queue status",
         "queue cancel",
         "key set",
+        "key edit",
+        "key remove",
         "key list",
+        "timeline show",
+        "timeline edit",
         "render animation",
     ];
     assert_eq!(names.len(), expected.len());

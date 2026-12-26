@@ -14,14 +14,18 @@ pub fn forward_steps(frame: u64, target: u32) -> Option<u32> {
     }
 }
 
-/// The next frame of playback: the next one, the start when looping, or None
-/// when the range ends and looping is off.
+/// The next frame of playback: the next one, the loop in mark when looping
+/// reaches the loop out mark, or None when the range ends without a loop.
 pub fn next_frame(frame: u64, timeline: &Timeline) -> Option<u32> {
-    if frame < u64::from(timeline.end) {
+    let (lo, hi) = timeline.loop_range();
+    if frame < u64::from(hi) {
         return Some((frame + 1) as u32);
     }
     if timeline.looping {
-        return Some(timeline.start);
+        return Some(lo);
+    }
+    if frame < u64::from(timeline.end) {
+        return Some((frame + 1) as u32);
     }
     None
 }
@@ -60,5 +64,19 @@ mod tests {
         assert_eq!(next_frame(20, &timeline), None);
         timeline.looping = true;
         assert_eq!(next_frame(20, &timeline), Some(10));
+    }
+
+    #[test]
+    fn playback_loops_inside_the_loop_area() {
+        let mut timeline = timeline();
+        timeline.set_loop_area(Some(12), Some(15));
+        timeline.looping = true;
+        assert_eq!(next_frame(12, &timeline), Some(13));
+        assert_eq!(next_frame(15, &timeline), Some(12));
+        assert_eq!(next_frame(18, &timeline), Some(12));
+        timeline.looping = false;
+        assert_eq!(next_frame(18, &timeline), Some(19));
+        assert_eq!(next_frame(15, &timeline), Some(16));
+        assert_eq!(next_frame(20, &timeline), None);
     }
 }

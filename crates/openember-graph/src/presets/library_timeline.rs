@@ -79,18 +79,24 @@ pub fn keyed_burst_document() -> Document {
             frame: 0,
             value: 3.6,
             interpolation: Interpolation::Smooth,
+            handle_in: [0.0, 0.0],
+            handle_out: [0.0, 0.0],
         },
         Key {
             path: "emitter.fuel".to_string(),
             frame: 20,
             value: 2.0,
             interpolation: Interpolation::Linear,
+            handle_in: [0.0, 0.0],
+            handle_out: [0.0, 0.0],
         },
         Key {
             path: "emitter.fuel".to_string(),
             frame: 40,
             value: 0.0,
             interpolation: Interpolation::Step,
+            handle_in: [0.0, 0.0],
+            handle_out: [0.0, 0.0],
         },
     ];
     document

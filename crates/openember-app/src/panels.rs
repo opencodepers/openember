@@ -591,12 +591,15 @@ impl State {
         }
 
         // The floating windows.
-        crate::curve_editor::window(
+        let mut curve_open = timeline_ui.curve_open;
+        let curve_changed = crate::curve_editor::window(
             ui,
-            &mut timeline_ui.curve_open,
+            &mut curve_open,
             &mut document.timeline,
             ui_state.frame as u32,
+            timeline_ui,
         );
+        timeline_ui.curve_open = curve_open;
         export.sync_pass_kinds(&library.settings.view);
         let base_settings = export.settings().clone();
         let export_changed = export.show(ui, document);
@@ -651,6 +654,7 @@ impl State {
             preferences_changed,
             palette_action,
             manager_action,
+            curve_changed,
         }
     }
 
@@ -699,6 +703,7 @@ impl State {
             preferences_changed,
             palette_action,
             manager_action,
+            curve_changed,
         } = out;
         if let Some(action) = palette_action {
             self.run_palette(action);
@@ -724,6 +729,10 @@ impl State {
             self.document.graph.set_render_pass(self.pass.name());
         }
         self.apply_timeline_actions(timeline_actions);
+        if curve_changed {
+            self.apply_keys();
+            self.mark_interacting();
+        }
         self.apply_library_actions(library_actions);
         self.library_save_dialog();
 
