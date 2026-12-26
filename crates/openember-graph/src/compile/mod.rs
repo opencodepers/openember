@@ -251,6 +251,7 @@ fn collect_emitters(graph: &Graph, sim: NodeId, root: Option<&Path>) -> Vec<Emit
                         temperature: burst_params.heat,
                         velocity: burst_params.direction,
                         velocity_rate: burst_params.velocity,
+                        weight: burst_params.weight,
                         shape,
                         start_time: burst_params.burst_time,
                         duration: Some(burst_params.duration.max(0.0) + life),
