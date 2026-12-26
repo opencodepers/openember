@@ -325,6 +325,17 @@ pub struct ProjectExport {
     pub fit_subject: bool,
     /// Bits a channel of an EXR file.
     pub bit_depth: u32,
+    /// OpenVDB write compression: none, zip or blosc.
+    #[serde(default = "default_vdb_compression")]
+    pub vdb_compression: String,
+    /// Scalar background value of a written OpenVDB grid.
+    #[serde(default)]
+    pub vdb_background: f32,
+}
+
+/// Older project files have no VDB compression row; none keeps their files.
+fn default_vdb_compression() -> String {
+    "none".to_string()
 }
 
 impl Default for ProjectExport {
@@ -346,6 +357,8 @@ impl Default for ProjectExport {
             rows: 4,
             fit_subject: false,
             bit_depth: 32,
+            vdb_compression: default_vdb_compression(),
+            vdb_background: 0.0,
         }
     }
 }

@@ -71,10 +71,24 @@ Writing (`crates/openember-io/src/vdb.rs`):
   origin and one 16^3 node with one 8^3 leaf per leaf block that has a value
   other than the background. Its bytes are unchanged from 0.26.0.
 - **Every other write** goes through the OpenVDB-rs writer: any axis over 128
-  cells (up to **256 cells on one axis and 256^3 cells in total**), a velocity
+  cells (up to **512 cells on one axis and 512^3 cells in total**), a velocity
   grid, or Zip/Blosc compression. The saved `file_bbox_min`/`file_bbox_max`
   metadata is the full grid extent, so a uniform grid still reads back at its
   full size.
+- **Chunked writer for big simulations (0.30.0):** `VdbSlabWriter` takes one
+  z-slab at a time (`write_slab(z, density, temperature)` and, when velocity is
+  on, `write_velocity_slab(z, velocity)`). The caller never builds a dense
+  volume: only voxels that differ from the background go into the sparse
+  OpenVDB tree, so memory follows the active voxels plus one slab. The
+  documented limit is **512 cells on one axis and 512^3 cells (134,217,728) in
+  total**; slabs must arrive in order from 0 and `finish()` refuses a missing
+  slab. The reader materializes up to the same 512^3 limit. The OpenVDB-rs
+  library builds the archive bytes in memory at `finish()`; the sparse tree
+  keeps that well below a dense copy for a plume-like volume.
+- **Export VDB settings (0.30.0):** the Export panel, `export vdb` /
+  `--export vdb` (`--compression none|zip|blosc`, `--vdb-background <value>`)
+  and the `.ember` export block (`vdb_compression`, `vdb_background`, serde
+  defaults `"none"` and `0.0`) write through `write_vdb_with_options`.
 - **Compression:** `--compression none` (default), `zip` (zlib on node value
   buffers) or `blosc` (byte shuffle plus LZ4). Files are written with
   OpenVDB's own rule: Zip is never applied to fog-volume grids, so when `zip`
@@ -115,7 +129,7 @@ files OpenEmber writes:
   at their grid coordinates and everything else is the background value.
 - All decoded grids must share the primary grid's extent; the transform must
   be a uniform positive scale and becomes `cell_size`.
-- The dense result is limited to 256 cells along one axis and 256^3 cells in
+- The dense result is limited to 512 cells along one axis and 512^3 cells in
   total. Non-finite values are refused.
 - Symlinks, network paths and delayed loading are not used; the file is read
   in full.
@@ -127,8 +141,8 @@ the box. It still accepts the old `VDBLITE1` container for older projects.
 
 - **Writing** level-set grids, staggered MAC grids, points, masks, double or
   integer value types, vector-only grids without scalar density/temperature,
-  rotated/sheared/non-uniform transforms, or grids larger than 256 cells on an
-  axis or 256^3 cells in total. Uncompressed output over 128 cells an axis, or
+  rotated/sheared/non-uniform transforms, or grids larger than 512 cells on an
+  axis or 512^3 cells in total. Uncompressed output over 128 cells an axis, or
   any output with velocity or compression, uses the OpenVDB-rs layout (version
   224, random-access grid offsets) instead of the compact one-node layout.
   Zip on `fog volume` grids is not written as fog volume: it uses class
@@ -143,10 +157,14 @@ the box. It still accepts the old `VDBLITE1` container for older projects.
   classification and gradient tools are not part of this reader.
 - **Transforms:** uniform positive scale only. Rotated, sheared,
   non-uniform or nonlinear/frustum transforms are refused.
-- **Size:** grids larger than 256 cells on an axis or 256^3 cells in total
-  are refused because the reader materializes a dense array.
-- **Memory:** the writer and reader materialize dense arrays, so a 256^3
-  write needs several hundred MB (three float fields plus the OpenVDB tree).
+- **Size:** grids larger than 512 cells on an axis or 512^3 cells in total
+  are refused because the reader materializes a dense array. The dense writer
+  and the chunked writer share this limit.
+- **Memory:** the dense writer and the reader materialize dense arrays, so a
+  512^3 dense write needs several GB (three float fields plus the OpenVDB
+  tree). The chunked `VdbSlabWriter` avoids the dense input and keeps only
+  active voxels in the tree; OpenVDB-rs still holds the encoded archive in
+  memory at `finish()`.
 
 ## Samples and checks
 
@@ -161,8 +179,10 @@ the box. It still accepts the old `VDBLITE1` container for older projects.
   -- --ignored`.
 - `crates/openember-io/tests/vdb_roundtrip.rs` covers density/temperature
   round-trip, the independent OpenVDB-rs writer, velocity round-trip, real Zip
-  and Blosc compression flags and round-trip, a 160^3 write and read, level-set
-  read (primary and beside density), the two new samples and the 256 limit.
+  and Blosc compression flags and round-trip, a 160^3 write and read, a
+  chunked 300^3 write and read past the old 256 limit, chunked slab-order and
+  velocity errors, level-set read (primary and beside density), the samples and
+  the 512 refusal.
 - `crates/openember-cli/tests/vdb.rs` covers the CLI JSON and text output,
   velocity + compression round-trip, level-set sample read and error codes.
 - `crates/openember-io/tests/vdb.rs` parses the compact uncompressed bytes

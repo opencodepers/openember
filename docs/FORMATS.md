@@ -33,8 +33,14 @@ Two layouts are used:
   OpenVDB disables Zip on fog-volume grids; Blosc and none keep class
   `fog volume`.
 
-Limits: grids up to 256 cells on one axis and 256^3 cells in total. Writing
-level-set grids is not supported. Details and samples are in `docs/VDB.md`.
+Limits: grids up to **512 cells on one axis and 512^3 cells in total** (writer and
+reader). `VdbSlabWriter` is the chunked writer: `create`, one `write_slab` per z
+(and `write_velocity_slab` when velocity is on), then `finish`; it keeps only
+non-background voxels in the sparse tree, so the caller never builds a dense
+volume. The `.ember` export block stores `vdb_compression` (`none`, `zip`,
+`blosc`; default `none`) and `vdb_background` (default 0.0), and the VDB export
+writes through `write_vdb_with_options` with them. Writing level-set grids is
+not supported. Details and samples are in `docs/VDB.md`.
 
 ### Reading
 

@@ -91,12 +91,17 @@ pub fn parse(args: &[String]) -> Option<Options> {
                     "burst-spot" => ShotView::BurstSpot,
                     "node-tabs" => ShotView::NodeTabs,
                     "fuel" => ShotView::Fuel,
+                    "shade" => ShotView::Shade,
+                    "camera-backplate" => ShotView::CameraBackplate,
+                    "emitter-pressure" => ShotView::EmitterPressure,
+                    "emitter-visuals" => ShotView::EmitterVisuals,
                     other => {
                         eprintln!(
                             "openember: unknown view {other}, use viewport, graph, library, \
                              shortcuts, tip, menu, overlays, tree, filters, commands, parameters, \
                              projects, import, particles, oscillator, render, variations, \
-                             manager, preset-card, node-tabs, interactive or fuel"
+                             manager, preset-card, node-tabs, interactive, fuel, shade, \
+                             camera-backplate, emitter-pressure or emitter-visuals"
                         );
                         return None;
                     }

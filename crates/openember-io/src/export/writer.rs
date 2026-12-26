@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use super::{ExportFailure, ExportSettings, Format, Frame, exr};
-use crate::{write_rgba_png, write_vdb};
+use crate::{write_rgba_png, write_vdb_with_options};
 
 /// Extension of one format.
 pub fn extension(format: Format) -> &'static str {
@@ -42,7 +42,13 @@ pub fn write_frame(
                     "a VDB frame needs a volume and its grid".to_string(),
                 ));
             };
-            write_vdb(path, grid, volume)?;
+            write_vdb_with_options(
+                path,
+                grid,
+                volume,
+                settings.vdb_background,
+                settings.vdb_compression,
+            )?;
             // Each extra grid of the node is a file of its own beside this
             // one, named after the grid and written at its own voxel size.
             let mut written = vec![path.to_path_buf()];
@@ -56,7 +62,13 @@ pub fn write_frame(
                     extra.name,
                     path.extension().unwrap_or_default().to_string_lossy()
                 ));
-                write_vdb(&beside, &extra.grid, &extra.volume)?;
+                write_vdb_with_options(
+                    &beside,
+                    &extra.grid,
+                    &extra.volume,
+                    settings.vdb_background,
+                    settings.vdb_compression,
+                )?;
                 written.push(beside);
             }
             return Ok(written);

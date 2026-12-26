@@ -34,6 +34,8 @@ fn source(shape: ShapeParams) -> EmitterSource {
         particles: None,
         burst: None,
         weight: 1.0,
+        pressure: 0.0,
+        pressure_falloff: 0.0,
     }
 }
 

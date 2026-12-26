@@ -80,6 +80,21 @@ project.ember Flame=0.25 Embers=0.75 [--out copy.ember] [--json]`. Several
 emitters on one Simulation mix in proportion to their weights (0 to 1, default
 1.0); see [EMITTERS.md](EMITTERS.md).
 
+The `node` command reads and edits any parameter of any node in an `.ember`
+project: `openember-cli node list <project> [--json]` lists every node with its
+type and parameter count; `node get <project> <node|#id> <path> [--json]` reads
+one parameter; `node set <project> <node|#id> <path>=<value> [...] [--out copy.ember] [--json]`
+sets one or more parameters by their dotted JSON path and saves the project
+after the whole node deserializes cleanly. `<value>` is read as JSON when it
+parses (numbers, true/false, arrays like `[0.1,0.2,0.3]`) and as a string
+otherwise; unknown keys and wrong types are refused and the file is left
+untouched. For example `node set project.ember "Volume Shade" ao_intensity=0.4`
+or `node set project.ember Camera backplate=true backplate_top=[0.1,0.2,0.3]`.
+Every new 0.30.0 parameter (Volume Shade's eight tabs, Camera Position/Target
+and Backplate, Emitter Pressure/Pressure falloff/Show shape/Visual scale/Display
+color) is reachable this way, and the MCP server exposes the same command as
+its `node` tool.
+
 The render tiers are 128³ for the live viewport, 256³ as the default still and
 headless render tier in the Render node (`render_resolution`), and 512³/768³
 when the device memory allows. Headless stills accumulate 8 samples by default

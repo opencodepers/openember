@@ -54,6 +54,10 @@ pub struct EmitterSource {
     pub burst: Option<crate::params::BurstParams>,
     /// Blend weight of this emitter in the mix, 0 to 1.
     pub weight: f32,
+    /// Outward pressure push in metres per second, 0 is off.
+    pub pressure: f32,
+    /// Distance in metres beyond the shape where the pressure fades to zero.
+    pub pressure_falloff: f32,
 }
 
 impl EmitterSource {
@@ -300,6 +304,16 @@ fn collect_emitters(graph: &Graph, sim: NodeId, root: Option<&Path>) -> Vec<Emit
                 particles,
                 burst,
                 weight: params.weight.clamp(0.0, 1.0),
+                pressure: if params.pressure.is_finite() {
+                    params.pressure
+                } else {
+                    0.0
+                },
+                pressure_falloff: if params.pressure_falloff.is_finite() {
+                    params.pressure_falloff.max(0.0)
+                } else {
+                    0.0
+                },
             })
         })
         .collect()

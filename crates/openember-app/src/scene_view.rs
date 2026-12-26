@@ -485,8 +485,8 @@ pub fn mask_boxes(grid: Grid, volume: &Volume, threshold: f32, stride: u32) -> V
 pub struct Scene<'a> {
     /// The grid the view draws.
     pub grid: Grid,
-    /// Shapes of the document.
-    pub shapes: &'a [(NodeId, ShapeParams)],
+    /// Shapes of the document, with the colour each outline draws in.
+    pub shapes: &'a [(NodeId, ShapeParams, Color32)],
     /// One dot per shape or force node: id, position and colour.
     pub entities: &'a [(NodeId, [f32; 3], Color32)],
     /// The volume, when masking needs it.
@@ -596,8 +596,8 @@ pub fn shapes_to_draw(
         }
     }
     if view.shapes {
-        let stroke = Stroke::new(1.2, theme::notice());
-        for (_, shape) in scene.shapes {
+        for (_, shape, colour) in scene.shapes {
+            let stroke = Stroke::new(1.2, *colour);
             for [from, to] in shape_lines(shape) {
                 line(from, to, stroke, &mut out);
             }
@@ -697,8 +697,9 @@ pub fn gizmo_axes() -> [(Command, egui::Vec2); 3] {
     ]
 }
 
-/// The wire shapes of a document, one per Shape node.
-pub type Shapes = Vec<(NodeId, ShapeParams)>;
+/// The wire shapes of a document: one per Shape node, plus every Emitter node
+/// that has its Visuals > Show shape row on.
+pub type Shapes = Vec<(NodeId, ShapeParams, Color32)>;
 
 /// One dot per shape or force node: its id, its position and its colour.
 pub type Dots = Vec<(NodeId, [f32; 3], Color32)>;
@@ -712,11 +713,27 @@ pub fn scene_lists(graph: &openember_graph::Graph) -> (Shapes, Dots) {
     for node in graph.nodes() {
         match &node.kind {
             NodeKind::Shape(shape) => {
-                shapes.push((node.id, shape.clone()));
+                shapes.push((node.id, shape.clone(), theme::notice()));
                 entities.push((node.id, shape.position, theme::notice()));
             }
             NodeKind::Force(force) => {
                 entities.push((node.id, force.position, theme::accent()));
+            }
+            NodeKind::Emitter(params) if params.show_shape => {
+                let mut shape = params.shape.clone();
+                let scale = if params.visual_scale > 0.0 {
+                    params.visual_scale
+                } else {
+                    1.0
+                };
+                shape.scale = shape.scale.max(0.01) * scale;
+                let colour = Color32::from_rgb(
+                    (params.visual_color[0].clamp(0.0, 1.0) * 255.0).round() as u8,
+                    (params.visual_color[1].clamp(0.0, 1.0) * 255.0).round() as u8,
+                    (params.visual_color[2].clamp(0.0, 1.0) * 255.0).round() as u8,
+                );
+                entities.push((node.id, shape.position, colour));
+                shapes.push((node.id, shape, colour));
             }
             _ => {}
         }

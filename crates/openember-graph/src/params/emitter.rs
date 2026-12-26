@@ -100,6 +100,18 @@ pub struct EmitterParams {
     /// the emitter from the mix. One leaves it at full strength.
     #[serde(default = "one")]
     pub weight: f32,
+    /// Outward pressure speed in metres per second at the emitter shape, 0 is
+    /// off. Every injected cell gets a radial push away from the shape centre.
+    pub pressure: f32,
+    /// Distance in metres beyond the shape where the pressure push fades to
+    /// zero. Zero keeps the push inside the shape only.
+    pub pressure_falloff: f32,
+    /// True draws this emitter's shape outline in the viewport.
+    pub show_shape: bool,
+    /// Scale of the drawn shape outline, 1 is the emitter shape's own scale.
+    pub visual_scale: f32,
+    /// Colour of the drawn shape dot, 0 to 1 per channel.
+    pub visual_color: [f32; 3],
 }
 
 /// Default blend weight of an emitter, for files written before weights.
@@ -120,6 +132,11 @@ impl Default for EmitterParams {
             shape: ShapeParams::default(),
             mask: Mask::default(),
             weight: 1.0,
+            pressure: 0.0,
+            pressure_falloff: 0.0,
+            show_shape: false,
+            visual_scale: 1.0,
+            visual_color: [0.24, 0.52, 0.98],
         }
     }
 }

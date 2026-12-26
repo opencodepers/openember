@@ -9,8 +9,8 @@ use OpenVDB_rs::math::{Coord, Transform, Vec3i};
 use OpenVDB_rs::metadata::{MetaMap, MetaValue};
 use openember_core::{Grid, Volume};
 use openember_io::{
-    VdbCompression, decode_vdb, encode_vdb, encode_vdb_with_options, read_vdb, write_vdb,
-    write_vdb_with_background, write_vdb_with_options,
+    VdbCompression, VdbSlabWriter, decode_vdb, encode_vdb, encode_vdb_with_options, read_vdb,
+    write_vdb, write_vdb_with_background, write_vdb_with_options,
 };
 
 fn temp_path(name: &str) -> PathBuf {
@@ -348,7 +348,7 @@ fn a_grid_over_128_cells_on_an_axis_round_trips() {
         0.0
     );
     let too_big = Grid {
-        size: [257, 4, 4],
+        size: [513, 4, 4],
         cell_size: 0.1,
     };
     let tiny = Volume {
@@ -356,8 +356,117 @@ fn a_grid_over_128_cells_on_an_axis_round_trips() {
         temperature: vec![0.0; too_big.cell_count()],
         velocity: vec![[0.0; 3]; too_big.cell_count()],
     };
-    let error = encode_vdb(&too_big, &tiny, 0.0).expect_err("257 cells is refused");
-    assert!(error.to_string().contains("256"), "{error}");
+    let error = encode_vdb(&too_big, &tiny, 0.0).expect_err("513 cells is refused");
+    assert!(error.to_string().contains("512"), "{error}");
+}
+
+#[test]
+fn a_chunked_write_reads_back_past_the_old_256_limit() {
+    let size = 300u32;
+    let grid = Grid {
+        size: [size; 3],
+        cell_size: 0.01,
+    };
+    let path = temp_path("vdb-chunked-300.vdb");
+    let mut writer = VdbSlabWriter::create(&path, grid, 0.0, VdbCompression::None, false)
+        .expect("create chunked writer");
+    assert_eq!(writer.slabs_written(), 0);
+    let slab = (size * size) as usize;
+    for z in 0..size {
+        let mut density = vec![0.0f32; slab];
+        let mut temperature = vec![0.0f32; slab];
+        if (150..154).contains(&z) {
+            for y in 100..110u32 {
+                for x in 100..120u32 {
+                    let index = (x + size * y) as usize;
+                    density[index] = 2.5 + x as f32;
+                    temperature[index] = 4.0 + y as f32;
+                }
+            }
+        }
+        writer
+            .write_slab(z, &density, &temperature)
+            .expect("write slab");
+    }
+    assert_eq!(writer.slabs_written(), size);
+    let out = writer.finish().expect("finish chunked writer");
+    let decoded = read_vdb(&out).expect("read 300^3");
+    assert_eq!(decoded.grid.size, [300, 300, 300]);
+    assert_eq!(decoded.density.bbox_min, [0, 0, 0]);
+    assert_eq!(decoded.density.bbox_max, [299, 299, 299]);
+    assert_eq!(decoded.density.active_voxels, 4 * 10 * 20);
+    assert_eq!(
+        decoded.temperature.expect("temperature info").active_voxels,
+        4 * 10 * 20
+    );
+    assert!(decoded.velocity.is_none());
+    let index = |x: u32, y: u32, z: u32| (x + 300 * (y + 300 * z)) as usize;
+    assert_eq!(decoded.volume.density[index(105, 104, 151)], 2.5 + 105.0);
+    assert_eq!(
+        decoded.volume.temperature[index(119, 109, 153)],
+        4.0 + 109.0
+    );
+    assert_eq!(decoded.volume.density[index(99, 104, 151)], 0.0);
+    assert_eq!(decoded.volume.density[index(105, 104, 149)], 0.0);
+    assert_eq!(decoded.volume.density[index(299, 299, 299)], 0.0);
+}
+
+#[test]
+fn a_chunked_writer_checks_slab_order_and_writes_velocity() {
+    let grid = Grid {
+        size: [20, 16, 8],
+        cell_size: 0.05,
+    };
+    let path = temp_path("vdb-chunked-velocity.vdb");
+    let mut writer = VdbSlabWriter::create(&path, grid, 0.0, VdbCompression::Blosc, true)
+        .expect("create chunked writer");
+    let slab = 20 * 16;
+    let out_of_order = writer
+        .write_slab(1, &vec![0.0; slab], &vec![0.0; slab])
+        .expect_err("slab 1 before slab 0 is refused");
+    assert!(
+        out_of_order.to_string().contains("out of order"),
+        "{out_of_order}"
+    );
+    let wrong_len = writer
+        .write_slab(0, &vec![0.0; slab - 1], &vec![0.0; slab])
+        .expect_err("a short slab is refused");
+    assert!(wrong_len.to_string().contains("expected"), "{wrong_len}");
+    for z in 0..8u32 {
+        let mut density = vec![0.0f32; slab];
+        let mut temperature = vec![0.0f32; slab];
+        let mut velocity = vec![[0.0f32; 3]; slab];
+        if z == 4 {
+            density[3 + 20 * 2] = 1.25;
+            temperature[3 + 20 * 2] = 0.75;
+            velocity[3 + 20 * 2] = [0.5, -0.25, 1.0];
+        }
+        writer.write_slab(z, &density, &temperature).expect("slab");
+        writer
+            .write_velocity_slab(z, &velocity)
+            .expect("velocity slab");
+    }
+    let out = writer.finish().expect("finish");
+    let decoded = read_vdb(&out).expect("read velocity volume");
+    let info = decoded.velocity.expect("velocity grid");
+    assert_eq!(info.active_voxels, 1);
+    let index = (3 + 20 * (2 + 16 * 4)) as usize;
+    assert_eq!(decoded.volume.density[index], 1.25);
+    assert_eq!(decoded.volume.temperature[index], 0.75);
+    assert_eq!(decoded.volume.velocity[index], [0.5, -0.25, 1.0]);
+    // A chunked grid over the limit is refused with the documented number.
+    let over = VdbSlabWriter::create(
+        temp_path("vdb-chunked-over.vdb"),
+        Grid {
+            size: [600, 4, 4],
+            cell_size: 0.1,
+        },
+        0.0,
+        VdbCompression::None,
+        false,
+    );
+    let error = over.err().expect("600 cells is refused");
+    assert!(error.to_string().contains("512"), "{error}");
 }
 
 fn level_set_grid(size: u32) -> FloatGrid {

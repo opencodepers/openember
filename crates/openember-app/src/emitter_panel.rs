@@ -69,9 +69,17 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
             );
         }
         3 => {
-            section(ui, "Pressure", "pressure rows");
+            section(ui, "Pressure", "outward push from the emitter shape");
+            changed |= row(ui, "Pressure", &mut params.pressure, 0.05, 0.0..=20.0);
+            changed |= row(
+                ui,
+                "Pressure falloff (m)",
+                &mut params.pressure_falloff,
+                0.02,
+                0.0..=10.0,
+            );
             ui.label(
-                RichText::new("This emitter has no separate pressure control in this build.")
+                RichText::new("Every injected cell gets a radial push in m/s, strongest at the shape centre, zero at the shape edge plus the falloff distance.")
                     .size(theme::FONT_SMALL)
                     .color(theme::faint()),
             );
@@ -96,7 +104,32 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
             }
         }
         _ => {
-            section(ui, "Visuals", "the region the emitter fills");
+            section(ui, "Visuals", "the emitter outline and the region it fills");
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Show shape")
+                        .size(theme::FONT_LABEL)
+                        .color(theme::muted()),
+                );
+                ui.add_space(theme::SPACE_8);
+                changed |= ui.checkbox(&mut params.show_shape, "").changed();
+            });
+            changed |= row(
+                ui,
+                "Visual scale",
+                &mut params.visual_scale,
+                0.05,
+                0.05..=10.0,
+            );
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Display color")
+                        .size(theme::FONT_LABEL)
+                        .color(theme::muted()),
+                );
+                ui.add_space(theme::SPACE_8);
+                changed |= ui.color_edit_button_rgb(&mut params.visual_color).changed();
+            });
             changed |= mask_rows(ui, params);
         }
     }

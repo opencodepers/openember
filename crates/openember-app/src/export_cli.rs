@@ -92,6 +92,15 @@ pub(crate) fn apply_flags(request: &mut Request, args: &[String]) -> Result<(), 
     if let Some(step) = number("--step")? {
         settings.step = step.max(1);
     }
+    if let Some(name) = value("--compression") {
+        settings.vdb_compression = openember_io::VdbCompression::from_name(&name)
+            .ok_or_else(|| format!("--compression needs none, zip or blosc, not {name:?}"))?;
+    }
+    if let Some(text) = value("--vdb-background") {
+        settings.vdb_background = text
+            .parse::<f32>()
+            .map_err(|_| format!("--vdb-background needs a number, not {text:?}"))?;
+    }
     if let Some(fps) = number("--fps")?.or(number("--frames-per-second")?) {
         settings.fps = fps.max(1);
     }

@@ -121,6 +121,10 @@ pub struct ExportSettings {
     /// `velocity` to `motion-vector`. A pass that is not here keeps the kind
     /// its name gives it, so a velocity pass still writes motion vectors.
     pub pass_kinds: std::collections::BTreeMap<String, String>,
+    /// OpenVDB write compression: none, zip or blosc.
+    pub vdb_compression: crate::VdbCompression,
+    /// Scalar background value of a written OpenVDB grid.
+    pub vdb_background: f32,
 }
 
 impl Default for ExportSettings {
@@ -144,6 +148,8 @@ impl Default for ExportSettings {
             bit_depth: 32,
             pass_kinds: std::collections::BTreeMap::new(),
             extra_grids: Vec::new(),
+            vdb_compression: crate::VdbCompression::None,
+            vdb_background: 0.0,
         }
     }
 }

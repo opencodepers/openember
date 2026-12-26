@@ -89,6 +89,7 @@ pub fn dusk_plume_document() -> Document {
         focus_distance: 3.0,
         exposure: 0.2,
         enabled: true,
+        ..CameraNodeParams::default()
     };
     let tone = ToneCurveParams {
         exposure: 0.4,

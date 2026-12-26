@@ -339,6 +339,34 @@ fn cell_source(
             let speed = emitter.velocity_rate * speed_gain * (1.0 + jitter(cell, channel as u32));
             *slot += axis[channel] * speed * w;
         }
+        // Emitter pressure: a radial push away from the shape centre that fades
+        // to zero at the shape edge plus the falloff distance. Zero is off, so
+        // a default emitter injects exactly what it did before.
+        if emitter.pressure != 0.0 {
+            let offset = [
+                point[0] - emitter.shape.position[0],
+                point[1] - emitter.shape.position[1],
+                point[2] - emitter.shape.position[2],
+            ];
+            let distance =
+                (offset[0] * offset[0] + offset[1] * offset[1] + offset[2] * offset[2]).sqrt();
+            let extent = emitter
+                .shape
+                .radius
+                .max(emitter.shape.size[0] * 0.5)
+                .max(emitter.shape.size[1] * 0.5)
+                .max(emitter.shape.size[2] * 0.5)
+                .max(0.05);
+            let outer = extent + emitter.pressure_falloff.max(0.0);
+            let falloff = (1.0 - distance / outer).clamp(0.0, 1.0);
+            if falloff > 0.0 {
+                let direction = unit(offset);
+                let push = emitter.pressure * falloff * w;
+                for (channel, slot) in target.iter_mut().enumerate() {
+                    *slot += direction[channel] * push;
+                }
+            }
+        }
         sum += w;
         weight = weight.max(cover);
     }

@@ -1,5 +1,18 @@
 # Screenshots from a real window
 
+`assets/screenshots/ui_primer_shade_{dark,light}_1440x900.png`,
+`ui_primer_camera_backplate_{dark,light}_1440x900.png`,
+`ui_primer_emitter_pressure_{dark,light}_1440x900.png`,
+`ui_primer_emitter_visuals_{dark,light}_1440x900.png` and
+`ui_primer_export_vdb_{dark,light}_1440x900.png` (v0.30.0) are fresh headless
+UI captures at **1440x900** on Mesa lavapipe 25.2.8 software Vulkan on cloud VM
+`uw5bp8rgty` (no hardware GPU), taken with `--ui-shot --size 1440x900` and the
+`shade`, `camera-backplate`, `emitter-pressure`, `emitter-visuals` and `export`
+views. They show the Volume Shade node on its AO (adv) tab with the rows set,
+the Camera node on its Backplate tab, the Emitter node on its Pressure and
+Visuals tabs (with the coloured emitter outline in the viewport), and the
+Export panel on VDB sequence with Compression (zip) and Background (0.25).
+
 `assets/screenshots/ui_primer_freeze_dark_1600x1200.png` and
 `ui_primer_freeze_light_1600x1200.png`, plus
 `ui_primer_cast_shadows_dark_1600x1200.png` and
@@ -25,6 +38,14 @@ taken on a Linux cloud VM with no hardware GPU.
 
 ## What the pictures show
 
+- **v0.30.0 captures:** Volume Shade AO (adv) tab (Enabled, AO intensity, AO
+  radius, AO direct scale, AO direct max, AO emissive scale, AO emissive max,
+  AO tint); Camera Backplate tab (Backplate, Backplate top, Backplate bottom,
+  Gradient) and the summary line naming the lens and `backplate`; Emitter
+  Pressure tab (Pressure 2.50, Pressure falloff 0.25 m with its hint) and
+  Visuals tab (Show shape, Visual scale 1.50, Display color, Region) with the
+  orange emitter outline and dot; Export panel on VDB sequence with
+  Compression `zip` and Background `0.25` beside the extra-grid list.
 - **v0.29.0 captures:** the Particle Emitter Freeze tab with Emit frozen
   particles, Pause until unfreeze, Unfreeze min simulation force, Unfreeze min
   particles force, Unfreeze on collision and Unfreeze on mask; and the
@@ -52,6 +73,23 @@ taken on a Linux cloud VM with no hardware GPU.
   Blend weight row and remain in `assets/screenshots/`.
 
 ## How they were captured
+
+v0.30.0 captures (headless, no display server, release build):
+
+```sh
+export VK_ICD_FILENAMES=/tmp/vkroot/root/usr/share/vulkan/icd.d/lvp_icd.json
+export LD_LIBRARY_PATH=/tmp/vkroot/root/usr/lib/x86_64-linux-gnu
+./target/release/openember --ui-shot assets/screenshots/ui_primer_shade_dark_1440x900.png --size 1440x900 --view shade
+OPENEMBER_LIGHT=1 ./target/release/openember --ui-shot assets/screenshots/ui_primer_shade_light_1440x900.png --size 1440x900 --view shade
+./target/release/openember --ui-shot assets/screenshots/ui_primer_camera_backplate_dark_1440x900.png --size 1440x900 --view camera-backplate
+./target/release/openember --ui-shot assets/screenshots/ui_primer_emitter_pressure_dark_1440x900.png --size 1440x900 --view emitter-pressure
+./target/release/openember --ui-shot assets/screenshots/ui_primer_emitter_visuals_dark_1440x900.png --size 1440x900 --view emitter-visuals
+./target/release/openember --ui-shot assets/screenshots/ui_primer_export_vdb_dark_1440x900.png --size 1440x900 --view export
+```
+
+Repeat each with `OPENEMBER_LIGHT=1` for the light theme. `OPENEMBER_EXPORT=vdb`
+is the default for `--view export`; the capture hook sets Compression zip and
+Background 0.25 so both new rows show a value.
 
 v0.29.0 captures (headless, no display server):
 

@@ -34,6 +34,8 @@ fn source(fuel: f32, temperature: f32, shape: ShapeParams) -> EmitterSource {
         particles: None,
         burst: None,
         weight: 1.0,
+        pressure: 0.0,
+        pressure_falloff: 0.0,
     }
 }
 
@@ -193,4 +195,57 @@ fn the_old_fuel_numbers_are_unchanged() {
         let heat: Vec<f32> = compiled.emitters.iter().map(|e| e.temperature).collect();
         assert_eq!(heat, heats, "{name} temperature");
     }
+}
+
+#[test]
+fn emitter_pressure_pushes_radially_outward_and_zero_is_off() {
+    let shape = ShapeParams::sphere(0.3, [0.0, 0.0, 0.0]);
+    let rest = emitter_fields(grid(), &[source(1.0, 0.0, shape.clone())], 0.0);
+    assert!(
+        rest.velocity.iter().all(|value| *value == [0.0; 3]),
+        "pressure 0 and velocity rate 0 leave the velocity target at zero"
+    );
+
+    let mut pushed = source(1.0, 0.0, shape);
+    pushed.pressure = 2.0;
+    pushed.pressure_falloff = 0.1;
+    let fields = emitter_fields(grid(), &[pushed], 0.0);
+    let cell = DOMAIN / SIZE as f32;
+    let center = SIZE as f32 * 0.5;
+    let [nx, ny, nz] = fields.size;
+    let mut checked = 0usize;
+    for z in 0..nz {
+        for y in 0..ny {
+            for x in 0..nx {
+                let index = (x + nx * (y + ny * z)) as usize;
+                let weight = fields.weight[index];
+                if weight <= 0.0 {
+                    continue;
+                }
+                let offset = [
+                    (fields.min[0] + x) as f32 - center,
+                    (fields.min[1] + y) as f32 - center,
+                    (fields.min[2] + z) as f32 - center,
+                ];
+                let cells =
+                    (offset[0] * offset[0] + offset[1] * offset[1] + offset[2] * offset[2]).sqrt();
+                if cells < 1.0 {
+                    continue;
+                }
+                let distance = cells * cell;
+                let direction = [offset[0] / cells, offset[1] / cells, offset[2] / cells];
+                let velocity = fields.velocity[index];
+                let radial = velocity[0] * direction[0]
+                    + velocity[1] * direction[1]
+                    + velocity[2] * direction[2];
+                let expected = 2.0 * (1.0 - distance / (0.3 + 0.1)) * weight;
+                assert!(
+                    (radial - expected).abs() < 2.0e-3,
+                    "cell ({x},{y},{z}): radial {radial} expected {expected}"
+                );
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 100, "checked {checked} cells");
 }

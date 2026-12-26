@@ -58,6 +58,7 @@ pub fn single_light_document() -> Document {
         focus_distance: 3.2,
         exposure: 0.2,
         enabled: true,
+        ..CameraNodeParams::default()
     };
     let tone = ToneCurveParams {
         exposure: -0.4,

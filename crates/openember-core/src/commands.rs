@@ -483,6 +483,45 @@ pub const COMMANDS: &[CommandSpec] = &[
         ],
     },
     CommandSpec {
+        name: "node",
+        summary: "List a project's nodes, read one node parameter, or set any node parameter by name and save the .ember project.",
+        args: &[
+            ArgSpec {
+                name: "action",
+                kind: ArgKind::Text,
+                required: true,
+                variadic: false,
+                default: None,
+                help: "list a node's parameters, get one parameter, or set parameters.",
+            },
+            ArgSpec {
+                name: "project",
+                kind: ArgKind::Path,
+                required: true,
+                variadic: false,
+                default: None,
+                help: ".ember project file to read or edit.",
+            },
+            ArgSpec {
+                name: "rest",
+                kind: ArgKind::Text,
+                required: false,
+                variadic: true,
+                default: None,
+                help: "For list: optional node name or id. For get/set: node name or #id, then path=value pairs such as pressure_falloff=0.4 or backplate_top=[0.1,0.2,0.3].",
+            },
+        ],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--out",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: "Save the edited project here instead of in place.",
+            },
+        ],
+    },
+    CommandSpec {
         name: "params",
         summary: "List every simulation and render field with its type and default.",
         args: &[],

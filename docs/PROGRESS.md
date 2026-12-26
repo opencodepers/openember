@@ -3,6 +3,20 @@
 Every agent reads this log first. Add a new entry at the top and leave the old
 entries unchanged.
 
+## 2026-12-26 — OpenEmber 0.30.0 release (wider node parity, 512³ OpenVDB chunked write, real ffmpeg exports, 1440x900 UI shots)
+
+### Done
+
+- **Node parity closed.** Volume Shade `ShadeParams` has the full eight-tab set (79 fields, defaults from `RenderParams`), mapped to the look in `scene_map::apply` and drawn as rows on all eight tabs. Camera gained Position/Target (Transform) and Backplate/top/bottom/gradient wired to the look camera and background. Emitter gained Pressure/Pressure falloff (radial velocity push in `inject.rs`) and Show shape/Visual scale/Display color (scaled outline and dot in the viewport). Generic `node list|get|set` CLI and MCP command sets any node parameter by JSON path, re-deserializes before saving and refuses bad keys/types without touching the file.
+- **Large volume output.** Dense writer, chunked `VdbSlabWriter` and reader limits are 512 cells per axis and 512³ cells total; slabs arrive in order and only non-background voxels enter the sparse tree. A 300³ chunked write and read test passes past the old 256 limit. Export VDB Compression/Background rows, `--compression`/`--vdb-background` flags, `.ember` fields `vdb_compression`/`vdb_background` with serde defaults.
+- **Real export checks.** ffmpeg 7.0.2-static on `uw5bp8rgty`: PNG flipbook 16 frames 512x288 4x4 (atlas 2048x1152, 4,278,456 B) in 85.676 s; MP4 24 frames 320x180 30 fps H.264 (6,534 B) in 136.427 s; both exit 0, ffprobe confirms 24 frames. Numbers in `docs/releases/v0.30.0.md` and `docs/benchmarks/v0.30.0.{json,md}`.
+- **UI and docs.** Ten fresh 1440x900 Primer dark/light captures of the new rows and VDB export panel under `assets/screenshots/`; version 0.30.0 everywhere; CHANGELOG, README, ROADMAP (three parity rows closed, open rows listed), VDB, FORMATS, NODES, AI, SCREENSHOTS, PERFORMANCE link, `docs/releases/v0.30.0.md`; eight sample `.ember` files `saved_by` 0.30.0; web version `0.30.0-web.1`.
+
+### Verification
+
+- `cargo fmt --all -- --check` and `cargo clippy --workspace --all-targets -- -D warnings` pass.
+- Full workspace tests with `OPENEMBER_GPU_TESTS=0`: 1016 passed, 0 failed, 3 ignored. Golden look hash `0x48a7b2e9b41e16c4` and 32³ sums `2392.1367 / -44307.55` unchanged. No speed number claimed.
+
 ## 2026-12-25 — OpenEmber 0.29.0 release (Particle Lighting and Cast Shadows, mesh triangle collision, unfreeze rows)
 
 ### Done

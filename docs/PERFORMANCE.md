@@ -1,5 +1,9 @@
 # Performance
 
+Release benchmark data for 0.30.0 (solver benchmark on `uw5bp8rgty`, real
+ffmpeg exports, chunked VDB 300³ round-trip): [docs/benchmarks/v0.30.0.md](benchmarks/v0.30.0.md)
+and [docs/benchmarks/v0.30.0.json](benchmarks/v0.30.0.json).
+
 ## The 8 ms hardware gate
 
 **Status: OPEN. No hardware GPU was measured.**

@@ -262,6 +262,19 @@ pub struct CameraNodeParams {
     pub exposure: f32,
     /// Off when the viewport keeps its own framing.
     pub enabled: bool,
+    /// Camera position in metres from the box centre. All zeros keeps the
+    /// viewport's own framing.
+    pub position: [f32; 3],
+    /// The point the camera aims at, in metres from the box centre.
+    pub target: [f32; 3],
+    /// True draws the backplate colour behind the volume.
+    pub backplate: bool,
+    /// Top colour of the backplate, 0 to 1 per channel.
+    pub backplate_top: [f32; 3],
+    /// Bottom colour of the backplate, 0 to 1 per channel.
+    pub backplate_bottom: [f32; 3],
+    /// True blends top to bottom; false draws the top colour flat.
+    pub backplate_gradient: bool,
 }
 
 impl Default for CameraNodeParams {
@@ -273,6 +286,12 @@ impl Default for CameraNodeParams {
             focus_distance: 4.0,
             exposure: 0.0,
             enabled: true,
+            position: [0.0; 3],
+            target: [0.0; 3],
+            backplate: false,
+            backplate_top: [0.02, 0.03, 0.05],
+            backplate_bottom: [0.08, 0.09, 0.12],
+            backplate_gradient: true,
         }
     }
 }
@@ -295,10 +314,22 @@ impl CameraNodeParams {
         (base / half.tan().max(1.0e-4)).clamp(0.05, 20.0)
     }
 
+    /// True when the Transform tab places the camera: a position away from the
+    /// box centre.
+    pub fn placed(&self) -> bool {
+        self.position.iter().any(|value| value.abs() > 1.0e-6)
+    }
+
     /// One line for the read-only panel.
     pub fn summary(&self) -> String {
+        let placed = if self.placed() {
+            format!(", at {:?}", self.position)
+        } else {
+            String::new()
+        };
+        let plate = if self.backplate { ", backplate" } else { "" };
         format!(
-            "{} mm, f{:.1}, {:.0}° fov, focus {:.2} m",
+            "{} mm, f{:.1}, {:.0}° fov, focus {:.2} m{placed}{plate}",
             self.focal_length as i32,
             self.aperture,
             self.fov_degrees(),

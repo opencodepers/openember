@@ -2,6 +2,54 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.30.0] — 2026-12-26
+
+OpenEmber 0.30.0 closes the widest open node parity rows, raises OpenVDB write
+and read to 512³ with a chunked slab writer, adds VDB write settings to the
+Export panel, and proves real PNG flipbook and MP4 exports through ffmpeg on
+the build VM. Golden look hash (`0x48a7b2e9b41e16c4`) and the 32³ sums
+(`2392.1367 / -44307.55`) are unchanged. No speed change is claimed.
+
+### Added
+
+- **Volume Shade full parameter set.** `ShadeParams` carries all eight tabs
+  (Lighting, Scattering, AO (adv), Emissive Masking, Flames, Smoke, Fuel,
+  Rendering; 79 fields) with defaults from `RenderParams`, mapped to the look
+  in `scene_map::apply`, drawn as rows on the node tabs, settable in the CLI
+  and MCP and saved in `.ember`.
+- **Camera Transform and Backplate.** `CameraNodeParams.position`, `target`,
+  `backplate`, `backplate_top`, `backplate_bottom`, `backplate_gradient`; the
+  Transform and Backplate tabs have real rows wired to the look camera and
+  background. All-zero Position keeps the old framing.
+- **Emitter Pressure and Visuals.** `EmitterParams.pressure`,
+  `pressure_falloff` (radial velocity push away from the shape centre in
+  `inject.rs`, zero is off), `show_shape`, `visual_scale`, `visual_color`
+  (scaled outline and dot in the viewport).
+- **`node` command (CLI and MCP).** `node list`, `node get` and `node set` read
+  and write any parameter of any node by dotted JSON path; the whole node is
+  re-deserialized before saving and unknown keys or wrong types leave the file
+  untouched.
+- **OpenVDB up to 512³ and chunked write.** Dense writer, chunked writer and
+  reader limits are 512 cells per axis and 512³ cells total. `VdbSlabWriter`
+  takes one z-slab at a time and keeps only active voxels in the sparse tree;
+  a 300³ write and re-read test passes on the old 256 limit.
+- **Export VDB settings.** Compression (none/zip/blosc) and Background rows in
+  the Export panel, `--compression` / `--vdb-background` CLI flags, and
+  `.ember` export fields `vdb_compression` / `vdb_background` with serde
+  defaults.
+- **Real export checks and 1440x900 screenshots.** PNG flipbook (16 frames,
+  512x288, 4x4) and MP4 (24 frames, 320x180, 30 fps, H.264) exported with
+  ffmpeg 7.0.2-static on `uw5bp8rgty`, measured in
+  `docs/releases/v0.30.0.md` and `docs/benchmarks/v0.30.0.{json,md}`. Ten
+  Primer dark/light captures of the new rows and VDB export panel at 1440x900
+  under `assets/screenshots/`.
+
+### Tests
+
+- `crates/openember-cli/tests/node.rs` (4), Emitter pressure radial push test
+  in `inject.rs`, chunked 300³ round-trip and slab-order/velocity tests in
+  `vdb_roundtrip.rs`, VDB export settings round-trip in `project_file.rs`.
+
 ## [0.29.0] — 2026-12-25
 
 OpenEmber 0.29.0 closes the three particle gaps left open after 0.28.0:

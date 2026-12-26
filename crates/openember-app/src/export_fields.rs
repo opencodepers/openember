@@ -150,6 +150,33 @@ fn format_options(ui: &mut Ui, s: &mut ExportSettings, extras: &[(String, Grid)]
             ui.end_row();
         }
         Format::Vdb => {
+            ui.label("Compression");
+            egui::ComboBox::from_id_salt("export_vdb_compression")
+                .selected_text(s.vdb_compression.name())
+                .show_ui(ui, |ui| {
+                    for compression in openember_io::VdbCompression::ALL {
+                        ui.selectable_value(
+                            &mut s.vdb_compression,
+                            compression,
+                            compression.name(),
+                        );
+                    }
+                });
+            ui.end_row();
+            ui.label("Background");
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::DragValue::new(&mut s.vdb_background)
+                        .speed(0.01)
+                        .range(-1000.0..=1000.0),
+                );
+                ui.label(
+                    egui::RichText::new("value outside the active voxels")
+                        .size(openember_ui::theme::FONT_SMALL)
+                        .color(openember_ui::theme::muted()),
+                );
+            });
+            ui.end_row();
             ui.label("Extra grids");
             ui.vertical(|ui| {
                 if extras.is_empty() {

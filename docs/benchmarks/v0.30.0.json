@@ -1,0 +1,105 @@
+{
+  "version": "0.30.0",
+  "date": "2026-12-26",
+  "host": "uw5bp8rgty",
+  "hardware": {
+    "vcpu": 4,
+    "ram_gib": 15,
+    "hardware_gpu": false,
+    "note": "Cloud VM with no hardware GPU; all GPU-path numbers ran on Mesa lavapipe software Vulkan."
+  },
+  "software": {
+    "vulkan_driver": "llvmpipe (LLVM 20.1.2, 256 bits)",
+    "vulkan_backend": "Vulkan",
+    "mesa": "25.2.8-0ubuntu0.24.04.5",
+    "ffmpeg": "7.0.2-static (https://johnvansickle.com/ffmpeg/)",
+    "build": "release (`--release`, no debug info)"
+  },
+  "benchmarks": [
+    {
+      "name": "benchmark --res 32 --steps 20",
+      "res": 32,
+      "voxels": 32768,
+      "substeps": 8,
+      "steps": 20,
+      "ms_per_step": 18.544251,
+      "steps_per_second": 53.925068205774394,
+      "backend": "gpu",
+      "adapter": "llvmpipe (LLVM 20.1.2, 256 bits) | Vulkan | Cpu",
+      "hardware_gpu": false
+    },
+    {
+      "name": "benchmark --res 64 --steps 10",
+      "res": 64,
+      "voxels": 262144,
+      "substeps": 8,
+      "steps": 10,
+      "ms_per_step": 145.8428273,
+      "steps_per_second": 6.856696476015176,
+      "backend": "gpu",
+      "adapter": "llvmpipe (LLVM 20.1.2, 256 bits) | Vulkan | Cpu",
+      "hardware_gpu": false
+    },
+    {
+      "name": "benchmark --res 128 --steps 5",
+      "res": 128,
+      "voxels": 2097152,
+      "substeps": 8,
+      "steps": 5,
+      "ms_per_step": 1033.7356474,
+      "steps_per_second": 0.9673653051581899,
+      "backend": "gpu",
+      "adapter": "llvmpipe (LLVM 20.1.2, 256 bits) | Vulkan | Cpu",
+      "hardware_gpu": false
+    }
+  ],
+  "exports": [
+    {
+      "name": "PNG flipbook",
+      "command": "openember --export flipbook --project assets/samples/dusk-smoke.ember --out /tmp/openember-out/v030_flipbook",
+      "source": "assets/samples/dusk-smoke.ember",
+      "frames": 16,
+      "frame_size": [512, 288],
+      "grid": [4, 4],
+      "atlas_size": [2048, 1152],
+      "atlas_bytes": 4278456,
+      "wall_ms": 85676,
+      "exit": 0,
+      "ffmpeg_used": false
+    },
+    {
+      "name": "MP4 (H.264 through ffmpeg)",
+      "command": "openember --export mp4 --project assets/samples/dusk-smoke.ember --out /tmp/openember-out/v030_mp4",
+      "source": "assets/samples/dusk-smoke.ember",
+      "frames": 24,
+      "resolution": [320, 180],
+      "fps": 30,
+      "codec": "h264",
+      "container": "mp4",
+      "file_bytes": 6534,
+      "wall_ms": 136427,
+      "exit": 0,
+      "ffmpeg_used": true,
+      "ffmpeg_version": "7.0.2-static"
+    }
+  ],
+  "vdb": {
+    "dense_writer_limit_axis": 512,
+    "dense_writer_limit_cells": 134217728,
+    "chunked_writer_limit_axis": 512,
+    "chunked_writer_limit_cells": 134217728,
+    "reader_limit_axis": 512,
+    "reader_limit_cells": 134217728,
+    "previous_limit_axis": 256,
+    "previous_limit_cells": 16777216,
+    "roundtrip_test_grid": [300, 300, 300],
+    "roundtrip_test_cells": 27000000,
+    "roundtrip_test_seconds_debug": 1.01,
+    "note": "The 300^3 chunked write and read ran in the debug test build; the reported test time covers the whole vdb_roundtrip test binary (13 tests)."
+  },
+  "notes": [
+    "No hardware GPU timing is claimed; every GPU-path number is software Vulkan on uw5bp8rgty.",
+    "No speed change was measured in 0.30.0; the solver and look are unchanged (golden look hash 0x48a7b2e9b41e16c4, 32^3 sums 2392.1367 / -44307.55).",
+    "Exports ran with the release app build and the 512x288 / 320x180 defaults of the export CLI; wall times include simulation, rendering and (for MP4) the ffmpeg encode."
+  ]
+}

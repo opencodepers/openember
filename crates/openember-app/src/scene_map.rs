@@ -170,6 +170,21 @@ pub fn apply(graph: &Graph, look: &mut LookSettings) -> bool {
     }
     if let Some(camera) = &scene.camera {
         look.exposure = camera.exposure;
+        // Transform tab: a position away from the box centre fixes the eye at
+        // that point and aims it at the target.
+        if camera.enabled && camera.placed() {
+            look.camera_look_on = 1;
+            look.camera_look_space = 0;
+            look.camera_look_at = camera.target;
+            look.camera_look_position = camera.position;
+            look.camera_look_fov = camera.fov_degrees();
+        }
+        // Backplate tab: the camera owns the background while it is on.
+        if camera.enabled && camera.backplate {
+            look.background = u32::from(camera.backplate_gradient);
+            look.background_top = camera.backplate_top;
+            look.background_bottom = camera.backplate_bottom;
+        }
     }
     if let Some(look_at) = &scene.camera_look {
         look.camera_look_at = look_at.position;
@@ -205,6 +220,88 @@ pub fn apply(graph: &Graph, look: &mut LookSettings) -> bool {
         look.shade_emission = shade.emission_scale.max(0.0);
         look.shade_steps = shade.steps_or_zero();
         look.shade_jitter = u32::from(shade.jitter);
+        // Lighting tab.
+        look.volumetric_shadow_intensity = shade.volumetric_shadow_intensity;
+        look.shapes_shadow_intensity = shade.shapes_shadow_intensity;
+        look.shadow_density_clamp = shade.shadow_density_clamp;
+        look.smoke_shadow_density = shade.smoke_shadow_density;
+        look.smoke_shadow_intensity = shade.smoke_shadow_intensity;
+        look.depth_min = shade.depth_min;
+        look.depth_max = shade.depth_max;
+        // Scattering tab.
+        look.multiple_scattering = shade.multiple_scattering;
+        look.flames_contribution = shade.flames_contribution;
+        look.scattering_radius = shade.scattering_radius;
+        look.scattering_occlusion = shade.scattering_occlusion;
+        look.shadow_softness = shade.shadow_softness;
+        look.cloud_powder = shade.cloud_powder;
+        // AO (adv) tab.
+        look.ao_active = shade.ao_active;
+        look.ao_intensity = shade.ao_intensity;
+        look.ao_radius = shade.ao_radius;
+        look.ao_direct_scale = shade.ao_direct_scale;
+        look.ao_direct_max = shade.ao_direct_max;
+        look.ao_emissive_scale = shade.ao_emissive_scale;
+        look.ao_emissive_max = shade.ao_emissive_max;
+        look.ao_tint = shade.ao_tint;
+        // Emissive Masking tab.
+        look.emission_ramp_on = u32::from(shade.emission_ramp_on);
+        look.emission_source = u32::from(shade.emission_source == "density");
+        look.emission_ramp = shade.emission_ramp;
+        // Flames tab.
+        look.render_flames = shade.render_flames;
+        look.flames_remap_min = shade.flames_remap_min;
+        look.flames_remap_max = shade.flames_remap_max;
+        look.flames_remap_ramp = shade.flames_remap_ramp;
+        look.flames_remap_clamp = shade.flames_remap_clamp;
+        look.shaping_flames = shade.shaping_flames;
+        look.shaping_density = shade.shaping_density;
+        look.flames_coloring = shade.flames_coloring;
+        look.flames_colour = shade.flames_colour;
+        look.flames_translucent = shade.flames_translucent;
+        look.flames_translucent_level = shade.flames_translucent_level;
+        look.flames_translucent_width = shade.flames_translucent_width;
+        look.flames_min_limit = shade.flames_min_limit;
+        look.flames_density_scale = shade.flames_density_scale;
+        look.flames_opacity = shade.flames_opacity;
+        look.flames_range_min = shade.flames_range_min;
+        look.flames_range_max = shade.flames_range_max;
+        look.temperature_range_min = shade.temperature_range_min;
+        look.temperature_range_max = shade.temperature_range_max;
+        // Smoke tab.
+        look.render_smoke = shade.render_smoke;
+        look.smoke_remap_temperature = shade.smoke_remap_temperature;
+        look.smoke_remap_min = shade.smoke_remap_min;
+        look.smoke_remap_max = shade.smoke_remap_max;
+        look.smoke_remap_ramp = shade.smoke_remap_ramp;
+        look.smoke_coloring = shade.smoke_coloring;
+        look.smoke_colour = shade.smoke_colour;
+        look.smoke_min_limit = shade.smoke_min_limit;
+        look.smoke_density_clamp = shade.smoke_density_clamp;
+        look.smoke_density_scale = shade.smoke_density_scale;
+        look.smoke_range_min = shade.smoke_range_min;
+        look.smoke_range_max = shade.smoke_range_max;
+        // Fuel tab.
+        look.render_fuel = shade.render_fuel;
+        look.fuel_min_limit = shade.fuel_min_limit;
+        look.fuel_density_scale = shade.fuel_density_scale;
+        look.fuel_range_min = shade.fuel_range_min;
+        look.fuel_range_max = shade.fuel_range_max;
+        look.fuel_color = shade.fuel_color;
+        // Rendering tab.
+        look.render_volume = shade.render_volume;
+        look.render_particles = shade.render_particles;
+        look.alpha_blend = shade.alpha_blend;
+        look.emissive_alpha = shade.emissive_alpha;
+        look.invert_alpha = shade.invert_alpha;
+        look.shapes_rendering = shade.shapes_rendering;
+        look.shapes_masking = shade.shapes_masking;
+        look.invert_shapes_alpha = shade.invert_shapes_alpha;
+        look.volume_occlude_particles = shade.volume_occlude_particles;
+        look.particles_occlude_volume = shade.particles_occlude_volume;
+        look.motion_blur = shade.motion_blur;
+        look.mv_outer_blur = shade.mv_outer_blur;
+        look.mv_inner_blur = shade.mv_inner_blur;
     }
     if let Some(tone) = &scene.tone {
         look.tonemap =
@@ -426,6 +523,7 @@ mod tests {
                 emission_scale: 2.0,
                 steps: 48,
                 jitter: false,
+                ..ShadeParams::default()
             }))
             .expect("a shade node");
         wire(&mut graph, shade, render);

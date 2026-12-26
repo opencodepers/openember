@@ -154,6 +154,8 @@ pub(crate) fn export_to_file(settings: &ExportSettings) -> ProjectExport {
         rows: settings.rows,
         fit_subject: settings.fit_subject,
         bit_depth: settings.bit_depth,
+        vdb_compression: settings.vdb_compression.name().to_string(),
+        vdb_background: settings.vdb_background,
     }
 }
 
@@ -176,6 +178,9 @@ pub(crate) fn export_from_file(file: &ProjectExport) -> ExportSettings {
         rows: file.rows.max(1),
         fit_subject: file.fit_subject,
         bit_depth: file.bit_depth,
+        vdb_compression: openember_io::VdbCompression::from_name(&file.vdb_compression)
+            .unwrap_or_default(),
+        vdb_background: file.vdb_background,
         pass_kinds: std::collections::BTreeMap::new(),
         // The ticked extra grids belong to the run, not to the file.
         extra_grids: Vec::new(),
@@ -206,6 +211,8 @@ mod tests {
             rows: 2,
             fit_subject: true,
             bit_depth: 16,
+            vdb_compression: openember_io::VdbCompression::Zip,
+            vdb_background: 0.5,
             ..Default::default()
         };
         // The output of each pass is the render part of the file, so the export
@@ -219,6 +226,8 @@ mod tests {
         back.pass_kinds = settings.pass_kinds.clone();
         assert_eq!(back, settings);
         assert_eq!(back.format, Format::ExrLayers);
+        assert_eq!(back.vdb_compression, openember_io::VdbCompression::Zip);
+        assert!((back.vdb_background - 0.5).abs() < 1.0e-6);
         assert_eq!(back.frames(), 9, "frames 3, 5, 7, 9, 11, 13, 15, 17, 19");
     }
 

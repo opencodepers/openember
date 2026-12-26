@@ -8,6 +8,7 @@ mod blender;
 mod doctor;
 mod emitters;
 mod export;
+mod node;
 mod presets;
 mod render;
 mod render_farm;
@@ -48,6 +49,7 @@ pub fn dispatch(parsed: &Parsed) -> Result<Output, CliError> {
         "render" => render_farm::render_farm(parsed),
         "blender" => blender::blender(parsed),
         "emitters" => emitters::emitters(parsed),
+        "node" => node::node(parsed),
         "params" => doctor::params(),
         "preset list" => presets::preset_list(),
         "preset apply" => presets::preset_apply(parsed),

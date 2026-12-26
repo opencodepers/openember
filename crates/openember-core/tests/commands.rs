@@ -18,6 +18,7 @@ fn the_table_has_every_required_verb_once() {
         "render still",
         "blender",
         "emitters",
+        "node",
         "params",
         "preset list",
         "preset apply",

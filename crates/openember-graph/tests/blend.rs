@@ -38,6 +38,8 @@ fn source(id: u64, fuel: f32, temperature: f32, weight: f32, shape: ShapeParams)
         particles: None,
         burst: None,
         weight,
+        pressure: 0.0,
+        pressure_falloff: 0.0,
     }
 }
 

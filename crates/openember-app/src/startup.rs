@@ -145,6 +145,10 @@ impl State {
             }
             ShotView::Freeze => app.shot_particle_tab(2),
             ShotView::CastShadows => app.shot_particle_tab(8),
+            ShotView::Shade => app.shot_shade(),
+            ShotView::CameraBackplate => app.shot_camera_backplate(),
+            ShotView::EmitterPressure => app.shot_emitter_tab(3),
+            ShotView::EmitterVisuals => app.shot_emitter_tab(5),
             ShotView::Oscillator => {
                 app.shot_node("oscillator_breath", "oscillator", |kind| {
                     matches!(
@@ -611,6 +615,85 @@ impl State {
         self.rebuild_grids();
     }
 
+    /// Picks the Volume Shade node of dusk_plume and sets the AO rows, for a
+    /// 0.30.0 shot of the full Volume Shade parameter set.
+    fn shot_shade(&mut self) {
+        self.shot_node("dusk_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::VolumeShade(_))
+        });
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::VolumeShade(params) = &mut node.kind
+        {
+            params.ao_active = 1;
+            params.ao_intensity = 0.45;
+            params.ao_radius = 1.2;
+            params.ao_direct_scale = 0.6;
+            params.ao_direct_max = 0.8;
+            params.ao_emissive_scale = 0.5;
+            params.ao_emissive_max = 0.7;
+        }
+        self.ui.node_tab = 2;
+        self.ui.details_scroll = 0.0;
+        self.library.settings.splits.graph = 0.30;
+        self.library.settings.splits.top = 0.08;
+        self.library.settings.splits.timeline = 110.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
+    }
+
+    /// Picks the Camera node of dusk_plume and sets its Transform and
+    /// Backplate rows, for a 0.30.0 shot.
+    fn shot_camera_backplate(&mut self) {
+        self.shot_node("dusk_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Camera(_))
+        });
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Camera(params) = &mut node.kind
+        {
+            params.backplate = true;
+            params.backplate_top = [0.10, 0.14, 0.28];
+            params.backplate_bottom = [0.55, 0.32, 0.20];
+            params.backplate_gradient = true;
+        }
+        self.ui.node_tab = 4;
+        self.ui.details_scroll = 0.0;
+        self.library.settings.splits.graph = 0.30;
+        self.library.settings.splits.top = 0.08;
+        self.library.settings.splits.timeline = 110.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
+    }
+
+    /// Picks the Emitter node of dusk_plume and opens its Pressure or Visuals
+    /// tab with the 0.30.0 rows set, for a shot.
+    fn shot_emitter_tab(&mut self, tab: usize) {
+        self.shot_node("dusk_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Emitter(_))
+        });
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Emitter(params) = &mut node.kind
+        {
+            params.pressure = 2.5;
+            params.pressure_falloff = 0.25;
+            params.show_shape = true;
+            params.visual_scale = 1.5;
+            params.visual_color = [0.96, 0.52, 0.16];
+        }
+        self.ui.node_tab = tab;
+        self.ui.details_scroll = 0.0;
+        self.library.settings.splits.graph = 0.30;
+        self.library.settings.splits.top = 0.08;
+        self.library.settings.splits.timeline = 110.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
+    }
+
     /// Opens the Export window on VDB with the extra grids of the node listed,
     /// each off, for a shot.
     fn shot_export(&mut self) {
@@ -620,6 +703,12 @@ impl State {
             .and_then(|name| openember_io::export::Format::from_name(&name))
             .unwrap_or(openember_io::export::Format::Vdb);
         self.export.open_on(format);
+        if format == openember_io::export::Format::Vdb {
+            let mut settings = self.export.settings().clone();
+            settings.vdb_compression = openember_io::VdbCompression::Zip;
+            settings.vdb_background = 0.25;
+            self.export.set_settings(settings);
+        }
         // The window sits at the left of the viewport, clear of the details.
         self.library.settings.splits.graph = 0.3;
         self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);

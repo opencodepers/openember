@@ -27,9 +27,9 @@ use openember_core::{Grid, Volume};
 use crate::ExportError;
 
 /// Largest side of a dense grid this reader will materialize.
-const MAX_AXIS: i64 = 256;
+const MAX_AXIS: i64 = 512;
 /// Largest number of cells this reader will materialize.
-const MAX_CELLS: i64 = 256 * 256 * 256;
+const MAX_CELLS: i64 = 512 * 512 * 512;
 
 /// Metadata of one decoded grid.
 #[derive(Clone, Debug, PartialEq)]

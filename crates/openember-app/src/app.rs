@@ -352,6 +352,14 @@ pub(crate) enum ShotView {
     /// The 0.28.0 Preview tab with its live density, temperature and velocity
     /// channel tiles.
     Preview,
+    /// The 0.30.0 Volume Shade node on its AO tab, with the rows set.
+    Shade,
+    /// The 0.30.0 Camera node on its Backplate tab, with the rows set.
+    CameraBackplate,
+    /// The 0.30.0 Emitter node on its Pressure tab, with the rows set.
+    EmitterPressure,
+    /// The 0.30.0 Emitter node on its Visuals tab, with the rows set.
+    EmitterVisuals,
 }
 
 /// What one drawn frame asked the app to do.
