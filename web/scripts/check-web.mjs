@@ -162,14 +162,40 @@ try {
   const st60 = await page.evaluate(() => window.__openember.status());
   const f60 = await page.evaluate(() => window.__openember.fields());
   const p60 = await page.evaluate(() => window.__openember.renderNow());
+  const frame32 = await page.evaluate(() => {
+    // Fresh solve + upload + draw per frame, the same work one playback frame does.
+    let solve = 0, draw = 0;
+    const n = 10;
+    for (let i = 0; i < n; i++) {
+      const a = performance.now(); window.__openember.stepFrames(1); solve += performance.now() - a;
+      const b = performance.now(); window.__openember.renderNow(); draw += performance.now() - b;
+    }
+    return { solveMs: +(solve / n).toFixed(2), drawMs: +(draw / n).toFixed(2), frameMs: +((solve + draw) / n).toFixed(1) };
+  });
   await page.waitForTimeout(150);
-  numbers.campfire = { f0, f6, f60, p0, p60, stepMs: st60.stepMs, substeps: st60.substeps };
+  numbers.campfire = { f0, f6, f60, p0, p60, stepMs: st60.stepMs, renderMs: st60.renderMs, substeps: st60.substeps, frame32 };
   ok("Reset clears the fields; the Step button advances the real solver", f0.densitySum === 0 && f0.temperatureSum === 0 && st6.frame === 6 && f6.densitySum > 0 && f6.temperatureSum > 0,
     `frame 0 density=${f0.densitySum}; after 6 Step clicks frame=${st6.frame} density=${f6.densitySum} temperature=${f6.temperatureSum}`);
   ok("60 frames grow the plume (fields and pixels both move)", st60.frame === 60 && f60.densitySum > f6.densitySum * 1.5 && f60.speedMax > 0.2 && (p60.mean - p0.mean) > 3 && p60.warmPixels > p0.warmPixels,
     `density ${f6.densitySum} → ${f60.densitySum}, tempMax ${f60.temperatureMax}, speedMax ${f60.speedMax} m/s; canvas mean ${p0.mean} → ${p60.mean}, warm px ${p0.warmPixels} → ${p60.warmPixels}`);
   ok("per-frame solver cost is measured live", st60.stepMs > 0.2 && st60.stepMs < 2000,
     `${st60.stepMs.toFixed(2)} ms/frame at 32³ (${f60.cells} cells), ${st60.substeps} substep(s), software GL in this check`);
+  ok("software GL frame (solve + upload + draw) stays interactive", frame32.frameMs > 1 && frame32.frameMs < 250,
+    `${frame32.frameMs} ms/frame = ${frame32.solveMs} ms solve + ${frame32.drawMs} ms upload+draw at 32³, software GL auto quality`);
+  // Play for a moment: the status line then shows the real frame rate and
+  // frame interval (solver + upload + draw) on this software GL renderer.
+  await page.click("#btn-play");
+  await page.waitForTimeout(1500);
+  const play = await page.evaluate(() => ({
+    ...window.__openember.status(),
+    fpsText: document.querySelector("#stat-fps").textContent,
+    frameText: document.querySelector("#stat-frame-ms").textContent,
+    stepText: document.querySelector("#stat-step").textContent,
+  }));
+  await pause(page);
+  ok("status line shows real frame ms, solver ms and fps while playing", play.playing && /^[0-9]+$/.test(play.fpsText) && Number(play.fpsText) >= 2 && /^[0-9]+$/.test(play.frameText) && Number(play.frameText) >= 10 && /^[0-9.]+$/.test(play.stepText),
+    `frame ${play.frameText} ms, step ${play.stepText} ms, ${play.fpsText} fps, ${play.res}³, ${play.software ? "software GL" : "hardware GL"}, auto quality`);
+  numbers.playback32 = { fps: Number(play.fpsText), frameMs: Number(play.frameText), stepMs: Number(play.stepText), quality: play.quality, software: play.software };
 
   // ---- edit Simulation Buoyancy through the real number input
   await page.evaluate(() => window.__openember.selectNode(1));
@@ -415,14 +441,18 @@ try {
     const f = await page.evaluate(() => window.__openember.fields());
     const look = await page.evaluate(() => window.__openember.look());
     const p = await page.evaluate(() => window.__openember.renderNow());
-    const row = { id, nodes: s.nodes, emitters: s.emitters, res: s.res, densitySum: f.densitySum, temperatureMax: f.temperatureMax, speedMax: f.speedMax, stepMs: s.stepMs, probeMean: p.mean, brightPixels: p.brightPixels, warmPixels: p.warmPixels, emission: look.emissionStrength };
+    const row = { id, nodes: s.nodes, emitters: s.emitters, res: s.res, densitySum: f.densitySum, temperatureMax: f.temperatureMax, speedMax: f.speedMax, stepMs: s.stepMs, substeps: s.substeps, adaptive: s.sim?.adaptive_substeps, probeMean: p.mean, brightPixels: p.brightPixels, warmPixels: p.warmPixels, emission: look.emissionStrength };
     sceneStats.push(row);
     const warmExpected = look.emissionStrength > 0.1;
     const pass = s.res === 32 && s.nodes >= 3 && s.emitters >= 1 && f.densitySum > 0.02 && f.temperatureMax > 0.1 && p.brightPixels > 5 && (!warmExpected || p.warmPixels > 0);
     ok(`scene ${id}: loads, steps and renders`, pass,
-      `${s.nodes} nodes, ${s.emitters} emitters; density ${f.densitySum}, Tmax ${f.temperatureMax}; ${p.mean} mean, ${p.warmPixels} warm px; ${s.stepMs.toFixed(1)} ms/step`);
+      `${s.nodes} nodes, ${s.emitters} emitters; density ${f.densitySum}, Tmax ${f.temperatureMax}; ${p.mean} mean, ${p.warmPixels} warm px; ${s.stepMs.toFixed(1)} ms/step, ${s.substeps} substep(s)`);
   }
   numbers.scenes = sceneStats;
+  const fast = sceneStats.filter((r) => ["fireball", "explosion-breakdown", "jet-afterburner"].includes(r.id));
+  const slow = sceneStats.find((r) => r.id === "campfire-night");
+  ok("adaptive substeps trigger on fast scenes and stay at 1 on slow ones", fast.every((r) => r.adaptive === true && r.substeps >= 2) && slow.adaptive === true && slow.substeps === 1,
+    `${fast.map((r) => `${r.id} ${r.substeps}`).join(", ")}; campfire-night ${slow.substeps} (flow below the CFL limit)`);
 
   // ---- theme cycle
   section("Theme");

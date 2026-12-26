@@ -80,6 +80,23 @@ export async function loadEngine(url) {
     frame: () => ex.oe_frame(),
     lastSubsteps: () => ex.oe_last_substeps(),
 
+    /**
+     * Packs the fields into RGBA buffers inside the module and returns views
+     * over them; the renderer hands these straight to `texSubImage3D`. Read
+     * them before the next engine call.
+     */
+    packed() {
+      call(ex.oe_pack());
+      const cells = ex.oe_cells();
+      const buffer = memory();
+      return {
+        res: ex.oe_res(),
+        cells,
+        fields: new Float32Array(buffer, ex.oe_packed_fields_ptr(), cells * 4),
+        velocity: new Float32Array(buffer, ex.oe_packed_velocity_ptr(), cells * 4),
+      };
+    },
+
     /** Fresh typed-array views over the solver fields. Read them before the next call. */
     fields() {
       const cells = ex.oe_cells();

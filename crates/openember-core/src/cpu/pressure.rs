@@ -229,40 +229,56 @@ fn compute_divergence(
 /// Red-black Jacobi: each colour writes only its own cells and reads the old
 /// pressure, so two colours fill the next buffer without a race.
 fn jacobi(pressure: &[f32], next: &mut [f32], rhs: &[f32], d: &Dims, relax: f32) {
+    // A relaxation below one keeps the sweep from overshooting; one is the
+    // plain sweep. Pick the inner loop once per call instead of per cell; the
+    // arithmetic is the same either way.
+    if relax < 1.0 {
+        jacobi_impl::<true>(pressure, next, rhs, d, relax);
+    } else {
+        jacobi_impl::<false>(pressure, next, rhs, d, relax);
+    }
+}
+
+#[inline(always)]
+fn jacobi_impl<const RELAXED: bool>(
+    pressure: &[f32],
+    next: &mut [f32],
+    rhs: &[f32],
+    d: &Dims,
+    relax: f32,
+) {
+    let (nx, ny, nz) = (d.nx, d.ny, d.nz);
+    let (sy, sz) = (d.sy, d.sz);
     for color in 0..2u32 {
         parallel_rows(d, next, |z_start, out| {
-            let rows = out.len() / d.sz;
+            let rows = out.len() / sz;
             for local in 0..rows {
                 let z = z_start + local;
-                for y in 0..d.ny {
+                let row = local * sz;
+                for y in 0..ny {
                     let start = ((color as usize) ^ ((y + z) & 1)) & 1;
-                    for x in (start..d.nx).step_by(2) {
-                        let i = d.index(x, y, z);
+                    let base = row + y * sy;
+                    let has_y_plus = y + 1 < ny;
+                    for x in (start..nx).step_by(2) {
+                        let i = base + x;
                         let xm = if x > 0 { i - 1 } else { i };
-                        let xp = if x + 1 < d.nx { i + 1 } else { i };
-                        let ym = if y > 0 { i - d.sy } else { i };
-                        let yp = if y + 1 < d.ny {
-                            pressure[i + d.sy]
-                        } else {
-                            0.0
-                        };
-                        let zm = if z > 0 { i - d.sz } else { i };
-                        let zp = if z + 1 < d.nz { i + d.sz } else { i };
+                        let xp = if x + 1 < nx { i + 1 } else { i };
+                        let ym = if y > 0 { i - sy } else { i };
+                        let yp = if has_y_plus { pressure[i + sy] } else { 0.0 };
+                        let zm = if z > 0 { i - sz } else { i };
+                        let zp = if z + 1 < nz { i + sz } else { i };
                         let sum = pressure[xm]
                             + pressure[xp]
                             + pressure[ym]
                             + yp
                             + pressure[zm]
                             + pressure[zp];
-                        // A relaxation below one keeps the sweep from
-                        // overshooting; one is the plain sweep, and the
-                        // expression is unchanged then.
                         let mut value = (sum - rhs[i]) / 6.0;
-                        if relax < 1.0 {
+                        if RELAXED {
                             let old = pressure[i];
                             value = old + relax * (value - old);
                         }
-                        out[(z - z_start) * d.sz + y * d.sy + x] = if value.is_finite() {
+                        out[base + x] = if value.is_finite() {
                             value.clamp(-MAX_PRESSURE, MAX_PRESSURE)
                         } else {
                             0.0
@@ -329,34 +345,54 @@ fn restrict_residual(pressure: &[f32], rhs: &[f32], coarse: &mut [f32], d: &Dims
 }
 
 fn prolong_add(pressure: &mut [f32], coarse: &[f32], d: &Dims, c: &Dims) {
+    // The interpolation weights depend only on the axis, so build the three
+    // tables once per call instead of per cell.
+    let weights = |count: usize, target: usize| -> Vec<(usize, usize, f32)> {
+        (0..target)
+            .map(|position| {
+                let g = position as f32 * 0.5 - 0.25;
+                let low = g.floor();
+                let high = low + 1.0;
+                let t = (g - low).clamp(0.0, 1.0);
+                let low = (low.max(0.0) as usize).min(count - 1);
+                let high = (high.max(0.0) as usize).min(count - 1);
+                (low, high, t)
+            })
+            .collect()
+    };
+    let wx = weights(c.nx, d.nx);
+    let wy = weights(c.ny, d.ny);
+    let wz = weights(c.nz, d.nz);
     parallel_rows(d, pressure, |z_start, out| {
         let rows = out.len() / d.sz;
-        let weights = |position: usize, count: usize| {
-            let g = position as f32 * 0.5 - 0.25;
-            let low = g.floor();
-            let high = low + 1.0;
-            let t = (g - low).clamp(0.0, 1.0);
-            let low = (low.max(0.0) as usize).min(count - 1);
-            let high = (high.max(0.0) as usize).min(count - 1);
-            (low, high, t)
-        };
+        let (sy, sz) = (d.sy, d.sz);
         for local in 0..rows {
             let z = z_start + local;
+            let (z0, z1, tz) = wz[z];
+            let z0 = z0 * c.sz;
+            let z1 = z1 * c.sz;
             for y in 0..d.ny {
+                let (y0, y1, ty) = wy[y];
+                let y0 = y0 * c.sy;
+                let y1 = y1 * c.sy;
+                let row = (z - z_start) * sz + y * sy;
                 for x in 0..d.nx {
-                    let sample = |x: usize, y: usize, z: usize| {
-                        coarse[c.index(x.min(c.nx - 1), y.min(c.ny - 1), z.min(c.nz - 1))]
-                    };
-                    let (x0, x1, tx) = weights(x, c.nx);
-                    let (y0, y1, ty) = weights(y, c.ny);
-                    let (z0, z1, tz) = weights(z, c.nz);
-                    let c00 = sample(x0, y0, z0) * (1.0 - tx) + sample(x1, y0, z0) * tx;
-                    let c10 = sample(x0, y1, z0) * (1.0 - tx) + sample(x1, y1, z0) * tx;
-                    let c01 = sample(x0, y0, z1) * (1.0 - tx) + sample(x1, y0, z1) * tx;
-                    let c11 = sample(x0, y1, z1) * (1.0 - tx) + sample(x1, y1, z1) * tx;
+                    let (x0, x1, tx) = wx[x];
+                    let s0 = coarse[z0 + y0 + x0];
+                    let s1 = coarse[z0 + y0 + x1];
+                    let c00 = s0 * (1.0 - tx) + s1 * tx;
+                    let s2 = coarse[z0 + y1 + x0];
+                    let s3 = coarse[z0 + y1 + x1];
+                    let c10 = s2 * (1.0 - tx) + s3 * tx;
+                    let s4 = coarse[z1 + y0 + x0];
+                    let s5 = coarse[z1 + y0 + x1];
+                    let c01 = s4 * (1.0 - tx) + s5 * tx;
+                    let s6 = coarse[z1 + y1 + x0];
+                    let s7 = coarse[z1 + y1 + x1];
+                    let c11 = s6 * (1.0 - tx) + s7 * tx;
                     let c0 = c00 * (1.0 - ty) + c10 * ty;
                     let c1 = c01 * (1.0 - ty) + c11 * ty;
-                    out[(z - z_start) * d.sz + y * d.sy + x] += c0 * (1.0 - tz) + c1 * tz;
+                    out[row + x] += c0 * (1.0 - tz) + c1 * tz;
                 }
             }
         }

@@ -11,7 +11,9 @@ with WebGL.
   `wasm32-unknown-unknown` around `openember-core`'s `CpuSolver` and
   `openember-graph` (compiler, emitters, masks, colliders, shape sampling).
   It exposes a plain C ABI (`oe_load_project`, `oe_update_project`, `oe_step`,
-  `oe_density_ptr`, …) and needs no wasm-bindgen. The build is about 1.6 MB.
+  `oe_pack`, `oe_density_ptr`, …) and needs no wasm-bindgen. The local release
+  build is 1,615,660 bytes (1,578 KB); the live Pages build is
+  LIVE_OPENEMBER_BYTES bytes.
 - **Renderer:** `web/src/renderer.js` raymarches density, temperature, fuel and
   velocity. WebGL 2 uses RGBA16F 3D textures with blackbody emission, smoke
   absorption, a key-light shadow march and ACES tone map, driven by the Render
@@ -26,6 +28,12 @@ with WebGL.
   ignored by the desktop reader and re-attached on save.
 - **Grid:** 24³, 32³, 40³ or 48³ cells (default 32³ on desktop, 24³ on narrow
   screens). The wrapper accepts 8³–64³.
+- **Renderer quality:** with no hardware GPU (software GL), Auto uses 24
+  raymarch steps, one shadow tap and a half-resolution buffer; with a hardware
+  GPU it uses 64 steps, two shadow taps and full scale. The details panel can
+  override it with Low / Medium / High.
+- **Status line:** Frame, simulated time, fps, solver step ms, wall frame ms
+  (while playing) and substeps.
 
 ## What works
 
@@ -57,6 +65,41 @@ with WebGL.
 - Not tested on a hardware GPU, iOS Safari, Firefox or a physical phone. The
   check runs in headless Chromium with SwiftShader (software GL).
 
+## Performance (measured)
+
+Campfire Night, same machine and browser (headless Chromium, ANGLE SwiftShader
+software GL, Auto quality), same measurement loop. "Before" is the
+0.28.0-web.1 / 0.29.0-web.1 code, "after" is 0.29.0-web.2.
+
+| Measure | Before | After |
+| --- | --- | --- |
+| 24³ solver step | 3.8 ms | 3.4 ms |
+| 24³ upload + draw (synced frame) | 296.6 ms | 88.8 ms |
+| 24³ frame total | ~300 ms (~3.3 fps) | ~92 ms (~10.8 fps) |
+| 32³ solver step | 9.5 ms | 8.5 ms |
+| 32³ upload + draw (synced frame) | 276.0 ms | 88.2 ms |
+| 32³ frame total | ~286 ms (~3.5 fps) | ~97 ms (~10.3 fps) |
+
+Final check run at 32³: fresh frame 114.3 ms (7.9 ms solve + 106.5 ms
+upload+draw); a 1.5 s playback sample read 109 ms/frame, 7.4 ms solver step
+and 10 fps. The solver gain is small and within run-to-run variance; most of
+the gain is the software-GL Auto profile. In software GL the 3D view is still
+rasterised on the CPU and rendered through WebGL — there is no GPU solver and
+no GPU compute path in this build.
+
+What changed on the CPU path:
+
+- `oe_pack` packs the fields into two RGBA buffers inside wasm; the WebGL 2
+  renderer uploads them directly, so the two per-frame JavaScript copy loops
+  are gone.
+- The pressure solve picks the relaxed/unrelaxed Jacobi loop once per call and
+  precomputes prolongation weights per axis; the CFL check uses squared speeds
+  (one square root per frame, not per cell). Same arithmetic, CPU tests and
+  golden sums unchanged.
+- Adaptive substeps: `fireball`, `explosion-breakdown` and `jet-afterburner`
+  pick 2 substeps (their preset ceiling); slow scenes stay at 1 because their
+  flow is below the 0.5-cell CFL limit. The count is shown in the status line.
+
 ## Build, serve and check
 
 Requirements: Rust 1.95+ with the `wasm32-unknown-unknown` target, Node 20+.
@@ -83,8 +126,10 @@ keyboard and file-input events. It asserts the solver advances, edits change
 the fields and the pixels, undo/redo work, save/open round-trips, PNG,
 flipbook and clip downloads have the right format and size, all eight scenes
 and New plume run, the WebGL 1 fallback draws, the theme cycles, and 1440 px
-and 390 px layouts have no sideways scroll or clipped text. It exits non-zero
-if any check fails.
+and 390 px layouts have no sideways scroll or clipped text. It also times a
+fresh solve + upload + draw frame at 32³, samples the status line during 1.5 s
+of playback, and asserts adaptive substeps per scene: **46/46 checks pass**. It
+exits non-zero if any check fails.
 
 ## Continuous integration and Pages
 
@@ -103,7 +148,7 @@ if any check fails.
 | `web/index.html` | App shell, ids and dialogs |
 | `web/src/app.js` | State, graph, details panel, playback, exports, status, debug API |
 | `web/src/renderer.js` | WebGL 2 / WebGL 1 volume raymarcher |
-| `web/src/wasm.js` | WASM loader and typed field views |
+| `web/src/wasm.js` | WASM loader, typed field views and packed RGBA views |
 | `web/src/icons.js` | Octicon paths (Primer Octicons 19.44.0) |
 | `web/src/app.css` | Layout on Primer tokens, custom scrollbars, narrow layout |
 | `web/vendor/` | Primer CSS, Primer primitives, bundled fonts |
@@ -116,5 +161,5 @@ if any check fails.
 
 `window.__openember` is used by the check script: `status()`, `fields()`,
 `probe()`, `look()`, `renderNow()`, `stepFrames(n)`, `selectNode(id)`,
-`loadPreset(id)`, `saveProject()`, `exportPngFrame(w, h)`,
+`loadPreset(id)`, `setResolution(r)`, `saveProject()`, `exportPngFrame(w, h)`,
 `exportFlipbook(stride)`.

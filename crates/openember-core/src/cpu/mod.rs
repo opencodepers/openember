@@ -405,19 +405,21 @@ fn cfl_substeps(vol: &Volume, p: &SimParams, cell_size: f32) -> u32 {
     if !p.adaptive_substeps {
         return p.substeps.max(1);
     }
-    let max_speed = vol
+    // Compare squared speeds against the squared CFL limit: one square root
+    // per frame instead of one per cell. `need = dt * speed / limit_speed`.
+    let max_speed_sq = vol
         .velocity
         .iter()
         .map(|velocity| {
-            (velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2])
-                .sqrt()
+            velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2]
         })
         .fold(0.0f32, f32::max);
-    if max_speed <= 1.0e-6 {
+    if !(max_speed_sq > 1.0e-12) {
         return 1;
     }
-    let limit = 0.5 * cell_size / max_speed;
-    ((p.dt / limit).ceil() as u32).clamp(1, p.substeps.max(1))
+    let limit_speed = 0.5 * cell_size / p.dt;
+    let ratio = max_speed_sq.sqrt() / limit_speed;
+    (ratio.ceil() as u32).clamp(1, p.substeps.max(1))
 }
 
 impl Solver for CpuSolver {
