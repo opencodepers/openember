@@ -1627,6 +1627,9 @@ mod burst_key_tests {
     #[test]
     fn keyed_burst_fuel_heat_and_weight_reach_the_compiled_burst() {
         let mut graph = Graph::default();
+        let _ = graph.add_node(NodeKind::Simulation(
+            openember_graph::SimulationParams::default(),
+        ));
         let _ = graph.add_node(NodeKind::Burst(BurstParams::default()));
         let compiled = openember_graph::compile(&graph).expect("compiles");
         let mut emitters = compiled.emitters.clone();
