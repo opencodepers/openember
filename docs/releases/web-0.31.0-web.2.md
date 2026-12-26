@@ -41,7 +41,8 @@ WebAssembly; no GPU solver is claimed and no hardware-GPU result is claimed.
 - **Rust tests:** `cargo test -p openember-web`, 7 passed.
 - Local release wasm: 1,674,890 bytes, SHA-256
   `694d7e7926056fa62ed4acf5bf9c2b4e36e3d16e3baf10d62e4ef917e0e15a3c`.
-  The live Pages size is recorded after deploy.
+  The live Pages build is 1,674,755 bytes, SHA-256
+  `6d9aeb3fad4ceda81c40ea32ea335a16f9c71510fe0075d4f142b8aff0d476b2`.
 
 ## Measured in the check (32³, headless Chromium, SwiftShader software GL)
 

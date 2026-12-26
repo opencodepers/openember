@@ -13,8 +13,8 @@ with WebGL.
   It exposes a plain C ABI (`oe_load_project`, `oe_update_project`, `oe_step`,
   `oe_pack`, `oe_sprites`, `oe_timeline_value`, `oe_volume_force_count`,
   `oe_density_ptr`, …) and needs no wasm-bindgen. The local release build is
-  1,674,890 bytes (1,636 KB); the live Pages build size is recorded after
-  deploy.
+  1,674,890 bytes (1,636 KB); the live Pages build is 1,674,755 bytes
+  (SHA-256 `6d9aeb3fad4ceda81c40ea32ea335a16f9c71510fe0075d4f142b8aff0d476b2`).
 - **Forces and timeline:** `crates/openember-web/src/volume_forces.rs` is a
   CPU port of the GPU solver's `force.wgsl` pass for graph Force nodes on the
   smoke volume; the document timeline is evaluated every frame for the keyed
