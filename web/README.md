@@ -13,14 +13,17 @@ with WebGL.
   It exposes a plain C ABI (`oe_load_project`, `oe_update_project`, `oe_step`,
   `oe_pack`, `oe_sprites`, `oe_timeline_value`, `oe_volume_force_count`,
   `oe_force_calls`, `oe_density_ptr`, …) and needs no wasm-bindgen. The local
-  0.39.0-web.1 release build is 1,816,200 bytes (1,773.6 KB), SHA-256
-  `9f0a1d6349f0b80aaae15fa1c3e5527c92d4062428953053ccf39f8b30956835`
-  (0.39.0 core; rebuilt on the new core, no web Rust change; the wasm changed
-  from 1,782,762 bytes on the 0.38.0 core because the core changed). Live
-  Pages build (CI toolchain, deployed 2026-12-26T19:00:59.747Z from commit
-  `5c48bf7`): 1,816,073 bytes (1,773.5 KB), SHA-256
-  `80aaaadb3adcf39562c0c97afa64d8d81ab0489aa8f2e4d8b7ef020191fb5184` (same
-  bytes as the CI build of `1b1b217`; no Rust changed).
+  0.40.0-web.1 release build is 1,817,525 bytes (1,774.9 KB), SHA-256
+  `556e951cc9781622f80e6e5ce825e51f5bbd50102546fed35a54cb0d58a465f4`
+  (0.40.0 core; includes the Particle/Burst key handling in `openember-web`).
+- **Solver in a Web Worker** (`web/src/solver-worker.js`,
+  `web/src/solver-client.js`): playback steps, scrubs, reset, project
+  load/update and field packing (RGBA for WebGL 2, raw fields for WebGL 1) run
+  in a module Web Worker and the float buffers are transferred, not copied.
+  The page keeps a second engine instance for synchronous work (project
+  validation, timeline curves, sprites). `?worker=0` selects the old
+  main-thread stepping; the check measures both on the same machine (see
+  "Worker solver" below).
 - **Forces and timeline:** `crates/openember-web/src/volume_forces.rs` is a
   CPU port of the GPU solver's `force.wgsl` pass for graph Force nodes on the
   smoke volume. It runs every substep, called from
@@ -40,7 +43,7 @@ with WebGL.
   copied into `web/vendor/`, dark/light/auto theme. The page edits the same
   `.ember` JSON the desktop app writes; unknown top-level `web` fields are
   ignored by the desktop reader and re-attached on save.
-- **Grid:** 24³, 32³, 40³ or 48³ cells (default 32³ on desktop, 24³ on narrow
+- **Grid:** 24³, 32³, 40³, 48³, 56³ or 64³ cells (default 32³ on desktop, 24³ on narrow
   screens). The wrapper accepts 8³–64³.
 - **Renderer quality:** with no hardware GPU (software GL), Auto uses 24
   raymarch steps, one shadow tap and a half-resolution buffer; with a hardware
@@ -79,9 +82,19 @@ with WebGL.
   delete. **Snap** (on by default) with a snap step in frames; **Loop in**,
   **Loop out** and **Clear loop** set a shaded loop area and looping playback
   wraps from loop out to loop in. Bezier handles, snap step and loop area save
-  and reopen in `.ember`; every edit is one undo step. Limits: no key
-  copy/paste, no right-click menu, no curve zoom/pan, no drag handles on the
-  loop marks, key list covers the selected parameter only.
+  and reopen in `.ember`; every edit is one undo step. **Copy** and **Paste**
+  buttons, Ctrl+C / Ctrl+V and the right-click menu copy one key (value,
+  interpolation, handles) into an in-page clipboard and paste it at the
+  playhead on the selected parameter, replacing a key already there (one undo
+  step). The right-click menu on a curve row or key offers Copy key, Paste at
+  frame N, Delete key and Linear/Smooth/Bezier/Step with a check mark on the
+  current interpolation; an empty row offers Paste for that row and disables
+  key actions; Escape closes it. **Particle Emitter and Burst keys:** the
+  Particle / Burst scope adds `particle.fuel`, `particle.rate`,
+  `particle.heat`, `particle.weight`, `burst.fuel`, `burst.heat` and
+  `burst.weight`. Limits: one key at a time, in-page clipboard (not the OS
+  clipboard), no curve zoom/pan, no drag handles on the loop marks, key list
+  covers the selected parameter only.
 
 ## What works
 
@@ -128,7 +141,8 @@ with WebGL.
 ## What is missing against the desktop app
 
 - The wgpu GPU solver and multi-grid (desktop grids 128³–768³). This page runs
-  the CPU reference solver at 24³–48³.
+  the CPU reference solver at 24³–64³ in a Web Worker (24³–48³ are practical;
+  56³ and 64³ are slow, and upload + draw stay on the page's main thread).
 - The desktop CPU fallback runs no graph forces on the volume; the browser
   runs them every substep through a web-side CPU port (cost in "Solver step
   cost" below). Emitter-pin forces shape emitter particles and injection, as
@@ -136,37 +150,65 @@ with WebGL.
 - The desktop sprite card shader's full look: this pass uses radial falloff,
   an approximate tone map and no depth occlusion against the volume, and
   WebGL 1 skips it.
-- Key copy/paste, a right-click curve menu, curve zoom/pan and drag handles
-  on the loop marks; the key list shows the selected parameter's keys only;
-  timeline UI for Particle Emitter and
-  Burst key paths (those paths in a file are not applied yet). Emitter and
-  Shape keys use the desktop's shared per-parameter paths, so one key drives
-  that parameter on every Emitter or Shape node instead of one node alone. An
-  emitter's `start_time` does run.
+- Curve zoom/pan and drag handles on the loop marks; the key list shows the
+  selected parameter's keys only; curve copy/paste handles one key at a time
+  and uses an in-page clipboard. Emitter, Shape, Particle Emitter and Burst
+  keys use the desktop's shared per-parameter paths, so one key drives that
+  parameter on every node of that kind instead of one node alone; for
+  Particle Emitters only fuel, rate, heat and weight are keyed, and for Bursts
+  only fuel, heat and weight (count, lifetime and burst time are not keyed).
+  An emitter's `start_time` does run. Particle sprites are computed on the
+  page's main thread from the project, not in the worker.
 - EXR, OpenVDB, OBJ mesh import, MP4 through ffmpeg, zipped PNG sequences,
   Blender bridge, render farm, MCP server, keymap editor, project manager and
   node kinds beyond Simulation, Emitter, Particle Emitter, Burst, Shape,
   Render, Collider, Cylinder Collider and Mask.
 - Not tested on a hardware GPU, iOS Safari, Firefox or a physical phone. The
-  check runs in headless Chromium with SwiftShader (software GL).
+  check runs in headless Chromium with SwiftShader (software GL). Module
+  workers are covered in Chromium only; the main-thread fallback is covered
+  with `?worker=0`.
 
 ## What the browser build does not do
 
 - It does not run the GPU solver, multi-grid or wasm threads; it runs the CPU
-  reference solver at 24³–48³ in one WebAssembly thread.
+  reference solver at 24³–64³ in one WebAssembly instance inside one Web
+  Worker (plus a second instance on the page for validation, timeline curves
+  and sprites).
 - It does not run graph forces in the desktop CPU fallback. The browser CPU
   force port is web-side only.
-- It does not have key copy/paste, a right-click curve menu, curve zoom/pan
-  or loop-mark drag handles; the curve editor and key list cover the selected
-  timeline group / parameter only, and it has no Particle Emitter or Burst
-  timeline keys or preset-key UI; Shape and Emitter keys drive every node of
-  that kind because they use the desktop's shared paths.
+- It does not have curve zoom/pan or loop-mark drag handles; the curve editor
+  and key list cover the selected timeline group / parameter only, and it has
+  no preset-key UI; Shape, Emitter, Particle Emitter and Burst keys drive every
+  node of that kind because they use the desktop's shared paths.
 - It does not edit nodes beyond Simulation, Emitter, Particle Emitter, Burst,
   Shape, Render, Collider, Cylinder Collider and Mask, and does not do EXR,
   OpenVDB, OBJ import, MP4 through ffmpeg, zipped PNG sequences, render farm,
   MCP server or a keymap editor.
 - It does not draw particle sprites on WebGL 1, and it does not claim a
   hardware-GPU frame rate, iOS Safari, Firefox or phone results.
+
+## Worker solver (0.40.0-web.1, measured in the check)
+
+The check opens the same page twice: `?worker=0` steps the WASM solver on the
+main thread (the old behaviour) and the default page uses the Web Worker. A
+2 ms timer probe records the longest gap between timer ticks, i.e. the longest
+time the page's main thread was blocked, with a flush of any pending upload +
+draw first. Final run (report checkedAt 2026-12-26T20:31:23.875Z, 123/123):
+
+| Operation | Main thread (`?worker=0`) | Worker | Wall time |
+| --- | --- | --- | --- |
+| Scrub to frame 48 at 32³ (48 frames) | 377.9 ms block | 9.9 ms block | 377.9 → 352.4 ms |
+| Scrub to frame 60 at 48³ (60 frames) | 1933.2 ms block | 6.5 ms block | 1933.2 → 1841.0 ms |
+| One step at 32³ | 8.8 ms solve, 8.9 ms block | 7.1 ms solve, 4.7 ms block | 8.9 → 8.8 ms |
+| One step at 64³ | 123.8 ms solve, 123.9 ms block | 98.3 ms solve, 4.5 ms block | 123.9 → 103.5 ms |
+
+The grid picker offers 24³, 32³, 40³, 48³, 56³ and 64³ (0.39 offered 24³–48³).
+The solver cost is the same in both modes (the worker's own clock via
+`stepTimed`). The renderer stays on the main thread: on software GL one 32³
+frame is 6.59 ms solve + 140.64 ms upload + draw = 147.2 ms, and playing shows
+frame 134 ms, step 11 ms, 7 fps at auto quality. The worker removes the solver
+and packing block from scrubbing and stepping, not the draw block, and a
+hardware GPU is not tested here.
 
 ## Solver step cost (measured in the check)
 
@@ -316,7 +358,9 @@ the 0.39.0-web.1 curve editor: panel rows and sampled curve, Bezier
 interpolation and auto handles, handle drag/undo/reset, key drag, snap step,
 double-click add key, key list value/frame edits, Go and delete, loop area and
 playback wrap, save/open of handles, snap step and loop, the page's page-line
-checks, and the 390 px phone curve layout: **106/106 checks pass**. The force-cost tables apply the load guard and one-retry rule above; one check line records each table's outcome and attempt count, three checks prove the retry, slow-VM and force-only branches with forced tables, and two checks verify the page's footer and Status guard lines show the recorded report values (attempt count, retry yes/no, worst factor vs budget, forced proof). It exits non-zero if any
+checks, the 0.40.0-web.1 curve clipboard / right-click menu and Particle /
+Burst key checks, the Web Worker before/after block-time probes, and the
+390 px phone curve layout: **123/123 checks pass**. The force-cost tables apply the load guard and one-retry rule above; one check line records each table's outcome and attempt count, three checks prove the retry, slow-VM and force-only branches with forced tables, and two checks verify the page's footer and Status guard lines show the recorded report values (attempt count, retry yes/no, worst factor vs budget, forced proof). It exits non-zero if any
 check fails.
 
 ## Continuous integration and Pages
