@@ -107,6 +107,15 @@ fn three_queue_jobs_run_headless_and_write_every_expected_file() {
         fake_ffmpeg(&root)
     };
     let path_env = path_env.as_deref();
+    if path_env.is_none() && !ffmpeg_available() {
+        // Windows CI has no ffmpeg and no POSIX shell for the stand-in. The
+        // PNG and flipbook jobs and the MP4 failure path still run on Windows
+        // in the other queue tests; the three-job MP4 proof runs on Linux and
+        // macOS and on any Windows machine with ffmpeg on PATH.
+        eprintln!("skipping three-job MP4 proof: no ffmpeg and no POSIX shell stand-in here");
+        let _ = std::fs::remove_dir_all(&root);
+        return;
+    }
 
     let scene = root.join("plume.json");
     let output = run(&root, &["new", "plume.json", "--preset", "plume"], path_env);
