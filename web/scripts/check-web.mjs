@@ -1536,14 +1536,17 @@ try {
   });
   await page.evaluate(() => window.__openember.seek(99));
   await page.waitForFunction(() => window.__openember.status().frame === 99, null, { timeout: 30000 });
+  // Record the wrapped frame at the moment playback is seen inside the loop,
+  // not in a second round-trip: the next animation frame can already be 61.
+  await page.evaluate(() => { window.__oeLoopWrap = null; });
   await page.click("#btn-play");
   let wrapped = false;
   try {
-    await page.waitForFunction(() => { const s = window.__openember.status(); return s.frame === 60 && s.playing; }, null, { timeout: 30000 });
+    await page.waitForFunction(() => { const s = window.__openember.status(); if (s.frame === 60 && s.playing) { window.__oeLoopWrap = { frame: s.frame, playing: s.playing }; return true; } return false; }, null, { timeout: 30000 });
     wrapped = true;
   } catch (err) { wrapped = false; }
-  const curveWrapFrame = await page.evaluate(() => ({ frame: window.__openember.status().frame, playing: window.__openember.status().playing }));
   await pause(page);
+  const curveWrapFrame = await page.evaluate(() => window.__oeLoopWrap || { frame: null, playing: false });
   numbers.curves.loop = { loop: curveLoop, wrappedTo: curveWrapFrame };
   ok("Loop in and Loop out set the loop area, shade it on the timeline, and looping playback wraps from loop out to loop in", curveLoop.tl.loopRange?.join(",") === "60,100" && curveLoop.tl.loopIn === 60 && curveLoop.tl.loopOut === 100 && curveLoop.bandHidden === false && curveLoop.bandWidth > 20 && /loop 60–100/.test(curveLoop.read) && curveLoop.clearDisabled === false && wrapped && curveWrapFrame.frame === 60,
     `loop range ${curveLoop.tl.loopRange?.join("–")}, band ${curveLoop.bandWidth} px, read "${curveLoop.read}"; playback from frame 99 wrapped to frame ${curveWrapFrame.frame}`);
