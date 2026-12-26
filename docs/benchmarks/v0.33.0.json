@@ -44,17 +44,7 @@
       "4": 991.704
     }
   },
-  "gpu_software_before_ms_per_step": {
-    "32": 71.7,
-    "64": 437.0,
-    "128": 2836.5
-  },
-  "gpu_software_after_ms_per_step": {
-    "32": 83.8,
-    "64": 391.9,
-    "128": 2393.6
-  },
-  "gpu_note": "Software Vulkan on a shared VM; 32\u00b3 solver path is unchanged yet measured slower within host noise. No hardware GPU timing is claimed.",
+  "gpu_note": "GPU solver unchanged from v0.32.0. Lowering coarse-first from 256^3 to 64^3 failed the 64^3 GPU-vs-CPU parity test (max error 0.0327, 0.0933, 0.1836 vs 1e-3 tolerance) in CI and was reverted. No hardware GPU timing is claimed.",
   "golden_look_hash": "0x48a7b2e9b41e16c4",
   "sums_32": {
     "density": 2392.1367,

@@ -99,11 +99,11 @@ selects 1..64 workers. Same-session before/after at 4 threads:
 v0.33.0 thread scaling (1 / 2 / 4 threads): 32³ 32.74 / 26.55 / 14.23 ms,
 64³ 243.15 / 170.58 / 120.61 ms, 128³ 2003.16 / 1449.72 / 991.70 ms. The
 shared VM is noisy; these are one same-session measurement, raw JSON in
-`docs/benchmarks/v0.33.0.json`. The GPU path moved coarse-first projection to
-64³ and above, but software-Vulkan timings (32³ 71.7 → 83.8 ms on unchanged
-code, 64³ 437.0 → 391.9 ms, 128³ 2836.5 → 2393.6 ms) vary too much to claim a
-GPU speedup; no hardware GPU number is claimed. The golden 372-float look hash
-`0x48a7b2e9b41e16c4` and the 32³ sums `2392.1367 / -44307.55` are unchanged.
+`docs/benchmarks/v0.33.0.json`. The GPU solver is unchanged from v0.32.0
+(coarse-first still starts at 256³); a 64³ coarse-first attempt failed the CI
+64³ GPU-vs-CPU parity test and was reverted, and no hardware GPU number is
+claimed. The golden 372-float look hash `0x48a7b2e9b41e16c4` and the 32³ sums
+`2392.1367 / -44307.55` are unchanged.
 
 ## Solver A/B on 256³, v0.25.0 → v0.26.0 (software Vulkan)
 

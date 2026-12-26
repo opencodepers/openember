@@ -39,9 +39,9 @@ the VM has software Vulkan only.
   turbulence, divergence, red-black Jacobi (both colours per dispatch),
   restriction, prolongation and gradient subtraction.
 - **Pressure solve**: reused pool workers replace per-call scoped threads.
-- **GPU projection**: coarse-first projection now starts at 64³ (was 256³);
-  32³ stays on the old V-cycle. Software-Vulkan measurements are noisy and no
-  GPU speedup is claimed.
+- **GPU solver unchanged**: a coarse-first projection starting at 64³ was
+  tried and reverted because the 64³ GPU-vs-CPU parity test failed its 1e-3
+  tolerance; the 256³ threshold is kept. No GPU speedup is claimed.
 - **Docs**: profile and before/after tables in `docs/benchmarks/v0.33.0.md`
   and `docs/benchmarks/v0.33.0.json`; release notes in
   `docs/releases/v0.33.0.md`.

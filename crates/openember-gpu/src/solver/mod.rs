@@ -2634,18 +2634,16 @@ impl GpuSolver {
     ///
     /// Small grids run the full V-cycle that every release before 0.27.0 used,
     /// with Jacobi sweeps before and after the coarse correction, so their
-    /// numbers do not move. Grids of 64 cells and above first solve the
+    /// numbers do not move. Grids of 256 cells and above first solve the
     /// pressure on the coarse chain, using the restricted right-hand side as
     /// the coarse source, then prolong that pressure into the fine level and
     /// run a short fine correction. The coarse solve does the long-range work
     /// at a fraction of the cells, and the fine level runs a fixed two-sweep
     /// correction instead of a full pre- and post-sweep pair at the configured
     /// count, which removes two full-grid sweeps from the default substep.
-    /// v0.33.0 lowered the threshold from 256 to 64; 32³ still runs the full
-    /// V-cycle so its sums are unchanged.
     fn encode_projection(&self, encoder: &mut wgpu::CommandEncoder) {
         let [nx, ny, nz] = self.grid.size;
-        let coarse_first = nx >= 64 && ny >= 64 && nz >= 64 && self.buffers.levels.len() > 1;
+        let coarse_first = nx >= 256 && ny >= 256 && nz >= 256 && self.buffers.levels.len() > 1;
         if !coarse_first {
             for index in 0..self.buffers.levels[0].pressure[0].buffers().len() as u32 {
                 encoder.clear_buffer(self.buffers.levels[0].pressure[0].slab(index), 0, None);
