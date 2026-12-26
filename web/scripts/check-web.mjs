@@ -507,20 +507,20 @@ try {
     await pause(page);
   };
   const median = (list) => { const a = [...list].sort((x, y) => x - y); return a[Math.floor(a.length / 2)]; };
-  const measureSteps = () => page.evaluate(() => {
+  const measureSteps = (frames = 10, runs = 3) => page.evaluate(({ frames, runs }) => {
     const out = [];
-    for (let r = 0; r < 3; r++) {
+    for (let r = 0; r < runs; r++) {
       let total = 0;
-      for (let i = 0; i < 10; i++) {
+      for (let i = 0; i < frames; i++) {
         const t0 = performance.now();
         window.__openember.stepFrames(1);
         total += performance.now() - t0;
       }
-      out.push(total / 10);
+      out.push(total / frames);
     }
     const st = window.__openember.status();
-    return { samples: out.map((v) => +v.toFixed(2)), substeps: st.substeps, forceCalls: st.forceCalls, volumeForces: st.volumeForces };
-  });
+    return { samples: out.map((v) => +v.toFixed(2)), frames, runs, res: st.res, cells: st.cells, substeps: st.substeps, forceCalls: st.forceCalls, volumeForces: st.volumeForces };
+  }, { frames, runs });
   const withSubsteps = (project, substeps) => {
     const p = JSON.parse(JSON.stringify(project));
     const sim = p.document.graph.nodes.find((n) => n.type === "simulation");
@@ -631,6 +631,47 @@ try {
     return d.includes("Force nodes linked to the Simulation node run on the smoke volume") && d.includes("in every substep after advection") && st.includes("Force nodes on the Simulation node act on the smoke volume") && st.includes("every substep after advection");
   })(), "Force details and Status dialog state how the CPU force pass runs");
 
+  // 48³ per-substep cost table: same setups and fixed substeps, 5-frame runs x3.
+  const openAtRes = async (name, project, res) => {
+    const p = JSON.parse(JSON.stringify(project));
+    p.web = { ...(p.web || {}), version: 1, resolution: res, quality: "auto", app: "openember-web" };
+    p.document.name = name;
+    await openTempProject(name, p);
+    await page.click("#btn-reset");
+    await page.evaluate(() => window.__openember.stepFrames(3));
+  };
+  const cost48 = {};
+  for (const n of [1, 2]) {
+    await openAtRes(`cost48-${n}-base`, withSubsteps(campProject(), n), 48);
+    cost48[`base${n}`] = await measureSteps(5, 3);
+    await openAtRes(`cost48-${n}-wind`, withSubsteps(forceProject(`cost48-${n}-wind`, { mode: "volume", kind: "wind", strength: 5.0 }), n), 48);
+    cost48[`wind${n}`] = await measureSteps(5, 3);
+    await openAtRes(`cost48-${n}-turbulence`, withSubsteps(forceProject(`cost48-${n}-turbulence`, { mode: "both", kind: "turbulence", strength: 3.0 }), n), 48);
+    cost48[`turb${n}`] = await measureSteps(5, 3);
+  }
+  const table48 = {};
+  for (const n of [1, 2]) {
+    const b = median(cost48[`base${n}`].samples), w = median(cost48[`wind${n}`].samples), t = median(cost48[`turb${n}`].samples);
+    table48[`substeps${n}`] = {
+      baseMs: b, windMs: w, turbulenceMs: t, windDeltaMs: +(w - b).toFixed(2), turbulenceDeltaMs: +(t - b).toFixed(2),
+      baseSamples: cost48[`base${n}`].samples, windSamples: cost48[`wind${n}`].samples, turbulenceSamples: cost48[`turb${n}`].samples,
+      frames: 5, runs: 3, res: cost48[`base${n}`].res, cells: cost48[`base${n}`].cells,
+      forceCalls: [cost48[`base${n}`].forceCalls, cost48[`wind${n}`].forceCalls, cost48[`turb${n}`].forceCalls],
+    };
+  }
+  const d48 = table48.substeps1, d48b = table48.substeps2;
+  // Same per-cell budget as the 32³ table: 50 ms × (48/32)³ = 168.75 ms added per force per frame.
+  const budget48 = +(50 * Math.pow(48 / 32, 3)).toFixed(2);
+  numbers.forces.cost48 = table48;
+  numbers.forces.cost48BudgetMs = budget48;
+  ok("48³ per-substep force cost is measured (solver frame times, 5-frame runs x3)", [d48, d48b].every((c) => c.res === 48 && c.cells === 110592 && c.frames === 5 && [c.baseMs, c.windMs, c.turbulenceMs].every(Number.isFinite) && c.baseMs > 0),
+    `5-frame runs x3 at 48³ (110,592 cells; headless Chromium, SwiftShader VM), campfire-night with the substep count fixed, forces applied every substep: 1 substep: none ${d48.baseMs} ms/frame (${d48.baseSamples.join(", ")}); wind 5.0 ${d48.windMs} (+${d48.windDeltaMs}; ${d48.windSamples.join(", ")}); turbulence 3.0 ${d48.turbulenceMs} (+${d48.turbulenceDeltaMs}; ${d48.turbulenceSamples.join(", ")}); 2 substeps: none ${d48b.baseMs} ms/frame (${d48b.baseSamples.join(", ")}); wind ${d48b.windMs} (+${d48b.windDeltaMs}; ${d48b.windSamples.join(", ")}); turbulence ${d48b.turbulenceMs} (+${d48b.turbulenceDeltaMs}; ${d48b.turbulenceSamples.join(", ")})`);
+  ok(`48³ per-cell force cost stays inside the budget scaled from 32³ (${budget48} ms added per force per frame at up to 2 substeps)`, [d48, d48b].every((c) => c.windDeltaMs < budget48 && c.turbulenceDeltaMs < budget48),
+    `48³ added per force per frame: wind +${d48.windDeltaMs} (1 substep), +${d48b.windDeltaMs} (2 substeps); turbulence +${d48.turbulenceDeltaMs} (1 substep), +${d48b.turbulenceDeltaMs} (2 substeps); scaled budget ${budget48} ms (32³ budget 50 ms × (48/32)³)`);
+  await page.selectOption("#preset-select", "campfire-night");
+  await page.waitForFunction(() => window.__openember.status().preset === "campfire-night", null, { timeout: 30000 });
+  await pause(page);
+
   // ---- timeline: file keys applied, UI add/remove/scrub, save/open keeps keys
   section("Timeline keyframes");
   await page.selectOption("#preset-select", "candle-study");
@@ -682,7 +723,7 @@ try {
   const campBaseProbe = await page.evaluate(() => window.__openember.renderNow());
   await page.click("#btn-reset");
   // campfire-night's timeline range is 45..135, so frame 0 clamps to the first frame 45.
-  await page.selectOption("#tl-path", "sim.buoyancy");
+  await page.selectOption("#tl-path", "volume|sim.buoyancy");
   await page.locator("#tl-value").fill("0.2");
   await page.click("#tl-add");
   const afterFirstKey = await page.evaluate(() => window.__openember.timeline());
@@ -695,7 +736,7 @@ try {
   await page.waitForFunction(() => window.__openember.status().frame === 60, null, { timeout: 30000 });
   const midValue = await page.evaluate(() => window.__openember.timelineValue("sim.buoyancy", 60));
   await page.click("#btn-reset");
-  await page.selectOption("#tl-path", "render.exposure");
+  await page.selectOption("#tl-path", "volume|render.exposure");
   await page.locator("#tl-value").fill("0.3");
   await page.click("#tl-add");
   const campKeyed24 = await runFramesFromReset(24);
@@ -726,7 +767,7 @@ try {
   numbers.timeline.saveOpen = { bytes: tlSaved.buf.length, savedKeys: savedKeys.map((k) => [k.path, k.frame, k.value, k.interpolation]), reopen: { keys: reopenTl.keys, mid: reopenTl.mid, look: reopenTl.look } };
   ok("Save .ember keeps the timeline keys and Open restores them", savedKeys.some((k) => k.path === "sim.buoyancy" && k.frame === 45 && Math.abs(k.value - 0.2) < 1e-6) && savedKeys.some((k) => k.path === "sim.buoyancy" && k.frame === 75 && Math.abs(k.value - 6) < 1e-6) && savedKeys.some((k) => k.path === "render.exposure" && k.frame === 45 && Math.abs(k.value - 0.3) < 1e-6) && savedKeys.every((k) => k.interpolation === "linear") && reopenTl.keys === savedKeys.length && Math.abs(reopenTl.mid - 3.1) < 1e-3 && Math.abs(reopenTl.look - 0.3) < 1e-4,
     `${tlSaved.name}, ${tlSaved.buf.length} bytes, ${savedKeys.length} keys saved; reopened ${reopenTl.keys} keys, buoyancy at 60 = ${reopenTl.mid}, exposure at frame 0 = ${reopenTl.look}`);
-  await page.selectOption("#tl-path", "render.exposure");
+  await page.selectOption("#tl-path", "volume|render.exposure");
   await page.click("#btn-reset");
   await page.click("#tl-remove");
   const afterRemove = await page.evaluate(() => window.__openember.timeline());
@@ -752,7 +793,7 @@ try {
     ];
     dragProject.document.timeline = tl;
     await openTempProject("timeline-drag", dragProject);
-    await page.selectOption("#tl-path", "sim.buoyancy");
+    await page.selectOption("#tl-path", "volume|sim.buoyancy");
     await page.evaluate(() => window.__openember.seek(45));
     await page.waitForFunction(() => window.__openember.status().frame === 45, null, { timeout: 30000 });
     const trackBox = await page.locator("#tl-track").boundingBox();
@@ -814,6 +855,135 @@ try {
     };
     ok("Save .ember keeps the moved key and the edited interpolation; Open restores them", dragSavedKeys.some((k) => k.path === "sim.buoyancy" && k.frame === 85 && Math.abs(k.value - 6) < 1e-6 && k.interpolation === "linear") && dragSavedKeys.some((k) => k.path === "sim.buoyancy" && k.frame === 45 && k.interpolation === "smooth") && Math.abs(dragReopen.mid - 2.03515625) < 0.01 && !dragReopen.keys.some((k) => k[0] === "sim.buoyancy" && k[1] === 75),
       `${dragSaved.name}, ${dragSaved.buf.length} bytes; keys ${dragSavedKeys.map((k) => `${k.path}@${k.frame}:${k.interpolation}`).join(", ")}; reopened value at frame 60 = ${dragReopen.mid}`);
+  }
+
+  // ---- timeline: vertical value drag, click-to-delete, Emitter and Shape node keys
+  section("Timeline value drag, delete and Emitter/Shape keys");
+  {
+    const mkProject = (name) => {
+      const p = campProject();
+      p.document.name = name;
+      const tl = p.document.timeline || {};
+      tl.start = 0; tl.end = 30; tl.fps = 60; tl.looping = false; tl.keys = [];
+      p.document.timeline = tl;
+      return p;
+    };
+    // Vertical drag changes a key's value; undo restores it.
+    const vp = mkProject("timeline-value");
+    vp.document.timeline.keys = [
+      { path: "sim.buoyancy", frame: 0, value: 1.0, interpolation: "linear" },
+      { path: "sim.buoyancy", frame: 30, value: 3.0, interpolation: "linear" },
+    ];
+    await openTempProject("timeline-value", vp);
+    await page.selectOption("#tl-path", "volume|sim.buoyancy");
+    await page.evaluate(() => window.__openember.seek(0));
+    await page.waitForFunction(() => window.__openember.status().frame === 0, null, { timeout: 30000 });
+    const vBox = await page.locator('.oe-tl-key[data-frame="0"]').boundingBox();
+    await page.mouse.move(vBox.x + vBox.width / 2, vBox.y + vBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(vBox.x + vBox.width / 2, vBox.y + vBox.height / 2 - 25, { steps: 8 });
+    await page.mouse.up();
+    const afterValueDrag = await page.evaluate(() => {
+      const a = window.__openember;
+      const key = a.timeline().keys.find((k) => k.path === "sim.buoyancy" && k.frame === 0);
+      return { value: key?.value, at15: a.timelineValue("sim.buoyancy", 15), frames: a.timeline().keys.filter((k) => k.path === "sim.buoyancy").map((k) => k.frame), markerValue: document.querySelector('.oe-tl-key[data-frame="0"]')?.dataset.value };
+    });
+    await page.click("#btn-undo");
+    const afterValueUndo = await page.evaluate(() => {
+      const a = window.__openember;
+      return { value: a.timeline().keys.find((k) => k.path === "sim.buoyancy" && k.frame === 0)?.value, at15: a.timelineValue("sim.buoyancy", 15) };
+    });
+    numbers.timeline.valueDrag = { afterValueDrag, afterValueUndo };
+    ok("dragging a key up/down changes its value in the document timeline", afterValueDrag.frames.length === 2 && afterValueDrag.frames.includes(0) && afterValueDrag.frames.includes(30) && Math.abs(afterValueDrag.value - 7.0) < 0.05 && Math.abs(afterValueDrag.at15 - 5.0) < 0.05 && Math.abs(Number(afterValueDrag.markerValue) - 7.0) < 0.05,
+      `buoyancy key frame 0 value 1.0 → ${afterValueDrag.value} (25 px up = +6.0); value at frame 15 → ${afterValueDrag.at15}; frames ${afterValueDrag.frames.join(", ")}; marker data-value ${afterValueDrag.markerValue}`);
+    ok("undo restores the key value after a vertical drag", Math.abs(afterValueUndo.value - 1.0) < 1e-4 && Math.abs(afterValueUndo.at15 - 2.0) < 0.02,
+      `undo → frame 0 value ${afterValueUndo.value}, value at frame 15 ${afterValueUndo.at15}`);
+
+    // Click a key to select it, then Delete removes it; undo restores it.
+    await page.selectOption("#tl-path", "volume|sim.buoyancy");
+    await page.locator('.oe-tl-key[data-frame="0"]').click();
+    const selectedKey = await page.evaluate(() => ({ selected: window.__openember.timeline().selected, cls: document.querySelector('.oe-tl-key[data-frame="0"]')?.className || "", note: document.querySelector("#tl-note")?.textContent || "", removeDisabled: document.querySelector("#tl-remove")?.disabled }));
+    await page.keyboard.press("Delete");
+    const afterClickDelete = await page.evaluate(() => { const a = window.__openember; return { frames: a.timeline().keys.filter((k) => k.path === "sim.buoyancy").map((k) => k.frame), selected: a.timeline().selected }; });
+    await page.click("#btn-undo");
+    const afterDeleteUndo = await page.evaluate(() => window.__openember.timeline().keys.filter((k) => k.path === "sim.buoyancy").map((k) => k.frame));
+    numbers.timeline.clickDelete = { selectedKey, afterClickDelete, afterDeleteUndo };
+    ok("clicking a key selects it and Delete removes it (undo restores it)", selectedKey.selected && selectedKey.selected.path === "sim.buoyancy" && selectedKey.selected.frame === 0 && /selected/.test(selectedKey.cls) && /Delete/.test(selectedKey.note) && selectedKey.removeDisabled === false && afterClickDelete.frames.length === 1 && afterClickDelete.frames[0] === 30 && !afterClickDelete.selected && afterDeleteUndo.length === 2 && afterDeleteUndo.includes(0),
+      `click selected ${JSON.stringify(selectedKey.selected)} (class "${selectedKey.cls}", note "${selectedKey.note}"); Delete → frames ${afterClickDelete.frames.join(", ")}; undo → frames ${afterDeleteUndo.join(", ")}`);
+
+    // Emitter and Shape nodes get their own timeline parameters; keys reach the injected fields.
+    const np = mkProject("timeline-node-keys");
+    const g = np.document.graph;
+    const emitterNode = g.nodes.find((n) => n.type === "emitter");
+    const shapeNode = g.nodes.find((n) => n.type === "shape");
+    await openTempProject("timeline-node-keys", np);
+    const base24Node = await runFramesFromReset(24);
+    await page.evaluate(() => window.__openember.seek(0));
+    await page.waitForFunction(() => window.__openember.status().frame === 0, null, { timeout: 30000 });
+    await page.evaluate((id) => window.__openember.selectNode(id), emitterNode.id);
+    const emitterMenu = await page.evaluate(() => ({
+      value: document.querySelector("#tl-path")?.value || "",
+      groups: Array.from(document.querySelectorAll("#tl-path optgroup")).map((og) => ({ label: og.label, values: Array.from(og.querySelectorAll("option")).map((o) => o.value) })),
+    }));
+    const emitterScope = `emitter:${emitterNode.id}`;
+    const shapeScope = `shape:${shapeNode.id}`;
+    await page.selectOption("#tl-path", `${emitterScope}|emitter.fuel`);
+    await page.locator("#tl-value").fill("0");
+    await page.click("#tl-add");
+    await page.evaluate(() => window.__openember.seek(30));
+    await page.waitForFunction(() => window.__openember.status().frame === 30, null, { timeout: 30000 });
+    await page.locator("#tl-value").fill("4");
+    await page.click("#tl-add");
+    const emitterProbe = await page.evaluate(() => ({ at0: window.__openember.timelineValue("emitter.fuel", 0), at15: window.__openember.timelineValue("emitter.fuel", 15), at30: window.__openember.timelineValue("emitter.fuel", 30), keys: window.__openember.timeline().keys.filter((k) => k.path.startsWith("emitter.")).map((k) => [k.path, k.frame, k.value]) }));
+    const emitter24 = await runFramesFromReset(24);
+
+    await page.evaluate(() => window.__openember.seek(0));
+    await page.waitForFunction(() => window.__openember.status().frame === 0, null, { timeout: 30000 });
+    await page.evaluate((id) => window.__openember.selectNode(id), shapeNode.id);
+    const shapeMenu = await page.evaluate(() => ({ value: document.querySelector("#tl-path")?.value || "", options: Array.from(document.querySelectorAll("#tl-path option")).map((o) => o.value).filter((v) => v.startsWith("shape:")) }));
+    await page.selectOption("#tl-path", `${shapeScope}|shape.density`);
+    await page.locator("#tl-value").fill("0");
+    await page.click("#tl-add");
+    await page.evaluate(() => window.__openember.seek(30));
+    await page.waitForFunction(() => window.__openember.status().frame === 30, null, { timeout: 30000 });
+    await page.locator("#tl-value").fill("2");
+    await page.click("#tl-add");
+    const shapeProbe = await page.evaluate(() => ({ at0: window.__openember.timelineValue("shape.density", 0), at15: window.__openember.timelineValue("shape.density", 15), at30: window.__openember.timelineValue("shape.density", 30), keys: window.__openember.timeline().keys.filter((k) => k.path.startsWith("shape.")).map((k) => [k.path, k.frame, k.value]) }));
+    const shape24 = await runFramesFromReset(24);
+    await page.click("#btn-undo");
+    const afterShapeUndo = await page.evaluate(() => window.__openember.timeline().keys.filter((k) => k.path === "shape.density").map((k) => k.frame));
+    await page.click("#btn-redo");
+    await page.waitForTimeout(120);
+    await page.screenshot({ path: path.join(CHECKS, "desktop-timeline-nodes-1440.png") });
+    numbers.timeline.nodeKeys = { emitterNode: [emitterNode.id, emitterNode.name], shapeNode: [shapeNode.id, shapeNode.name], emitterMenu, emitterProbe, emitterRun: { base: base24Node.densitySum, keyed: emitter24.densitySum, baseSpeed: base24Node.speedSum, keyedSpeed: emitter24.speedSum }, shapeMenu, shapeProbe, shapeRun: { base: base24Node.densitySum, keyed: shape24.densitySum, baseSpeed: base24Node.speedSum, keyedSpeed: shape24.speedSum }, afterShapeUndo };
+    ok("selecting an Emitter node opens its timeline parameters in the menu", emitterMenu.value.startsWith(`${emitterScope}|`) && emitterMenu.groups.some((gr) => gr.label.startsWith("Emitter: ") && gr.values.includes(`${emitterScope}|emitter.fuel`) && gr.values.includes(`${emitterScope}|emitter.weight`)) && emitterMenu.groups.some((gr) => gr.label.startsWith("Shape: ") && gr.values.includes(`${shapeScope}|shape.density`)),
+      `scope ${emitterMenu.value}; optgroups ${emitterMenu.groups.map((gr) => `${gr.label} (${gr.values.length})`).join(", ")}`);
+    ok("Emitter keys added through the timeline UI interpolate and change the injected fields", emitterProbe.keys.length === 2 && Math.abs(emitterProbe.at0) < 1e-4 && Math.abs(emitterProbe.at15 - 2.0) < 1e-3 && Math.abs(emitterProbe.at30 - 4.0) < 1e-3 && emitter24.densitySum !== base24Node.densitySum && Math.abs(emitter24.densitySum - base24Node.densitySum) > base24Node.densitySum * 0.05,
+      `keys ${emitterProbe.keys.map((k) => `${k[0]}@${k[1]}=${k[2]}`).join(", ")}; emitter.fuel 0/15/30 = ${emitterProbe.at0}/${emitterProbe.at15}/${emitterProbe.at30}; 24 frames density ${base24Node.densitySum} → ${emitter24.densitySum}, speed ${base24Node.speedSum} → ${emitter24.speedSum}`);
+    ok("selecting a Shape node opens its timeline parameters in the menu", shapeMenu.value.startsWith(`${shapeScope}|`) && shapeMenu.options.includes(`${shapeScope}|shape.position.0`) && shapeMenu.options.includes(`${shapeScope}|shape.scale`) && shapeMenu.options.includes(`${shapeScope}|shape.velocity`) && shapeMenu.options.includes(`${shapeScope}|shape.density`),
+      `scope ${shapeMenu.value}; shape parameters ${shapeMenu.options.map((v) => v.split("|")[1]).join(", ")}`);
+    ok("Shape keys added through the timeline UI interpolate and change the injected fields", shapeProbe.keys.length === 2 && Math.abs(shapeProbe.at0) < 1e-4 && Math.abs(shapeProbe.at15 - 1.0) < 1e-3 && Math.abs(shapeProbe.at30 - 2.0) < 1e-3 && Math.abs(shape24.densitySum - emitter24.densitySum) > emitter24.densitySum * 0.05,
+      `keys ${shapeProbe.keys.map((k) => `${k[0]}@${k[1]}=${k[2]}`).join(", ")}; shape.density 0/15/30 = ${shapeProbe.at0}/${shapeProbe.at15}/${shapeProbe.at30}; 24 frames density emitter-only ${emitter24.densitySum} → with shape keys ${shape24.densitySum}, speed ${shape24.speedSum}`);
+    ok("undo removes the last Shape key and redo restores it", afterShapeUndo.length === 1 && afterShapeUndo[0] === 0,
+      `undo → shape.density frames ${afterShapeUndo.join(", ")}; redo restored the frame 30 key`);
+
+    // Save and reopen: Emitter and Shape keys survive the .ember round trip.
+    await page.click("#btn-export");
+    const nodeSaved = await grabDownload(page, () => page.click("#btn-save-project"));
+    const nodeSavedJson = JSON.parse(nodeSaved.buf.toString("utf8"));
+    const nodeSavedKeys = nodeSavedJson.document.timeline?.keys || [];
+    await page.click('#modal-export .oe-modal-box [data-close="export"]');
+    await page.setInputFiles("#file-open", nodeSaved.path);
+    await page.waitForFunction(() => { const s = window.__openember.status(); return s.preset === null && s.docName === "timeline-node-keys"; }, null, { timeout: 30000 });
+    await pause(page);
+    const nodeReopen = await page.evaluate(() => {
+      const a = window.__openember;
+      return { emitter15: a.timelineValue("emitter.fuel", 15), shape15: a.timelineValue("shape.density", 15), keys: a.timeline().keys.filter((k) => k.path.startsWith("emitter.") || k.path.startsWith("shape.")).map((k) => [k.path, k.frame, k.value]) };
+    });
+    numbers.timeline.nodeSaveOpen = { bytes: nodeSaved.buf.length, keys: nodeSavedKeys.filter((k) => k.path.startsWith("emitter.") || k.path.startsWith("shape.")).map((k) => [k.path, k.frame, k.value]), reopen: nodeReopen };
+    const hasKey = (path, frame, value) => nodeSavedKeys.some((k) => k.path === path && k.frame === frame && Math.abs(k.value - value) < 1e-6);
+    ok("Save .ember keeps Emitter and Shape keys and Open restores them", hasKey("emitter.fuel", 0, 0) && hasKey("emitter.fuel", 30, 4) && hasKey("shape.density", 0, 0) && hasKey("shape.density", 30, 2) && Math.abs(nodeReopen.emitter15 - 2.0) < 1e-3 && Math.abs(nodeReopen.shape15 - 1.0) < 1e-3,
+      `${nodeSaved.name}, ${nodeSaved.buf.length} bytes; saved ${nodeSavedKeys.filter((k) => k.path.startsWith("emitter.") || k.path.startsWith("shape.")).map((k) => `${k.path}@${k.frame}=${k.value}`).join(", ")}; reopened emitter.fuel@15 = ${nodeReopen.emitter15}, shape.density@15 = ${nodeReopen.shape15}`);
   }
 
   // ---- theme cycle

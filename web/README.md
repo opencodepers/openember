@@ -13,10 +13,9 @@ with WebGL.
   It exposes a plain C ABI (`oe_load_project`, `oe_update_project`, `oe_step`,
   `oe_pack`, `oe_sprites`, `oe_timeline_value`, `oe_volume_force_count`,
   `oe_force_calls`, `oe_density_ptr`, …) and needs no wasm-bindgen. The local
-  release build is 1,775,659 bytes (1,734 KB), SHA-256
-  `99c4a167122fdebcee856d5f7bce75463edb86a326b5a9103bf15d82f359e7a7`; the live
-  Pages build is 1,775,526 bytes (SHA-256
-  `351f9009559da278a53d2c592787bcb7cc5879a871ea9a2c7641f411745fda9c`).
+  release build is 1,764,130 bytes (1,723 KB), SHA-256
+  `f16f054787cbdc41d47efdda827a3d9100f03c0a6da6b25f1c2350640a5b71dd`; the live
+  Pages build size is recorded after deploy.
 - **Forces and timeline:** `crates/openember-web/src/volume_forces.rs` is a
   CPU port of the GPU solver's `force.wgsl` pass for graph Force nodes on the
   smoke volume. It runs every substep, called from
@@ -46,12 +45,19 @@ with WebGL.
   (while playing) and substeps. The viewer's own machine decides these
   numbers; the page prints them live and no fixed frame-rate claim is made.
 - **Timeline bar:** scrub slider over the scene's timeline range, frame and
-  key count, a volume parameter menu (Exposure, Emission, Buoyancy,
-  Turbulence, Vorticity), a value field, an Interpolation menu (Linear, Smooth,
-  Step), Add/Update key, Remove key, and a key lane with one marker per key
-  of the chosen parameter. Drag a marker along the frame axis to move the key;
-  the key shape shows its interpolation (square linear, circle smooth, diamond
-  step).
+  key count, a parameter menu grouped by node (Volume: Exposure, Emission,
+  Buoyancy, Turbulence, Vorticity; every Emitter node: Fuel, Rate ×,
+  Temperature, Blend weight; every Shape node: x/y/z position, pitch/yaw/roll,
+  scale, density, temperature, velocity), a value field, an Interpolation menu
+  (Linear, Smooth, Step), Add/Update key, Remove key, and a key lane with one
+  marker per key of the chosen parameter. Selecting an Emitter or Shape node
+  in the graph opens that node's parameters in the menu. Drag a marker
+  sideways to move its frame and up/down to change its value (100 px spans the
+  parameter's slider range, clamped); a plain click selects the key and
+  Delete, Backspace or Remove key deletes it. The key shape shows its
+  interpolation (square linear, circle smooth, diamond step). Emitter and
+  Shape keys use the desktop's shared paths, so one key drives that parameter
+  on every node of that kind.
 
 ## What works
 
@@ -70,9 +76,14 @@ with WebGL.
   with the substep dt, like the GPU solver. A `particles`-only force shapes
   sprites only.
 - **Keyframes:** the timeline writes real keys into the `.ember` document for
-  the five volume parameters above; the solver and renderer read keyed values
-  every frame. Keys can be dragged along the frame axis and their
-  interpolation set to Linear, Smooth or Step; both save and reopen with the
+  the five volume parameters and for Emitter and Shape parameters; the solver,
+  emitter injection and renderer read keyed values every frame.
+  `Engine::step_once` applies `emitter.fuel`, `emitter.rate`,
+  `emitter.temperature` and `emitter.weight` with the desktop rules (fuel ×
+  rate, rate scales mesh density, weight clamped 0..1) and the sampler applies
+  the Shape keys. Keys can be dragged sideways (frame) and up/down (value),
+  selected by click and deleted with Delete or Remove key, and their
+  interpolation set to Linear, Smooth or Step; all save and reopen with the
   project, and undo/redo cover them. The scrub bar seeks (`seek` resets and
   re-simulates when moving back); playback stops at the range end and looping
   restarts at frame 0 with cleared fields. The keyed presets `candle-study`
@@ -100,10 +111,11 @@ with WebGL.
 - The desktop sprite card shader's full look: this pass uses radial falloff,
   an approximate tone map and no depth occlusion against the volume, and
   WebGL 1 skips it.
-- A curve editor and key deletion by clicking. The bar adds, updates, removes,
-  drags and sets interpolation for keys on five volume parameters; keys cannot
-  be dragged vertically to change their value. Emitter, Shape and preset keys
-  in the file still run, and an emitter's `start_time` does run.
+- A curve editor, key copy/paste and timeline UI for Particle Emitter and
+  Burst key paths (those paths in a file are not applied yet). Emitter and
+  Shape keys use the desktop's shared per-parameter paths, so one key drives
+  that parameter on every Emitter or Shape node instead of one node alone. An
+  emitter's `start_time` does run.
 - EXR, OpenVDB, OBJ mesh import, MP4 through ffmpeg, zipped PNG sequences,
   Blender bridge, render farm, MCP server, keymap editor, project manager and
   node kinds beyond Simulation, Emitter, Particle Emitter, Burst, Shape,
@@ -117,9 +129,9 @@ with WebGL.
   reference solver at 24³–48³ in one WebAssembly thread.
 - It does not run graph forces in the desktop CPU fallback. The browser CPU
   force port is web-side only.
-- It does not have a curve editor, vertical key-value dragging, key deletion by
-  clicking, or timeline UI for Emitter, Shape or preset keys; those keys still
-  run from files.
+- It does not have a curve editor, key copy/paste, Particle Emitter or Burst
+  timeline keys, or preset-key UI; Shape and Emitter keys drive every node of
+  that kind because they use the desktop's shared paths.
 - It does not edit nodes beyond Simulation, Emitter, Particle Emitter, Burst,
   Shape, Render, Collider, Cylinder Collider and Mask, and does not do EXR,
   OpenVDB, OBJ import, MP4 through ffmpeg, zipped PNG sequences, render farm,
@@ -133,29 +145,48 @@ The page prints its own live readout while playing: frame ms, solver step ms
 and fps for the viewer's machine. That is the only frame-rate figure this
 project reports; the check does not publish a general fps claim.
 
-The check measures one output frame of the solver at 32³ in headless Chromium
-on the CI VM (SwiftShader software GL): `campfire-night` with the substep count
-fixed, one full-domain Check Force node added, 3 runs of 10 frames, medians:
+The check measures one output frame of the solver in headless Chromium on the
+CI VM (SwiftShader software GL): `campfire-night` with the substep count fixed,
+one full-domain Check Force node added, forces applied every substep, medians
+of the samples shown.
+
+32³ (32,768 cells), 3 runs × 10 frames:
 
 | Substeps | Setup | Frame | Added by the force | Samples |
 | --- | --- | --- | --- | --- |
-| 1 | No Force node | 8.15 ms | — | 6.55, 8.86, 8.15 |
-| 1 | Full-domain wind, strength 5.0, volume mode | 10.48 ms | +2.33 ms | 12.95, 10.48, 9.01 |
-| 1 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 23.92 ms | +15.77 ms | 22.88, 24.13, 23.92 |
-| 2 | No Force node | 17.88 ms | — | 15.26, 18.19, 17.88 |
-| 2 | Full-domain wind, strength 5.0, volume mode | 24.38 ms | +6.50 ms | 31.87, 24.38, 20.30 |
-| 2 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 49.29 ms | +31.41 ms | 49.29, 49.49, 46.46 |
+| 1 | No Force node | 7.68 ms | — | 6.17, 7.68, 8.18 |
+| 1 | Full-domain wind, strength 5.0, volume mode | 10.99 ms | +3.31 ms | 13.16, 10.99, 9.66 |
+| 1 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 23.50 ms | +15.82 ms | 22.54, 24.36, 23.50 |
+| 2 | No Force node | 16.54 ms | — | 15.38, 16.54, 17.03 |
+| 2 | Full-domain wind, strength 5.0, volume mode | 21.21 ms | +4.67 ms | 29.04, 21.21, 17.94 |
+| 2 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 48.86 ms | +32.32 ms | 50.65, 48.86, 46.19 |
 
-The force pass runs every substep, so its cost grows with the substep count;
-the samples spread shows the shared VM load (the two earlier runs of the
-same check on the 0.31.0 core read 7.81 / +3.33 / +22.31 ms and
-8.04 / +2.17 / +17.07 ms at 1 substep, and 20.54 / +4.77 / +40.21 ms and
-17.04 / +4.46 / +31.51 ms at 2 substeps). These are solver frame times only, from `web/checks/report.json`,
-0.32.0-web.2 on the 0.32.0 core. A force box smaller than the domain visits
-only the cells inside it; Particle Sparks' 1 m wind box covers about 13% of
-the cells. Cost scales with cell count and noise octaves, so 48³ is about 3.4
-times the 32³ cost for the same forces. The check budget is under 50 ms added
-per force per frame at up to 2 substeps at 32³.
+48³ (110,592 cells), 3 runs × 5 frames:
+
+| Substeps | Setup | Frame | Added by the force | Samples |
+| --- | --- | --- | --- | --- |
+| 1 | No Force node | 19.52 ms | — | 18.82, 19.52, 21.82 |
+| 1 | Full-domain wind, strength 5.0, volume mode | 37.12 ms | +17.60 ms | 30.54, 37.12, 41.12 |
+| 1 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 71.74 ms | +52.22 ms | 64.32, 71.74, 75.12 |
+| 2 | No Force node | 46.80 ms | — | 41.70, 46.80, 49.78 |
+| 2 | Full-domain wind, strength 5.0, volume mode | 89.98 ms | +43.18 ms | 74.38, 89.98, 97.50 |
+| 2 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 149.78 ms | +102.98 ms | 139.86, 149.78, 154.62 |
+
+The force pass runs every substep, so its cost grows with the substep count.
+The 32³ budget is under 50 ms added per force per frame at up to 2 substeps
+(worst measured 32.32 ms). The 48³ budget is the same per-cell budget scaled
+by the cell ratio: 50 ms × (48/32)³ = 168.75 ms; the worst measured add is
+102.98 ms (turbulence at 2 substeps), inside the budget. Measured 48³/32³
+ratios on this run: base frame 2.54× (19.52 / 7.68 ms), turbulence added cost
+3.30× at 1 substep (52.22 / 15.82 ms) and 3.19× at 2 substeps (102.98 /
+32.32 ms), against 3.375× cells; wind deltas move more with VM load. These
+are solver frame times from `web/checks/report.json`, 0.34.0-web.2 on the
+0.34.0 core. An earlier run on the 0.32.0 core read 32³ 8.07 / 12.53 (+4.46) / 25.54 (+17.47) ms
+at 1 substep and 16.92 / 24.10 (+7.18) / 49.49 (+32.57) ms at 2 substeps, and
+48³ 18.86 / 38.48 (+19.62) / 71.46 (+52.60) ms at 1 substep and 44.84 /
+91.70 (+46.86) / 143.92 (+99.08) ms at 2 substeps. A force box smaller than
+the domain visits only the cells inside it; Particle Sparks' 1 m wind box
+covers about 13% of the cells.
 
 Other CPU-path notes:
 
@@ -214,13 +245,15 @@ fresh solve + upload + draw frame at 32³, samples the status line during 1.5 s
 of playback, asserts adaptive substeps per scene, checks the Particle Sparks
 CPU particle scene (sprite counts at 0.5/1.5/2.5 s, motion, and a WebGL 2
 frame that drew sprites), measures per-substep volume-force effect and cost
-at 1 and 2 fixed substeps (wind, turbulence and particle-only modes; force
-passes equal substeps x active forces; all nine Force kinds change the
-fields), and checks the timeline: key evaluation on candle-study, scrub
-seeking, UI key add/remove, dragging a key marker, Step and Smooth
-interpolation, keyed solver and rendered look changes, `.ember` save/open with
-keys, interpolation and moved keys, and undo of key edits: **67/67 checks
-pass**. It exits non-zero if any check fails.
+at 1 and 2 fixed substeps at 32³ and 48³ (wind, turbulence and particle-only
+modes; force passes equal substeps x active forces; all nine Force kinds change
+the fields), and checks the timeline: key evaluation on candle-study, scrub
+seeking, UI key add/remove, dragging a key marker along frames and up/down for
+value, click-select + Delete, Step and Smooth interpolation, Emitter and Shape
+node parameters and keys reaching the injected fields, keyed solver and
+rendered look changes, `.ember` save/open with keys, interpolation and moved
+keys, and undo of key edits: **78/78 checks pass**. It exits non-zero if any
+check fails.
 
 ## Continuous integration and Pages
 
@@ -254,7 +287,8 @@ pass**. It exits non-zero if any check fails.
 `probe()`, `look()`, `renderNow()`, `stepFrames(n)`, `spritesAt(time)`,
 `timeline()`, `timelineValue(path, frame)`, `seek(frame)`,
 `addKey(path, frame, value)`, `removeKey(path, frame)`,
-`moveKey(path, from, to)`, `setInterpolation(path, frame, kind)`,
+`moveKey(path, from, to)`, `moveKeyValue(path, from, to, value)`,
+`deleteSelectedKey()`, `setInterpolation(path, frame, kind)`,
 `selectNode(id)`, `loadPreset(id)`, `setResolution(r)`, `saveProject()`,
 `exportPngFrame(w, h)`, `exportFlipbook(stride)`. `status()` includes
 `volumeForces` and `forceCalls` (force passes that ran in the last frame).

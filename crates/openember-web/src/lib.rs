@@ -33,8 +33,8 @@ use std::cell::RefCell;
 use openember_core::{CpuSolver, Grid, SimParams, Volume};
 use openember_graph::sample::sprite_puffs_with_scene;
 use openember_graph::{
-    ColliderParams, CompiledForce, CompiledMask, EmitterSource, ParticleRender, Project, Timeline,
-    apply_masks, emitter_fields_over, force_scale,
+    ColliderParams, CompiledForce, CompiledMask, EmitterSource, NodeKind, ParticleRender, Project,
+    Timeline, apply_masks, emitter_fields_over, force_scale,
 };
 
 mod volume_forces;
@@ -46,6 +46,17 @@ const WORLD_SIZE: f32 = 2.16;
 const MIN_RES: u32 = 8;
 const MAX_RES: u32 = 64;
 
+/// Base values of an Emitter node before timeline keys. The compiled
+/// `EmitterSource` has already multiplied fuel by rate, so the keyed rules
+/// (desktop `keyed_params::apply_emitter_keys`) need the raw values.
+#[derive(Clone)]
+struct EmitterBase {
+    fuel: f32,
+    rate: f32,
+    weight: f32,
+    mesh_density: f32,
+}
+
 /// Everything one open project needs to step and to hand its fields to the
 /// renderer.
 struct Engine {
@@ -56,6 +67,7 @@ struct Engine {
     /// Parameters used by the next step: `base_sim` with the frame's keys.
     sim: SimParams,
     emitters: Vec<EmitterSource>,
+    emitter_bases: Vec<Option<EmitterBase>>,
     forces: Vec<CompiledForce>,
     /// Product of the force-channel masks, the same scale the GPU pass uses.
     force_scale: f32,
@@ -87,6 +99,7 @@ impl Engine {
             .map_err(|error| format!("colliders: {error}"))?;
         let solver = CpuSolver::new(grid).map_err(|error| format!("solver: {error}"))?;
         let volume = empty(grid);
+        let emitter_bases = emitter_bases(&project, &compiled.emitters);
         Ok(Self {
             timeline: project.document.timeline.clone(),
             project,
@@ -94,6 +107,7 @@ impl Engine {
             base_sim: compiled.params,
             sim: compiled.params,
             emitters: compiled.emitters,
+            emitter_bases,
             forces: compiled.forces,
             force_scale: force_scale(&compiled.masks),
             colliders: compiled.colliders,
@@ -121,6 +135,7 @@ impl Engine {
         self.project = project;
         self.base_sim = compiled.params;
         self.sim = compiled.params;
+        self.emitter_bases = emitter_bases(&self.project, &compiled.emitters);
         self.emitters = compiled.emitters;
         self.forces = compiled.forces;
         self.force_scale = force_scale(&compiled.masks);
@@ -213,9 +228,31 @@ impl Engine {
         let time = frame as f32 * self.base_sim.dt;
         self.sim = self.base_sim;
         apply_sim_keys(&self.timeline, frame as f32, &mut self.sim);
+        // Emitter keys use the desktop inspector paths (`emitter.fuel`,
+        // `emitter.rate`, `emitter.temperature`, `emitter.weight`). Only clone
+        // the sources when one of those keys exists, so unkeyed scenes keep
+        // the compiled list untouched.
+        let emitter_keyed = self
+            .timeline
+            .keys
+            .iter()
+            .any(|key| key.path.starts_with("emitter."));
+        let mut keyed_emitters;
+        let sources: &[EmitterSource] = if emitter_keyed {
+            keyed_emitters = self.emitters.clone();
+            apply_emitter_keys(
+                &self.timeline,
+                frame as f32,
+                &mut keyed_emitters,
+                &self.emitter_bases,
+            );
+            &keyed_emitters
+        } else {
+            &self.emitters
+        };
         let mut fields = emitter_fields_over(
             self.grid,
-            &self.emitters,
+            sources,
             &self.timeline,
             frame as f32,
             self.sim.substeps,
@@ -319,6 +356,55 @@ fn apply_sim_keys(timeline: &Timeline, frame: f32, sim: &mut SimParams) {
     }
     if let Some(value) = timeline.value("sim.turbulence", frame) {
         sim.turbulence = value;
+    }
+}
+
+/// Raw Emitter node values for each compiled source, or None for particle
+/// emitters and bursts (their own key paths are not applied here).
+fn emitter_bases(project: &Project, emitters: &[EmitterSource]) -> Vec<Option<EmitterBase>> {
+    emitters
+        .iter()
+        .map(|source| {
+            let node = project.document.graph.node(source.node)?;
+            let NodeKind::Emitter(params) = &node.kind else {
+                return None;
+            };
+            Some(EmitterBase {
+                fuel: params.fuel,
+                rate: params.rate,
+                weight: params.weight,
+                mesh_density: params.shape.mesh.density,
+            })
+        })
+        .collect()
+}
+
+/// Writes keyed Emitter parameters onto a frame's copy of the compiled
+/// emitters with the same paths and rules as the desktop inspector: fuel and
+/// rate multiply, rate also scales the mesh sample density, temperature
+/// overrides the compiled heat and weight is clamped to 0..1. Non-Emitter
+/// sources (particle emitters, bursts) are left alone.
+fn apply_emitter_keys(
+    timeline: &Timeline,
+    frame: f32,
+    emitters: &mut [EmitterSource],
+    bases: &[Option<EmitterBase>],
+) {
+    for (source, base) in emitters.iter_mut().zip(bases) {
+        let Some(base) = base else {
+            continue;
+        };
+        let fuel = timeline.value("emitter.fuel", frame).unwrap_or(base.fuel);
+        let rate = timeline.value("emitter.rate", frame).unwrap_or(base.rate);
+        source.fuel = fuel * rate;
+        if let Some(temperature) = timeline.value("emitter.temperature", frame) {
+            source.temperature = temperature;
+        }
+        source.weight = timeline
+            .value("emitter.weight", frame)
+            .unwrap_or(base.weight)
+            .clamp(0.0, 1.0);
+        source.sample_density = base.mesh_density * rate;
     }
 }
 
@@ -884,6 +970,95 @@ mod tests {
         let mut untouched = SimParams::default();
         apply_sim_keys(&timeline, 5.0, &mut untouched);
         assert!((untouched.vorticity - SimParams::default().vorticity).abs() < 1.0e-6);
+    }
+
+    fn keyed_engine(keys: &[(&str, u32, f32)]) -> Engine {
+        let mut project = Project::new_empty("keys");
+        for (path, frame, value) in keys {
+            project.document.timeline.set_key(path, *frame, *value);
+        }
+        Engine::new(project, 12).expect("engine")
+    }
+
+    fn density_sum(engine: &Engine) -> f32 {
+        engine.volume.density.iter().sum()
+    }
+
+    #[test]
+    fn emitter_keys_write_fuel_rate_temperature_and_weight() {
+        let base = keyed_engine(&[]);
+        let bases = base.emitter_bases.clone();
+        let mut emitters = base.emitters.clone();
+        let params = bases
+            .iter()
+            .find_map(|base| base.as_ref())
+            .expect("plume has an Emitter");
+        let mut timeline = Timeline::default();
+        timeline.set_key("emitter.fuel", 0, 0.0);
+        timeline.set_key("emitter.fuel", 10, 2.0);
+        timeline.set_key("emitter.rate", 0, 0.0);
+        timeline.set_key("emitter.rate", 10, 1.0);
+        timeline.set_key("emitter.temperature", 0, 5.0);
+        timeline.set_key("emitter.weight", 0, 3.0);
+        apply_emitter_keys(&timeline, 5.0, &mut emitters, &bases);
+        let source = emitters
+            .iter()
+            .zip(&bases)
+            .find_map(|(source, base)| base.as_ref().map(|_| source))
+            .expect("keyed emitter");
+        assert!((source.fuel - 0.5).abs() < 1.0e-5, "fuel {}", source.fuel);
+        assert!((source.temperature - 5.0).abs() < 1.0e-5);
+        assert!((source.weight - 1.0).abs() < 1.0e-5);
+        assert!((source.sample_density - params.mesh_density * 0.5).abs() < 1.0e-5);
+        // A path with no key leaves the compiled value alone.
+        let plain = keyed_engine(&[]);
+        let mut untouched = plain.emitters.clone();
+        let empty_timeline = Timeline::default();
+        apply_emitter_keys(&empty_timeline, 5.0, &mut untouched, &plain.emitter_bases);
+        for (a, b) in untouched.iter().zip(&plain.emitters) {
+            assert!((a.fuel - b.fuel).abs() < 1.0e-6);
+            assert!((a.weight - b.weight).abs() < 1.0e-6);
+        }
+    }
+
+    #[test]
+    fn emitter_and_shape_keys_change_the_injected_fields() {
+        let mut base = keyed_engine(&[]);
+        for _ in 0..3 {
+            base.step_once().expect("step");
+        }
+        let plain_density = density_sum(&base);
+        assert!(plain_density > 0.0, "plume injects {plain_density}");
+
+        let mut no_fuel = keyed_engine(&[("emitter.fuel", 0, 0.0)]);
+        for _ in 0..3 {
+            no_fuel.step_once().expect("step");
+        }
+        assert_eq!(
+            density_sum(&no_fuel),
+            0.0,
+            "emitter.fuel 0 stops the source"
+        );
+
+        let mut no_density = keyed_engine(&[("shape.density", 0, 0.0)]);
+        for _ in 0..3 {
+            no_density.step_once().expect("step");
+        }
+        assert_eq!(
+            density_sum(&no_density),
+            0.0,
+            "shape.density 0 stops the source"
+        );
+
+        let mut moved = keyed_engine(&[("shape.position.0", 0, 0.9)]);
+        for _ in 0..3 {
+            moved.step_once().expect("step");
+        }
+        let moved_density = density_sum(&moved);
+        assert!(
+            (moved_density - plain_density).abs() > 1.0e-4,
+            "moved shape density {moved_density} vs {plain_density}"
+        );
     }
 
     #[test]

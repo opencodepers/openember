@@ -2,6 +2,86 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.34.0-web.2] — 2026-12-26
+
+**OpenEmber Web: Emitter and Shape timeline keys, key value drag and
+click-delete, 48³ force cost** at <https://opencodepers.github.io/openember/>
+(tag `web-v0.34.0-web.2`). Built on the 0.34.0 core. The CPU reference solver
+still runs in WebAssembly; no GPU solver is claimed.
+
+### Added
+
+- **Emitter keys reach the injection step:** `Engine::step_once` applies
+  `emitter.fuel`, `emitter.rate`, `emitter.temperature` and `emitter.weight`
+  to a per-frame copy of the compiled emitters with the desktop rules (fuel ×
+  rate, rate scales mesh sample density, temperature overrides, weight clamped
+  0..1). Shape keys already reached the sampler through `shape_keys::animated`.
+  A new Rust test and browser checks prove both change the injected fields.
+- **Timeline menu grouped by node:** optgroups for Volume, every Emitter node
+  (Fuel, Rate ×, Temperature, Blend weight) and every Shape node (x/y/z
+  position, pitch/yaw/roll, scale, density, temperature, velocity); selecting
+  an Emitter or Shape in the graph opens its parameters. Emitter and Shape
+  keys use the desktop's shared paths, so one key drives that parameter on
+  every node of that kind (stated in the UI, README and release note).
+- **Timeline key gestures:** drag a key up/down to change its value (100 px =
+  the parameter's slider range, clamped; live value label); click a key to
+  select it and press Delete, Backspace or Remove key to delete it; the
+  interpolation menu edits the selected key. Undo/redo cover all of them; keys
+  save in `.ember` and reopen.
+- **48³ force cost table in the check** (5-frame runs × 3, fixed substeps) with
+  a per-cell budget scaled from 32³ (50 ms × 3.375 = 168.75 ms added per force
+  per frame at up to 2 substeps).
+- **Rust tests:** 10 pass (`emitter_keys_write_fuel_rate_temperature_and_weight`,
+  `emitter_and_shape_keys_change_the_injected_fields`).
+- **Check:** 78/78, adding the 48³ cost and budget checks, vertical value drag
+  with undo, click-delete with undo, Emitter/Shape menu checks and `.ember`
+  save/open of Emitter and Shape keys. New screenshot
+  `desktop-timeline-nodes-1440.png`.
+- Local release wasm: 1,764,130 bytes (1,723 KB), SHA-256
+  `f16f054787cbdc41d47efdda827a3d9100f03c0a6da6b25f1c2350640a5b71dd`.
+  The live Pages build size is recorded after deploy.
+
+### Measured in the check (solver frame times, setup named)
+
+32³ (32,768 cells), 3 runs × 10 frames: 1 substep no force 7.68 ms (6.17,
+7.68, 8.18); wind 5.0 10.99 (+3.31; 13.16, 10.99, 9.66); turbulence 3.0,
+2 octaves 23.50 (+15.82; 22.54, 24.36, 23.50). 2 substeps: no force 16.54 ms
+(15.38, 16.54, 17.03); wind 21.21 (+4.67; 29.04, 21.21, 17.94); turbulence
+48.86 (+32.32; 50.65, 48.86, 46.19).
+
+48³ (110,592 cells), 3 runs × 5 frames: 1 substep no force 19.52 ms (18.82,
+19.52, 21.82); wind 37.12 (+17.60; 30.54, 37.12, 41.12); turbulence 71.74
+(+52.22; 64.32, 71.74, 75.12). 2 substeps: no force 46.80 ms (41.70, 46.80,
+49.78); wind 89.98 (+43.18; 74.38, 89.98, 97.50); turbulence 149.78 (+102.98;
+139.86, 149.78, 154.62).
+
+Budgets: 32³ under 50 ms added per force per frame at up to 2 substeps (worst
+32.32); 48³ scaled per-cell budget 168.75 ms (worst 102.98). Ratios 48³/32³:
+base 2.54×, turbulence added 3.30× at 1 substep and 3.19× at 2 substeps vs
+3.375× cells. An earlier run on the 0.32.0 core read 32³ 8.07 / 12.53 (+4.46)
+/ 25.54 (+17.47) and 16.92 / 24.10 (+7.18) / 49.49 (+32.57); 48³ 18.86 /
+38.48 (+19.62) / 71.46 (+52.60) and 44.84 / 91.70 (+46.86) / 143.92 (+99.08).
+
+Timeline: vertical drag moves buoyancy key frame 0 from 1.0 to 7.0 (25 px
+up), value at 15 = 5.0, undo restores 1.0 / 2.0; click-select + Delete removes
+the frame 0 key, undo restores both keys. Emitter keys `emitter.fuel` 0@0,
+4@30 give 2.0 at frame 15; 24-frame density 128.34 → 387.04. Shape keys
+`shape.density` 0@0, 2@30 give 1.0 at frame 15; density 387.04 → 509.96.
+Saved `.ember` 45,330 bytes keeps all four keys and reopens with the same
+values. The page's own live readout gives frame ms, step ms and fps for the
+viewer's machine; no general frame-rate claim is made.
+
+### Limits
+
+- Emitter keys apply to Emitter nodes only; Particle Emitter and Burst key
+  paths in the desktop inspector are not applied in the browser yet. Emitter
+  and Shape keys are shared per-parameter paths, so one key drives every
+  Emitter or Shape node.
+- No curve editor, key copy/paste or preset-key UI; no GPU solver; desktop CPU
+  fallback still runs no graph forces on the volume.
+- Not tested: hardware GPU, iOS Safari, Firefox or a physical phone.
+
+
 ## [0.34.0] — 2026-12-26
 
 OpenEmber 0.34.0 adds a persistent render queue shared by the app, the CLI and
@@ -104,7 +184,7 @@ the VM has software Vulkan only.
 **OpenEmber Web: per-substep volume forces, every Force kind checked, and
 timeline key dragging with interpolation editing** at
 <https://opencodepers.github.io/openember/> (tag `web-v0.32.0-web.2`). Built on
-the 0.32.0 core. The CPU reference solver still runs in WebAssembly; no GPU
+the 0.34.0 core. The CPU reference solver still runs in WebAssembly; no GPU
 solver is claimed.
 
 ### Added
@@ -217,7 +297,7 @@ unchanged; the new 48 look floats are appended after index 372 (full
 
 **OpenEmber Web: Force nodes on the volume solver and a keyframe timeline**
 at <https://opencodepers.github.io/openember/> (tag `web-v0.31.0-web.2`).
-Built on the 0.32.0 core. The CPU reference solver still runs in WebAssembly;
+Built on the 0.34.0 core. The CPU reference solver still runs in WebAssembly;
 no GPU solver is claimed.
 
 ### Added

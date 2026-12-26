@@ -16,15 +16,37 @@ const RESOLUTIONS = [24, 32, 40, 48];
 const ACCEPTED_RES = RESOLUTIONS;
 const QUALITY_NAMES = ["auto", "low", "medium", "high"];
 const THEMES = ["dark", "light", "auto"];
-// Volume parameters the timeline can key in the browser. The paths are the
-// same .ember timeline paths the desktop inspector writes.
-const TIMELINE_PARAMS = [
+// Parameters the timeline can key in the browser. The paths are the same
+// .ember timeline paths the desktop inspector writes. Volume paths drive the
+// solver and renderer; Emitter and Shape paths use the desktop's global
+// per-parameter paths (``emitter.fuel``, ``shape.scale``...), so one key drives
+// that parameter on every Emitter or Shape node in the scene.
+const TIMELINE_VOLUME_PARAMS = [
   { path: "render.exposure", label: "Exposure", target: "render", min: 0.05, max: 8, step: 0.01 },
   { path: "render.emission", label: "Emission", target: "render", min: 0, max: 8, step: 0.01 },
   { path: "sim.buoyancy", label: "Buoyancy", target: "sim", min: -4, max: 20, step: 0.01 },
   { path: "sim.turbulence", label: "Turbulence", target: "sim", min: 0, max: 12, step: 0.01 },
   { path: "sim.vorticity", label: "Vorticity", target: "sim", min: 0, max: 12, step: 0.01 },
 ];
+const TIMELINE_EMITTER_PARAMS = [
+  { path: "emitter.fuel", label: "Fuel", target: "emitter", min: 0, max: 6, step: 0.01 },
+  { path: "emitter.rate", label: "Rate ×", target: "emitter", min: 0, max: 3, step: 0.01 },
+  { path: "emitter.temperature", label: "Temperature", target: "emitter", min: 0, max: 8, step: 0.01 },
+  { path: "emitter.weight", label: "Blend weight", target: "emitter", min: 0, max: 1, step: 0.01 },
+];
+const TIMELINE_SHAPE_PARAMS = [
+  { path: "shape.position.0", label: "Shape x", target: "shape", min: -1.5, max: 1.5, step: 0.01 },
+  { path: "shape.position.1", label: "Shape y", target: "shape", min: -1.5, max: 1.5, step: 0.01 },
+  { path: "shape.position.2", label: "Shape z", target: "shape", min: -1.5, max: 1.5, step: 0.01 },
+  { path: "shape.rotation.0", label: "Shape pitch", target: "shape", min: -180, max: 180, step: 0.1 },
+  { path: "shape.rotation.1", label: "Shape yaw", target: "shape", min: -180, max: 180, step: 0.1 },
+  { path: "shape.rotation.2", label: "Shape roll", target: "shape", min: -180, max: 180, step: 0.1 },
+  { path: "shape.scale", label: "Shape scale", target: "shape", min: 0.05, max: 5, step: 0.01 },
+  { path: "shape.density", label: "Shape density", target: "shape", min: 0, max: 6, step: 0.01 },
+  { path: "shape.temperature", label: "Shape temperature", target: "shape", min: 0, max: 8, step: 0.01 },
+  { path: "shape.velocity", label: "Shape velocity", target: "shape", min: 0, max: 6, step: 0.01 },
+];
+const TIMELINE_PARAMS = [...TIMELINE_VOLUME_PARAMS, ...TIMELINE_EMITTER_PARAMS, ...TIMELINE_SHAPE_PARAMS];
 const DELETABLE = new Set(["emitter", "particle_emitter", "burst", "shape", "force", "collider", "cylinder_collider", "volume_mask"]);
 
 const NODE_META = {
@@ -96,6 +118,9 @@ const state = {
   fieldsDirty: true,
   renderDirty: true,
   lastRenderAt: 0,
+  tlScope: "volume",
+  tlSelected: null,
+  tlOptionSig: "",
   lastReadout: 0,
   lastTick: 0,
   graphView: { tx: 0, ty: 0, k: 1 },
@@ -527,6 +552,10 @@ function timelineOf() {
   return tl;
 }
 function timelineParam(path) { return TIMELINE_PARAMS.find((p) => p.path === path) || TIMELINE_PARAMS[0]; }
+// The #tl-path select stores "<scope>|<path>". The scope names the node group
+// shown in the menu; the key path written to the .ember timeline is the path.
+function timelinePathOf(value) { return String(value || "").split("|")[1] || TIMELINE_VOLUME_PARAMS[0].path; }
+function timelineScopeOf(value) { return String(value || "").split("|")[0] || "volume"; }
 // The project timeline is plain .ember JSON here; the Rust side evaluates it.
 const TIMELINE_INTERPS = ["linear", "smooth", "step"];
 function sortTimelineKeys(tl) {
@@ -553,20 +582,28 @@ function timelineRemoveKey(path, frame) {
   return tl.keys.length !== before;
 }
 // Same rule as openember_graph::timeline::Timeline::move_key: the key keeps
-// its value and interpolation. The browser also refuses to land on a frame
-// that already holds a key of the same path instead of losing one silently.
-function timelineMoveKey(path, from, to) {
+// its interpolation. The browser also refuses to land on a frame that already
+// holds a key of the same path instead of losing one silently. `toValue` is
+// the key's new value (the desktop move_key call carries it too).
+function timelineMoveKeyValue(path, from, to, toValue) {
   const tl = timelineOf();
   if (!tl) return false;
   const a = Math.round(Number(from) || 0);
   const b = clamp(Math.round(Number(to) || 0), tl.start, tl.end);
   const key = tl.keys.find((k) => k.path === path && Number(k.frame) === a);
   if (!key) return false;
-  if (a === b) return true;
-  if (tl.keys.some((k) => k !== key && k.path === path && Number(k.frame) === b)) return false;
+  if (b !== a && tl.keys.some((k) => k !== key && k.path === path && Number(k.frame) === b)) return false;
   key.frame = b;
+  if (Number.isFinite(Number(toValue))) key.value = Number(toValue);
   sortTimelineKeys(tl);
   return true;
+}
+function timelineMoveKey(path, from, to) {
+  const tl = timelineOf();
+  if (!tl) return false;
+  const key = tl.keys.find((k) => k.path === path && Number(k.frame) === Math.round(Number(from) || 0));
+  if (!key) return false;
+  return timelineMoveKeyValue(path, from, to, key.value);
 }
 // Same rule as openember_graph::timeline::Timeline::set_interpolation.
 function timelineSetInterpolation(path, frame, kind) {
@@ -592,6 +629,27 @@ function timelineBaseValue(path) {
   if (path === "sim.buoyancy") return num(simNode()?.buoyancy, 1.0);
   if (path === "sim.turbulence") return num(simNode()?.turbulence, 0.0);
   if (path === "sim.vorticity") return num(simNode()?.vorticity_confinement, 0.0);
+  const g = graph();
+  if (path.startsWith("emitter.")) {
+    const scopeId = Number((state.tlScope || "").split(":")[1]);
+    const scoped = nodeById(scopeId);
+    const node = scoped?.type === "emitter" ? scoped : g?.nodes.find((n) => n.type === "emitter");
+    const field = { "emitter.fuel": "fuel", "emitter.rate": "rate", "emitter.temperature": "temperature", "emitter.weight": "weight" }[path];
+    return num(node?.[field], DEFAULT_EMITTER[field]);
+  }
+  if (path.startsWith("shape.")) {
+    const scopeId = Number((state.tlScope || "").split(":")[1]);
+    const scoped = nodeById(scopeId);
+    const node = scoped?.type === "shape" ? scoped : g?.nodes.find((n) => n.type === "shape");
+    const fields = {
+      "shape.position.0": ["position", 0], "shape.position.1": ["position", 1], "shape.position.2": ["position", 2],
+      "shape.rotation.0": ["rotation", 0], "shape.rotation.1": ["rotation", 1], "shape.rotation.2": ["rotation", 2],
+      "shape.scale": ["scale"], "shape.density": ["density"], "shape.temperature": ["temperature"], "shape.velocity": ["emit_velocity"],
+    }[path];
+    const fallback = fields.length > 1 ? DEFAULT_SHAPE[fields[0]][fields[1]] : DEFAULT_SHAPE[fields[0]];
+    const value = fields.length > 1 ? node?.[fields[0]]?.[fields[1]] : node?.[fields[0]];
+    return num(value, fallback);
+  }
   return 0;
 }
 function timelineShownValue(path, frame) {
@@ -891,7 +949,13 @@ function svgPoint(e) {
 }
 function selectNode(id) {
   state.selected = { kind: "node", id };
-  renderGraph(); renderDetails(); updateChrome();
+  const node = nodeById(id);
+  // Selecting an Emitter or Shape node opens that node's timeline parameters.
+  if (node && (node.type === "emitter" || node.type === "shape")) {
+    state.tlSelected = null;
+    buildTimelineParams(`${node.type}:${id}`);
+  }
+  renderGraph(); renderDetails(); updateChrome(); updateTimelineUi(true);
 }
 function selectLink(index) {
   state.selected = { kind: "link", index };
@@ -982,10 +1046,40 @@ function deleteSelection() {
 }
 
 // ---------- timeline ----------
-function buildTimelineParams() {
+function timelineScopeGroups() {
+  const g = graph();
+  const groups = [{ scope: "volume", label: "Volume", params: TIMELINE_VOLUME_PARAMS }];
+  if (!g) return groups;
+  for (const node of g.nodes) {
+    if (node.type === "emitter") groups.push({ scope: `emitter:${node.id}`, label: `Emitter: ${node.name || `Emitter ${node.id}`}`, params: TIMELINE_EMITTER_PARAMS });
+    else if (node.type === "shape") groups.push({ scope: `shape:${node.id}`, label: `Shape: ${node.name || `Shape ${node.id}`}`, params: TIMELINE_SHAPE_PARAMS });
+  }
+  return groups;
+}
+// Fills the parameter menu with optgroups for the volume, each Emitter node and
+// each Shape node. Emitter and Shape keys use the desktop's shared paths, so
+// the group names the node you picked while the key drives that parameter on
+// every node of the same kind (stated in the lane title and Status dialog).
+function buildTimelineParams(wantScope = null, wantPath = null) {
   const sel = $("#tl-path");
-  if (!sel || sel.options.length) return;
-  sel.innerHTML = TIMELINE_PARAMS.map((p) => `<option value="${p.path}">${esc(p.label)}</option>`).join("");
+  if (!sel) return null;
+  const groups = timelineScopeGroups();
+  const sig = groups.map((g) => `${g.scope}:${g.label}`).join("|");
+  const curScope = timelineScopeOf(sel.value);
+  const curPath = timelinePathOf(sel.value);
+  let scope = wantScope || state.tlScope || curScope || "volume";
+  let group = groups.find((g) => g.scope === scope);
+  if (!group) { scope = "volume"; group = groups[0]; }
+  if (state.tlOptionSig !== sig || !sel.options.length) {
+    sel.innerHTML = groups.map((g) => `<optgroup label="${esc(g.label)}">${g.params.map((p) => `<option value="${esc(g.scope)}|${esc(p.path)}">${esc(p.label)}</option>`).join("")}</optgroup>`).join("");
+    state.tlOptionSig = sig;
+  }
+  const keep = wantPath || (curScope === scope && group.params.some((p) => p.path === curPath) ? curPath : null);
+  const path = keep && group.params.some((p) => p.path === keep) ? keep : group.params[0].path;
+  const value = `${scope}|${path}`;
+  state.tlScope = scope;
+  if (sel.value !== value) sel.value = value;
+  return value;
 }
 function updateTimelineUi(force = false) {
   const tl = timelineOf();
@@ -995,25 +1089,32 @@ function updateTimelineUi(force = false) {
   scrub.max = String(tl.end);
   const frame = clamp(Math.round(state.frame || 0), tl.start, tl.end);
   if (force || document.activeElement !== scrub) scrub.value = String(frame);
+  const value = buildTimelineParams();
+  const path = timelinePathOf(value);
   const set = (id, text) => { const el = document.getElementById(id); if (el && el.textContent !== text) el.textContent = text; };
   set("tl-frame", String(frame));
   set("tl-end", String(tl.end));
   set("tl-keycount", String(tl.keys.length));
-  const sel = $("#tl-path");
-  const path = sel?.value || TIMELINE_PARAMS[0].path;
   const valEl = $("#tl-value");
   if (valEl && (force || document.activeElement !== valEl)) valEl.value = String(+timelineShownValue(path, frame).toFixed(3));
   const has = tl.keys.some((k) => k.path === path && Number(k.frame) === frame);
   const anyForPath = tl.keys.some((k) => k.path === path);
-  set("tl-note", has ? `key on frame ${frame}` : (anyForPath ? "no key here" : "no keys for this value"));
+  const picked = state.tlSelected && state.tlSelected.path === path ? state.tlSelected : null;
+  if (picked && !tl.keys.some((k) => k.path === picked.path && Number(k.frame) === picked.frame)) state.tlSelected = null;
+  const selected = state.tlSelected && state.tlSelected.path === path ? state.tlSelected : null;
+  set("tl-note", has ? `key on frame ${frame}` : (selected ? `selected key on frame ${selected.frame} — Delete removes it` : (anyForPath ? "no key here" : "no keys for this value")));
   const rm = $("#tl-remove");
-  if (rm) rm.disabled = !has;
+  if (rm) {
+    rm.disabled = !(has || selected);
+    rm.title = selected ? `Delete the selected key on frame ${selected.frame}` : "Remove the key on the current frame";
+  }
   const add = $("#tl-add");
   if (add) add.textContent = has ? "Update key" : "Add key";
   const interp = $("#tl-interp");
   if (interp) {
-    interp.disabled = !has;
-    const kind = timelineInterpolationAt(path, frame);
+    const interpFrame = selected ? selected.frame : frame;
+    interp.disabled = !(has || selected);
+    const kind = timelineInterpolationAt(path, interpFrame);
     if (document.activeElement !== interp || force) interp.value = kind;
   }
   renderTimelineKeys(tl, path, frame);
@@ -1025,17 +1126,20 @@ function renderTimelineKeys(tl, path, frame) {
   const pct = (f) => `${((clamp(Number(f), tl.start, tl.end) - tl.start) / span) * 100}%`;
   track.querySelectorAll(".oe-tl-key").forEach((el) => el.remove());
   const label = timelineParam(path).label;
+  const selected = state.tlSelected && state.tlSelected.path === path ? state.tlSelected : null;
   for (const key of tl.keys.filter((k) => k.path === path).sort((a, b) => Number(a.frame) - Number(b.frame))) {
     const kind = TIMELINE_INTERPS.includes(key.interpolation) ? key.interpolation : "linear";
     const el = document.createElement("button");
     el.type = "button";
-    el.className = `oe-tl-key ${kind}${Number(key.frame) === frame ? " current" : ""}`;
+    const isSelected = Boolean(selected && Number(selected.frame) === Number(key.frame));
+    el.className = `oe-tl-key ${kind}${Number(key.frame) === frame ? " current" : ""}${isSelected ? " selected" : ""}`;
     el.style.left = pct(key.frame);
     el.dataset.frame = String(key.frame);
     el.dataset.path = path;
+    el.dataset.value = String(key.value);
     el.dataset.interp = kind;
-    el.title = `${label} key frame ${key.frame} = ${+Number(key.value).toFixed(3)} (${kind}); drag to move`;
-    el.setAttribute("aria-label", `Key frame ${key.frame}, ${kind}`);
+    el.title = `${label} key frame ${key.frame} = ${+Number(key.value).toFixed(3)} (${kind}). Drag sideways to move the frame, up/down to change the value. Click to select; Delete or Remove key removes it.`;
+    el.setAttribute("aria-label", `Key frame ${key.frame}, value ${+Number(key.value).toFixed(3)}, ${kind}${isSelected ? ", selected" : ""}`);
     el.addEventListener("pointerdown", (ev) => beginTimelineKeyDrag(ev, path, Number(key.frame), track));
     track.appendChild(el);
   }
@@ -1043,6 +1147,7 @@ function renderTimelineKeys(tl, path, frame) {
   if (playhead) playhead.style.left = pct(frame);
   const laneLabel = $("#tl-lane-label");
   if (laneLabel) laneLabel.textContent = `${label} keys`;
+  track.title = "Drag a key sideways to move its frame, up/down to change its value. Click a key to select it, then press Delete or click Remove key.";
 }
 function beginTimelineKeyDrag(ev, path, fromFrame, track) {
   if (ev.button !== undefined && ev.button !== 0) return;
@@ -1050,29 +1155,79 @@ function beginTimelineKeyDrag(ev, path, fromFrame, track) {
   if (!tl) return;
   ev.preventDefault();
   const el = ev.currentTarget;
+  const key = tl.keys.find((k) => k.path === path && Number(k.frame) === fromFrame);
+  if (!key) return;
+  const param = timelineParam(path);
   const rect = track.getBoundingClientRect();
   const span = Math.max(1, tl.end - tl.start);
   const frameAt = (clientX) => clamp(Math.round(tl.start + ((clientX - rect.left) / Math.max(1, rect.width)) * span), tl.start, tl.end);
-  let target = fromFrame;
-  let moved = false;
+  const startValue = Number(key.value) || 0;
+  const decimals = param.step >= 0.1 ? 1 : 2;
+  const quantum = 10 ** decimals;
+  let targetFrame = fromFrame;
+  let targetValue = startValue;
+  let movedX = false;
+  let movedY = false;
+  let popup = null;
   const startX = ev.clientX;
+  const startY = ev.clientY;
+  const valueText = () => String(+(targetValue).toFixed(decimals));
+  const placePopup = () => {
+    if (!popup) {
+      popup = document.createElement("span");
+      popup.className = "oe-tl-dragval";
+      track.appendChild(popup);
+    }
+    popup.textContent = `${valueText()}`;
+    popup.style.left = `${((clamp(targetFrame, tl.start, tl.end) - tl.start) / span) * 100}%`;
+  };
   try { el.setPointerCapture(ev.pointerId); } catch (e) { /* pointer capture is optional */ }
   const onMove = (e2) => {
-    if (Math.abs(e2.clientX - startX) > 2) moved = true;
-    target = frameAt(e2.clientX);
-    el.style.left = `${((target - tl.start) / span) * 100}%`;
+    const dx = e2.clientX - startX;
+    const dy = e2.clientY - startY;
+    if (Math.abs(dx) > 2) movedX = true;
+    if (Math.abs(dy) > 2) movedY = true;
+    if (movedX) {
+      targetFrame = frameAt(e2.clientX);
+      el.style.left = `${((targetFrame - tl.start) / span) * 100}%`;
+    }
+    if (movedY) {
+      // 100 px of vertical drag spans the parameter's slider range.
+      const range = Math.max(1e-6, param.max - param.min);
+      const raw = startValue - (dy / 100) * range;
+      targetValue = clamp(Math.round(raw * quantum) / quantum, param.min, param.max);
+    }
     const note = document.getElementById("tl-note");
-    if (note) note.textContent = `drag to frame ${target}`;
+    if (note) {
+      if (movedY && movedX) note.textContent = `drag to frame ${targetFrame} = ${valueText()}`;
+      else if (movedY) note.textContent = `drag value ${valueText()}`;
+      else if (movedX) note.textContent = `drag to frame ${targetFrame}`;
+    }
+    if (movedX || movedY) placePopup();
   };
   const finish = (commit) => {
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
     window.removeEventListener("pointercancel", onCancel);
-    if (commit && moved && target !== fromFrame) {
-      const label = timelineParam(path).label;
-      const ok = applyEdit(() => timelineMoveKey(path, fromFrame, target), { rerender: true });
-      if (ok) showToast(`Moved ${label} key from frame ${fromFrame} to frame ${target}.`);
-      else showToast(`Frame ${target} already has a ${label} key.`, "error");
+    if (popup) popup.remove();
+    const changedFrame = targetFrame !== fromFrame;
+    const changedValue = Math.abs(targetValue - startValue) > 1e-9;
+    if (commit && !movedX && !movedY) {
+      // A plain click selects the key; Delete, Backspace or Remove key deletes it.
+      state.tlSelected = { path, frame: fromFrame };
+      updateTimelineUi(true);
+      const note = document.getElementById("tl-note");
+      if (note) note.textContent = `selected ${paramsLabel(param)} key frame ${fromFrame} — Delete removes it`;
+      return;
+    }
+    state.tlSelected = null;
+    if (commit && (changedFrame || changedValue)) {
+      const label = param.label;
+      const ok = applyEdit(() => timelineMoveKeyValue(path, fromFrame, targetFrame, targetValue), { rerender: true });
+      if (ok) {
+        state.tlSelected = null;
+        showToast(changedFrame && changedValue ? `Moved ${label} key to frame ${targetFrame} = ${valueText()}.` : changedFrame ? `Moved ${label} key from frame ${fromFrame} to frame ${targetFrame}.` : `Set ${label} key on frame ${fromFrame} to ${valueText()}.`);
+      } else showToast(`Frame ${targetFrame} already has a ${label} key.`, "error");
     }
     updateTimelineUi(true);
   };
@@ -1082,25 +1237,47 @@ function beginTimelineKeyDrag(ev, path, fromFrame, track) {
   window.addEventListener("pointerup", onUp);
   window.addEventListener("pointercancel", onCancel);
 }
+function paramsLabel(param) { return param.label || param.path; }
+function deleteSelectedTimelineKey() {
+  const selected = state.tlSelected;
+  const tl = timelineOf();
+  if (!selected || !tl) return false;
+  const label = timelineParam(selected.path).label;
+  const ok = applyEdit(() => timelineRemoveKey(selected.path, selected.frame), { rerender: true });
+  if (ok) {
+    state.tlSelected = null;
+    showToast(`Deleted the ${label} key on frame ${selected.frame}.`);
+    updateTimelineUi(true);
+  }
+  return ok;
+}
 function timelineEditKey(add) {
   const tl = timelineOf();
   if (!tl || !state.engine) return false;
-  const sel = $("#tl-path");
-  const path = sel?.value || TIMELINE_PARAMS[0].path;
+  const value = buildTimelineParams();
+  const path = timelinePathOf(value);
   const param = timelineParam(path);
   const frame = clamp(Math.round(state.frame || 0), tl.start, tl.end);
   if (add) {
-    let value = Number($("#tl-value")?.value);
-    if (!Number.isFinite(value)) value = timelineShownValue(path, frame);
-    value = clamp(value, -1000, 1000);
-    const interp = TIMELINE_INTERPS.includes($("#tl-interp")?.value) ? $("#tl-interp").value : "linear";
-    const ok = applyEdit(() => { timelineSetKey(path, frame, value, interp); }, { rerender: true });
-    if (ok) showToast(`Keyed ${param.label} = ${value} on frame ${frame}.`);
+    let v = Number($("#tl-value")?.value);
+    if (!Number.isFinite(v)) v = timelineShownValue(path, frame);
+    v = clamp(v, -1000, 1000);
+    const interpSel = $("#tl-interp");
+    const selected = state.tlSelected && state.tlSelected.path === path ? state.tlSelected : null;
+    const keyFrame = selected ? selected.frame : frame;
+    const interp = TIMELINE_INTERPS.includes(interpSel?.value) && (selected || tl.keys.some((k) => k.path === path && Number(k.frame) === frame)) ? interpSel.value : "linear";
+    const ok = applyEdit(() => { timelineSetKey(path, keyFrame, v, interp); }, { rerender: true });
+    if (ok) {
+      state.tlSelected = null;
+      showToast(`Keyed ${param.label} = ${v} on frame ${keyFrame}.`);
+    }
     return ok;
   }
+  const selected = state.tlSelected && state.tlSelected.path === path ? state.tlSelected : null;
+  if (selected) return deleteSelectedTimelineKey();
   const has = tl.keys.some((k) => k.path === path && Number(k.frame) === frame);
   if (!has) return false;
-  const ok = applyEdit(() => { timelineRemoveKey(path, frame); }, { rerender: true });
+  const ok = applyEdit(() => timelineRemoveKey(path, frame), { rerender: true });
   if (ok) showToast(`Removed the ${param.label} key on frame ${frame}.`);
   return ok;
 }
@@ -1270,6 +1447,7 @@ async function adoptProject(project, { presetId = null, description = "", title 
   state.undo = []; state.redo = []; state.lastEdit = null;
   state.frame = 0; state.substeps = 0; state.stepMs = 0; state.renderMs = 0; state.frameMs = 0; state.fps = 0;
   state.fieldsDirty = true; state.renderDirty = true; state.lastRenderAt = 0;
+  state.tlScope = "volume"; state.tlSelected = null; state.tlOptionSig = "";
   state.sceneTitle = title || project.document.name || "project";
   const docDesc = project.document.description ? String(project.document.description) : "";
   state.sceneNote = description || docDesc || "";
@@ -1288,9 +1466,11 @@ async function adoptProject(project, { presetId = null, description = "", title 
   }
   resizeCanvas();
   fitGraph();
+  buildTimelineParams("volume");
   renderGraph();
   renderDetails();
   updateChrome();
+  updateTimelineUi(true);
   if (state.autoplay) setPlaying(true);
 }
 async function loadPreset(id) {
@@ -1480,7 +1660,7 @@ function renderStatus() {
         <li>Real 3D grid fluid solver from this repo, compiled to WebAssembly: advection, buoyancy, gravity, wind, vorticity + confinement, turbulence, pressure projection, combustion, cooling, dissipation and open-top outflow.</li>
         <li>Emitters, all seven shape primitives, falloff, surface noise, masks and colliders from the project.</li>
         <li>Force nodes on the Simulation node act on the smoke volume on the CPU fields: all nine kinds with the channel mask, box falloff, Shape/Mask region cut and mask-chain strength scale, applied in every substep after advection (the GPU force pass runs in the same place). Particle Sparks' wind Force also shapes its sprites. This CPU cost is measured in the check.</li>
-        <li>Timeline: the scrub bar moves to any frame in the range, Add key / Update key / Remove key write real keys into the .ember timeline for Exposure, Emission, Buoyancy, Turbulence and Vorticity, and the solver and renderer read those values every frame. Keys save and reopen with the project; playback stops at the range end and looping restarts at frame 0.</li>
+        <li>Timeline: the scrub bar moves to any frame in the range. The Key menu groups Volume (Exposure, Emission, Buoyancy, Turbulence, Vorticity), every Emitter node (Fuel, Rate ×, Temperature, Blend weight) and every Shape node (x/y/z position, pitch/yaw/roll, scale, density, temperature, velocity); selecting an Emitter or Shape in the graph opens its parameters. Add key / Update key / Remove key, the Linear/Smooth/Step menu, and the solver, injector and renderer read the keys every frame. Drag a key marker sideways to move its frame and up/down to change its value; click a key to select it, then Delete or Remove key deletes it. Emitter and Shape keys use the desktop's shared paths (one key drives that parameter on every Emitter or Shape node). Keys save and reopen with the project; playback stops at the range end and looping restarts at frame 0.</li>
         <li>Particle sprites: the CPU puff flight of <code>openember-graph</code> (emission, forces, colliders, bounds) places sprites each frame, and the WebGL 2 renderer draws them as camera-facing radial cards over the volume (blend modes translucent, additive and translucent additive). The <em>Particle Sparks</em> preset shows it; WebGL 1 does not draw the sprite pass.</li>
         <li>Eight sample scenes, the Particle Sparks CPU particle scene and the built-in new plume. Node graph: drag nodes, add a linked Shape + Emitter, draw a wire, select and delete. Parameter editing with undo and redo.</li>
         <li>Views: Render, Density, Temperature and Velocity. Orbit and zoom camera. WebGL 2 first, WebGL 1 fallback.</li>
@@ -1629,9 +1809,10 @@ const api = {
   spritesAt: (time = 0) => { const s = state.engine.sprites(time); return { count: s.count, first: Array.from(s.data.slice(0, 11)) }; },
   timeline: () => {
     const tl = timelineOf();
-    const path = $("#tl-path")?.value || TIMELINE_PARAMS[0].path;
+    const value = buildTimelineParams();
+    const path = timelinePathOf(value);
     const frame = tl ? clamp(Math.round(state.frame || 0), tl.start, tl.end) : (state.frame || 0);
-    return { start: tl?.start ?? 0, end: tl?.end ?? 0, fps: tl?.fps ?? 60, looping: Boolean(tl?.looping), frame, path, value: timelineShownValue(path, frame), keys: tl ? clone(tl.keys) : [] };
+    return { start: tl?.start ?? 0, end: tl?.end ?? 0, fps: tl?.fps ?? 60, looping: Boolean(tl?.looping), frame, path, scope: timelineScopeOf(value), selected: state.tlSelected ? { ...state.tlSelected } : null, value: timelineShownValue(path, frame), keys: tl ? clone(tl.keys) : [] };
   },
   timelineValue: (path, frame) => { const v = state.engine.timelineValue(path, frame); return Number.isFinite(v) ? v : null; },
   seek: (frame) => seekFrame(frame),
@@ -1654,6 +1835,13 @@ const api = {
     if (!tl.keys.some((k) => k.path === path && Number(k.frame) === a)) return false;
     return applyEdit(() => timelineMoveKey(path, a, b), { rerender: true });
   },
+  moveKeyValue: (path, from, to, value) => {
+    const tl = timelineOf(); if (!tl) return false;
+    const a = Math.round(Number(from) || 0);
+    if (!tl.keys.some((k) => k.path === path && Number(k.frame) === a)) return false;
+    return applyEdit(() => timelineMoveKeyValue(path, a, Math.round(Number(to) || 0), Number(value)), { rerender: true });
+  },
+  deleteSelectedKey: () => deleteSelectedTimelineKey(),
   setInterpolation: (path, frame, kind) => {
     const tl = timelineOf(); if (!tl) return false;
     const f = Math.round(Number(frame) || 0);
@@ -1699,26 +1887,32 @@ function bindEvents() {
     const frame = clamp(Math.round(Number($("#tl-scrub").value) || 0), tl.start, tl.end);
     const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
     set("tl-frame", String(frame));
-    const path = $("#tl-path")?.value || TIMELINE_PARAMS[0].path;
+    const path = timelinePathOf($("#tl-path")?.value);
     const valEl = $("#tl-value");
     if (valEl && document.activeElement !== valEl) valEl.value = String(+timelineShownValue(path, frame).toFixed(3));
     const has = tl.keys.some((k) => k.path === path && Number(k.frame) === frame);
     set("tl-note", has ? `key on frame ${frame}` : "release to move the playhead");
-    const rm = $("#tl-remove"); if (rm) rm.disabled = !has;
+    const selected = state.tlSelected && state.tlSelected.path === path ? state.tlSelected : null;
+    const rm = $("#tl-remove"); if (rm) rm.disabled = !(has || selected);
     const add = $("#tl-add"); if (add) add.textContent = has ? "Update key" : "Add key";
   });
   $("#tl-scrub").addEventListener("change", () => {
     const tl = timelineOf(); if (!tl) return;
     seekFrame(Number($("#tl-scrub").value) || 0);
   });
-  $("#tl-path").addEventListener("change", () => updateTimelineUi(true));
+  $("#tl-path").addEventListener("change", () => {
+    state.tlScope = timelineScopeOf($("#tl-path")?.value);
+    state.tlSelected = null;
+    updateTimelineUi(true);
+  });
   $("#tl-add").addEventListener("click", () => timelineEditKey(true));
   $("#tl-remove").addEventListener("click", () => timelineEditKey(false));
   $("#tl-interp").addEventListener("change", () => {
     const tl = timelineOf();
     if (!tl) return;
-    const path = $("#tl-path")?.value || TIMELINE_PARAMS[0].path;
-    const frame = clamp(Math.round(state.frame || 0), tl.start, tl.end);
+    const path = timelinePathOf($("#tl-path")?.value);
+    const selected = state.tlSelected && state.tlSelected.path === path ? state.tlSelected : null;
+    const frame = selected ? selected.frame : clamp(Math.round(state.frame || 0), tl.start, tl.end);
     const kind = $("#tl-interp").value;
     if (!tl.keys.some((k) => k.path === path && Number(k.frame) === frame)) return;
     const ok = applyEdit(() => timelineSetInterpolation(path, frame, kind), { rerender: true });
@@ -1869,6 +2063,13 @@ function bindEvents() {
     if ((e.ctrlKey || e.metaKey) && lower === "y") { e.preventDefault(); redo(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const tag = (e.target.tagName || "").toLowerCase();
+    // A selected timeline key is deleted by Delete or Backspace, even when the
+    // click focused the key marker button. Typing in a field is never caught.
+    if ((e.key === "Delete" || e.key === "Backspace") && state.tlSelected && tag !== "input" && tag !== "select" && tag !== "textarea") {
+      e.preventDefault();
+      deleteSelectedTimelineKey();
+      return;
+    }
     if (tag === "input" || tag === "select" || tag === "textarea" || tag === "button") return;
     if (e.code === "Space") { e.preventDefault(); togglePlay(); }
     else if (lower === "z") { stepButton(); }
