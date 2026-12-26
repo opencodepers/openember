@@ -31,10 +31,10 @@ browser renderer.
 - Local release wasm: **1,768,145 bytes** (1,727 KB), SHA-256
   `403f64d62a5e8e360450832ad28c8475a4a3e4a0ce0c7f3134239ff37c7417fb`
   (0.37.0 core, rebuilt).
-- Live Pages build: **recorded after deploy** in `web/README.md`
-  (0.36.0-web.3 live was 1,763,244 bytes, SHA-256
-  `c773266f0f72fff5827b9c04413e815d694b9ff9d79e37eca356c925ce21190f`, CI
-  Pages toolchain; the 0.37.0 core changes the wasm).
+- Live Pages build: **1,768,028 bytes** (1,727 KB), SHA-256
+  `3005295ad5f74d1c4a0c628be1cbd94ada5a8b9d1580507004a05ac4ec57cb4a` (CI
+  Pages toolchain; the 0.37.0 core changes the wasm; 0.36.0-web.3 live was
+  1,763,244 bytes).
 
 ## The page line (this check run)
 
