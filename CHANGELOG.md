@@ -149,10 +149,9 @@ bytes, 1,723 KB, SHA-256
   narrow layout scrolls as before.
 - Local release wasm: 1,763,367 bytes (1,723 KB), SHA-256
   `30c49b3e89f91d7458c5edd9b932e1199f00be0a7ac4897e532af6e4b3ca3a85`
-  (0.36.0 core). The live Pages build size is recorded after deploy
-  (0.36.0-web.2 live was 1,763,244 bytes, SHA-256
+  (0.36.0 core). The live Pages build is 1,763,244 bytes (SHA-256
   `c773266f0f72fff5827b9c04413e815d694b9ff9d79e37eca356c925ce21190f`; CI
-  Pages toolchain).
+  Pages toolchain; same as 0.36.0-web.2, no core change).
 
 ### Measured in the check (solver frame times, setup named)
 
