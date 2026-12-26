@@ -158,18 +158,21 @@ try {
   const f0 = await page.evaluate(() => window.__openember.fields());
   const p0 = await page.evaluate(() => window.__openember.renderNow());
   for (let i = 0; i < 6; i++) await page.click("#btn-step");
+  await page.waitForFunction(() => { const s = window.__openember.status(); return s.frame === 6 && !s.solver.busy; }, null, { timeout: 30000 });
   const st6 = await page.evaluate(() => window.__openember.status());
   const f6 = await page.evaluate(() => window.__openember.fields());
   await page.evaluate(() => window.__openember.stepFrames(54));
   const st60 = await page.evaluate(() => window.__openember.status());
   const f60 = await page.evaluate(() => window.__openember.fields());
   const p60 = await page.evaluate(() => window.__openember.renderNow());
-  const frame32 = await page.evaluate(() => {
+  const frame32 = await page.evaluate(async () => {
     // Fresh solve + upload + draw per frame, the same work one playback frame does.
+    // The solve time is the solver's own measurement (worker solve, or the
+    // main-thread call when ?worker=0); the draw time is the page's upload+draw.
     let solve = 0, draw = 0;
     const n = 10;
     for (let i = 0; i < n; i++) {
-      const a = performance.now(); window.__openember.stepFrames(1); solve += performance.now() - a;
+      const s = await window.__openember.stepTimed(1); solve += s.solveMs || 0;
       const b = performance.now(); window.__openember.renderNow(); draw += performance.now() - b;
     }
     return { solveMs: +(solve / n).toFixed(2), drawMs: +(draw / n).toFixed(2), frameMs: +((solve + draw) / n).toFixed(1) };
@@ -333,7 +336,7 @@ try {
   ok("Save .ember downloads a checked project file with the edit", saved.name.endsWith(".ember") && savedJson.document.graph.nodes.length === 18 && savedSim.buoyancy === 2.75 && savedJson.web.resolution === 32 && savedJson.web.app === "openember-web" && /Saved .*\.ember/.test(flashSaved),
     `${saved.name}, ${saved.buf.length} bytes, buoyancy ${savedSim.buoyancy}, web=${JSON.stringify(savedJson.web)}`);
   await page.setInputFiles("#file-open", saved.path);
-  await page.waitForFunction(() => { const s = window.__openember.status(); return s.preset === null && s.sim && s.sim.buoyancy === 2.75; }, null, { timeout: 30000 });
+  await page.waitForFunction(() => { const s = window.__openember.status(); return !s.loading && s.preset === null && s.sim && s.sim.buoyancy === 2.75; }, null, { timeout: 30000 });
   await pause(page);
   const stOpen = await page.evaluate(() => window.__openember.status());
   ok("Open .ember reopens the saved project with the edit intact", stOpen.preset === null && stOpen.sim.buoyancy === 2.75 && stOpen.nodes === 18 && stOpen.undo === 0 && stOpen.frame <= 6 && stOpen.docName === savedJson.document.name,
@@ -434,7 +437,7 @@ try {
   // ---- CPU particle emitter (openember-graph puff flight) drawn as WebGL 2 sprites
   section("CPU particles");
   await page.selectOption("#preset-select", "particle-sparks");
-  await page.waitForFunction(() => window.__openember.status().preset === "particle-sparks", null, { timeout: 30000 });
+  await page.waitForFunction(() => (() => { const s = window.__openember.status(); return !s.loading && s.preset === "particle-sparks"; })(), null, { timeout: 30000 });
   await pause(page);
   await page.evaluate(() => window.__openember.stepFrames(30));
   const pStat = await page.evaluate(() => window.__openember.status());
@@ -457,7 +460,7 @@ try {
   const sceneStats = [];
   for (const id of [...PRESETS, "__new__"]) {
     await page.selectOption("#preset-select", id);
-    await page.waitForFunction((p) => window.__openember.status().preset === p, id, { timeout: 30000 });
+    await page.waitForFunction((p) => { const s = window.__openember.status(); return !s.loading && s.preset === p; }, id, { timeout: 30000 });
     await pause(page);
     await page.evaluate(() => window.__openember.stepFrames(20));
     const s = await page.evaluate(() => window.__openember.status());
@@ -505,18 +508,19 @@ try {
   const openTempProject = async (name, project) => {
     const file = writeTempProject(name, project);
     await page.setInputFiles("#file-open", file);
-    await page.waitForFunction((n) => { const s = window.__openember.status(); return s.preset === null && s.docName === n && s.frame <= 2; }, name, { timeout: 30000 });
+    await page.waitForFunction((n) => { const s = window.__openember.status(); return !s.loading && s.preset === null && s.docName === n && s.frame <= 2; }, name, { timeout: 30000 });
     await pause(page);
   };
   const median = (list) => { const a = [...list].sort((x, y) => x - y); return a[Math.floor(a.length / 2)]; };
-  const measureSteps = (frames = 10, runs = 3) => page.evaluate(({ frames, runs }) => {
+  const measureSteps = (frames = 10, runs = 3) => page.evaluate(async ({ frames, runs }) => {
+    // Solver frame times: the solver's own clock (inside the Web Worker, or the
+    // main-thread call with ?worker=0), without message passing.
     const out = [];
     for (let r = 0; r < runs; r++) {
       let total = 0;
       for (let i = 0; i < frames; i++) {
-        const t0 = performance.now();
-        window.__openember.stepFrames(1);
-        total += performance.now() - t0;
+        const s = await window.__openember.stepTimed(1);
+        total += Number.isFinite(s.solveMs) ? s.solveMs : 0;
       }
       out.push(total / frames);
     }
@@ -907,13 +911,13 @@ try {
     statusGuardVisible && statusGuard === footGuard,
     `"${statusGuard.slice(0, 180)}"`);
   await page.selectOption("#preset-select", "campfire-night");
-  await page.waitForFunction(() => window.__openember.status().preset === "campfire-night", null, { timeout: 30000 });
+  await page.waitForFunction(() => (() => { const s = window.__openember.status(); return !s.loading && s.preset === "campfire-night"; })(), null, { timeout: 30000 });
   await pause(page);
 
   // ---- timeline: file keys applied, UI add/remove/scrub, save/open keeps keys
   section("Timeline keyframes");
   await page.selectOption("#preset-select", "candle-study");
-  await page.waitForFunction(() => window.__openember.status().preset === "candle-study", null, { timeout: 30000 });
+  await page.waitForFunction(() => (() => { const s = window.__openember.status(); return !s.loading && s.preset === "candle-study"; })(), null, { timeout: 30000 });
   await pause(page);
   const tlCandle = await page.evaluate(() => {
     const a = window.__openember;
@@ -954,7 +958,7 @@ try {
 
   // UI: add keys on campfire-night, scrub with the slider element, compare the run.
   await page.selectOption("#preset-select", "campfire-night");
-  await page.waitForFunction(() => window.__openember.status().preset === "campfire-night", null, { timeout: 30000 });
+  await page.waitForFunction(() => (() => { const s = window.__openember.status(); return !s.loading && s.preset === "campfire-night"; })(), null, { timeout: 30000 });
   await pause(page);
   await page.click("#btn-reset");
   const campBase24 = await runFramesFromReset(24);
@@ -999,7 +1003,7 @@ try {
   const savedKeys = tlSavedJson.document.timeline?.keys || [];
   await page.click('#modal-export .oe-modal-box [data-close="export"]');
   await page.setInputFiles("#file-open", tlSaved.path);
-  await page.waitForFunction(() => { const s = window.__openember.status(); return s.preset === null && s.docName === "campfire-night"; }, null, { timeout: 30000 });
+  await page.waitForFunction(() => { const s = window.__openember.status(); return !s.loading && s.preset === null && s.docName === "campfire-night"; }, null, { timeout: 30000 });
   await pause(page);
   const reopenTl = await page.evaluate(() => ({ tl: window.__openember.timeline(), mid: window.__openember.timelineValue("sim.buoyancy", 60), look: window.__openember.look().exposure, keys: window.__openember.timeline().keys.length }));
   numbers.timeline.saveOpen = { bytes: tlSaved.buf.length, savedKeys: savedKeys.map((k) => [k.path, k.frame, k.value, k.interpolation]), reopen: { keys: reopenTl.keys, mid: reopenTl.mid, look: reopenTl.look } };
@@ -1080,7 +1084,7 @@ try {
     const dragSavedKeys = dragSavedJson.document.timeline?.keys || [];
     await page.click('#modal-export .oe-modal-box [data-close="export"]');
     await page.setInputFiles("#file-open", dragSaved.path);
-    await page.waitForFunction(() => { const s = window.__openember.status(); return s.preset === null && s.docName === "timeline-drag"; }, null, { timeout: 30000 });
+    await page.waitForFunction(() => { const s = window.__openember.status(); return !s.loading && s.preset === null && s.docName === "timeline-drag"; }, null, { timeout: 30000 });
     await pause(page);
     const dragReopen = await page.evaluate(() => {
       const a = window.__openember;
@@ -1212,7 +1216,7 @@ try {
     const nodeSavedKeys = nodeSavedJson.document.timeline?.keys || [];
     await page.click('#modal-export .oe-modal-box [data-close="export"]');
     await page.setInputFiles("#file-open", nodeSaved.path);
-    await page.waitForFunction(() => { const s = window.__openember.status(); return s.preset === null && s.docName === "timeline-node-keys"; }, null, { timeout: 30000 });
+    await page.waitForFunction(() => { const s = window.__openember.status(); return !s.loading && s.preset === null && s.docName === "timeline-node-keys"; }, null, { timeout: 30000 });
     await pause(page);
     const nodeReopen = await page.evaluate(() => {
       const a = window.__openember;
@@ -1351,7 +1355,7 @@ try {
     const frameSavedKeys = frameSavedJson.document.timeline?.keys || [];
     await page.click('#modal-export .oe-modal-box [data-close="export"]');
     await page.setInputFiles("#file-open", frameSaved.path);
-    await page.waitForFunction(() => { const s = window.__openember.status(); return s.preset === null && s.docName === "timeline-ticks"; }, null, { timeout: 30000 });
+    await page.waitForFunction(() => { const s = window.__openember.status(); return !s.loading && s.preset === null && s.docName === "timeline-ticks"; }, null, { timeout: 30000 });
     await pause(page);
     const frameReopen = await page.evaluate(() => { const a = window.__openember; return { buoyancy: a.timeline().keys.filter((k) => k.path === "sim.buoyancy").map((k) => k.frame), emitter: a.timeline().keys.filter((k) => k.path === "emitter.fuel").map((k) => k.frame), shape: a.timeline().keys.filter((k) => k.path === "shape.density").map((k) => k.frame), at23_5: a.timelineValue("sim.buoyancy", 23.5), emitterAt21: a.timelineValue("emitter.fuel", 21), shapeAt18: a.timelineValue("shape.density", 18) }; });
     numbers.timeline.keyFrameSaveOpen = { bytes: frameSaved.buf.length, keys: frameSavedKeys.map((k) => [k.path, k.frame, k.value]), reopen: frameReopen };
@@ -1362,7 +1366,7 @@ try {
   // ---- curve editor: Bezier keys, handles, drags, snap, loop area, key list, save/open
   section("Curve editor, Bezier keys, snap and loop");
   await page.selectOption("#preset-select", "candle-study");
-  await page.waitForFunction(() => window.__openember.status().preset === "candle-study", null, { timeout: 30000 });
+  await page.waitForFunction(() => (() => { const s = window.__openember.status(); return !s.loading && s.preset === "candle-study"; })(), null, { timeout: 30000 });
   await pause(page);
   await page.selectOption("#tl-path", "volume|render.exposure");
   const curveState = () => page.evaluate(() => {
@@ -1571,7 +1575,7 @@ try {
   const curveSavedTl = curveSavedJson.document.timeline || {};
   await page.click('#modal-export .oe-modal-box [data-close="export"]');
   await page.setInputFiles("#file-open", curveSaved.path);
-  await page.waitForFunction(() => { const s = window.__openember.status(); return s.preset === null && s.docName === "candle-study"; }, null, { timeout: 30000 });
+  await page.waitForFunction(() => { const s = window.__openember.status(); return !s.loading && s.preset === null && s.docName === "candle-study"; }, null, { timeout: 30000 });
   await pause(page);
   await page.waitForTimeout(200);
   const curveReopen = await curveState();
@@ -1721,7 +1725,7 @@ try {
   const pbPath = path.join(TMP, "particle-burst-keys.ember");
   fs.writeFileSync(pbPath, JSON.stringify(pbPreset));
   await page.setInputFiles("#file-open", pbPath);
-  await page.waitForFunction(() => { const s = window.__openember.status(); return s.preset === null && s.docName === "particle-burst-keys"; }, null, { timeout: 30000 });
+  await page.waitForFunction(() => { const s = window.__openember.status(); return !s.loading && s.preset === null && s.docName === "particle-burst-keys"; }, null, { timeout: 30000 });
   await pause(page);
   await page.waitForTimeout(200);
   await page.evaluate(() => window.__openember.setCurvesOpen(true));
@@ -1786,7 +1790,7 @@ try {
   // ---- theme cycle
   section("Theme");
   await page.selectOption("#preset-select", "campfire-night");
-  await page.waitForFunction(() => window.__openember.status().preset === "campfire-night");
+  await page.waitForFunction(() => (() => { const s = window.__openember.status(); return !s.loading && s.preset === "campfire-night"; })());
   await pause(page);
   const bgOf = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   const th0 = await page.evaluate(() => document.documentElement.getAttribute("data-color-mode"));
@@ -1805,6 +1809,99 @@ try {
   ok("theme button cycles dark → light → auto → dark and repaints with Primer tokens", th0 === "dark" && th1 === "light" && th2 === "auto" && th3 === "dark" && bg0 === "rgb(13, 17, 23)" && bg1 === "rgb(255, 255, 255)",
     `modes ${[th0, th1, th2, th3].join(" → ")}; body ${bg0} → ${bg1}`);
   ok("desktop page has no console errors", dErrors.length === 0, dErrors.join(" | ").slice(0, 220));
+
+  // ------------------------------------------------------------------ solver in a Web Worker
+  // The same page twice: ?worker=0 steps the WASM solver on the main thread
+  // (the old behaviour), the default page steps, scrubs and packs fields in a
+  // Web Worker. The probe is a 2 ms timer: the longest gap between timer
+  // ticks is the longest time the page's main thread was blocked.
+  section("Solver in a Web Worker");
+  const workerRun = async (url, label) => {
+    const wErrors = [];
+    const { context: wCtx, page: wp } = await boot(browser, url, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, wErrors);
+    const waitIdle = (res, frame = 0) => wp.waitForFunction(({ res, frame }) => { const s = window.__openember.status(); return s.res === res && s.frame === frame && !s.solver.busy; }, { res, frame }, { timeout: 180000 });
+    const probe = (action, frames = 0) => wp.evaluate(async ({ action, frames }) => {
+      // 2 ms probe timer. The work starts from its own timer task; a
+      // synchronous main-thread run blocks the probe ticks (one long gap), a
+      // worker run leaves them ticking while the solver works.
+      const a = window.__openember;
+      const stamps = [];
+      const timer = setInterval(() => stamps.push(performance.now()), 2);
+      await new Promise((r) => setTimeout(r, 45));
+      const startedAt = performance.now();
+      let solve = 0, steps = 0;
+      const work = new Promise((resolve) => {
+        setTimeout(async () => {
+          try {
+            if (action === "seek") {
+              const p = a.seek(frames);
+              if (p && p.then) await p;
+            } else {
+              const s = await a.stepTimed(1); solve += s.solveMs || 0; steps++;
+            }
+          } catch (err) { /* the frame/cells checks report failures */ }
+          resolve();
+        }, 0);
+      });
+      await work;
+      const endedAt = performance.now();
+      // One more tick closes the gap that contains the end of the work.
+      await new Promise((r) => setTimeout(r, 30));
+      clearInterval(timer);
+      const before = stamps.filter((t) => t >= startedAt - 4 && t <= endedAt);
+      const firstAfter = stamps.find((t) => t > endedAt);
+      const seq = firstAfter !== undefined ? [...before, firstAfter] : before;
+      let maxGap = 0;
+      for (let i = 1; i < seq.length; i++) maxGap = Math.max(maxGap, seq[i] - seq[i - 1]);
+      const st = a.status();
+      const f = a.fields();
+      return { action, frames, maxGapMs: +maxGap.toFixed(1), wallMs: +(endedAt - startedAt).toFixed(1), ticks: seq.length, solveMs: steps ? +(solve / steps).toFixed(2) : null, frame: st.frame, res: st.res, cells: st.cells, mode: st.solver.mode, densitySum: f ? f.densitySum : null };
+    }, { action, frames });
+    await wp.evaluate(() => window.__openember.selectNode(18));
+    const gridSel = wp.locator('.oe-row:has(label:text-is("Grid resolution")) select');
+    const grids = await gridSel.evaluate((s) => Array.from(s.options).map((o) => Number(o.value)));
+    const pickRes = async (res) => {
+      await gridSel.selectOption(String(res));
+      await waitIdle(res, 0);
+      // Let the tick upload and draw the fresh empty grid before probing, so
+      // the probe only sees solver and message time.
+      await wp.waitForTimeout(350);
+      await wp.evaluate(() => window.__openember.renderNow());
+      await wp.waitForTimeout(150);
+    };
+    await wp.waitForTimeout(150);
+    const seek32 = await probe("seek", 48);
+    await probe("seek", 0);
+    await wp.waitForTimeout(120);
+    const steps32 = await probe("step", 1);
+    await pickRes(48);
+    // Campfire Night's timeline starts at frame 45, so seek to 60 here.
+    const seek48 = await probe("seek", 60);
+    await pickRes(64);
+    const step64 = await probe("step", 1);
+    const st64 = await wp.evaluate(() => { const s = window.__openember.status(); return { res: s.res, cells: s.cells, frame: s.frame, mode: s.solver.mode, stepMs: s.stepMs }; });
+    await wCtx.close();
+    return { label, mode: steps32.mode, grids, seek32, steps32, seek48, step64, st64, errors: wErrors };
+  };
+  const workerBefore = await workerRun(`${base}?worker=0&autoplay=0`, "main thread");
+  const workerAfter = await workerRun(`${base}?autoplay=0`, "worker");
+  const mainPageMode = await page.evaluate(() => window.__openember.status().solver.mode);
+  numbers.worker = { before: workerBefore, after: workerAfter };
+  ok("the page runs the solver in a Web Worker by default, and ?worker=0 keeps the main-thread path",
+    mainPageMode === "worker" && workerAfter.mode === "worker" && workerBefore.mode === "main" && workerAfter.errors.length === 0 && workerBefore.errors.length === 0,
+    `default page ${mainPageMode}; worker page ${workerAfter.mode}; ?worker=0 page ${workerBefore.mode}; console errors ${workerAfter.errors.length + workerBefore.errors.length}`);
+  ok("scrubbing 48 frames at 32³ blocks the main thread briefly with the worker, and for the whole replay on the main thread",
+    workerAfter.seek32.frame === 48 && workerBefore.seek32.frame === 48 && workerAfter.seek32.maxGapMs < workerBefore.seek32.maxGapMs * 0.25 && workerAfter.seek32.maxGapMs < 60,
+    `32³ seek 48 frames: longest main-thread gap ${workerBefore.seek32.maxGapMs} ms (main thread) vs ${workerAfter.seek32.maxGapMs} ms (worker); wall ${workerBefore.seek32.wallMs} vs ${workerAfter.seek32.wallMs} ms; timer ticks ${workerBefore.seek32.ticks} vs ${workerAfter.seek32.ticks}`);
+  ok("scrubbing to frame 60 at 48³ keeps the page responsive with the worker",
+    workerAfter.seek48.frame === 60 && workerBefore.seek48.frame === 60 && workerAfter.seek48.maxGapMs < workerBefore.seek48.maxGapMs * 0.25 && workerAfter.seek48.maxGapMs < 80,
+    `48³ seek to frame 60: longest main-thread gap ${workerBefore.seek48.maxGapMs} ms (main thread) vs ${workerAfter.seek48.maxGapMs} ms (worker); wall ${workerBefore.seek48.wallMs} vs ${workerAfter.seek48.wallMs} ms`);
+  ok("one solver step blocks the main thread only for the worker round trip; the solve cost matches the main-thread run",
+    workerAfter.steps32.maxGapMs < 15 && workerBefore.steps32.maxGapMs >= 3 && workerAfter.steps32.solveMs > 0.2 && workerBefore.steps32.solveMs > 0.2 && workerAfter.steps32.solveMs < workerBefore.steps32.solveMs * 3,
+    `32³ one step: solver ${workerBefore.steps32.solveMs} ms (main thread) vs ${workerAfter.steps32.solveMs} ms (worker); longest main-thread gap ${workerBefore.steps32.maxGapMs} ms vs ${workerAfter.steps32.maxGapMs} ms`);
+  ok("the grid picker offers 56³ and 64³, and a 64³ frame steps in the worker without blocking the main thread",
+    workerBefore.grids.join(",") === "24,32,40,48,56,64" && workerAfter.grids.join(",") === "24,32,40,48,56,64" && workerAfter.st64.res === 64 && workerAfter.st64.cells === 262144 && workerAfter.st64.frame === 1 && workerAfter.step64.solveMs > 0.2 && workerAfter.step64.maxGapMs < 60 && workerBefore.step64.maxGapMs >= Math.max(20, workerBefore.step64.solveMs * 0.5),
+    `grid options ${workerBefore.grids.join("/")} (main thread page) and ${workerAfter.grids.join("/")} (worker page); 64³ one step: solver ${workerBefore.step64.solveMs} ms (main thread) with longest main-thread gap ${workerBefore.step64.maxGapMs} ms vs solver ${workerAfter.step64.solveMs} ms (worker) with longest main-thread gap ${workerAfter.step64.maxGapMs} ms; worker 64³ fields density ${workerAfter.step64.densitySum}`);
 
   // ------------------------------------------------------------------ presets-free screenshots: desktop
   if (WANT_SHOTS) {
@@ -1841,6 +1938,7 @@ try {
     await pause(phone);
     const psEdit = await phone.evaluate(() => window.__openember.status());
     await phone.click("#btn-step");
+    await phone.waitForFunction((f) => { const s = window.__openember.status(); return s.frame === f + 1 && !s.solver.busy; }, psEdit.frame, { timeout: 30000 });
     const psStep = await phone.evaluate(() => window.__openember.status());
     ok("phone: 24³ grid, real edit and Step tap work", ps0.res === 24 && ps0.cells === 13824 && ps0.api === "webgl2" && psEdit.sim.buoyancy === 3 && psStep.frame === psEdit.frame + 1,
       `res=${ps0.res} (${ps0.cells} cells), buoyancy 1.3 → ${psEdit.sim.buoyancy}, frame ${psEdit.frame} → ${psStep.frame} (paused=${!psEdit.playing})`);
@@ -1876,7 +1974,7 @@ try {
     ok("phone: Node graph tab swaps panels and draws the 18 nodes", graphVisible && !detailsVisible && gNodes === 18 && scanPGraph.scrollWidth <= 390 && scanPGraph.bad.length === 0,
       `graph visible=${graphVisible}, details visible=${detailsVisible}, nodes drawn=${gNodes}, scrollWidth ${scanPGraph.scrollWidth}/390`);
     await phone.selectOption("#preset-select", "candle-study");
-    await phone.waitForFunction(() => window.__openember.status().preset === "candle-study", null, { timeout: 30000 });
+    await phone.waitForFunction(() => (() => { const s = window.__openember.status(); return !s.loading && s.preset === "candle-study"; })(), null, { timeout: 30000 });
     await pause(phone);
     await phone.evaluate(() => window.__openember.setCurvesOpen(true));
     await phone.waitForTimeout(220);

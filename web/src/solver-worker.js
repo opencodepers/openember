@@ -1,0 +1,123 @@
+// Web Worker for the OpenEmber WASM solver.
+//
+// The CPU reference solver (openember-web, Rust -> WebAssembly) runs here so
+// playback steps, timeline scrubs and bigger grids do not block the page's
+// main thread. The page keeps its own engine instance for synchronous work
+// (project validation, timeline curves, sprites); this worker owns the run
+// state: fields, frame counter and packing for the renderer.
+//
+// Messages in:  { id, cmd, args }
+//   init, load {json,res}, update {json}, reset, step {n,fields}, seek {reset,n}
+// Messages out: { ok: true, frame, res, cells, substeps, forceCalls, steps,
+//                 solveMs, stats?, packed? | raw? } or { ok: false, error }
+//
+// `packed` (WebGL 2): RGBA buffers for texSubImage3D; `raw` (WebGL 1): the
+// separate density / temperature / velocity / fuel arrays. Float arrays are
+// transferred, not copied.
+
+import { loadEngine } from "./wasm.js";
+
+let engine = null;
+
+function statsOf() {
+  const f = engine.fields();
+  let dSum = 0, tSum = 0, fSum = 0, dMax = 0, tMax = 0, vSum = 0, vMax = 0;
+  for (let i = 0; i < f.cells; i++) {
+    const d = f.density[i]; dSum += d; if (d > dMax) dMax = d;
+    const t = f.temperature[i]; tSum += t; if (t > tMax) tMax = t;
+    fSum += f.fuel[i];
+    const vx = f.velocity[i * 3], vy = f.velocity[i * 3 + 1], vz = f.velocity[i * 3 + 2];
+    const sp = Math.sqrt(vx * vx + vy * vy + vz * vz);
+    vSum += sp; if (sp > vMax) vMax = sp;
+  }
+  return {
+    cells: f.cells, densitySum: +dSum.toFixed(2), densityMax: +dMax.toFixed(3),
+    temperatureSum: +tSum.toFixed(2), temperatureMax: +tMax.toFixed(3),
+    fuelSum: +fSum.toFixed(2), speedSum: +vSum.toFixed(2), speedMax: +vMax.toFixed(3),
+  };
+}
+
+function snapshot(steps, solveMs, withFields, raw) {
+  const out = {
+    ok: true,
+    frame: engine.frame(), res: engine.res(), cells: engine.cells(),
+    substeps: engine.lastSubsteps(), forceCalls: engine.forceCalls(),
+    volumeForces: engine.volumeForces(), steps, solveMs,
+  };
+  const transfer = [];
+  if (withFields) {
+    out.stats = statsOf();
+    if (raw) {
+      const f = engine.fields();
+      out.raw = {
+        res: f.res, cells: f.cells,
+        density: f.density.slice(), temperature: f.temperature.slice(),
+        velocity: f.velocity.slice(), fuel: f.fuel.slice(),
+      };
+      for (const a of Object.values(out.raw)) if (a instanceof Float32Array) transfer.push(a.buffer);
+    } else {
+      const p = engine.packed();
+      out.packed = { res: p.res, cells: p.cells, fields: p.fields.slice(), velocity: p.velocity.slice() };
+      transfer.push(out.packed.fields.buffer, out.packed.velocity.buffer);
+    }
+  }
+  return { out, transfer };
+}
+
+function post(id, out, transfer) {
+  self.postMessage({ id, ...out }, transfer || []);
+}
+
+async function handle({ id, cmd, args = {} }) {
+  try {
+    if (cmd === "init") {
+      engine = await loadEngine(args.url || "openember_web.wasm");
+      post(id, { ok: true, wasmBytes: engine.wasmBytes, res: engine.res(), cells: engine.cells(), volumeForces: engine.volumeForces() });
+      return;
+    }
+    if (!engine) throw new Error("the solver worker is not loaded yet");
+    if (cmd === "load") {
+      const t0 = performance.now();
+      engine.loadProject(args.json, args.res);
+      const { out, transfer } = snapshot(0, performance.now() - t0, true, Boolean(args.raw));
+      post(id, out, transfer);
+    } else if (cmd === "update") {
+      const t0 = performance.now();
+      engine.updateProject(args.json);
+      const { out, transfer } = snapshot(0, performance.now() - t0, Boolean(args.withFields), Boolean(args.raw));
+      post(id, out, transfer);
+    } else if (cmd === "reset") {
+      engine.reset();
+      const { out, transfer } = snapshot(0, 0, false, false);
+      post(id, out, transfer);
+    } else if (cmd === "step") {
+      const n = Math.max(1, Math.round(Number(args.n) || 1));
+      const t0 = performance.now();
+      engine.step(n);
+      const { out, transfer } = snapshot(n, performance.now() - t0, args.fields !== false, Boolean(args.raw));
+      post(id, out, transfer);
+    } else if (cmd === "seek") {
+      // Seek to an absolute frame using the worker's own frame counter, so a
+      // playback step already in flight cannot shift the target.
+      const target = Math.max(0, Math.round(Number(args.target) || 0));
+      const t0 = performance.now();
+      if (args.reset || target < engine.frame()) engine.reset();
+      const n = target - engine.frame();
+      if (n > 0) engine.step(n);
+      const { out, transfer } = snapshot(n, performance.now() - t0, true, Boolean(args.raw));
+      post(id, out, transfer);
+    } else {
+      throw new Error("unknown solver command: " + cmd);
+    }
+  } catch (err) {
+    post(id, { ok: false, error: String((err && err.message) || err) });
+  }
+}
+
+// Commands run in arrival order, one at a time, so edits, seeks and playback
+// steps never overtake each other.
+let chain = Promise.resolve();
+self.onmessage = (e) => {
+  const msg = e.data;
+  chain = chain.then(() => handle(msg));
+};
