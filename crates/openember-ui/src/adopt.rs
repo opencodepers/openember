@@ -77,6 +77,11 @@ pub fn apply(style: &mut egui::Style, light: bool) {
 mod tests {
     use super::*;
     use opencodepers_ui::tokens::contrast;
+    use std::sync::Mutex;
+
+    // The Primer roles read a process-wide light/dark switch, so the two tests
+    // that change or read it must not overlap when the test runner is parallel.
+    static THEME_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn the_identity_accent_keeps_white_text_readable() {
@@ -91,6 +96,7 @@ mod tests {
 
     #[test]
     fn tokens_are_mapped_onto_openember_roles_for_dark_and_light() {
+        let _guard = THEME_LOCK.lock().unwrap_or_else(|error| error.into_inner());
         for light in [false, true] {
             crate::theme::set_light_mode(light);
             let p = openember_palette(if light { Mode::Light } else { Mode::Dark });
@@ -114,6 +120,8 @@ mod tests {
 
     #[test]
     fn apply_keeps_openember_fonts_and_takes_compact_metrics() {
+        let _guard = THEME_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        crate::theme::set_light_mode(false);
         let mut style = crate::theme::Theme::Primer.style();
         let before = style.text_styles.clone();
         apply(&mut style, false);
