@@ -75,6 +75,14 @@ export async function loadEngine(url) {
       call(ex.oe_step(frames));
     },
 
+    /** CPU particle sprites at `time` seconds: 11 f32 per sprite (see openember-web). */
+    sprites(time) {
+      const count = ex.oe_sprites(time);
+      const n = ex.oe_sprites_len();
+      const data = n > 0 ? new Float32Array(memory(), ex.oe_sprites_ptr(), n).slice() : new Float32Array(0);
+      return { count, data };
+    },
+
     res: () => ex.oe_res(),
     cells: () => ex.oe_cells(),
     frame: () => ex.oe_frame(),

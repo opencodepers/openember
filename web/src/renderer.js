@@ -10,6 +10,68 @@
 const WORLD = 2.16;
 const HALF = WORLD / 2;
 
+// Particle sprite pass (WebGL 2): camera-facing radial cards placed by the CPU
+// puff flight in openember-graph. Each instance is 11 floats:
+// [x, y, z, radius, opacity, blend, roundness, sharpness, r, g, b].
+// Blend code: 0 translucent, 1 additive, 2 translucent additive.
+const SPRITE_VS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 iCenter;
+layout(location=1) in vec4 iGeo;
+layout(location=2) in vec4 iColor;
+uniform vec3 uRo;
+uniform vec3 uRight;
+uniform vec3 uUp;
+uniform vec3 uFwd;
+uniform float uTanHalf;
+uniform float uAspect;
+out vec2 vUv;
+out vec3 vColor;
+out vec4 vMeta;
+void main() {
+  vec2 c = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0;
+  vec3 p = iCenter + uRight * (c.x * iGeo.x) + uUp * (c.y * iGeo.x);
+  vec3 d = p - uRo;
+  float z = dot(d, uFwd);
+  if (z < 0.05) {
+    gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
+    return;
+  }
+  float x = dot(d, uRight) / (z * uTanHalf * uAspect);
+  float y = dot(d, uUp) / (z * uTanHalf);
+  gl_Position = vec4(x, y, 0.0, 1.0);
+  vUv = c;
+  vColor = iColor.rgb;
+  vMeta = vec4(iGeo.y, iGeo.z, iGeo.w, iColor.w);
+}`;
+const SPRITE_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+in vec3 vColor;
+in vec4 vMeta;
+uniform float uExposure;
+uniform float uGamma;
+out vec4 outColor;
+void main() {
+  float r = length(vUv);
+  if (r > 1.0) discard;
+  float opacity = vMeta.x;
+  float blend = vMeta.y;
+  float roundness = clamp(vMeta.z, 0.0, 1.0);
+  float sharpness = clamp(vMeta.w, 0.0, 1.0);
+  float edge = smoothstep(1.0, 0.0, r);
+  float soft = exp(-r * r * mix(1.5, 4.0, sharpness));
+  float shape = mix(edge, soft, roundness);
+  float a = clamp(opacity * shape, 0.0, 1.0);
+  vec3 col = vColor * uExposure;
+  col = col / (1.0 + col);
+  col = pow(max(col, vec3(0.0)), vec3(1.0 / max(uGamma, 1.0)));
+  // Premultiplied output with (ONE, ONE_MINUS_SRC_ALPHA): additive sprites
+  // keep the destination (alpha 0), translucent ones cover by alpha.
+  float alpha = (blend < 0.5 || blend > 1.5) ? a : 0.0;
+  outColor = vec4(col * a, alpha);
+}`;
+
 const VERT_GL2 = `#version 300 es
 precision highp float;
 out vec2 vUv;
@@ -466,7 +528,28 @@ export class VolumeRenderer {
         const info = gl.getActiveUniform(this.program, i);
         this.uniforms[info.name] = gl.getUniformLocation(this.program, info.name);
       }
-      this.vao = gl.createVertexArray();
+      this.spriteProgram = buildProgram(gl, SPRITE_VS, SPRITE_FS);
+      this.spriteUniforms = {};
+      const scount = gl.getProgramParameter(this.spriteProgram, gl.ACTIVE_UNIFORMS);
+      for (let i = 0; i < scount; i++) {
+        const info = gl.getActiveUniform(this.spriteProgram, i);
+        this.spriteUniforms[info.name] = gl.getUniformLocation(this.spriteProgram, info.name);
+      }
+      this.spriteVao = gl.createVertexArray();
+      this.spriteBuffer = gl.createBuffer();
+      gl.bindVertexArray(this.spriteVao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.spriteBuffer);
+      const stride = 11 * 4;
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
+      gl.vertexAttribDivisor(0, 1);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 4, gl.FLOAT, false, stride, 12);
+      gl.vertexAttribDivisor(1, 1);
+      gl.enableVertexAttribArray(2);
+      gl.vertexAttribPointer(2, 4, gl.FLOAT, false, stride, 28);
+      gl.vertexAttribDivisor(2, 1);
+      gl.bindVertexArray(null);
       gl.bindVertexArray(this.vao);
       this.fields3d = null;
       this.vel3d = null;
@@ -658,7 +741,7 @@ export class VolumeRenderer {
    * Draws one frame.
    * camera: { yaw, pitch, zoom } ; look: renderer settings ; view: 0..3
    */
-  render({ camera, look, view = 0, steps = 64, shadowSteps = 2, time = 0 }) {
+  render({ camera, look, view = 0, steps = 64, shadowSteps = 2, time = 0, sprites = null }) {
     const gl = this.gl;
     gl.useProgram(this.program);
     const u = this.uniforms;
@@ -724,6 +807,27 @@ export class VolumeRenderer {
       gl.bindVertexArray(this.vao);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.bindVertexArray(null);
+      if (sprites && sprites.count > 0 && sprites.data && sprites.data.length >= sprites.count * 11) {
+        const su = this.spriteUniforms;
+        gl.useProgram(this.spriteProgram);
+        gl.uniform3fv(su.uRo, ro);
+        gl.uniform3fv(su.uRight, right);
+        gl.uniform3fv(su.uUp, up);
+        gl.uniform3fv(su.uFwd, fwd);
+        gl.uniform1f(su.uTanHalf, Math.tan((42 * Math.PI) / 360));
+        gl.uniform1f(su.uAspect, aspect);
+        gl.uniform1f(su.uExposure, look.exposure ?? 1.5);
+        gl.uniform1f(su.uGamma, look.gamma ?? 2.2);
+        gl.bindVertexArray(this.spriteVao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.spriteBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, sprites.data, gl.DYNAMIC_DRAW);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, Math.min(sprites.count, Math.floor(sprites.data.length / 11)));
+        gl.disable(gl.BLEND);
+        gl.bindVertexArray(null);
+        gl.useProgram(this.program);
+      }
     } else {
       gl.uniform1f(u.uRes, this.res || 1);
       gl.uniform1f(u.uCols, this.cols || 1);

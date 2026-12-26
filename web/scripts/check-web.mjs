@@ -429,6 +429,27 @@ try {
   ok("status dialog states what works, what is missing and what is untested", statusVisible && statusText.includes("What works here") && statusText.includes("Missing against the desktop app") && statusText.includes("Not tested yet") && statusText.includes("openember-core 0.30.0"),
     `${statusText.split("\n").length} lines`);
 
+  // ---- CPU particle emitter (openember-graph puff flight) drawn as WebGL 2 sprites
+  section("CPU particles");
+  await page.selectOption("#preset-select", "particle-sparks");
+  await page.waitForFunction(() => window.__openember.status().preset === "particle-sparks", null, { timeout: 30000 });
+  await pause(page);
+  await page.evaluate(() => window.__openember.stepFrames(30));
+  const pStat = await page.evaluate(() => window.__openember.status());
+  const pProbe = await page.evaluate(() => window.__openember.renderNow());
+  const pStatAfter = await page.evaluate(() => window.__openember.status());
+  const s0 = await page.evaluate(() => window.__openember.spritesAt(0.5));
+  const s1 = await page.evaluate(() => window.__openember.spritesAt(1.5));
+  const s2 = await page.evaluate(() => window.__openember.spritesAt(2.5));
+  const finite = (arr) => arr.length === 11 && arr.every((v) => Number.isFinite(v));
+  const moved = s0.first.length === 11 && s2.first.length === 11 && (s0.first[0] !== s2.first[0] || s0.first[1] !== s2.first[1] || s0.first[2] !== s2.first[2]);
+  ok("particle emitter scene loads and samples CPU puffs from openember-graph", pStat.nodes === 5 && s0.count > 0 && finite(s0.first) && s0.first[3] > 0 && s1.count > 0 && s2.count > 0 && moved,
+    `${pStat.nodes} nodes, ${pStat.emitters} emitters; ${s0.count} sprites at 0.5 s, ${s1.count} at 1.5 s, ${s2.count} at 2.5 s; first radius ${s0.first[3].toFixed(4)} m, moves over time ${moved}`);
+  ok("WebGL 2 draws the particle sprites over the volume", pStatAfter.sprites > 0 && pProbe.brightPixels > 5 && pStatAfter.api === "webgl2",
+    `${pStatAfter.sprites} sprites drawn, ${pProbe.brightPixels} bright pixels, mean ${pProbe.mean}, renderer ${pStatAfter.api} (${pStatAfter.software ? "software GL" : pStatAfter.gpu})`);
+  numbers.particles = { sprites05: s0.count, sprites15: s1.count, sprites25: s2.count, firstRadius: s0.first[3], drawn: pStatAfter.sprites, brightPixels: pProbe.brightPixels, stepMs: pStatAfter.stepMs, renderMs: pStatAfter.renderMs };
+  await page.screenshot({ path: path.join(CHECKS, "desktop-particles-1440.png") });
+
   // ---- all scenes + new plume
   section("Scenes");
   const sceneStats = [];

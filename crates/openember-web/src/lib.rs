@@ -23,8 +23,10 @@
 use std::cell::RefCell;
 
 use openember_core::{CpuSolver, Grid, SimParams, Solver, Volume};
+use openember_graph::sample::sprite_puffs_with_scene;
 use openember_graph::{
-    CompiledMask, EmitterSource, Project, Timeline, apply_masks, emitter_fields_over,
+    ColliderParams, CompiledForce, CompiledMask, EmitterSource, ParticleRender, Project, Timeline,
+    apply_masks, emitter_fields_over,
 };
 
 /// World edge length in metres, the same 2.16 m box the desktop app and the CLI
@@ -41,6 +43,8 @@ struct Engine {
     grid: Grid,
     sim: SimParams,
     emitters: Vec<EmitterSource>,
+    forces: Vec<CompiledForce>,
+    colliders: Vec<ColliderParams>,
     masks: Vec<CompiledMask>,
     solids: Vec<Vec<f32>>,
     timeline: Timeline,
@@ -70,6 +74,8 @@ impl Engine {
             grid,
             sim: compiled.params,
             emitters: compiled.emitters,
+            forces: compiled.forces,
+            colliders: compiled.colliders,
             masks: compiled.masks,
             solids,
             solver,
@@ -92,9 +98,72 @@ impl Engine {
         self.project = project;
         self.sim = compiled.params;
         self.emitters = compiled.emitters;
+        self.forces = compiled.forces;
+        self.colliders = compiled.colliders;
         self.masks = compiled.masks;
         self.solids = solids;
         Ok(())
+    }
+
+    /// Samples every particle emitter at `time` seconds with the core's CPU
+    /// puff flight (`openember_graph::sample::sprite_puffs_with_scene`).
+    /// Returns flat records of 11 f32 values per sprite:
+    /// `[x, y, z, radius, opacity, blend, roundness, sharpness, r, g, b]`.
+    /// The same forces, colliders and masks shape the flight as on desktop.
+    fn sprites(&self, time: f32) -> Vec<f32> {
+        let mut out = Vec::new();
+        for emitter in &self.emitters {
+            let Some(params) = emitter.particles.as_ref() else {
+                continue;
+            };
+            if !params.render_particles
+                || params.brightness <= 0.0
+                || (!params.continuous_emission && !params.burst_emission)
+                || params.opacity <= 0.0
+            {
+                continue;
+            }
+            let mut local_forces: Vec<CompiledForce> = self.forces.clone();
+            for force in &emitter.forces {
+                if !local_forces.iter().any(|f| f.node == force.node) {
+                    local_forces.push(force.clone());
+                }
+            }
+            for puff in sprite_puffs_with_scene(
+                params,
+                time,
+                &emitter.samples,
+                &local_forces,
+                &self.colliders,
+                None,
+                &emitter.masks,
+            ) {
+                let (radius, roundness, sharpness) = match params.render {
+                    ParticleRender::Point => {
+                        (puff.radius * params.size_scale.max(0.0) * 0.35, 0.1, 1.0)
+                    }
+                    ParticleRender::Sprite => (
+                        puff.radius * params.size_scale.max(0.0),
+                        params.roundness,
+                        params.sharpness,
+                    ),
+                };
+                out.extend_from_slice(&[
+                    puff.at[0],
+                    puff.at[1],
+                    puff.at[2],
+                    radius,
+                    puff.opacity,
+                    puff.blend.code(),
+                    roundness,
+                    sharpness,
+                    puff.colour[0] * params.brightness,
+                    puff.colour[1] * params.brightness,
+                    puff.colour[2] * params.brightness,
+                ]);
+            }
+        }
+        out
     }
 
     /// Clears the fields and starts again at frame 0 with the same project.
@@ -184,6 +253,7 @@ struct Shared {
     message: Vec<u8>,
     packed_fields: Vec<f32>,
     packed_velocity: Vec<f32>,
+    sprites: Vec<f32>,
 }
 
 thread_local! {
@@ -368,6 +438,35 @@ pub extern "C" fn oe_normalize_project(len: u32) -> i32 {
         Ok(())
     })();
     finish(result)
+}
+
+/// Samples every particle emitter of the loaded project at `time` seconds
+/// with the core's CPU puff flight. Returns the sprite count; each sprite is
+/// 11 f32 values at [`oe_sprites_ptr`] (see `Engine::sprites`).
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_sprites(time: f32) -> u32 {
+    SHARED.with(|shared| {
+        let mut shared = shared.borrow_mut();
+        let list = match shared.engine.as_ref() {
+            Some(engine) => engine.sprites(time),
+            None => Vec::new(),
+        };
+        let count = (list.len() / 11) as u32;
+        shared.sprites = list;
+        count
+    })
+}
+
+/// Address of the sprite buffer filled by [`oe_sprites`], as a float index.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_sprites_ptr() -> u32 {
+    SHARED.with(|shared| shared.borrow().sprites.as_ptr() as usize as u32)
+}
+
+/// Number of f32 values in the sprite buffer (11 per sprite).
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_sprites_len() -> u32 {
+    SHARED.with(|shared| shared.borrow().sprites.len() as u32)
 }
 
 /// Address of the output buffer written by [`oe_new_project`] and

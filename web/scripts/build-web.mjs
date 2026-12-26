@@ -29,6 +29,7 @@ const SAMPLES = [
   { id: "explosion-breakdown", title: "Explosion Breakdown", description: "A short blast with a hot core and rolling smoke. Buoyancy 1.0, swirl 2.6, turbulence 0.6." },
   { id: "jet-afterburner", title: "Jet Afterburner", description: "A hot exhaust that shoots sideways and down. High velocity, low buoyancy, emission 1.7." },
   { id: "candle-study", title: "Candle Study", description: "A small steady flame with gentle turbulence wobble. Buoyancy 6.0, temperature 3.0." },
+  { id: "particle-sparks", title: "Particle Sparks (CPU particles)", description: "The repo particle example: a Particle Emitter with a Force node. The CPU puff flight places the sprites and WebGL 2 draws them over the volume.", src: "assets/examples/particle-sparks.ember" },
 ];
 
 function readJson(file) { return JSON.parse(fs.readFileSync(file, "utf8")); }
@@ -70,7 +71,7 @@ const presetDir = path.join(DIST, "presets");
 fs.mkdirSync(presetDir, { recursive: true });
 const index = [];
 for (const sample of SAMPLES) {
-  const src = path.join(ROOT, "assets/samples", `${sample.id}.ember`);
+  const src = path.join(ROOT, sample.src || `assets/samples/${sample.id}.ember`);
   if (!fs.existsSync(src)) throw new Error(`missing sample project ${src}`);
   const dest = path.join(presetDir, `${sample.id}.ember`);
   fs.copyFileSync(src, dest);

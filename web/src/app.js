@@ -560,7 +560,13 @@ function drawNow(time) {
     state.fieldsDirty = false;
   }
   const q = qualityFor();
-  state.renderer.render({ camera: state.camera, look: lookFromRender(), view: state.view, steps: q.steps, shadowSteps: q.shadow, time: time || 0 });
+  const t = time || 0;
+  let sprites = null;
+  if (state.renderer.api === "webgl2" && state.engine.sprites) {
+    try { sprites = state.engine.sprites(t); } catch (err) { sprites = null; }
+  }
+  state.spriteCount = sprites ? sprites.count : 0;
+  state.renderer.render({ camera: state.camera, look: lookFromRender(), view: state.view, steps: q.steps, shadowSteps: q.shadow, time: t, sprites });
   const ms = performance.now() - t0;
   state.renderMs = state.renderMs ? state.renderMs * 0.75 + ms * 0.25 : ms;
 }
@@ -1203,15 +1209,16 @@ function renderStatus() {
       <div class="oe-status-card"><h3>${icon("check-circle", 14)} What works here</h3><ul>
         <li>Real 3D grid fluid solver from this repo, compiled to WebAssembly: advection, buoyancy, gravity, wind, vorticity + confinement, turbulence, pressure projection, combustion, cooling, dissipation and open-top outflow.</li>
         <li>Emitters, all seven shape primitives, falloff, surface noise, masks and colliders from the project.</li>
-        <li>Eight sample scenes and the built-in new plume. Node graph: drag nodes, add a linked Shape + Emitter, draw a wire, select and delete. Parameter editing with undo and redo.</li>
+        <li>Particle sprites: the CPU puff flight of <code>openember-graph</code> (emission, forces, colliders, bounds) places sprites each frame, and the WebGL 2 renderer draws them as camera-facing radial cards over the volume (blend modes translucent, additive and translucent additive). The <em>Particle Sparks</em> preset shows it; WebGL 1 does not draw the sprite pass.</li>
+        <li>Eight sample scenes, the Particle Sparks CPU particle scene and the built-in new plume. Node graph: drag nodes, add a linked Shape + Emitter, draw a wire, select and delete. Parameter editing with undo and redo.</li>
         <li>Views: Render, Density, Temperature and Velocity. Orbit and zoom camera. WebGL 2 first, WebGL 1 fallback.</li>
         <li>No GPU (software GL): Auto lowers the raymarch to 24 steps, one shadow tap and a half-resolution buffer, and shows solver milliseconds, frame milliseconds and frames per second in the status line. The 3D view still runs on the CPU.</li>
         <li>PNG frame up to 1920 × 1080, 4 × 4 flipbook PNG, viewport clip (${mime ? esc(mime.split(";")[0]) : "not supported in this browser"}), and .ember project save and open checked by the repo's project reader.</li>
       </ul></div>
       <div class="oe-status-card"><h3>${icon("x-circle", 14)} Missing against the desktop app</h3><ul>
         <li>The wgpu GPU solver: desktop grids run 128³ to 768³; this page runs the CPU reference solver at 24³ to 48³ (the wrapper accepts up to 64³). No multi-grid.</li>
-        <li>Graph Force nodes are skipped, as in the desktop CPU fallback. Wind, gravity, vorticity and turbulence on the Simulation node do run.</li>
-        <li>Particle Emitters and Bursts inject smoke into the grid, but particle sprites are not drawn.</li>
+        <li>Graph Force nodes shape particle sprites through the CPU puff flight but are still skipped by the volume solver, as in the desktop CPU fallback. Wind, gravity, vorticity and turbulence on the Simulation node do run.</li>
+        <li>The sprite card shader is simpler than the desktop render pass (radial falloff, approximate tone map, no depth occlusion against the volume), and WebGL 1 skips sprites.</li>
         <li>No timeline editor, scrub bar or keyframe animation; an emitter's Start time from the file does run.</li>
         <li>No EXR, OpenVDB, OBJ mesh import, MP4 through ffmpeg, zipped PNG sequence, Blender bridge, render farm, MCP server, keymap editor, project manager or the other 30-plus node kinds.</li>
       </ul></div>
@@ -1220,7 +1227,7 @@ function renderStatus() {
         <li>Speed on a mid-range phone is not measured. The step cost shown in the viewport is measured live on your device.</li>
       </ul></div>
       <div class="oe-status-card"><h3>${icon("info", 14)} How it is checked</h3><ul>
-        <li><code>node web/scripts/check-web.mjs</code> serves the built page and drives headless Chromium: loads all eight scenes and the new plume, edits solver and look parameters and checks the fields and pixels change, adds and deletes a node, undoes and redoes, plays and steps, saves and reopens a .ember project, exports a PNG frame, a flipbook and a clip, and checks layout at 1440 and 390 px, dark and light, console errors and the WebGL 1 fallback.</li>
+        <li><code>node web/scripts/check-web.mjs</code> serves the built page and drives headless Chromium: loads all eight scenes, the Particle Sparks CPU particle scene and the new plume, edits solver and look parameters and checks the fields and pixels change, adds and deletes a node, undoes and redoes, plays and steps, saves and reopens a .ember project, exports a PNG frame, a flipbook and a clip, and checks layout at 1440 and 390 px, dark and light, console errors and the WebGL 1 fallback.</li>
         <li>GitHub Actions runs the same check on every push, and the browser app is deployed to GitHub Pages from the same repo.</li>
       </ul></div>
     </div>`;
@@ -1342,11 +1349,12 @@ const api = {
     selected: state.selected ? { ...state.selected } : null,
     nodes: graph()?.nodes.length || 0, links: graph()?.links.length || 0, emitters: emitterNodes().length,
     substeps: state.substeps || 0, stepMs: +(state.stepMs || 0).toFixed(2), renderMs: +(state.renderMs || 0).toFixed(1), frameMs: +(state.frameMs || 0).toFixed(1), quality: state.web.quality,
-    theme: state.theme, camera: { ...state.camera }, build: state.build,
+    theme: state.theme, camera: { ...state.camera }, build: state.build, sprites: state.spriteCount || 0,
     sim: (() => { const s = simNode(); return s ? { buoyancy: s.buoyancy, turbulence: s.turbulence, vorticity: s.vorticity_confinement, gravity: s.gravity, wind: s.wind, pressure_iterations: s.pressure_iterations, substeps: s.substeps, adaptive_substeps: s.adaptive_substeps } : null; })(),
   }),
   probe: probeCanvas,
   fields: fieldStats,
+  spritesAt: (time = 0) => { const s = state.engine.sprites(time); return { count: s.count, first: Array.from(s.data.slice(0, 11)) }; },
   look: lookFromRender,
   renderNow: () => { state.busy = false; if (state.fieldsDirty) { state.renderer.upload(fieldPayload()); state.fieldsDirty = false; } drawNow(0); return probeCanvas(); },
   stepFrames: (n = 1) => { pause(); stepSim(n); state.lastRenderAt = 0; updateReadout(); return state.frame; },

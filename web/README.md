@@ -11,8 +11,8 @@ with WebGL.
   `wasm32-unknown-unknown` around `openember-core`'s `CpuSolver` and
   `openember-graph` (compiler, emitters, masks, colliders, shape sampling).
   It exposes a plain C ABI (`oe_load_project`, `oe_update_project`, `oe_step`,
-  `oe_pack`, `oe_density_ptr`, …) and needs no wasm-bindgen. The local release
-  build is 1,615,511 bytes (1,578 KB); the live Pages build is
+  `oe_pack`, `oe_sprites`, `oe_density_ptr`, …) and needs no wasm-bindgen. The
+  local release build is 1,702,608 bytes (1,663 KB); the live Pages build is
   1,615,382 bytes.
 - **Renderer:** `web/src/renderer.js` raymarches density, temperature, fuel and
   velocity. WebGL 2 uses RGBA16F 3D textures with blackbody emission, smoke
@@ -37,7 +37,14 @@ with WebGL.
 
 ## What works
 
-- Eight sample scenes (`web/dist/presets`) and the built-in **New plume**.
+- Eight sample scenes, the **Particle Sparks (CPU particles)** scene
+  (`web/dist/presets`, built from `assets/examples/particle-sparks.ember`)
+  and the built-in **New plume**.
+- **Particle sprites:** the CPU puff flight of `openember-graph` (emission,
+  forces, colliders, masks, bounds) places sprites each frame
+  (`oe_sprites(time)`); the WebGL 2 renderer draws them as instanced
+  camera-facing radial cards over the volume with translucent, additive and
+  translucent-additive blends. WebGL 1 skips the sprite pass.
 - Play, pause, step, reset, undo and redo.
 - Node graph: pan, zoom, fit, drag nodes, drag wires from an output dot to an
   input dot, add a linked Shape + Emitter, delete the selected node or wire.
@@ -56,7 +63,10 @@ with WebGL.
   the CPU reference solver at 24³–48³.
 - Graph Force nodes (skipped, as in the desktop CPU fallback). Wind, gravity,
   vorticity, confinement and turbulence on the Simulation node do run.
-- Particle sprites (Particle Emitters and Bursts inject into the grid only).
+- The desktop sprite card shader's full look: this pass uses radial falloff,
+  an approximate tone map and no depth occlusion against the volume, and
+  WebGL 1 skips it. Force nodes shape sprite flight only (the volume solver
+  still skips them, as in the desktop CPU fallback).
 - Timeline editor, scrub bar and keyframes. An emitter's `start_time` does run.
 - EXR, OpenVDB, OBJ mesh import, MP4 through ffmpeg, zipped PNG sequences,
   Blender bridge, render farm, MCP server, keymap editor, project manager and
@@ -101,6 +111,15 @@ What changed on the CPU path:
   pick 2 substeps (their preset ceiling); slow scenes stay at 1 because their
   flow is below the 0.5-cell CFL limit. The count is shown in the status line.
 
+## CPU particles (measured)
+
+Particle Sparks, 32³, headless Chromium with SwiftShader (software GL),
+check run 2026-12-26: 480 / 400 / 360 CPU sprites at 0.5 / 1.5 / 2.5 s; first
+sprite radius 0.1200 m, positions change with time; one rendered frame drew
+423 sprites (147 bright pixels, mean 16.88) with solver step 19.1 ms and
+render 2.4 ms. The CPU puff sampling costs little next to the software GL
+raymarch; no frame-time gain or loss is claimed from it. No GPU solver.
+
 ## Build, serve and check
 
 Requirements: Rust 1.95+ with the `wasm32-unknown-unknown` target, Node 20+.
@@ -125,12 +144,14 @@ node web/scripts/check-web.mjs --no-screenshots # assertions only
 The check serves `web/dist` and drives headless Chromium with real pointer,
 keyboard and file-input events. It asserts the solver advances, edits change
 the fields and the pixels, undo/redo work, save/open round-trips, PNG,
-flipbook and clip downloads have the right format and size, all eight scenes
-and New plume run, the WebGL 1 fallback draws, the theme cycles, and 1440 px
+flipbook and clip downloads have the right format and size, all eight scenes,
+Particle Sparks and New plume run, the WebGL 1 fallback draws, the theme cycles, and 1440 px
 and 390 px layouts have no sideways scroll or clipped text. It also times a
 fresh solve + upload + draw frame at 32³, samples the status line during 1.5 s
-of playback, and asserts adaptive substeps per scene: **46/46 checks pass**. It
-exits non-zero if any check fails.
+of playback, asserts adaptive substeps per scene, and checks the Particle
+Sparks CPU particle scene (sprite counts at 0.5/1.5/2.5 s, motion, and a
+WebGL 2 frame that drew sprites): **48/48 checks pass**. It exits non-zero if
+any check fails.
 
 ## Continuous integration and Pages
 
@@ -161,6 +182,6 @@ exits non-zero if any check fails.
 ## Debug API
 
 `window.__openember` is used by the check script: `status()`, `fields()`,
-`probe()`, `look()`, `renderNow()`, `stepFrames(n)`, `selectNode(id)`,
+`probe()`, `look()`, `renderNow()`, `stepFrames(n)`, `spritesAt(time)`, `selectNode(id)`,
 `loadPreset(id)`, `setResolution(r)`, `saveProject()`, `exportPngFrame(w, h)`,
 `exportFlipbook(stride)`.

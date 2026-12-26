@@ -2,6 +2,47 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.30.0-web.2] — 2026-12-26
+
+**OpenEmber Web: CPU particle emitters drawn as WebGL 2 sprites** at
+<https://opencodepers.github.io/openember/> (tag `web-v0.30.0-web.2`). Built on the 0.30.0 core. The CPU reference solver still runs on the CPU in
+WebAssembly; no GPU solver is claimed.
+
+### Added
+
+- **Particle sprite sampling in `openember-web`:** `oe_sprites(time)` fills a
+  shared buffer with 11 `f32` per sprite (`x, y, z, radius, opacity, blend,
+  roundness, sharpness, r, g, b`); `oe_sprites_ptr`/`oe_sprites_len` expose it.
+  It calls `openember_graph::sample::sprite_puffs_with_scene` with the
+  compiled forces, colliders, masks and emitter samples — the same CPU puff
+  flight the desktop viewport uses.
+- **WebGL 2 sprite pass:** instanced camera-facing radial cards with colour
+  over life × brightness, roundness/sharpness falloff, exposure/gamma
+  approximation and the three blend modes (translucent, additive, translucent
+  additive) drawn over the volume. WebGL 1 skips the sprite pass.
+- **Preset `particle-sparks`:** project wrapper around the repo's particle
+  example (`assets/examples/particle-sparks.ember`): one Particle Emitter and
+  one Force node; 9 web presets now.
+- **Check:** 48/48 checks, adding CPU particle sampling at 0.5/1.5/2.5 s,
+  finite values, positive radius, motion over time, and a WebGL 2 frame that
+  drew sprites and pixels; new screenshot `desktop-particles-1440.png`.
+- Local release wasm: 1,702,608 bytes, SHA-256
+  `d3fdadd07d99ae0fbd6dc9878942b429f58abbf8ea92542566b69d171adb152c`.
+
+### Measured in the check (32³, headless Chromium SwiftShader)
+
+- Particle Sparks: 480 / 400 / 360 sprites at 0.5 / 1.5 / 2.5 s, first radius
+  0.1200 m, sprites move with time; one frame drew 423 sprites, 147 bright
+  pixels, mean 16.88; solver step 19.1 ms, render 2.4 ms.
+
+### Honest limits
+
+- The card shader is simpler than the desktop pass: radial falloff,
+  approximate tone map, no depth occlusion against the volume, no
+  lighting/shadow terms.
+- Graph Force nodes now shape particle sprites; they are still skipped by the
+  volume solver, as in the desktop CPU fallback.
+
 ## [0.30.0] — 2026-12-26
 
 OpenEmber 0.30.0 closes the widest open node parity rows, raises OpenVDB write
