@@ -35,6 +35,13 @@ enum Edit {
         path: String,
         frame: u32,
     },
+    Copy {
+        path: String,
+        frame: u32,
+    },
+    Paste {
+        frame: u32,
+    },
     Fit,
 }
 
@@ -96,6 +103,21 @@ fn curves(ui: &mut Ui, timeline: &mut Timeline, frame: u32, view: &mut TimelineU
         );
         return false;
     }
+    let (copy_now, paste_now) = ui.input(|input| {
+        let held = (input.modifiers.ctrl || input.modifiers.command) && !input.modifiers.alt;
+        (
+            held && input.key_pressed(Key::C),
+            held && input.key_pressed(Key::V),
+        )
+    });
+    if ui.memory(|memory| memory.focused().is_none()) {
+        if copy_now {
+            copy_selected(timeline, view);
+        }
+        if paste_now && paste_at(timeline, frame, view) {
+            changed = true;
+        }
+    }
     ui.horizontal(|ui| {
         ui.label(
             RichText::new("Curves")
@@ -117,7 +139,7 @@ fn curves(ui: &mut Ui, timeline: &mut Timeline, frame: u32, view: &mut TimelineU
     });
     ui.label(
         RichText::new(
-            "Drag keys to change time and value · drag round Bezier handles · right-click a row for add, delete, interpolation and fit view · Ctrl+wheel zooms, Shift+wheel pans",
+            "Drag keys to change time and value · drag round Bezier handles · wheel zooms around the pointer, Shift+wheel pans · Ctrl+C copies the selected key, Ctrl+V pastes it at the playhead · right-click a row for copy, paste, add, delete, interpolation and fit view",
         )
         .size(theme::FONT_SMALL - 1.0)
         .color(theme::muted()),
@@ -395,7 +417,24 @@ fn curves(ui: &mut Ui, timeline: &mut Timeline, frame: u32, view: &mut TimelineU
                             value,
                         });
                     }
+                    let paste_frame = timeline.snap_frame(frame as f32);
+                    let has_clip = view.curve_clip.is_some();
+                    if ui
+                        .add_enabled(
+                            has_clip,
+                            egui::Button::new(format!("Paste at frame {paste_frame}  (Ctrl+V)")),
+                        )
+                        .clicked()
+                    {
+                        edits.push(Edit::Paste { frame: paste_frame });
+                    }
                     if let Some((_, picked_frame)) = selected_here.clone() {
+                        if ui.button("Copy key  (Ctrl+C)").clicked() {
+                            edits.push(Edit::Copy {
+                                path: path.clone(),
+                                frame: picked_frame,
+                            });
+                        }
                         if ui.button("Delete key").clicked() {
                             edits.push(Edit::Delete {
                                 path: path.clone(),
@@ -462,6 +501,20 @@ fn curves(ui: &mut Ui, timeline: &mut Timeline, frame: u32, view: &mut TimelineU
                 timeline.set_handle(&path, frame, true, [0.0, 0.0]);
                 changed = true;
             }
+            Edit::Copy { path, frame } => {
+                if let Some(key) = timeline
+                    .keys_of(&path)
+                    .into_iter()
+                    .find(|key| key.frame == frame)
+                {
+                    view.curve_clip = Some((path, key));
+                }
+            }
+            Edit::Paste { frame } => {
+                if paste_at(timeline, frame, view) {
+                    changed = true;
+                }
+            }
             Edit::Fit => view.reset_view(),
         }
     }
@@ -480,7 +533,7 @@ fn curves(ui: &mut Ui, timeline: &mut Timeline, frame: u32, view: &mut TimelineU
             let rect = ui.max_rect();
             let t = ((pointer.x - rect.min.x) / rect.width().max(1.0)).clamp(0.0, 1.0);
             let anchor = view_start + t * view_span;
-            if zoom_held && scroll.y != 0.0 {
+            if scroll.y != 0.0 && (zoom_held || !shift_held) {
                 view.zoom_at(timeline, anchor, (scroll.y * 0.006).exp());
             } else if shift_held || scroll.x.abs() > 0.01 {
                 let delta = if scroll.x.abs() > 0.01 {
@@ -494,6 +547,38 @@ fn curves(ui: &mut Ui, timeline: &mut Timeline, frame: u32, view: &mut TimelineU
         }
     }
     changed
+}
+
+/// Copies the selected key into the curve clipboard.
+pub fn copy_selected(timeline: &Timeline, view: &mut TimelineUi) -> bool {
+    let Some((path, frame)) = view.curve_selected.clone() else {
+        return false;
+    };
+    let Some(key) = timeline
+        .keys_of(&path)
+        .into_iter()
+        .find(|key| key.frame == frame)
+    else {
+        return false;
+    };
+    view.curve_clip = Some((path, key));
+    true
+}
+
+/// Pastes the copied key at `frame` on its own path. A key already on that
+/// frame is replaced, the same as in the web build. `frame` is snapped with
+/// the timeline snap step.
+pub fn paste_at(timeline: &mut Timeline, frame: u32, view: &mut TimelineUi) -> bool {
+    let Some((path, key)) = view.curve_clip.clone() else {
+        return false;
+    };
+    let at = timeline.snap_frame(frame as f32);
+    timeline.set_key(&path, at, key.value);
+    timeline.set_interpolation(&path, at, key.interpolation);
+    timeline.set_handle(&path, at, false, key.handle_in);
+    timeline.set_handle(&path, at, true, key.handle_out);
+    view.curve_selected = Some((path, at));
+    true
 }
 
 /// The keys of one channel as a compact one-line list, for tests and callers
@@ -532,5 +617,45 @@ mod tests {
         let line = channel_line("sim.buoyancy", &keys);
         assert!(line.contains("0=1.000(bezier)"));
         assert!(line.contains("30=2.000(linear)"));
+    }
+
+    #[test]
+    fn copy_and_paste_keep_value_interpolation_and_handles() {
+        let mut timeline = Timeline::default();
+        timeline.set_key("sim.buoyancy", 0, 1.5);
+        timeline.set_interpolation("sim.buoyancy", 0, Interpolation::Bezier);
+        timeline.set_handle("sim.buoyancy", 0, false, [-4.0, 0.5]);
+        timeline.set_handle("sim.buoyancy", 0, true, [6.0, -0.25]);
+        let mut view = TimelineUi::default();
+        assert!(!copy_selected(&timeline, &mut view), "nothing selected");
+        view.curve_selected = Some(("sim.buoyancy".to_string(), 0));
+        assert!(copy_selected(&timeline, &mut view));
+        assert!(paste_at(&mut timeline, 30, &mut view));
+        let pasted = timeline
+            .keys_of("sim.buoyancy")
+            .into_iter()
+            .find(|key| key.frame == 30)
+            .expect("the pasted key");
+        assert!(
+            (pasted.value - 1.5).abs() < 1.0e-6,
+            "value {}",
+            pasted.value
+        );
+        assert_eq!(pasted.interpolation, Interpolation::Bezier);
+        assert_eq!(pasted.handle_in, [-4.0, 0.5]);
+        assert_eq!(pasted.handle_out, [6.0, -0.25]);
+        assert_eq!(view.curve_selected, Some(("sim.buoyancy".to_string(), 30)));
+        // Pasting on a frame that already has a key replaces it, one key only.
+        timeline.set_key("sim.buoyancy", 30, 9.0);
+        assert!(paste_at(&mut timeline, 30, &mut view));
+        let keys = timeline.keys_of("sim.buoyancy");
+        assert_eq!(keys.iter().filter(|key| key.frame == 30).count(), 1);
+        let replaced = keys.iter().find(|key| key.frame == 30).unwrap();
+        assert!((replaced.value - 1.5).abs() < 1.0e-6);
+        // Without a copied key, paste does nothing.
+        let mut empty = TimelineUi::default();
+        let mut other = Timeline::default();
+        assert!(!paste_at(&mut other, 10, &mut empty));
+        assert!(other.keys.is_empty());
     }
 }

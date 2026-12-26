@@ -40,6 +40,8 @@ pub struct BurstParams {
     pub fuel: f32,
     /// Heat each particle adds to the volume.
     pub heat: f32,
+    /// Blend weight of the burst in the emitter mix, 0 to 1.
+    pub weight: f32,
     /// Seed of the scatter.
     pub seed: u64,
 }
@@ -64,6 +66,7 @@ impl Default for BurstParams {
             lifespan_randomness: 0.2,
             fuel: 1.0,
             heat: 2.0,
+            weight: 1.0,
             seed: 11,
         }
     }

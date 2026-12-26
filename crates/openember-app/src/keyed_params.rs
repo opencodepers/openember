@@ -232,6 +232,12 @@ pub fn current_value(
                     return Some(params.shape.radius);
                 }
             }
+            NodeKind::Burst(params) => {
+                let mut params = params.clone();
+                if let Some(field) = burst_field(&mut params, path) {
+                    return Some(*field);
+                }
+            }
             NodeKind::Blur(params) if path == "blur.radius" => return Some(params.radius),
             NodeKind::PointLight(params) if path == "light.intensity" => {
                 return Some(params.intensity);
@@ -350,6 +356,22 @@ pub fn apply_emitter_keys(
                 .value("particle.weight", at)
                 .unwrap_or(params.weight)
                 .clamp(0.0, 1.0);
+            continue;
+        }
+        if let NodeKind::Burst(params) = &node.kind {
+            source.burst = Some(params.clone());
+            let fuel = timeline.value("burst.fuel", at).unwrap_or(params.fuel);
+            let heat = timeline.value("burst.heat", at).unwrap_or(params.heat);
+            source.fuel = fuel;
+            source.temperature = heat;
+            source.weight = timeline
+                .value("burst.weight", at)
+                .unwrap_or(params.weight)
+                .clamp(0.0, 1.0);
+            if let Some(burst) = source.burst.as_mut() {
+                burst.fuel = fuel;
+                burst.heat = heat;
+            }
             continue;
         }
         let NodeKind::Emitter(params) = &node.kind else {
@@ -473,6 +495,14 @@ pub fn node_key_rows(
                 }
             }
         }
+        NodeKind::Burst(params) => {
+            ui.separator();
+            for (path, label) in BURST {
+                if let Some(field) = burst_field(params, path) {
+                    changed |= row(ui, timeline, frame, path, label, field);
+                }
+            }
+        }
         NodeKind::Blur(params) => {
             ui.separator();
             changed |= row(
@@ -521,6 +551,7 @@ pub fn paths_for(kind: &NodeKind) -> &'static [&'static str] {
             "emitter.weight",
         ],
         NodeKind::ParticleEmitter(_) => PARTICLE_PATHS,
+        NodeKind::Burst(_) => &["burst.fuel", "burst.heat", "burst.weight"],
         NodeKind::Blur(_) => &["blur.radius"],
         NodeKind::PointLight(_) | NodeKind::DirectionalLight(_) => &["light.intensity"],
         NodeKind::Force(_) => &[
@@ -899,6 +930,26 @@ pub const PARTICLE_PATHS: &[&str] = &[
     "particle.bounds_mode",
     "particle.ground_bound",
 ];
+
+/// Burst paths the inspector can key.
+pub const BURST: [(&str, &str); 3] = [
+    ("burst.fuel", "Fuel"),
+    ("burst.heat", "Heat"),
+    ("burst.weight", "Blend weight"),
+];
+
+/// The burst field behind a path.
+pub fn burst_field<'a>(
+    params: &'a mut openember_graph::params::BurstParams,
+    path: &str,
+) -> Option<&'a mut f32> {
+    Some(match path {
+        "burst.fuel" => &mut params.fuel,
+        "burst.heat" => &mut params.heat,
+        "burst.weight" => &mut params.weight,
+        _ => return None,
+    })
+}
 
 /// Integer particle paths the inspector can key.
 pub const PARTICLE_INT: [(&str, &str); 4] = [
@@ -1565,5 +1616,90 @@ mod camera_key_tests {
         let render = RenderKnobs::default();
         let value = current_value("sim.buoyancy", &timeline, 0, &sim, &render, &document.graph);
         assert_eq!(value, Some(sim.buoyancy));
+    }
+}
+
+#[cfg(test)]
+mod burst_key_tests {
+    use super::*;
+    use openember_graph::{BurstParams, Graph, NodeKind, Timeline};
+
+    #[test]
+    fn keyed_burst_fuel_heat_and_weight_reach_the_compiled_burst() {
+        use openember_graph::{Pin, PinKind, PinRef};
+        let mut graph = Graph::default();
+        let sim = graph
+            .add_node(NodeKind::Simulation(
+                openember_graph::SimulationParams::default(),
+            ))
+            .expect("a simulation always fits");
+        let burst = graph
+            .add_node(NodeKind::Burst(BurstParams::default()))
+            .expect("a burst always fits");
+        graph
+            .add_link(
+                PinRef::new(burst, Pin::output(PinKind::Emitter)),
+                PinRef::new(sim, Pin::input(PinKind::Emitter)),
+            )
+            .expect("the burst feeds the simulation");
+        let compiled = openember_graph::compile(&graph).expect("compiles");
+        let mut emitters = compiled.emitters.clone();
+        assert!(
+            (emitters[0].weight - 1.0).abs() < 1.0e-6,
+            "the default burst is full weight"
+        );
+        let mut timeline = Timeline::default();
+        timeline.set_key("burst.fuel", 0, 3.0);
+        timeline.set_key("burst.heat", 0, 5.0);
+        timeline.set_key("burst.weight", 0, 0.4);
+        apply_emitter_keys(&timeline, 0, &graph, &mut emitters, &States::new());
+        let source = &emitters[0];
+        assert!((source.fuel - 3.0).abs() < 1.0e-6, "fuel {}", source.fuel);
+        assert!(
+            (source.temperature - 5.0).abs() < 1.0e-6,
+            "heat {}",
+            source.temperature
+        );
+        assert!(
+            (source.weight - 0.4).abs() < 1.0e-6,
+            "weight {}",
+            source.weight
+        );
+        let burst = source.burst.as_ref().expect("the compiled burst");
+        assert!(
+            (burst.fuel - 3.0).abs() < 1.0e-6,
+            "burst fuel {}",
+            burst.fuel
+        );
+        assert!(
+            (burst.heat - 5.0).abs() < 1.0e-6,
+            "burst heat {}",
+            burst.heat
+        );
+        // An unkeyed frame leaves the compiled values alone.
+        let mut plain = compiled.emitters.clone();
+        apply_emitter_keys(&Timeline::default(), 0, &graph, &mut plain, &States::new());
+        assert!((plain[0].fuel - 1.0).abs() < 1.0e-6);
+        assert!((plain[0].temperature - 2.0).abs() < 1.0e-6);
+        assert!((plain[0].weight - 1.0).abs() < 1.0e-6);
+        // The field table and the node path list agree.
+        let mut params = BurstParams::default();
+        *burst_field(&mut params, "burst.weight").expect("weight path") = 0.25;
+        assert!((params.weight - 0.25).abs() < 1.0e-6);
+        assert_eq!(
+            paths_for(&NodeKind::Burst(params)),
+            &["burst.fuel", "burst.heat", "burst.weight"]
+        );
+        assert_eq!(
+            current_value(
+                "burst.heat",
+                &timeline,
+                0,
+                &SimParams::default(),
+                &RenderKnobs::default(),
+                &graph
+            ),
+            Some(5.0)
+        );
     }
 }

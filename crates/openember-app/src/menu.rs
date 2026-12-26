@@ -195,15 +195,16 @@ pub(crate) fn apply_palette(context: &egui::Context, light: bool) {
     } else {
         egui::ThemePreference::Dark
     });
-    context.set_style_of(egui::Theme::Dark, current.style());
-    context.set_style_of(
-        egui::Theme::Light,
-        if current.is_primer() || current.is_meridian() {
-            theme::light_style()
-        } else {
-            current.style()
-        },
-    );
+    let mut dark_style = current.style();
+    openember_ui::adopt::apply(&mut dark_style, false);
+    let mut light_style = if current.is_primer() || current.is_meridian() {
+        theme::light_style()
+    } else {
+        current.style()
+    };
+    openember_ui::adopt::apply(&mut light_style, true);
+    context.set_style_of(egui::Theme::Dark, dark_style);
+    context.set_style_of(egui::Theme::Light, light_style);
     context.request_repaint();
 }
 

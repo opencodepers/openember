@@ -41,6 +41,8 @@ pub struct TimelineUi {
     pub pan: f32,
     /// The key the curve editor has selected: (path, frame).
     pub curve_selected: Option<(String, u32)>,
+    /// A key copied with Ctrl+C in the curve editor: (path, key).
+    pub curve_clip: Option<(String, openember_graph::Key)>,
 }
 
 impl Default for TimelineUi {
@@ -56,6 +58,7 @@ impl Default for TimelineUi {
             zoom: 1.0,
             pan: 0.0,
             curve_selected: None,
+            curve_clip: None,
         }
     }
 }

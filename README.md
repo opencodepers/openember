@@ -124,15 +124,15 @@ slice atlases (`?gl=1` forces it).
 The **Status** button in the app states what works, what is missing against
 the desktop app and what is not tested yet. Missing here: the wgpu GPU solver
 (128³–768³), the v0.37.0 desktop render features (volumetric light, density
-self-shadow, motion blur, bloom, tone mapping), curve zoom/pan in the curve
-editor, drag handles on the loop marks, EXR and VDB, MP4 through ffmpeg, zipped PNG
+self-shadow, motion blur, bloom, tone mapping), a per-node key list in the web
+curve editor, EXR and VDB, MP4 through ffmpeg, zipped PNG
 sequences, render farm, MCP server, keymap editor, and node kinds other than
 Simulation, Emitter/Particle Emitter/Burst, Shape, Render, Collider, Cylinder
 Collider and Mask. Not tested on a hardware GPU, iOS Safari, Firefox or a
 physical phone.
 
 `node web/scripts/check-web.mjs` drives headless Chromium with real pointer,
-keyboard and file events: 123 checks, all passing — screenshots and the JSON
+keyboard and file events: 126 checks, all passing — screenshots and the JSON
 report are in [web/checks/](web/checks/report.json). See
 [docs/releases/web-0.40.0-web.1.md](docs/releases/web-0.40.0-web.1.md) for the
 numbers from this machine and [web/README.md](web/README.md) for the build,

@@ -166,27 +166,37 @@ try {
   const f60 = await page.evaluate(() => window.__openember.fields());
   const p60 = await page.evaluate(() => window.__openember.renderNow());
   const frame32 = await page.evaluate(async () => {
-    // Fresh solve + upload + draw per frame, the same work one playback frame does.
-    // The solve time is the solver's own measurement (worker solve, or the
-    // main-thread call when ?worker=0); the draw time is the page's upload+draw.
-    let solve = 0, draw = 0;
+    // Fresh step + upload + draw per frame, the same work one playback frame does.
+    // step is the solver's own measurement; upload and draw are timed separately
+    // in drawNow: upload is the texSubImage3D submit, draw is the raymarch plus
+    // the probe readback that forces the software GL flush.
+    let solve = 0, upload = 0, draw = 0;
     const n = 10;
     for (let i = 0; i < n; i++) {
       const s = await window.__openember.stepTimed(1); solve += s.solveMs || 0;
-      const b = performance.now(); window.__openember.renderNow(); draw += performance.now() - b;
+      const p = window.__openember.renderNow();
+      upload += p.uploadMs || 0; draw += p.drawMs || 0;
     }
-    return { solveMs: +(solve / n).toFixed(2), drawMs: +(draw / n).toFixed(2), frameMs: +((solve + draw) / n).toFixed(1) };
+    return { solveMs: +(solve / n).toFixed(2), uploadMs: +(upload / n).toFixed(2), drawMs: +(draw / n).toFixed(2), frameMs: +((solve + upload + draw) / n).toFixed(1) };
+  });
+  const uploadSkip = await page.evaluate(() => {
+    const a = window.__openember;
+    a.renderNow();
+    const p = a.renderNow();
+    return { uploadMs: p.uploadMs, drawMs: p.drawMs };
   });
   await page.waitForTimeout(150);
-  numbers.campfire = { f0, f6, f60, p0, p60, stepMs: st60.stepMs, renderMs: st60.renderMs, substeps: st60.substeps, frame32 };
+  numbers.campfire = { f0, f6, f60, p0, p60, stepMs: st60.stepMs, renderMs: st60.renderMs, substeps: st60.substeps, frame32, uploadSkip };
   ok("Reset clears the fields; the Step button advances the real solver", f0.densitySum === 0 && f0.temperatureSum === 0 && st6.frame === 6 && f6.densitySum > 0 && f6.temperatureSum > 0,
     `frame 0 density=${f0.densitySum}; after 6 Step clicks frame=${st6.frame} density=${f6.densitySum} temperature=${f6.temperatureSum}`);
   ok("60 frames grow the plume (fields and pixels both move)", st60.frame === 60 && f60.densitySum > f6.densitySum * 1.5 && f60.speedMax > 0.2 && (p60.mean - p0.mean) > 3 && p60.warmPixels > p0.warmPixels,
     `density ${f6.densitySum} → ${f60.densitySum}, tempMax ${f60.temperatureMax}, speedMax ${f60.speedMax} m/s; canvas mean ${p0.mean} → ${p60.mean}, warm px ${p0.warmPixels} → ${p60.warmPixels}`);
   ok("per-frame solver cost is measured live", st60.stepMs > 0.2 && st60.stepMs < 2000,
     `${st60.stepMs.toFixed(2)} ms/frame at 32³ (${f60.cells} cells), ${st60.substeps} substep(s), software GL in this check`);
-  ok("software GL frame (solve + upload + draw) stays interactive", frame32.frameMs > 1 && frame32.frameMs < 250,
-    `${frame32.frameMs} ms/frame = ${frame32.solveMs} ms solve + ${frame32.drawMs} ms upload+draw at 32³, software GL auto quality`);
+  ok("software GL frame (step + upload + draw) stays interactive", frame32.frameMs > 1 && frame32.frameMs < 250,
+    `${frame32.frameMs} ms/frame = ${frame32.solveMs} ms step + ${frame32.uploadMs} ms upload + ${frame32.drawMs} ms draw at 32³, software GL auto quality, no GPU claim`);
+  ok("a render without new fields skips the volume upload", uploadSkip.uploadMs === 0 && uploadSkip.drawMs > 0,
+    `second render on the same fields: upload ${uploadSkip.uploadMs} ms, draw ${uploadSkip.drawMs} ms`);
   // Play for a moment: the status line then shows the real frame rate and
   // frame interval (solver + upload + draw) on this software GL renderer.
   await page.click("#btn-play");
@@ -1554,6 +1564,79 @@ try {
   numbers.curves.loop = { loop: curveLoop, wrappedTo: curveWrapFrame };
   ok("Loop in and Loop out set the loop area, shade it on the timeline, and looping playback wraps from loop out to loop in", curveLoop.tl.loopRange?.join(",") === "60,100" && curveLoop.tl.loopIn === 60 && curveLoop.tl.loopOut === 100 && curveLoop.bandHidden === false && curveLoop.bandWidth > 20 && /loop 60–100/.test(curveLoop.read) && curveLoop.clearDisabled === false && wrapped && curveWrapFrame.frame === 60,
     `loop range ${curveLoop.tl.loopRange?.join("–")}, band ${curveLoop.bandWidth} px, read "${curveLoop.read}"; playback from frame 99 wrapped to frame ${curveWrapFrame.frame}`);
+
+  // Drag the loop handles on the timeline: they move the start and end, snap
+  // to whole frames, and drag back to 60–100 for the save test below.
+  const loopBox = async () => page.evaluate(() => {
+    const r = document.querySelector("#tl-track").getBoundingClientRect();
+    const box = (id) => { const b = document.querySelector(id).getBoundingClientRect(); return { cx: b.left + b.width / 2, cy: b.top + b.height / 2 }; };
+    const tl = window.__openember.timeline();
+    return { ppm: r.width / Math.max(1, tl.end - tl.start), in: box("#tl-loop-in-handle"), out: box("#tl-loop-out-handle"), tl };
+  });
+  const dragLoopHandle = async (which, frames) => {
+    const b = await loopBox();
+    const pt = b[which];
+    await page.mouse.move(pt.cx, pt.cy);
+    await page.mouse.down();
+    await page.mouse.move(pt.cx + frames * b.ppm, pt.cy, { steps: 10 });
+    await page.mouse.up();
+    await page.waitForTimeout(140);
+    return page.evaluate(() => window.__openember.timeline());
+  };
+  const loopStart0 = await loopBox();
+  const loopAfterIn = await dragLoopHandle("in", 25);
+  const loopAfterOut = await dragLoopHandle("out", 12);
+  const loopDragUi = await page.evaluate(() => {
+    const band = document.querySelector("#tl-loop-band");
+    const br = band.getBoundingClientRect();
+    return { bandWidth: Math.round(br.width), read: document.querySelector("#tl-loop-read").textContent, unset: band.classList.contains("unset") };
+  });
+  // Drag both marks back to 60 and 100 so the save/reopen check sees 60–100.
+  const backIn = (loopStart0.tl.loopIn ?? loopStart0.tl.start) - (await page.evaluate(() => window.__openember.timeline().loopIn));
+  await dragLoopHandle("in", backIn);
+  const backOut = (loopStart0.tl.loopOut ?? loopStart0.tl.end) - (await page.evaluate(() => window.__openember.timeline().loopOut));
+  const loopRestored = await dragLoopHandle("out", backOut);
+  numbers.curves.loopDrag = { start: loopStart0.tl.loopRange, afterIn: loopAfterIn.loopRange, afterOut: loopAfterOut.loopRange, ui: loopDragUi, restored: loopRestored.loopRange };
+  ok("dragging the loop handles on the timeline moves the loop start and end, snaps to frames, and shades the band", loopAfterIn.loopIn > loopStart0.tl.loopIn + 18 && loopAfterIn.loopIn < loopStart0.tl.loopIn + 32 && loopAfterIn.loopOut === loopStart0.tl.loopOut && loopAfterOut.loopOut > loopAfterIn.loopOut + 8 && loopAfterOut.loopIn === loopAfterIn.loopIn && Number.isInteger(loopAfterIn.loopIn) && Number.isInteger(loopAfterOut.loopOut) && loopDragUi.unset === false && loopDragUi.bandWidth > 20 && loopRestored.loopIn === 60 && loopRestored.loopOut === 100,
+    `loop ${loopStart0.tl.loopRange.join("–")} → in dragged +25 frames → ${loopAfterIn.loopRange.join("–")} → out dragged +12 frames → ${loopAfterOut.loopRange.join("–")} → restored ${loopRestored.loopRange.join("–")}; band ${loopDragUi.bandWidth} px; "${loopDragUi.read}"`);
+
+  // Curve editor zoom and pan: wheel zooms around the pointer, Shift+wheel
+  // and dragging empty plot space pan, Reset zoom returns to the whole range.
+  const curveGeom = async () => page.evaluate(() => {
+    const a = window.__openember, c = a.curves();
+    const cv = document.querySelector("#tl-curve-canvas");
+    const r = cv.getBoundingClientRect();
+    const row = c.rows[0];
+    return { view: c.view, read: document.querySelector("#tl-curve-read").textContent, box: { x: r.left, y: r.top, w: r.width, h: r.height }, w: c.w, h: c.h, x0: c.x0, x1: c.x1, plotW: c.plotW, rowTop: row.top, rowHeight: row.height, resetDisabled: document.querySelector("#tl-curve-reset-zoom").disabled, fullSpan: a.timeline().end - a.timeline().start };
+  });
+  const curvePoint = async (g, fx, fy) => ({ x: g.box.x + (fx / g.w) * g.box.w, y: g.box.y + (fy / g.h) * g.box.h });
+  const cz0 = await curveGeom();
+  const zoomAt = await curvePoint(cz0, cz0.x0 + cz0.plotW * 0.5, cz0.rowTop + cz0.rowHeight * 0.5);
+  await page.mouse.move(zoomAt.x, zoomAt.y);
+  await page.mouse.wheel(0, -400);
+  await page.waitForTimeout(150);
+  const cz1 = await curveGeom();
+  const panShiftPt = await curvePoint(cz1, cz1.x0 + cz1.plotW * 0.6, cz1.rowTop + cz1.rowHeight * 0.6);
+  await page.mouse.move(panShiftPt.x, panShiftPt.y);
+  await page.keyboard.down("Shift");
+  await page.mouse.wheel(0, 200);
+  await page.keyboard.up("Shift");
+  await page.waitForTimeout(150);
+  const cz2 = await curveGeom();
+  const dragStart = await curvePoint(cz2, cz2.x0 + cz2.plotW * 0.35, cz2.rowTop + cz2.rowHeight - 8);
+  await page.mouse.move(dragStart.x, dragStart.y);
+  await page.mouse.down();
+  await page.mouse.move(dragStart.x + cz2.plotW * 0.25, dragStart.y, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+  const cz3 = await curveGeom();
+  await page.click("#tl-curve-reset-zoom");
+  await page.waitForTimeout(150);
+  const cz4 = await curveGeom();
+  numbers.curves.zoomPan = { initial: cz0.view, zoomed: cz1.view, shiftPan: cz2.view, dragPan: cz3.view, reset: cz4.view, readZoomed: cz1.read };
+  const spanOf = (v) => (v ? v.end - v.start : cz0.fullSpan);
+  ok("curve editor wheel zooms around the pointer, Shift+wheel and empty-plot drag pan, and Reset zoom restores the whole range", cz1.view?.zoomed === true && spanOf(cz1.view) < spanOf(cz0.view) * 0.95 && cz2.view?.zoomed === true && cz2.view.start > cz1.view.start + 1 && Math.abs(spanOf(cz2.view) - spanOf(cz1.view)) < 0.01 && cz3.view?.zoomed === true && cz3.view.start !== cz2.view.start && Math.abs(spanOf(cz3.view) - spanOf(cz2.view)) < 0.01 && cz4.view?.zoomed === false && /\bview\b/.test(cz1.read) && cz1.resetDisabled === false && cz4.resetDisabled === true,
+    `view ${JSON.stringify(cz0.view)} → wheel ${JSON.stringify(cz1.view)} (${spanOf(cz1.view).toFixed(1)} frames of ${cz0.fullSpan}) → Shift+wheel ${JSON.stringify(cz2.view)} → drag ${JSON.stringify(cz3.view)} → reset ${JSON.stringify(cz4.view)}; read "${cz1.read}"`);
 
   // Save and reopen: Bezier handles, snap step and loop area survive; the editor redraws the handles.
   await page.evaluate(() => window.__openember.seek(45));

@@ -272,6 +272,33 @@ machine and backend give byte-identical PNG frames.
 - `crates/openember-cli/tests/timeline.rs` checks `key edit`, `key remove`,
   `key list` handles, `timeline show`/`timeline edit` and the JSON fields.
 
+## Curve zoom/pan and loop handles (web), desktop copy/paste, Burst keys and opencodepers-ui (0.41.0-web.1)
+
+Web (core 0.41.0, tag `web-v0.41.0-web.1`): the curve editor zooms around the
+pointer with the wheel (or Ctrl+wheel), pans with Shift+wheel or by dragging
+empty plot space, offers Reset zoom and shows the visible frame window; the
+timeline loop band is always drawn with two drag handles above the track that
+snap to whole frames and make one undo step. Frame timing is reported as step,
+upload and draw separately (software GL only, no GPU claim). Measured in the
+local check (see `docs/measurements/0.41.0-web.1.md`): view 45–135 → wheel
+54–126 (72 of 90 frames) → Shift+wheel 61.2–133.2 → drag → reset 45–135;
+loop 60–100 → 85–100 → 85–110 → restored 60–100, band 221 px; 32³ software GL
+step 9.25 ms, upload submit 0.38 ms, draw 173.62 ms, frame 183.2 ms; a render
+with no new fields skips the upload (0 ms). The 140 ms in 0.40.0-web.1 was the
+raymarch draw: SwiftShader defers the texture work into the draw flush, so the
+upload submit is small. Moving the draw off the main thread needs a
+worker-side OffscreenCanvas WebGL context and a rework of the probe, PNG
+export and clip readback; not done.
+
+Desktop: the curve editor copies the selected key with Ctrl+C and pastes it at
+the playhead with Ctrl+V (value, interpolation, handles; snapped; replaces a
+key on that frame), the row menu offers Copy key and Paste at frame N, plain
+wheel zooms around the pointer, Shapes: Burst gains keyed `burst.fuel`,
+`burst.heat` and `burst.weight` (BurstParams.weight default 1.0, compiled into
+the emitter weight) matching the WASM solver's Particle/Burst parameters, and
+the egui widget theme is adopted from opencodepers-ui v0.1.0 (commit
+`7e8cac6fc7a433adb739ce981c0d655e93c001e4`) with OpenEmber tokens and fonts.
+
 ## Browser curve keys, menu and Particle / Burst keys (0.40.0-web.1)
 
 The browser build (core 0.40.0, tag `web-v0.40.0-web.1`) adds key copy/paste

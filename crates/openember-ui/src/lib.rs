@@ -4,6 +4,7 @@
 //! passes to the solver and the renderer. `show` also owns the transport state,
 //! the resolution presets and the camera view.
 
+pub mod adopt;
 pub mod details;
 pub mod fonts;
 pub mod icons;
