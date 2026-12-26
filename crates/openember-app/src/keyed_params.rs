@@ -1626,11 +1626,22 @@ mod burst_key_tests {
 
     #[test]
     fn keyed_burst_fuel_heat_and_weight_reach_the_compiled_burst() {
+        use openember_graph::{Pin, PinKind, PinRef};
         let mut graph = Graph::default();
-        let _ = graph.add_node(NodeKind::Simulation(
-            openember_graph::SimulationParams::default(),
-        ));
-        let _ = graph.add_node(NodeKind::Burst(BurstParams::default()));
+        let sim = graph
+            .add_node(NodeKind::Simulation(
+                openember_graph::SimulationParams::default(),
+            ))
+            .expect("a simulation always fits");
+        let burst = graph
+            .add_node(NodeKind::Burst(BurstParams::default()))
+            .expect("a burst always fits");
+        graph
+            .add_link(
+                PinRef::new(burst, Pin::output(PinKind::Emitter)),
+                PinRef::new(sim, Pin::input(PinKind::Emitter)),
+            )
+            .expect("the burst feeds the simulation");
         let compiled = openember_graph::compile(&graph).expect("compiles");
         let mut emitters = compiled.emitters.clone();
         assert!(
