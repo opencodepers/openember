@@ -2,6 +2,58 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.37.0-web.2] — 2026-12-26
+
+Web release on the 0.37.0 core. No newer upstream release than v0.37.0
+(`146f351`, the parent of `0.37.0-web.1`) exists, so no rebase was needed and
+no Rust changed. Live at <https://opencodepers.github.io/openember/> (tag
+`web-v0.37.0-web.2`). The CPU reference solver still runs in WebAssembly; no
+GPU solver is claimed. The v0.37.0 desktop render features (Volumetric Light,
+density self-shadow, motion blur, bloom, tone mapping) stay desktop-only.
+
+### Fixed
+
+- **Guard proof independent of VM speed:** CI's browser check failed the
+  forced slow-VM proof on a fast Ubuntu runner. The proof table used the raw
+  measured clean table; on a fast VM its no-force base frame was faster than
+  the fixed clean-run reference (32³ 7.7 / 16.5 ms), so scaling it ×4 did not
+  inflate the base frame by as much as the excess over budget, and the
+  classifier recorded `over-budget` instead of `slow-vm`. `check-web.mjs` now
+  anchors the proof table's no-force base frames to that same clean reference
+  and keeps the measured force deltas (the measured base times 8.62 / 17.36 ms
+  are kept in `report.json` as `measuredBaseMs` / `measuredProofBasesMs`). The
+  proof budget is still lowered to 1.5× the measured clean worst delta
+  (28.04 ms → **42.06 ms**); the slow-VM seam still scales every frame ×4; the
+  force-only seam still scales only force-added frames ×4 with the base frame
+  untouched. The slow-VM branch now passes deterministically (base factor
+  4.00 ≥ over factor 2.67) and force-only stays `over-budget` (base factor
+  1.00). This makes the proof independent of VM speed; the normal 32³/48³
+  tables and budgets are unchanged.
+- **Check:** 95/95 on the VM idle. Report `checkedAt` 2026-12-26T13:52:58.612Z,
+  version 0.37.0-web.2.
+- Local release wasm: 1,768,145 bytes (1,727 KB), SHA-256
+  `403f64d62a5e8e360450832ad28c8475a4a3e4a0ce0c7f3134239ff37c7417fb`
+  (0.37.0 core; unchanged, no Rust change). The live Pages build size is
+  recorded after deploy (0.37.0-web.1 live was 1,768,028 bytes, SHA-256
+  `3005295ad5f74d1c4a0c628be1cbd94ada5a8b9d1580507004a05ac4ec57cb4a`, CI
+  Pages toolchain; no Rust change).
+
+### Measured in the check (solver frame times, setup named; VM idle)
+
+32³ (32,768 cells), 3 runs × 10 frames (attempt 1 passed): 1 substep no force 12.48 ms (12.48, 14.61, 11.47); wind 5.0 12.93 (+0.45; 12.27, 18.71, 12.93); turbulence 3.0, 2 octaves 31.26 (+18.78; 33.25, 31.26, 25.72). 2 substeps: no force 23.22 ms (23.71, 17.76, 23.22); wind 23.93 (+0.71; 43.21, 23.93, 22.77); turbulence 54.84 (+31.62; 51.78, 56.64, 54.84). 48³ (110,592 cells), 3 runs × 5 frames (attempt 1 passed): 1 substep no force 22.32 ms (22.32, 25.14, 17.32); wind 47.20 (+24.88; 57.84, 39.76, 47.20); turbulence 67.78 (+45.46; 67.78, 65.96, 73.42). 2 substeps: no force 58.58 ms (58.58, 63.48, 53.18); wind 99.68 (+41.10; 81.96, 99.68, 119.88); turbulence 169.20 (+110.62; 160.04, 186.86, 169.20).
+
+Budgets and ratios: 32³ under 50 ms added per force per frame at up to 2 substeps (worst 31.62 ms, worst over factor 0.63); 48³ scaled per-cell budget 168.75 ms (worst 110.62 ms, worst over factor 0.66); guard waited 9 ms / max gap 4.2 ms (32³) and 33 ms / max gap 20.8 ms (48³); no retry ran. Ratios 48³/32³: base 1.79× (22.32/12.48), turbulence added 2.42× at 1 substep (45.46/18.78) and 3.50× at 2 substeps (110.62/31.62), against the 3.375× cell ratio. Page line recorded this run: "Force-cost guard, last check run 2026-12-26T13:52:58.612Z, v0.37.0-web.2: 32³ 1 attempt, no retry, worst factor 0.63 of budget (31.62 of 50 ms); 48³ 1 attempt, no retry, worst factor 0.66 of budget (110.62 of 168.75 ms). forced proof: retry ran with chosen attempt 2 (retry-inside, pass true); slow-vm slow-vm (pass true); force-only excess over-budget (pass false)." Earlier 0.37.0-web.1 numbers are in the section below. The page's own live readout gives frame ms, step ms and fps for the viewer's machine; no general frame-rate claim is made.
+
+### Forced proof (same check run)
+
+Clean 32³ proof table (5-frame × 3-run setups; measured force deltas, no-force base frames anchored to the clean reference 7.7 / 16.5 ms; measured bases 8.62 / 17.36 ms): base 7.70 ms at 1 substep and 16.50 ms at 2; 1-substep deltas +4.52 wind, +13.14 turbulence; 2-substep +14.68 wind, +28.04 turbulence; worst delta 28.04 ms, proof budget 42.06 ms (1.5×).
+
+- Retry (`retry-inside`, pass, chosen attempt 2): attempt 1 ×4 slow-VM seam over 2.67 (1-substep turbulence delta 52.56 ms over 1.25, 2-substep 112.16 ms over 2.67; base 30.80 / 66.00 ms, base factors 4.00 / 4.00, load evidence holds); after the 1.5 s wait and guard, attempt 2 clean inside 0.67 (deltas 13.14 / 28.04 ms over 0.31 / 0.67; base 7.70 / 16.50 ms, base factors 1.00 / 1.00). Logs: "load guard (forced retry 32³ attempt 1): waited 8 ms, max gap 4.2 ms, calm 8"; "force cost forced retry 32³: attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once"; "load guard (forced retry 32³ attempt 2): waited 9 ms, max gap 4.4 ms, calm 8"; "force cost forced retry 32³: retry-inside after 2 attempt(s), chosen attempt 2".
+- Slow VM (`slow-vm`, pass, chosen attempt 1): both attempts ×4 seam, over 1.25 / 2.67, base factors 4.00 / 4.00; logs "load guard (forced slow-vm 32³ attempt 1): waited 8 ms, max gap 4.2 ms, calm 8"; "attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once"; "load guard (forced slow-vm 32³ attempt 2): waited 9 ms, max gap 4.2 ms, calm 8"; "force cost forced slow-vm 32³: slow-vm after 2 attempt(s), chosen attempt 1".
+- Force-only (`over-budget`, pass false, chosen attempt 1): force-added times ×4, 1-substep over 1.25, 2-substep over 2.67, base factors 1.00 / 1.00, load evidence false; logs "load guard (forced force-only 32³ attempt 1): waited 8 ms, max gap 4.2 ms, calm 8"; "attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once"; "load guard (forced force-only 32³ attempt 2): waited 11 ms, max gap 6.2 ms, calm 8"; "force cost forced force-only 32³: over-budget after 2 attempt(s), chosen attempt 1".
+
+All forced tables, verdicts, guard waits and log lines are in `web/checks/report.json` under `numbers.forces.guardProof`.
+
 ## [0.37.0-web.1] — 2026-12-26
 
 Web release on the 0.37.0 core. Upstream released v0.37.0 (`146f351`) while

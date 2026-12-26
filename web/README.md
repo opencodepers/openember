@@ -15,9 +15,10 @@ with WebGL.
   `oe_force_calls`, `oe_density_ptr`, …) and needs no wasm-bindgen. The local
   release build is 1,768,145 bytes (1,727 KB), SHA-256
   `403f64d62a5e8e360450832ad28c8475a4a3e4a0ce0c7f3134239ff37c7417fb`
-  (0.37.0 core; rebuilt); the live Pages build is 1,768,028 bytes
-  (SHA-256 `3005295ad5f74d1c4a0c628be1cbd94ada5a8b9d1580507004a05ac4ec57cb4a`; CI Pages toolchain;
-  the 0.37.0 core changes the wasm).
+  (0.37.0 core; unchanged, no Rust change); the live Pages build size is
+  recorded after deploy (0.37.0-web.1 live was 1,768,028 bytes, SHA-256
+  `3005295ad5f74d1c4a0c628be1cbd94ada5a8b9d1580507004a05ac4ec57cb4a`; CI
+  Pages toolchain; no Rust change).
 - **Forces and timeline:** `crates/openember-web/src/volume_forces.rs` is a
   CPU port of the GPU solver's `force.wgsl` pass for graph Force nodes on the
   smoke volume. It runs every substep, called from
@@ -159,43 +160,45 @@ CI VM (SwiftShader software GL): `campfire-night` with the substep count fixed,
 one full-domain Check Force node added, forces applied every substep, medians
 of the samples shown.
 
-32³ (32,768 cells), 3 runs × 10 frames (0.37.0-web.1 check run, attempt 1 passed; VM idle):
+32³ (32,768 cells), 3 runs × 10 frames (0.37.0-web.2 check run, attempt 1 passed; VM idle):
 
 | Substeps | Setup | Frame | Added by the force | Samples |
 | --- | --- | --- | --- | --- |
-| 1 | No Force node | 11.19 ms | — | 11.45, 11.19, 10.65 |
-| 1 | Full-domain wind, strength 5.0, volume mode | 11.43 ms | +0.24 ms | 20.99, 11.43, 10.31 |
-| 1 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 30.13 ms | +18.94 ms | 32.77, 30.13, 23.17 |
-| 2 | No Force node | 25.21 ms | — | 25.21, 23.84, 30.12 |
-| 2 | Full-domain wind, strength 5.0, volume mode | 30.25 ms | +5.04 ms | 44.32, 30.25, 27.17 |
-| 2 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 63.71 ms | +38.50 ms | 64.75, 63.71, 53.29 |
+| 1 | No Force node | 12.48 ms | — | 12.48, 14.61, 11.47 |
+| 1 | Full-domain wind, strength 5.0, volume mode | 12.93 ms | +0.45 ms | 12.27, 18.71, 12.93 |
+| 1 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 31.26 ms | +18.78 ms | 33.25, 31.26, 25.72 |
+| 2 | No Force node | 23.22 ms | — | 23.71, 17.76, 23.22 |
+| 2 | Full-domain wind, strength 5.0, volume mode | 23.93 ms | +0.71 ms | 43.21, 23.93, 22.77 |
+| 2 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 54.84 ms | +31.62 ms | 51.78, 56.64, 54.84 |
 
 48³ (110,592 cells), 3 runs × 5 frames (attempt 1 passed; VM idle):
 
 | Substeps | Setup | Frame | Added by the force | Samples |
 | --- | --- | --- | --- | --- |
-| 1 | No Force node | 27.06 ms | — | 31.56, 24.08, 27.06 |
-| 1 | Full-domain wind, strength 5.0, volume mode | 46.36 ms | +19.30 ms | 42.04, 46.36, 50.10 |
-| 1 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 112.20 ms | +85.14 ms | 112.20, 104.40, 140.88 |
-| 2 | No Force node | 84.80 ms | — | 99.14, 84.80, 80.76 |
-| 2 | Full-domain wind, strength 5.0, volume mode | 103.10 ms | +18.30 ms | 90.88, 103.10, 129.54 |
-| 2 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 207.42 ms | +122.62 ms | 171.22, 207.42, 211.94 |
+| 1 | No Force node | 22.32 ms | — | 22.32, 25.14, 17.32 |
+| 1 | Full-domain wind, strength 5.0, volume mode | 47.20 ms | +24.88 ms | 57.84, 39.76, 47.20 |
+| 1 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 67.78 ms | +45.46 ms | 67.78, 65.96, 73.42 |
+| 2 | No Force node | 58.58 ms | — | 58.58, 63.48, 53.18 |
+| 2 | Full-domain wind, strength 5.0, volume mode | 99.68 ms | +41.10 ms | 81.96, 99.68, 119.88 |
+| 2 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 169.20 ms | +110.62 ms | 160.04, 186.86, 169.20 |
 
 The force pass runs every substep, so its cost grows with the substep count.
 The 32³ budget is under 50 ms added per force per frame at up to 2 substeps
-(worst measured here 38.50 ms, worst over factor 0.77). The 48³ budget is the
+(worst measured here 31.62 ms, worst over factor 0.63). The 48³ budget is the
 same per-cell budget scaled by the cell ratio: 50 ms × (48/32)³ = 168.75 ms;
-the worst measured add is 122.62 ms (turbulence at 2 substeps, worst over
-factor 0.73), inside the budget. Measured 48³/32³ ratios on this run: base
-frame 2.42× (27.06 / 11.19 ms), turbulence added cost 4.49× at 1 substep
-(85.14 / 18.94 ms) and 3.19× at 2 substeps (122.62 / 38.50 ms), against a
-3.375× cell ratio; the 1-substep ratio sits above the cell ratio because that
-tier is under 20 ms and the samples move with VM load. These are solver frame
-times from `web/checks/report.json`, 0.37.0-web.1 on the 0.37.0 core. The VM
-was idle during this check run; both tables passed on attempt 1 (32³ guard
-waited 9 ms / max gap 4.3 ms; 48³ guard waited 9 ms / max gap 4.5 ms), no
-retry ran. Earlier runs: 0.36.0-web.3 (0.36.0 core, VM idle) read 32³ 10.67 /
-9.05 (-1.62) / 20.02 (+9.35) at 1 substep and 16.10 / 17.53 (+1.43) / 42.61
+the worst measured add is 110.62 ms (turbulence at 2 substeps, worst over
+factor 0.66), inside the budget. Measured 48³/32³ ratios on this run: base
+frame 1.79× (22.32 / 12.48 ms), turbulence added cost 2.42× at 1 substep
+(45.46 / 18.78 ms) and 3.50× at 2 substeps (110.62 / 31.62 ms), against a
+3.375× cell ratio. These are solver frame times from `web/checks/report.json`,
+0.37.0-web.2 on the 0.37.0 core. The VM was idle during this check run; both
+tables passed on attempt 1 (32³ guard waited 9 ms / max gap 4.2 ms; 48³ guard
+waited 33 ms / max gap 20.8 ms), no retry ran. Earlier runs: 0.37.0-web.1
+(0.37.0 core, VM idle) read 32³ 11.19 / 11.43 (+0.24) / 30.13 (+18.94) at 1
+substep and 25.21 / 30.25 (+5.04) / 63.71 (+38.50) at 2; 48³ 27.06 / 46.36
+(+19.30) / 112.20 (+85.14) at 1 substep and 84.80 / 103.10 (+18.30) / 207.42
+(+122.62) at 2. 0.36.0-web.3 (0.36.0 core, VM idle) read 32³ 10.67 / 9.05
+(-1.62) / 20.02 (+9.35) at 1 substep and 16.10 / 17.53 (+1.43) / 42.61
 (+26.51) at 2; 48³ 19.18 / 30.26 (+11.08) / 57.26 (+38.08) at 1 substep and
 38.68 / 73.76 (+35.08) / 125.16 (+86.48) at 2. On the 0.36.0 core,
 0.36.0-web.2 (VM under parallel load, attempt 1 passed) read 32³ 7.42 / 11.27
@@ -210,15 +213,15 @@ and 16.96 / 21.79 (+4.83) / 47.97 (+31.01) at 2; 48³ 21.92 / 37.70 (+15.78) /
 
 **Force-cost budget rule:** each table runs a load guard first: it waits until eight `setTimeout(0)` gaps in a row are under 20 ms (or 4 s pass), so a busy VM settles before the runs start. If a force adds more than the budget, the check waits 1.5 s, runs the guard again and re-measures the whole table once. The better attempt is the recorded table. When an attempt is inside budget the check passes. If both attempts are over budget, the run is recorded as a slow/loaded VM and does not fail, but only when the no-force base frame is inflated by at least the same factor as the worst excess over budget (base frame divided by the clean-run reference: 32³ 7.7 / 16.5 ms, 48³ 19.3 / 46.7 ms). A force-only excess over budget with a normal base frame still fails. Both attempts, the guard waits and the verdicts are kept in `web/checks/report.json` under `numbers.forces.guard`; each run's console log lines are in the returned result.
 
-**Forced proof of all three branches:** the `Force cost guard proof` section in `web/scripts/check-web.mjs` (3 checks) drives the same `runGuardedForceTable` path through each branch using seams over a real measured 32³ table (5-frame × 3-run setups; clean base 6.50 ms at 1 substep and 25.10 ms at 2; 1-substep deltas +8.76 wind and +28.50 turbulence, 2-substep +11.02 wind and +34.72 turbulence; clean worst force delta 34.72 ms, budget lowered to 52.08 ms = 1.5× worst):
+**Forced proof of all three branches:** the `Force cost guard proof` section in `web/scripts/check-web.mjs` (3 checks) drives the same `runGuardedForceTable` path through each branch using seams over a real measured 32³ table (5-frame × 3-run setups; measured force deltas, no-force base frames anchored to the clean reference 7.7 / 16.5 ms; measured base times 8.62 / 17.36 ms kept in the report). The base frames are anchored so the proof does not depend on VM speed: on a fast VM the raw base frame can be faster than the fixed clean-run reference, and then a ×4 scaling would not inflate the base frame by as much as the excess over budget; the anchor makes base factor 4.00 against over factor 2.67 in the slow-VM seam (force-only stays at base factor 1.00). Clean table: base 7.70 ms at 1 substep and 16.50 ms at 2; 1-substep deltas +4.52 wind and +13.14 turbulence, 2-substep +14.68 wind and +28.04 turbulence; clean worst force delta 28.04 ms, budget lowered to 42.06 ms = 1.5× worst:
 
-- **Retry (`retry-inside`, pass):** attempt 1 is the real clean table scaled uniformly ×4 in every frame (slow-VM seam; worst over factor 2.67, deltas 114.00 / 138.88 ms, base factors 3.38 / 6.08). After the 1.5 s wait and guard, attempt 2 is the real clean table and is inside (worst over factor 0.67, deltas 28.50 / 34.72 ms, base factors 0.84 / 1.52). Log: `forced retry 32³: attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once` then `forced retry 32³: retry-inside after 2 attempt(s), chosen attempt 2`.
-- **Slow VM (`slow-vm`, pass, not a failure):** both attempts use the ×4 slow-VM seam; both are over budget (worst over factor 2.67) and the no-force base frame is inflated at least as much (base factor 3.38 at 1 substep, 6.08 at 2), so load evidence holds. Log: `forced slow-vm 32³: slow-vm after 2 attempt(s), chosen attempt 1`.
-- **Force-only excess (`over-budget`, pass false):** force-added frame times are multiplied ×4 with the base frame unchanged. Both attempts are over budget (1-substep row over 2.19, 2-substep row over 2.67); the 2-substep row base factor is 1.52, so load evidence fails and the run would fail the budget check (recorded as a passing check line because the classifier does the right thing). Log: `forced force-only 32³: over-budget after 2 attempt(s), chosen attempt 1`.
+- **Retry (`retry-inside`, pass):** attempt 1 is the proof table scaled uniformly ×4 in every frame (slow-VM seam; worst over factor 2.67; 1-substep turbulence delta 52.56 ms over 1.25, 2-substep delta 112.16 ms over 2.67; base 30.80 / 66.00 ms, base factors 4.00 / 4.00). After the 1.5 s wait and guard, attempt 2 is the clean table and is inside (worst over factor 0.67; deltas 13.14 / 28.04 ms over 0.31 / 0.67; base 7.70 / 16.50 ms, base factors 1.00 / 1.00). Log: `forced retry 32³: attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once` then `forced retry 32³: retry-inside after 2 attempt(s), chosen attempt 2`.
+- **Slow VM (`slow-vm`, pass, not a failure):** both attempts use the ×4 slow-VM seam; both are over budget (1-substep row over 1.25, 2-substep row over 2.67) and the no-force base frame is inflated at least as much (base factor 4.00 at both substep counts), so load evidence holds. Log: `forced slow-vm 32³: slow-vm after 2 attempt(s), chosen attempt 1`.
+- **Force-only excess (`over-budget`, pass false):** force-added frame times are multiplied ×4 with the base frame unchanged. Both attempts are over budget (1-substep row over 1.25, 2-substep row over 2.67); the base factor is 1.00, so load evidence fails and the run would fail the budget check (recorded as a passing check line because the classifier does the right thing). Log: `forced force-only 32³: over-budget after 2 attempt(s), chosen attempt 1`.
 
-The guard ran on every proof attempt (waited 8–10 ms on the idle VM); the retry waited 1500 ms. The forced tables, verdicts, guard waits and log lines are stored under `numbers.forces.guardProof` in `web/checks/report.json`.
+The guard ran on every proof attempt (waited 8–11 ms on the idle VM); the retry waited 1500 ms. The forced tables, verdicts, guard waits and log lines are stored under `numbers.forces.guardProof` in `web/checks/report.json`.
 
-**Guard proof on the page:** `web/scripts/build-web.mjs` copies a small typed slice of `web/checks/report.json` (the last check run's `checkedAt`, version, the two normal guard tables and the forced proof outcomes) into `web/dist/check-report.json`, and the page fetches it at boot. No guard numbers are hardcoded in the page. A small readable line in the footer shows the last check run's recorded data: attempt count, whether a retry ran, the worst factor of the budget with the ms delta and budget, and the forced proof outcome. The same line is in the Status dialog under "How it is checked". For the 0.37.0-web.1 check run it read: `Force-cost guard, last check run 2026-12-26T13:26:34.676Z, v0.37.0-web.1: 32³ 1 attempt, no retry, worst factor 0.77 of budget (38.5 of 50 ms); 48³ 1 attempt, no retry, worst factor 0.73 of budget (122.62 of 168.75 ms). forced proof: retry ran with chosen attempt 2 (retry-inside, pass true); slow-vm slow-vm (pass true); force-only excess over-budget (pass false).` A check line verifies the footer and Status lines show exactly the values from the embedded report (attempt count, retry yes/no, worst factor vs budget, forced proof).
+**Guard proof on the page:** `web/scripts/build-web.mjs` copies a small typed slice of `web/checks/report.json` (the last check run's `checkedAt`, version, the two normal guard tables and the forced proof outcomes) into `web/dist/check-report.json`, and the page fetches it at boot. No guard numbers are hardcoded in the page. A small readable line in the footer shows the last check run's recorded data: attempt count, whether a retry ran, the worst factor of the budget with the ms delta and budget, and the forced proof outcome. The same line is in the Status dialog under "How it is checked". For the 0.37.0-web.2 check run it read: `Force-cost guard, last check run 2026-12-26T13:52:58.612Z, v0.37.0-web.2: 32³ 1 attempt, no retry, worst factor 0.63 of budget (31.62 of 50 ms); 48³ 1 attempt, no retry, worst factor 0.66 of budget (110.62 of 168.75 ms). forced proof: retry ran with chosen attempt 2 (retry-inside, pass true); slow-vm slow-vm (pass true); force-only excess over-budget (pass false).` A check line verifies the footer and Status lines show exactly the values from the embedded report (attempt count, retry yes/no, worst factor vs budget, forced proof).
 
 A force box smaller than
 the domain visits only the cells inside it; Particle Sparks' 1 m wind box

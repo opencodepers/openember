@@ -812,10 +812,34 @@ try {
   };
   const proofWorstDelta = (table) => Math.max(table.substeps1.windDeltaMs, table.substeps1.turbulenceDeltaMs, table.substeps2.windDeltaMs, table.substeps2.turbulenceDeltaMs);
   const PROOF_SLOW = 4;
-  const proofClean = await measureProof();
+  const proofMeasured = await measureProof();
+  // The guard's load evidence compares the base frame with the fixed clean-run
+  // reference (refBase32). A proof table whose base frame is faster than that
+  // reference (for example on a fast CI VM) scaled x4 would not inflate the
+  // base by the same factor as the excess, so the slow-VM branch would be
+  // classified over-budget and the proof would depend on VM speed. Anchor the
+  // proof table's no-force base frames to the reference values and keep the
+  // measured force deltas (the force cost itself): the proof then tests the
+  // guard/retry/classifier code with the same reference the real check uses.
+  const anchorProofTable = (table, refBase) => {
+    const out = {};
+    for (const n of [1, 2]) {
+      const c = table[`substeps${n}`];
+      const baseMs = refBase[n];
+      const windMs = +(baseMs + c.windDeltaMs).toFixed(2);
+      const turbulenceMs = +(baseMs + c.turbulenceDeltaMs).toFixed(2);
+      out[`substeps${n}`] = {
+        ...c, baseMs, windMs, turbulenceMs,
+        measuredBaseMs: c.baseMs, baseAnchoredToRefMs: refBase[n],
+        windDeltaMs: c.windDeltaMs, turbulenceDeltaMs: c.turbulenceDeltaMs,
+      };
+    }
+    return out;
+  };
+  const proofClean = anchorProofTable(proofMeasured, refBase32);
   const proofWorst = proofWorstDelta(proofClean);
   const proofBudget = +(proofWorst * 1.5).toFixed(2);
-  console.log(`  forced proof: real clean proof worst force delta ${proofWorst} ms, lowered budget ${proofBudget} ms (1.5 x worst); slow-VM seam scales every frame of that table x${PROOF_SLOW}`);
+  console.log(`  forced proof: real clean proof worst force delta ${proofWorst} ms (measured bases ${proofMeasured.substeps1.baseMs} / ${proofMeasured.substeps2.baseMs} ms), lowered budget ${proofBudget} ms (1.5 x worst); base frames anchored to the clean reference ${refBase32[1]} / ${refBase32[2]} ms; slow-VM seam scales every frame of that table x${PROOF_SLOW}`);
   // 1. Attempt 1 is the x4 slow-VM table (over budget), attempt 2 is clean (inside).
   let retryCall = 0;
   const gRetry = await runGuardedForceTable("forced retry 32³", async () => {
@@ -829,13 +853,14 @@ try {
   const proofSummary = (g) => ({ outcome: g.outcome, pass: g.pass, chosen: g.chosen, attempts: g.attempts, logs: g.logs });
   numbers.forces.guardProof = {
     forcedBy: {
-      load: `slow-VM seam: the real clean proof table with base and force frame times scaled uniformly x${PROOF_SLOW}, the same state as a VM ${PROOF_SLOW}x slower`,
-      budget: `real clean proof table worst force delta ${proofWorst} ms; lowered budget ${proofBudget} ms (1.5 x worst)`,
+      load: `slow-VM seam: the proof table (measured force deltas; no-force base frames anchored to the clean reference ${refBase32[1]} / ${refBase32[2]} ms) with base and force frame times scaled uniformly x${PROOF_SLOW}, the same state as a VM ${PROOF_SLOW}x slower`,
+      budget: `measured clean proof worst force delta ${proofWorst} ms; lowered budget ${proofBudget} ms (1.5 x worst)`,
       retry: `attempt 1 uses the x${PROOF_SLOW} slow-VM seam (over budget); then the 1.5 s wait and guard run; attempt 2 is the real clean table (inside)`,
       slowVm: `both attempts use the x${PROOF_SLOW} slow-VM seam`,
       forceOnly: "seam: real clean proof table with force-added frame times multiplied x4, base frame unchanged, same lowered budget",
     },
     cleanProof: proofClean,
+    measuredProofBasesMs: { 1: proofMeasured.substeps1.baseMs, 2: proofMeasured.substeps2.baseMs },
     cleanWorstDeltaMs: proofWorst,
     budgetMs: proofBudget,
     slowVmFactor: PROOF_SLOW,
