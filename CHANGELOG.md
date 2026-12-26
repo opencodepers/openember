@@ -49,7 +49,7 @@ and JSON. Golden look hash `0x48a7b2e9b41e16c4` and full hash
   mapping, click, drag and zoom maths; palette ranking, selected-node
   parameters, recents and projects; key filter and override survival; reset /
   randomize scope as one undo step; CLI `graph tree` text/JSON/filter and MCP
-  `graph tree` parity. Full workspace suite: 1147 passed, 6 ignored.
+  `graph tree` parity. Full workspace suite: 1152 passed, 6 ignored.
 - **Docs and captures**: new `docs/NAVIGATION.md`; v0.42.0 sections in
   `docs/PERFORMANCE.md`, `docs/SCREENSHOTS.md`, `README.md`, `CHANGELOG.md`,
   `docs/ROADMAP.md` and `docs/releases/v0.42.0.md`; eight 1440×900 software
