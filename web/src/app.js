@@ -373,7 +373,7 @@ function detailsForOther(node) {
     collider: "Collider nodes are voxelised and clear their cells before every solver step.",
     cylinder_collider: "Collider nodes are voxelised and clear their cells before every solver step.",
     volume_mask: "Mask nodes scale emitted density and heat where the mask covers the emitter.",
-    force: "Force nodes linked to the Simulation node run on the smoke volume in the browser (all nine kinds, channel mask, box falloff, region cut and mask-chain strength scale) once per frame before the solver step. A force set to particle mode shapes only the CPU particle sprites.",
+    force: "Force nodes linked to the Simulation node run on the smoke volume in the browser (all nine kinds, channel mask, box falloff, region cut and mask-chain strength scale) in every substep after advection, the same place as the GPU force pass. A force set to particle mode shapes only the CPU particle sprites.",
   }[node.type];
   const note = supported || `This node is kept in the project for the desktop app. The browser build does not draw or run a ${esc(meta.label)} node.`;
   return `<p class="oe-info">${note}</p>
@@ -528,15 +528,20 @@ function timelineOf() {
 }
 function timelineParam(path) { return TIMELINE_PARAMS.find((p) => p.path === path) || TIMELINE_PARAMS[0]; }
 // The project timeline is plain .ember JSON here; the Rust side evaluates it.
+const TIMELINE_INTERPS = ["linear", "smooth", "step"];
+function sortTimelineKeys(tl) {
+  tl.keys.sort((a, b) => (a.path === b.path ? Number(a.frame) - Number(b.frame) : (a.path < b.path ? -1 : 1)));
+}
 function timelineSetKey(path, frame, value, interpolation = "linear") {
   const tl = timelineOf();
   if (!tl) return null;
   const f = Math.round(Number(frame) || 0);
   const existing = tl.keys.find((k) => k.path === path && Number(k.frame) === f);
   if (existing) { existing.value = Number(value); return existing; }
-  const key = { path, frame: f, value: Number(value), interpolation };
+  const interp = TIMELINE_INTERPS.includes(interpolation) ? interpolation : "linear";
+  const key = { path, frame: f, value: Number(value), interpolation: interp };
   tl.keys.push(key);
-  tl.keys.sort((a, b) => (a.path === b.path ? Number(a.frame) - Number(b.frame) : (a.path < b.path ? -1 : 1)));
+  sortTimelineKeys(tl);
   return key;
 }
 function timelineRemoveKey(path, frame) {
@@ -546,6 +551,40 @@ function timelineRemoveKey(path, frame) {
   const before = tl.keys.length;
   tl.keys = tl.keys.filter((k) => !(k.path === path && Number(k.frame) === f));
   return tl.keys.length !== before;
+}
+// Same rule as openember_graph::timeline::Timeline::move_key: the key keeps
+// its value and interpolation. The browser also refuses to land on a frame
+// that already holds a key of the same path instead of losing one silently.
+function timelineMoveKey(path, from, to) {
+  const tl = timelineOf();
+  if (!tl) return false;
+  const a = Math.round(Number(from) || 0);
+  const b = clamp(Math.round(Number(to) || 0), tl.start, tl.end);
+  const key = tl.keys.find((k) => k.path === path && Number(k.frame) === a);
+  if (!key) return false;
+  if (a === b) return true;
+  if (tl.keys.some((k) => k !== key && k.path === path && Number(k.frame) === b)) return false;
+  key.frame = b;
+  sortTimelineKeys(tl);
+  return true;
+}
+// Same rule as openember_graph::timeline::Timeline::set_interpolation.
+function timelineSetInterpolation(path, frame, kind) {
+  const tl = timelineOf();
+  if (!tl) return false;
+  if (!TIMELINE_INTERPS.includes(kind)) return false;
+  const f = Math.round(Number(frame) || 0);
+  const key = tl.keys.find((k) => k.path === path && Number(k.frame) === f);
+  if (!key) return false;
+  key.interpolation = kind;
+  return true;
+}
+function timelineInterpolationAt(path, frame) {
+  const tl = timelineOf();
+  if (!tl) return "linear";
+  const f = Math.round(Number(frame) || 0);
+  const key = tl.keys.find((k) => k.path === path && Number(k.frame) === f);
+  return TIMELINE_INTERPS.includes(key?.interpolation) ? key.interpolation : "linear";
 }
 function timelineBaseValue(path) {
   if (path === "render.exposure") return num(renderNode()?.exposure, 1.5);
@@ -971,6 +1010,77 @@ function updateTimelineUi(force = false) {
   if (rm) rm.disabled = !has;
   const add = $("#tl-add");
   if (add) add.textContent = has ? "Update key" : "Add key";
+  const interp = $("#tl-interp");
+  if (interp) {
+    interp.disabled = !has;
+    const kind = timelineInterpolationAt(path, frame);
+    if (document.activeElement !== interp || force) interp.value = kind;
+  }
+  renderTimelineKeys(tl, path, frame);
+}
+function renderTimelineKeys(tl, path, frame) {
+  const track = $("#tl-track");
+  if (!track) return;
+  const span = Math.max(1, tl.end - tl.start);
+  const pct = (f) => `${((clamp(Number(f), tl.start, tl.end) - tl.start) / span) * 100}%`;
+  track.querySelectorAll(".oe-tl-key").forEach((el) => el.remove());
+  const label = timelineParam(path).label;
+  for (const key of tl.keys.filter((k) => k.path === path).sort((a, b) => Number(a.frame) - Number(b.frame))) {
+    const kind = TIMELINE_INTERPS.includes(key.interpolation) ? key.interpolation : "linear";
+    const el = document.createElement("button");
+    el.type = "button";
+    el.className = `oe-tl-key ${kind}${Number(key.frame) === frame ? " current" : ""}`;
+    el.style.left = pct(key.frame);
+    el.dataset.frame = String(key.frame);
+    el.dataset.path = path;
+    el.dataset.interp = kind;
+    el.title = `${label} key frame ${key.frame} = ${+Number(key.value).toFixed(3)} (${kind}); drag to move`;
+    el.setAttribute("aria-label", `Key frame ${key.frame}, ${kind}`);
+    el.addEventListener("pointerdown", (ev) => beginTimelineKeyDrag(ev, path, Number(key.frame), track));
+    track.appendChild(el);
+  }
+  const playhead = $("#tl-playhead");
+  if (playhead) playhead.style.left = pct(frame);
+  const laneLabel = $("#tl-lane-label");
+  if (laneLabel) laneLabel.textContent = `${label} keys`;
+}
+function beginTimelineKeyDrag(ev, path, fromFrame, track) {
+  if (ev.button !== undefined && ev.button !== 0) return;
+  const tl = timelineOf();
+  if (!tl) return;
+  ev.preventDefault();
+  const el = ev.currentTarget;
+  const rect = track.getBoundingClientRect();
+  const span = Math.max(1, tl.end - tl.start);
+  const frameAt = (clientX) => clamp(Math.round(tl.start + ((clientX - rect.left) / Math.max(1, rect.width)) * span), tl.start, tl.end);
+  let target = fromFrame;
+  let moved = false;
+  const startX = ev.clientX;
+  try { el.setPointerCapture(ev.pointerId); } catch (e) { /* pointer capture is optional */ }
+  const onMove = (e2) => {
+    if (Math.abs(e2.clientX - startX) > 2) moved = true;
+    target = frameAt(e2.clientX);
+    el.style.left = `${((target - tl.start) / span) * 100}%`;
+    const note = document.getElementById("tl-note");
+    if (note) note.textContent = `drag to frame ${target}`;
+  };
+  const finish = (commit) => {
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+    window.removeEventListener("pointercancel", onCancel);
+    if (commit && moved && target !== fromFrame) {
+      const label = timelineParam(path).label;
+      const ok = applyEdit(() => timelineMoveKey(path, fromFrame, target), { rerender: true });
+      if (ok) showToast(`Moved ${label} key from frame ${fromFrame} to frame ${target}.`);
+      else showToast(`Frame ${target} already has a ${label} key.`, "error");
+    }
+    updateTimelineUi(true);
+  };
+  const onUp = () => finish(true);
+  const onCancel = () => finish(false);
+  window.addEventListener("pointermove", onMove);
+  window.addEventListener("pointerup", onUp);
+  window.addEventListener("pointercancel", onCancel);
 }
 function timelineEditKey(add) {
   const tl = timelineOf();
@@ -983,7 +1093,8 @@ function timelineEditKey(add) {
     let value = Number($("#tl-value")?.value);
     if (!Number.isFinite(value)) value = timelineShownValue(path, frame);
     value = clamp(value, -1000, 1000);
-    const ok = applyEdit(() => { timelineSetKey(path, frame, value); }, { rerender: true });
+    const interp = TIMELINE_INTERPS.includes($("#tl-interp")?.value) ? $("#tl-interp").value : "linear";
+    const ok = applyEdit(() => { timelineSetKey(path, frame, value, interp); }, { rerender: true });
     if (ok) showToast(`Keyed ${param.label} = ${value} on frame ${frame}.`);
     return ok;
   }
@@ -1368,7 +1479,7 @@ function renderStatus() {
       <div class="oe-status-card"><h3>${icon("check-circle", 14)} What works here</h3><ul>
         <li>Real 3D grid fluid solver from this repo, compiled to WebAssembly: advection, buoyancy, gravity, wind, vorticity + confinement, turbulence, pressure projection, combustion, cooling, dissipation and open-top outflow.</li>
         <li>Emitters, all seven shape primitives, falloff, surface noise, masks and colliders from the project.</li>
-        <li>Force nodes on the Simulation node act on the smoke volume on the CPU fields: all nine kinds with the channel mask, box falloff, Shape/Mask region cut and mask-chain strength scale, applied once per frame before the solver step. Particle Spark's wind Force also shapes its sprites. This CPU cost is measured in the check.</li>
+        <li>Force nodes on the Simulation node act on the smoke volume on the CPU fields: all nine kinds with the channel mask, box falloff, Shape/Mask region cut and mask-chain strength scale, applied in every substep after advection (the GPU force pass runs in the same place). Particle Sparks' wind Force also shapes its sprites. This CPU cost is measured in the check.</li>
         <li>Timeline: the scrub bar moves to any frame in the range, Add key / Update key / Remove key write real keys into the .ember timeline for Exposure, Emission, Buoyancy, Turbulence and Vorticity, and the solver and renderer read those values every frame. Keys save and reopen with the project; playback stops at the range end and looping restarts at frame 0.</li>
         <li>Particle sprites: the CPU puff flight of <code>openember-graph</code> (emission, forces, colliders, bounds) places sprites each frame, and the WebGL 2 renderer draws them as camera-facing radial cards over the volume (blend modes translucent, additive and translucent additive). The <em>Particle Sparks</em> preset shows it; WebGL 1 does not draw the sprite pass.</li>
         <li>Eight sample scenes, the Particle Sparks CPU particle scene and the built-in new plume. Node graph: drag nodes, add a linked Shape + Emitter, draw a wire, select and delete. Parameter editing with undo and redo.</li>
@@ -1378,7 +1489,7 @@ function renderStatus() {
       </ul></div>
       <div class="oe-status-card"><h3>${icon("x-circle", 14)} Missing against the desktop app</h3><ul>
         <li>The wgpu GPU solver: desktop grids run 128³ to 768³; this page runs the CPU reference solver at 24³ to 48³ (the wrapper accepts up to 64³). No multi-grid.</li>
-        <li>The CPU force pass runs once per output frame with the frame dt, not once per substep as the GPU solver does. The desktop CPU fallback does not run graph forces on the volume at all.</li>
+        <li>The CPU force pass runs once per substep with the substep dt, like the GPU solver. The desktop CPU fallback does not run graph forces on the volume at all; this is a web-side CPU port.</li>
         <li>The sprite card shader is simpler than the desktop render pass (radial falloff, approximate tone map, no depth occlusion against the volume), and WebGL 1 skips sprites.</li>
         <li>No curve editor or key dragging: keys are added, updated or removed on the current frame for five volume parameters only (Exposure, Emission, Buoyancy, Turbulence, Vorticity). New keys are linear; interpolation stored in the file is kept and read, but not edited here. Emitter and Shape keys from the file still run.</li>
         <li>No EXR, OpenVDB, OBJ mesh import, MP4 through ffmpeg, zipped PNG sequence, Blender bridge, render farm, MCP server, keymap editor, project manager or the other 30-plus node kinds.</li>
@@ -1510,7 +1621,7 @@ const api = {
     selected: state.selected ? { ...state.selected } : null,
     nodes: graph()?.nodes.length || 0, links: graph()?.links.length || 0, emitters: emitterNodes().length,
     substeps: state.substeps || 0, stepMs: +(state.stepMs || 0).toFixed(2), renderMs: +(state.renderMs || 0).toFixed(1), frameMs: +(state.frameMs || 0).toFixed(1), quality: state.web.quality,
-    theme: state.theme, camera: { ...state.camera }, build: state.build, sprites: state.spriteCount || 0, volumeForces: state.engine?.volumeForces?.() || 0,
+    theme: state.theme, camera: { ...state.camera }, build: state.build, sprites: state.spriteCount || 0, volumeForces: state.engine?.volumeForces?.() || 0, forceCalls: state.engine?.forceCalls?.() || 0,
     sim: (() => { const s = simNode(); return s ? { buoyancy: s.buoyancy, turbulence: s.turbulence, vorticity: s.vorticity_confinement, gravity: s.gravity, wind: s.wind, pressure_iterations: s.pressure_iterations, substeps: s.substeps, adaptive_substeps: s.adaptive_substeps } : null; })(),
   }),
   probe: probeCanvas,
@@ -1536,6 +1647,18 @@ const api = {
     const had = tl.keys.some((k) => k.path === path && Number(k.frame) === f);
     if (!had) return false;
     return applyEdit(() => { timelineRemoveKey(path, f); }, { rerender: true });
+  },
+  moveKey: (path, from, to) => {
+    const tl = timelineOf(); if (!tl) return false;
+    const a = Math.round(Number(from) || 0), b = Math.round(Number(to) || 0);
+    if (!tl.keys.some((k) => k.path === path && Number(k.frame) === a)) return false;
+    return applyEdit(() => timelineMoveKey(path, a, b), { rerender: true });
+  },
+  setInterpolation: (path, frame, kind) => {
+    const tl = timelineOf(); if (!tl) return false;
+    const f = Math.round(Number(frame) || 0);
+    if (!tl.keys.some((k) => k.path === path && Number(k.frame) === f)) return false;
+    return applyEdit(() => timelineSetInterpolation(path, f, kind), { rerender: true });
   },
   look: lookFromRender,
   renderNow: () => { state.busy = false; if (state.fieldsDirty) { state.renderer.upload(fieldPayload()); state.fieldsDirty = false; } drawNow(0); return probeCanvas(); },
@@ -1591,6 +1714,16 @@ function bindEvents() {
   $("#tl-path").addEventListener("change", () => updateTimelineUi(true));
   $("#tl-add").addEventListener("click", () => timelineEditKey(true));
   $("#tl-remove").addEventListener("click", () => timelineEditKey(false));
+  $("#tl-interp").addEventListener("change", () => {
+    const tl = timelineOf();
+    if (!tl) return;
+    const path = $("#tl-path")?.value || TIMELINE_PARAMS[0].path;
+    const frame = clamp(Math.round(state.frame || 0), tl.start, tl.end);
+    const kind = $("#tl-interp").value;
+    if (!tl.keys.some((k) => k.path === path && Number(k.frame) === frame)) return;
+    const ok = applyEdit(() => timelineSetInterpolation(path, frame, kind), { rerender: true });
+    if (ok) showToast(`${timelineParam(path).label} key on frame ${frame}: ${kind}.`);
+  });
   $("#btn-delete").addEventListener("click", deleteSelection);
   $("#btn-fit").addEventListener("click", fitGraph);
 

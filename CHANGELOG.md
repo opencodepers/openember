@@ -2,6 +2,76 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.32.0-web.2] — 2026-12-26
+
+**OpenEmber Web: per-substep volume forces, every Force kind checked, and
+timeline key dragging with interpolation editing** at
+<https://opencodepers.github.io/openember/> (tag `web-v0.32.0-web.2`). Built on
+the 0.32.0 core. The CPU reference solver still runs in WebAssembly; no GPU
+solver is claimed.
+
+### Added
+
+- **Per-substep volume forces:** `openember-core` gains
+  `CpuSolver::step_with_substep_hook(volume, params, hook)`, called inside
+  every substep after advection (and sub-grid turbulence) and before buoyancy,
+  curl and turbulence — the same place as the GPU force pass. The desktop
+  `Solver::step` path passes no hook and is unchanged. The web engine applies
+  `volume_forces::apply_volume_forces` from the hook with the substep dt; the
+  noise time stays the frame time, as on the GPU. New ABI `oe_force_calls()`
+  (force passes in the last frame) and `status().forceCalls`.
+- **All nine Force kinds on the volume verified:** wind, vortex, drag,
+  turbulence, line, toroidal, point_push, vector_field and vorticles each
+  change the volume fields in the browser check; a Rust test covers every
+  `ForceKind::ALL` value. Emitter-pin forces stay particle/injection only, as
+  on the GPU path. The desktop CPU fallback still runs no graph forces on the
+  volume; the port is web-side only.
+- **Timeline key dragging and interpolation:** a key lane under the timeline
+  bar shows one marker per key of the chosen parameter (square linear, circle
+  smooth, diamond step); drag a marker along the frame axis to move the key
+  (occupied frames are refused with a message), and an Interpolation menu sets
+  the key at the current frame to Linear, Smooth or Step. Keys and
+  interpolation save in `.ember`, reopen, and undo/redo; new keys take the
+  menu's interpolation. Debug API adds `moveKey(path, from, to)` and
+  `setInterpolation(path, frame, kind)`.
+- **Check:** 67/67 (up from 60): force passes equal substeps × active forces
+  at fixed 1 and 2 substeps, fixed-substep cost table, all-nine-kinds effect,
+  real pointer drag of a key marker, Step and Smooth evaluation, undo of
+  interpolation, save/open of the moved key and interpolation. New screenshot
+  `desktop-timeline-drag-1440.png`; refreshed screenshots. The bar was
+  compacted so the 1440×900 page fits without scrolling.
+- **Rust tests:** `cargo test -p openember-web`, 8 passed (new
+  `every_force_kind_changes_the_volume`).
+- Local release wasm: 1,775,659 bytes (1,734 KB), SHA-256
+  `99c4a167122fdebcee856d5f7bce75463edb86a326b5a9103bf15d82f359e7a7`.
+  The live Pages build size is recorded after deploy.
+
+### Measured in the check (32³, headless Chromium, SwiftShader software GL)
+
+Force cost, `campfire-night` with the substep count fixed and one full-domain
+Check Force node, 3 runs of 10 frames, medians (solver frame times, forces
+every substep): 1 substep: no force 8.15 ms (6.55, 8.86, 8.15); wind 5.0
+10.48 (+2.33; 12.95, 10.48, 9.01); turbulence 3.0, 2 octaves 23.92 (+15.77;
+22.88, 24.13, 23.92). 2 substeps: no force 17.88 ms (15.26, 18.19, 17.88);
+wind 24.38 (+6.50; 31.87, 24.38, 20.30); turbulence 49.29 (+31.41; 49.29,
+49.49, 46.46). Earlier runs on the 0.31.0 core read 7.81 / +3.33 / +22.31 ms
+and 8.04 / +2.17 / +17.07 ms at 1 substep and 20.54 / +4.77 / +40.21 ms and
+17.04 / +4.46 / +31.51 ms at 2 substeps; shared VM load moves the numbers. Check budget: under 50 ms added per force per frame at up to 2
+substeps. Force passes: fixed 1 substep 0/1/1, fixed 2 substeps 0/2/2; with
+adaptive substeps campfire runs 1 substep alone and 2 (2 passes) with wind or
+turbulence. 24-frame fields from reset: base 128.34 / 8915.04 (density/speed);
+wind 244.22 / 33364.22; turbulence 126.33 / 18109.89; particle-only wind
+128.34 / 8915.04 with 0 force passes. All nine kinds change the fields in
+6-frame runs.
+
+Timeline: dragging the buoyancy marker from frame 75 to 85 moves the key
+(frames 45, 85; value at 60 = 2.375); Step on the frame 45 key holds 0.2 at
+frame 60; Smooth gives 2.03516 at frame 60 (linear 2.375); undo returns to
+Step; saved `.ember` 45,197 bytes keeps `sim.buoyancy@45:smooth`,
+`sim.buoyancy@85:linear`, `render.exposure@45:linear` and reopens with 2.03516
+at frame 60. The page's own live readout gives frame ms, step ms and fps for
+the viewer's machine; no general frame-rate claim is made.
+
 ## [0.32.0] — 2026-12-26
 
 OpenEmber 0.32.0 keeps the merged Blur, Remap, Transform and Blend nodes
@@ -45,12 +115,12 @@ unchanged; the new 48 look floats are appended after index 372 (full
 - `BlendSettings` adds `smoke`, `temperature` and `age` switches (default true)
   and `blend.wgsl` takes 48 parameter bytes; old `Blend` node look is unchanged.
 - Version 0.32.0; web package 0.32.0-web.1.
-
+=======
 ## [0.31.0-web.2] — 2026-12-26
 
 **OpenEmber Web: Force nodes on the volume solver and a keyframe timeline**
 at <https://opencodepers.github.io/openember/> (tag `web-v0.31.0-web.2`).
-Built on the 0.31.0 core. The CPU reference solver still runs in WebAssembly;
+Built on the 0.32.0 core. The CPU reference solver still runs in WebAssembly;
 no GPU solver is claimed.
 
 ### Added

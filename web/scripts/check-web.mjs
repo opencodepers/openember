@@ -518,8 +518,16 @@ try {
       }
       out.push(total / 10);
     }
-    return out.map((v) => +v.toFixed(2));
+    const st = window.__openember.status();
+    return { samples: out.map((v) => +v.toFixed(2)), substeps: st.substeps, forceCalls: st.forceCalls, volumeForces: st.volumeForces };
   });
+  const withSubsteps = (project, substeps) => {
+    const p = JSON.parse(JSON.stringify(project));
+    const sim = p.document.graph.nodes.find((n) => n.type === "simulation");
+    sim.substeps = substeps;
+    sim.adaptive_substeps = false;
+    return p;
+  };
   const runFramesFromReset = async (frames) => {
     await page.click("#btn-reset");
     await page.evaluate((n) => window.__openember.stepFrames(n), frames);
@@ -529,39 +537,88 @@ try {
   const baseVf = (await page.evaluate(() => window.__openember.status())).volumeForces;
   await page.click("#btn-reset");
   await page.evaluate(() => window.__openember.stepFrames(6));
-  const baseSamples = await measureSteps();
+  const baseRun = await measureSteps();
+  const baseSamples = baseRun.samples;
   const base24 = await runFramesFromReset(24);
   await openTempProject("force-wind", forceProject("force-wind", { mode: "volume", kind: "wind", strength: 5.0 }));
   const windSt = await page.evaluate(() => window.__openember.status());
   await page.click("#btn-reset");
   await page.evaluate(() => window.__openember.stepFrames(6));
-  const windSamples = await measureSteps();
+  const windRun = await measureSteps();
   const wind24 = await runFramesFromReset(24);
   await openTempProject("force-turbulence", forceProject("force-turbulence", { mode: "both", kind: "turbulence", strength: 3.0 }));
   const turbSt = await page.evaluate(() => window.__openember.status());
   await page.click("#btn-reset");
   await page.evaluate(() => window.__openember.stepFrames(6));
-  const turbSamples = await measureSteps();
+  const turbRun = await measureSteps();
   const turb24 = await runFramesFromReset(24);
   await openTempProject("force-particles", forceProject("force-particles", { mode: "particles", kind: "wind", strength: 5.0 }));
   const partSt = await page.evaluate(() => window.__openember.status());
+  const partRun = await measureSteps();
   const part24 = await runFramesFromReset(24);
-  const baseMs = median(baseSamples), windMs = median(windSamples), turbMs = median(turbSamples);
-  const windDelta = +(windMs - baseMs).toFixed(2), turbDelta = +(turbMs - baseMs).toFixed(2);
+  // Fixed-substep cost table: forces per substep at 1 and at 2 substeps.
+  const openWarm = async (name, project) => {
+    project.document.name = name;
+    await openTempProject(name, project);
+    await page.click("#btn-reset");
+    await page.evaluate(() => window.__openember.stepFrames(6));
+  };
+  const cost = {};
+  for (const n of [1, 2]) {
+    await openWarm(`cost${n}-base`, withSubsteps(campProject(), n));
+    cost[`base${n}`] = await measureSteps();
+    await openWarm(`cost${n}-wind`, withSubsteps(forceProject(`cost${n}-wind`, { mode: "volume", kind: "wind", strength: 5.0 }), n));
+    cost[`wind${n}`] = await measureSteps();
+    await openWarm(`cost${n}-turbulence`, withSubsteps(forceProject(`cost${n}-turbulence`, { mode: "both", kind: "turbulence", strength: 3.0 }), n));
+    cost[`turb${n}`] = await measureSteps();
+  }
+  // Every volume Force kind must reach the volume fields.
+  const baseKinds = await runFramesFromReset(6);
+  const kindRows = [];
+  for (const kind of ["vortex", "drag", "line", "toroidal", "point_push", "vector_field", "vorticles"]) {
+    const p = forceProject(`force-kind-${kind}`, { mode: "volume", kind, strength: 5.0 });
+    const f = p.document.graph.nodes.find((n) => n.type === "force");
+    Object.assign(f, { radius: 0.6, pull: 0.5, length: 0.6, swirl: 0.6, vorticles: 12, vorticle_size: 0.2, spin: 0.7, falloff: 0.3 });
+    await openTempProject(`force-kind-${kind}`, p);
+    const fields = await runFramesFromReset(6);
+    const moved = Math.abs(fields.densitySum - baseKinds.densitySum) > 1e-4 || Math.abs(fields.speedSum - baseKinds.speedSum) > 1e-3 || Math.abs(fields.temperatureSum - baseKinds.temperatureSum) > 1e-4;
+    kindRows.push({ kind, moved, density: fields.densitySum, speed: fields.speedSum });
+  }
+  const costTable = {};
+  for (const n of [1, 2]) {
+    const b = median(cost[`base${n}`].samples), w = median(cost[`wind${n}`].samples), t = median(cost[`turb${n}`].samples);
+    costTable[`substeps${n}`] = {
+      baseMs: b, windMs: w, turbulenceMs: t, windDeltaMs: +(w - b).toFixed(2), turbulenceDeltaMs: +(t - b).toFixed(2),
+      baseSamples: cost[`base${n}`].samples, windSamples: cost[`wind${n}`].samples, turbulenceSamples: cost[`turb${n}`].samples,
+      substeps: [cost[`base${n}`].substeps, cost[`wind${n}`].substeps, cost[`turb${n}`].substeps],
+      forceCalls: [cost[`base${n}`].forceCalls, cost[`wind${n}`].forceCalls, cost[`turb${n}`].forceCalls],
+    };
+  }
+  const c1 = costTable.substeps1, c2 = costTable.substeps2;
+  const windDelta = c1.windDeltaMs, turbDelta = c1.turbulenceDeltaMs, wind2Delta = c2.windDeltaMs, turb2Delta = c2.turbulenceDeltaMs;
   numbers.forces = {
-    baseMs, windMs, turbulenceMs: turbMs, windDeltaMs: windDelta, turbulenceDeltaMs: turbDelta,
-    baseSamples, windSamples, turbulenceSamples: turbSamples,
+    baseMs: c1.baseMs, windMs: c1.windMs, turbulenceMs: c1.turbulenceMs, windDeltaMs: windDelta, turbulenceDeltaMs: turbDelta,
+    baseSamples: c1.baseSamples, windSamples: c1.windSamples, turbulenceSamples: c1.turbulenceSamples,
+    fixedSubsteps: costTable,
+    adaptiveRuns: { substeps: { base: baseRun.substeps, wind: windRun.substeps, turbulence: turbRun.substeps }, forceCalls: { base: baseRun.forceCalls, wind: windRun.forceCalls, turbulence: turbRun.forceCalls, particles: partRun.forceCalls } },
     volumeForces: { base: baseVf, wind: windSt.volumeForces, turbulence: turbSt.volumeForces, particles: partSt.volumeForces },
     fields24: { base: { density: base24.densitySum, speed: base24.speedSum }, wind: { density: wind24.densitySum, speed: wind24.speedSum }, turbulence: { density: turb24.densitySum, speed: turb24.speedSum }, particles: { density: part24.densitySum, speed: part24.speedSum } },
+    kinds: kindRows,
   };
   const windMoved = Math.abs(wind24.densitySum - base24.densitySum) > base24.densitySum * 0.05 || Math.abs(wind24.speedSum - base24.speedSum) > base24.speedSum * 0.05;
   const turbMoved = Math.abs(turb24.densitySum - base24.densitySum) > 0.001 || Math.abs(turb24.speedSum - base24.speedSum) > 0.001;
   ok("a volume-mode Force node changes the volume fields (wind and turbulence)", baseVf === 0 && windSt.volumeForces === 1 && turbSt.volumeForces === 1 && windMoved && turbMoved,
     `volume forces ${baseVf} → ${windSt.volumeForces}/${turbSt.volumeForces}; 24 frames density ${base24.densitySum} → wind ${wind24.densitySum}, turbulence ${turb24.densitySum}; speed ${base24.speedSum} → wind ${wind24.speedSum}, turbulence ${turb24.speedSum}`);
-  ok("a particle-only Force node leaves the volume fields unchanged", partSt.volumeForces === 0 && part24.densitySum === base24.densitySum && part24.speedSum === base24.speedSum && part24.temperatureSum === base24.temperatureSum,
-    `volume forces ${partSt.volumeForces}; 24 frames density ${base24.densitySum} vs base ${base24.densitySum}, speed ${part24.speedSum} vs ${base24.speedSum}`);
-  ok("volume force cost is measured and stays inside the stated budget", Number.isFinite(windMs) && Number.isFinite(turbMs) && windDelta < 50 && turbDelta < 50 && windMs < 2000,
-    `10-frame runs x3 at 32³ (headless Chromium, SwiftShader VM): none ${baseMs} ms/step; full-domain wind 5.0 ${windMs} ms (+${windDelta}); full-domain turbulence 3.0 ${turbMs} ms (+${turbDelta}); budget: each force adds under 50 ms/step`);
+  ok("a particle-only Force node leaves the volume fields unchanged", partSt.volumeForces === 0 && partRun.forceCalls === 0 && part24.densitySum === base24.densitySum && part24.speedSum === base24.speedSum && part24.temperatureSum === base24.temperatureSum,
+    `volume forces ${partSt.volumeForces}, force passes ${partRun.forceCalls}; 24 frames density ${part24.densitySum} vs base ${base24.densitySum}, speed ${part24.speedSum} vs ${base24.speedSum}`);
+  const fixedCallsOk = [1, 2].every((n) => [cost[`base${n}`], cost[`wind${n}`], cost[`turb${n}`]].every((r, idx) => r.substeps === n && r.forceCalls === (idx === 0 ? 0 : n)));
+  const adaptiveCallsOk = baseRun.forceCalls === 0 && windRun.forceCalls === windRun.substeps && turbRun.forceCalls === turbRun.substeps;
+  ok("the force pass runs every substep (force calls = substeps × active volume forces)", fixedCallsOk && adaptiveCallsOk,
+    `fixed 1 substep: force passes base/wind/turbulence ${c1.forceCalls.join("/")}; fixed 2 substeps: ${c2.forceCalls.join("/")}; adaptive runs: campfire base ${baseRun.substeps} substep ${baseRun.forceCalls} passes, with wind ${windRun.substeps} substeps ${windRun.forceCalls} passes, with turbulence ${turbRun.substeps} substeps ${turbRun.forceCalls} passes`);
+  ok("every volume-mode Force kind changes the volume fields", kindRows.every((r) => r.moved),
+    `wind/turbulence moved above; 6-frame runs from reset: ${kindRows.map((r) => `${r.kind} ${r.moved ? "moved" : "no change"}`).join(", ")}`);
+  ok("volume force cost is measured per substep and stays inside the stated budget", [c1, c2].every((c) => Number.isFinite(c.windMs) && Number.isFinite(c.turbulenceMs) && c.windDeltaMs < 50 && c.turbulenceDeltaMs < 50 && c.windMs < 2000 && c.turbulenceMs < 3000),
+    `10-frame runs x3 at 32³ (headless Chromium, SwiftShader VM), campfire-night with the substep count fixed, forces applied every substep: 1 substep: none ${c1.baseMs} ms/frame; wind 5.0 ${c1.windMs} (${c1.windDeltaMs >= 0 ? "+" : ""}${c1.windDeltaMs}); turbulence 3.0 ${c1.turbulenceMs} (${c1.turbulenceDeltaMs >= 0 ? "+" : ""}${c1.turbulenceDeltaMs}); 2 substeps: none ${c2.baseMs} ms/frame; wind ${c2.windMs} (${c2.windDeltaMs >= 0 ? "+" : ""}${c2.windDeltaMs}); turbulence ${c2.turbulenceMs} (${c2.turbulenceDeltaMs >= 0 ? "+" : ""}${c2.turbulenceDeltaMs}); budget: each force adds under 50 ms/frame at up to 2 substeps`);
   ok("force nodes on the Simulation are explained in the details and status text", await (async () => {
     await page.evaluate(() => window.__openember.selectNode(1));
     await openTempProject("force-details", forceProject("force-details", { mode: "volume", kind: "wind", strength: 5.0 }));
@@ -571,7 +628,7 @@ try {
     await page.click("#btn-status");
     const st = await page.locator("#status-body").innerText();
     await page.click('#modal-status .oe-modal-box [data-close="status"]');
-    return d.includes("Force nodes linked to the Simulation node run on the smoke volume") && st.includes("Force nodes on the Simulation node act on the smoke volume") && st.includes("once per output frame");
+    return d.includes("Force nodes linked to the Simulation node run on the smoke volume") && d.includes("in every substep after advection") && st.includes("Force nodes on the Simulation node act on the smoke volume") && st.includes("every substep after advection");
   })(), "Force details and Status dialog state how the CPU force pass runs");
 
   // ---- timeline: file keys applied, UI add/remove/scrub, save/open keeps keys
@@ -680,6 +737,84 @@ try {
   const afterUndoKey = await page.evaluate(() => window.__openember.timeline());
   ok("undo restores a removed keyframe", afterUndoKey.keys.some((k) => k.path === "render.exposure" && k.frame === 45) && afterUndoKey.keys.length === savedKeys.length,
     `undo → ${afterUndoKey.keys.length} keys, exposure on frame 45 present`);
+
+  // ---- timeline: drag a key marker, edit interpolation, save/open and undo
+  section("Timeline key drag and interpolation");
+  {
+    const dragProject = campProject();
+    dragProject.document.name = "timeline-drag";
+    const tl = dragProject.document.timeline || {};
+    tl.start = 45; tl.end = 135; tl.fps = 60; tl.looping = true;
+    tl.keys = [
+      { path: "sim.buoyancy", frame: 45, value: 0.2, interpolation: "linear" },
+      { path: "sim.buoyancy", frame: 75, value: 6.0, interpolation: "linear" },
+      { path: "render.exposure", frame: 45, value: 0.3, interpolation: "linear" },
+    ];
+    dragProject.document.timeline = tl;
+    await openTempProject("timeline-drag", dragProject);
+    await page.selectOption("#tl-path", "sim.buoyancy");
+    await page.evaluate(() => window.__openember.seek(45));
+    await page.waitForFunction(() => window.__openember.status().frame === 45, null, { timeout: 30000 });
+    const trackBox = await page.locator("#tl-track").boundingBox();
+    const keyBox = await page.locator('.oe-tl-key[data-frame="75"]').boundingBox();
+    const to85 = trackBox.x + trackBox.width * ((85 - 45) / (135 - 45));
+    await page.mouse.move(keyBox.x + keyBox.width / 2, keyBox.y + keyBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to85, keyBox.y + keyBox.height / 2, { steps: 8 });
+    await page.mouse.up();
+    const afterDrag = await page.evaluate(() => {
+      const a = window.__openember;
+      const tl = a.timeline();
+      const mid = a.timelineValue("sim.buoyancy", 60);
+      const marker = document.querySelector('.oe-tl-key[data-frame="85"]');
+      return { frames: tl.keys.filter((k) => k.path === "sim.buoyancy").map((k) => k.frame), mid, marker: Boolean(marker), count: tl.keys.length };
+    });
+    await page.screenshot({ path: path.join(CHECKS, "desktop-timeline-drag-1440.png") });
+    ok("dragging a key marker moves the key in the document timeline", afterDrag.frames.length === 2 && afterDrag.frames.includes(85) && !afterDrag.frames.includes(75) && afterDrag.marker && afterDrag.count === 3 && Math.abs(afterDrag.mid - 2.375) < 0.01,
+      `buoyancy key frames ${afterDrag.frames.join(", ")}; value at frame 60 after drag ${afterDrag.mid ?? "null"} (expected 2.375); marker on frame 85 ${afterDrag.marker}`);
+    // Interpolation on the key at frame 45.
+    await page.selectOption("#tl-interp", "step");
+    const stepVals = await page.evaluate(() => {
+      const a = window.__openember;
+      const marker = document.querySelector('.oe-tl-key[data-frame="45"]');
+      return { at60: a.timelineValue("sim.buoyancy", 60), interp: a.timeline().keys.find((k) => k.path === "sim.buoyancy" && k.frame === 45)?.interpolation, ui: document.querySelector("#tl-interp").value, cls: marker ? marker.className : "" };
+    });
+    ok("interpolation Step holds the left value until the next key", Math.abs(stepVals.at60 - 0.2) < 1e-4 && stepVals.interp === "step" && stepVals.ui === "step" && stepVals.cls.includes("step"),
+      `value at frame 60 = ${stepVals.at60} (linear would be 2.375); stored interpolation ${stepVals.interp}; UI ${stepVals.ui}; marker class "${stepVals.cls}"`);
+    await page.selectOption("#tl-interp", "smooth");
+    const smoothVals = await page.evaluate(() => {
+      const a = window.__openember;
+      return { at60: a.timelineValue("sim.buoyancy", 60), at52: a.timelineValue("sim.buoyancy", 52), interp: a.timeline().keys.find((k) => k.path === "sim.buoyancy" && k.frame === 45)?.interpolation };
+    });
+    // t = (60-45)/(85-45) = 0.375; smoothstep(0.375) = 0.31640625; 0.2 + 5.8*0.31640625 = 2.03516
+    ok("interpolation Smooth follows the smoothstep curve, unlike Linear", Math.abs(smoothVals.at60 - 2.03515625) < 0.01 && Math.abs(smoothVals.at60 - 2.375) > 0.2 && smoothVals.interp === "smooth",
+      `value at frame 60 = ${smoothVals.at60} (smoothstep expected 2.03516; linear 2.375); frame 52 = ${smoothVals.at52}; stored interpolation ${smoothVals.interp}`);
+    await page.click("#btn-undo");
+    const afterUndoInterp = await page.evaluate(() => ({ interp: window.__openember.timeline().keys.find((k) => k.path === "sim.buoyancy" && k.frame === 45)?.interpolation, at60: window.__openember.timelineValue("sim.buoyancy", 60) }));
+    ok("undo restores the previous key interpolation", afterUndoInterp.interp === "step" && Math.abs(afterUndoInterp.at60 - 0.2) < 1e-4,
+      `undo → interpolation ${afterUndoInterp.interp}, value at frame 60 ${afterUndoInterp.at60}`);
+    await page.click("#btn-redo");
+    // Save and reopen: the dragged frame and interpolation must persist in the .ember file.
+    await page.click("#btn-export");
+    const dragSaved = await grabDownload(page, () => page.click("#btn-save-project"));
+    const dragSavedJson = JSON.parse(dragSaved.buf.toString("utf8"));
+    const dragSavedKeys = dragSavedJson.document.timeline?.keys || [];
+    await page.click('#modal-export .oe-modal-box [data-close="export"]');
+    await page.setInputFiles("#file-open", dragSaved.path);
+    await page.waitForFunction(() => { const s = window.__openember.status(); return s.preset === null && s.docName === "timeline-drag"; }, null, { timeout: 30000 });
+    await pause(page);
+    const dragReopen = await page.evaluate(() => {
+      const a = window.__openember;
+      return { mid: a.timelineValue("sim.buoyancy", 60), keys: a.timeline().keys.map((k) => [k.path, k.frame, k.interpolation]) };
+    });
+    numbers.timeline.dragInterp = {
+      afterDrag, stepVals, smoothVals, afterUndoInterp,
+      saved: { bytes: dragSaved.buf.length, keys: dragSavedKeys.map((k) => [k.path, k.frame, k.value, k.interpolation]) },
+      reopen: dragReopen,
+    };
+    ok("Save .ember keeps the moved key and the edited interpolation; Open restores them", dragSavedKeys.some((k) => k.path === "sim.buoyancy" && k.frame === 85 && Math.abs(k.value - 6) < 1e-6 && k.interpolation === "linear") && dragSavedKeys.some((k) => k.path === "sim.buoyancy" && k.frame === 45 && k.interpolation === "smooth") && Math.abs(dragReopen.mid - 2.03515625) < 0.01 && !dragReopen.keys.some((k) => k[0] === "sim.buoyancy" && k[1] === 75),
+      `${dragSaved.name}, ${dragSaved.buf.length} bytes; keys ${dragSavedKeys.map((k) => `${k.path}@${k.frame}:${k.interpolation}`).join(", ")}; reopened value at frame 60 = ${dragReopen.mid}`);
+  }
 
   // ---- theme cycle
   section("Theme");

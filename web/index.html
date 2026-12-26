@@ -98,9 +98,22 @@
         <label class="oe-tl-field">Value
           <input id="tl-value" class="form-control input-sm oe-tl-value" type="number" step="0.01" aria-label="Timeline value">
         </label>
+        <label class="oe-tl-field">Interp
+          <select id="tl-interp" class="form-select form-select-sm" aria-label="Key interpolation" title="How this key reaches the next key" disabled>
+            <option value="linear">Linear</option>
+            <option value="smooth">Smooth</option>
+            <option value="step">Step</option>
+          </select>
+        </label>
         <button class="btn btn-sm" id="tl-add" type="button" title="Add or update a key on the current frame">Add key</button>
         <button class="btn btn-sm" id="tl-remove" type="button" title="Remove the key on the current frame" disabled>Remove key</button>
         <span id="tl-note" class="oe-tl-note"></span>
+        <div class="oe-tl-lane">
+          <span class="oe-tl-lane-label" id="tl-lane-label">Keys</span>
+          <div id="tl-track" class="oe-tl-track" aria-label="Keyframes on the timeline; drag a key to move it">
+            <div id="tl-playhead" class="oe-tl-playhead"></div>
+          </div>
+        </div>
       </div>
       <div class="oe-transport">
         <div class="oe-transport-buttons">

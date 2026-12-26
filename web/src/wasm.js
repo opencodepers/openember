@@ -90,6 +90,7 @@ export async function loadEngine(url) {
 
     /** Force nodes linked to the Simulation node that act on the volume. */
     volumeForces: () => ex.oe_volume_force_count(),
+    forceCalls: () => ex.oe_force_calls(),
 
     res: () => ex.oe_res(),
     cells: () => ex.oe_cells(),

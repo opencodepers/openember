@@ -102,6 +102,9 @@ struct Scratch {
     potential: Vec<[f32; 3]>,
 }
 
+/// Callback the solver runs inside every substep: `(volume, substep_dt)`.
+type SubstepHook<'a, 'b> = &'a mut (dyn FnMut(&mut Volume, f32) + 'b);
+
 /// The CPU Eulerian solver.
 ///
 /// Build one solver per grid and call [`Solver::step`] for each frame. The
@@ -274,7 +277,14 @@ impl CpuSolver {
         Ok(())
     }
 
-    fn substep(&mut self, vol: &mut Volume, p: &SimParams, dt: f32, fuel_active: bool) {
+    fn substep(
+        &mut self,
+        vol: &mut Volume,
+        p: &SimParams,
+        dt: f32,
+        fuel_active: bool,
+        mut hook: Option<SubstepHook<'_, '_>>,
+    ) {
         let dims = self.dims;
         let cell = self.grid.cell_size;
         let k = dt / cell;
@@ -310,6 +320,12 @@ impl CpuSolver {
                 dt,
             );
             apply_velocity_boundaries(&mut vol.velocity, &dims);
+        }
+
+        // The GPU solver dispatches its Force-node pass here, after advection
+        // and sub-grid turbulence and before curl, vorticity and confinement.
+        if let Some(hook) = hook.as_mut() {
+            hook(vol, dt);
         }
 
         forces::buoyancy_and_gravity(&mut vol.velocity, &vol.temperature, &dims, p, dt);
@@ -422,12 +438,30 @@ fn cfl_substeps(vol: &Volume, p: &SimParams, cell_size: f32) -> u32 {
     (ratio.ceil() as u32).clamp(1, p.substeps.max(1))
 }
 
-impl Solver for CpuSolver {
-    fn last_substeps(&self) -> u32 {
-        self.last_substeps
+impl CpuSolver {
+    /// Runs one frame like [`Solver::step`] and calls `hook` inside every
+    /// substep after advection (and sub-grid turbulence) and before the
+    /// solver's own buoyancy, curl and turbulence forces. `dt` is the substep
+    /// length in seconds. Returns the number of substeps that ran.
+    ///
+    /// The web build uses this to apply graph Force nodes every substep, the
+    /// same place the GPU solver dispatches its force pass.
+    pub fn step_with_substep_hook<F: FnMut(&mut Volume, f32)>(
+        &mut self,
+        vol: &mut Volume,
+        p: &SimParams,
+        mut hook: F,
+    ) -> Result<u32, SimError> {
+        self.step_inner(vol, p, Some(&mut hook))?;
+        Ok(self.last_substeps)
     }
 
-    fn step(&mut self, vol: &mut Volume, p: &SimParams) -> Result<(), SimError> {
+    fn step_inner(
+        &mut self,
+        vol: &mut Volume,
+        p: &SimParams,
+        mut hook: Option<SubstepHook<'_, '_>>,
+    ) -> Result<(), SimError> {
         self.validate(vol, p)?;
         sanitize(vol, &mut self.fuel);
         let fuel_active = self.fuel.iter().any(|&value| value != 0.0);
@@ -446,10 +480,20 @@ impl Solver for CpuSolver {
         self.time += p.dt;
         let dt = p.dt / self.last_substeps as f32;
         for _ in 0..self.last_substeps {
-            self.substep(vol, p, dt, fuel_active);
+            self.substep(vol, p, dt, fuel_active, hook.as_deref_mut());
         }
         sanitize(vol, &mut self.fuel);
         Ok(())
+    }
+}
+
+impl Solver for CpuSolver {
+    fn last_substeps(&self) -> u32 {
+        self.last_substeps
+    }
+
+    fn step(&mut self, vol: &mut Volume, p: &SimParams) -> Result<(), SimError> {
+        self.step_inner(vol, p, None)
     }
 }
 

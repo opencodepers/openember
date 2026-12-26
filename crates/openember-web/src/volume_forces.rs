@@ -619,6 +619,78 @@ mod tests {
         assert!(volume.velocity.iter().all(|v| *v == [0.0; 3]));
     }
 
+    fn compile_one(params: openember_graph::ForceParams) -> CompiledForce {
+        let mut graph = Graph::default();
+        let sim = graph
+            .add_node(NodeKind::Simulation(Default::default()))
+            .expect("sim");
+        let force = graph.add_node(NodeKind::Force(params)).expect("force");
+        graph
+            .add_link(
+                PinRef::new(force, Pin::output(PinKind::Force)),
+                PinRef::new(sim, Pin::input(PinKind::Force)),
+            )
+            .expect("link");
+        Document::new("kind", graph)
+            .compile()
+            .expect("compiles")
+            .forces[0]
+            .clone()
+    }
+
+    #[test]
+    fn every_force_kind_changes_the_volume() {
+        for kind in ForceKind::ALL {
+            let params = openember_graph::ForceParams {
+                kind,
+                mode: ForceMode::Volume,
+                strength: 3.0,
+                size: [2.16, 2.16, 2.16],
+                falloff: 0.2,
+                radius: 0.5,
+                pull: 0.5,
+                scale: 0.5,
+                speed: 1.0,
+                octaves: 2,
+                length: 0.6,
+                swirl: 0.6,
+                vorticles: 8,
+                vorticle_size: 0.2,
+                spin: 0.7,
+                mask: openember_graph::params::ChannelMask::all(),
+                ..Default::default()
+            };
+            let force = compile_one(params);
+            let mut volume = empty([10, 10, 10], 0.216);
+            for v in volume.velocity.iter_mut() {
+                *v = [0.4, 0.1, -0.2];
+            }
+            for (i, d) in volume.density.iter_mut().enumerate() {
+                *d = 0.05 + 0.01 * (i % 7) as f32;
+            }
+            let applied = apply_volume_forces(
+                &mut volume,
+                &[force],
+                1.0,
+                0.0,
+                1.0 / 60.0,
+                0.216,
+                [10, 10, 10],
+            );
+            assert_eq!(applied, 1, "{:?} was skipped", kind);
+            let moved = volume.velocity.iter().any(|v| {
+                (v[0] - 0.4).abs() > 1.0e-6
+                    || (v[1] - 0.1).abs() > 1.0e-6
+                    || (v[2] + 0.2).abs() > 1.0e-6
+            }) || volume
+                .density
+                .iter()
+                .enumerate()
+                .any(|(i, d)| (*d - (0.05 + 0.01 * (i % 7) as f32)).abs() > 1.0e-6);
+            assert!(moved, "{:?} left the fields unchanged", kind);
+        }
+    }
+
     #[test]
     fn a_force_scale_of_zero_disables_the_force() {
         let force = wind(ForceMode::Both);

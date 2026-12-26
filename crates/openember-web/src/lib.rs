@@ -7,9 +7,10 @@
 //! projection is the same Rust code the desktop CPU fallback runs.
 //!
 //! Two additions ride on that reference path: graph Force nodes set to volume
-//! or both are applied to the fields each frame through
+//! or both are applied to the fields every substep through
 //! [`volume_forces::apply_volume_forces`] (a CPU port of the GPU solver's force
-//! pass), and the document timeline is evaluated every frame for the keyed
+//! pass, called from the solver's substep hook), and the document timeline is
+//! evaluated every frame for the keyed
 //! volume parameters (`sim.buoyancy`, `sim.turbulence`, `sim.vorticity`,
 //! `sim.gravity`, `sim.cooling`, `sim.dt` and the render exposure/emission keys
 //! the page reads).
@@ -29,7 +30,7 @@
 
 use std::cell::RefCell;
 
-use openember_core::{CpuSolver, Grid, SimParams, Solver, Volume};
+use openember_core::{CpuSolver, Grid, SimParams, Volume};
 use openember_graph::sample::sprite_puffs_with_scene;
 use openember_graph::{
     ColliderParams, CompiledForce, CompiledMask, EmitterSource, ParticleRender, Project, Timeline,
@@ -65,6 +66,10 @@ struct Engine {
     solver: CpuSolver,
     volume: Volume,
     frame: u32,
+    /// Substeps in the last output frame.
+    substeps: u32,
+    /// Force passes that ran in the last output frame (substeps × active forces).
+    force_calls: u32,
 }
 
 impl Engine {
@@ -97,6 +102,8 @@ impl Engine {
             solver,
             volume,
             frame: 0,
+            substeps: 1,
+            force_calls: 0,
         })
     }
 
@@ -190,13 +197,17 @@ impl Engine {
         self.solver = solver;
         self.volume = empty(self.grid);
         self.frame = 0;
+        self.substeps = 1;
+        self.force_calls = 0;
         Ok(())
     }
 
     /// One output frame: evaluate the timeline keys for the volume solver,
-    /// sample the emitters, apply masks, inject, clear collider cells, apply
-    /// the volume-mode Force nodes and step the solver. This is the same order
-    /// as the CLI's `CpuRunner::step`, plus the CPU force pass.
+    /// sample the emitters, apply masks, inject, clear collider cells and step
+    /// the solver. The solver calls back inside each substep to apply the
+    /// volume-mode Force nodes after advection, the same place as the GPU
+    /// force pass. This is the same order as the CLI's `CpuRunner::step`, plus
+    /// that CPU force pass.
     fn step_once(&mut self) -> Result<(), String> {
         let frame = self.frame;
         let time = frame as f32 * self.base_sim.dt;
@@ -249,18 +260,33 @@ impl Engine {
                 }
             }
         }
-        volume_forces::apply_volume_forces(
-            &mut self.volume,
-            &self.forces,
-            self.force_scale,
-            time,
-            self.sim.dt,
-            self.grid.cell_size,
-            [nx as usize, ny as usize, nz as usize],
-        );
-        self.solver
-            .step(&mut self.volume, &self.sim)
+        // The GPU solver runs its force pass once per substep after advection.
+        // The CPU solver's hook runs in that same place and hands us the
+        // substep dt; the force noise time stays the frame time, as on the GPU.
+        let forces = &self.forces;
+        let force_scale = self.force_scale;
+        let cell = self.grid.cell_size;
+        let size = [nx as usize, ny as usize, nz as usize];
+        let mut force_steps = 0u32;
+        let substeps = self
+            .solver
+            .step_with_substep_hook(&mut self.volume, &self.sim, |vol, dt| {
+                if volume_forces::apply_volume_forces(
+                    vol,
+                    forces,
+                    force_scale,
+                    time,
+                    dt,
+                    cell,
+                    size,
+                ) > 0
+                {
+                    force_steps += 1;
+                }
+            })
             .map_err(|error| format!("step: {error}"))?;
+        self.force_calls = force_steps;
+        self.substeps = substeps;
         self.frame += 1;
         Ok(())
     }
@@ -628,7 +654,17 @@ pub extern "C" fn oe_frame() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn oe_last_substeps() -> u32 {
     SHARED.with(|shared| match shared.borrow().engine.as_ref() {
-        Some(engine) => engine.solver.last_substeps(),
+        Some(engine) => engine.substeps,
+        None => 0,
+    })
+}
+
+/// Number of Force-node passes that ran in the last output frame: one per
+/// active volume force per substep.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_force_calls() -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine.force_calls,
         None => 0,
     })
 }
