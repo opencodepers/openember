@@ -41,7 +41,7 @@ work.
 - Local release wasm: 1,764,130 bytes (1,723 KB), SHA-256
   `f16f054787cbdc41d47efdda827a3d9100f03c0a6da6b25f1c2350640a5b71dd`
   (unchanged from 0.34.0-web.2).
-  The live Pages build size is recorded after deploy in `web/README.md`.
+  The live Pages build is **1,763,991 bytes** (SHA-256 `9446295533fe31e7b5d3846f2511c2fae4e3a2aaa07be964b3b3bc51a39c35b7`).
 
 ## Measured in the check (solver frame times, setup named)
 
