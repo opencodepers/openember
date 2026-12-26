@@ -176,6 +176,8 @@ impl State {
             graph_scene::load_colliders(self.ui.resolution.grid(), &compiled.colliders, None)
                 .map_err(|error| error.to_string())?;
         self.document = document;
+        // The start card is for a window with nothing opened yet.
+        self.start_state = false;
         // A new document starts with an empty undo history; `open_project`
         // restores the saved history after this call.
         self.canvas.clear_history();
@@ -226,6 +228,7 @@ impl State {
         self.graph_masks.clear();
         self.graph_mask_grids.clear();
         self.graph_colliders.clear();
+        self.start_state = false;
         self.ui.scene_label = None;
         self.ui.look = LookSettings::legacy();
         self.ui.sim = scene.sim.to_params();
