@@ -144,6 +144,9 @@ const state = {
   curvesOpen: false,
   curveDrag: null,
   curveLayout: null,
+  curveView: null,
+  curvePan: null,
+  loopDrag: null,
   keyClip: null,
   curveMenu: null,
   lastReadout: 0,
@@ -749,6 +752,15 @@ function timelineSetLoopMark(which) {
     tl.loop_in = null;
     tl.loop_out = null;
   }
+  return true;
+}
+function timelineSetLoopRange(which, frame) {
+  const tl = timelineOf();
+  if (!tl) return false;
+  const a0 = tl.loop_in ?? tl.start;
+  const b0 = tl.loop_out ?? tl.end;
+  if (which === "in") tl.loop_in = clamp(frame, tl.start, Math.max(tl.start, b0 - 1));
+  else tl.loop_out = clamp(frame, Math.min(tl.end, a0 + 1), tl.end);
   return true;
 }
 function timelineBaseValue(path) {
@@ -1392,7 +1404,15 @@ function renderCurveEditor() {
   const x0 = labelW + 6;
   const x1 = Math.max(x0 + 30, cssW - 10);
   const plotW = x1 - x0;
-  const span = Math.max(1, tl.end - tl.start);
+  let view = state.curveView;
+  if (view) {
+    const vs = clamp(Number(view.start), tl.start, tl.end), ve = clamp(Number(view.end), tl.start, tl.end);
+    if (ve - vs < 4 || (vs <= tl.start && ve >= tl.end)) { view = null; state.curveView = null; }
+    else { view = { start: vs, end: ve }; state.curveView = view; }
+  }
+  const vStart = view ? view.start : tl.start;
+  const vEnd = view ? view.end : tl.end;
+  const span = Math.max(1, vEnd - vStart);
   const channels = curveChannels(tl);
   const cssH = Math.max(132, 8 + Math.max(1, channels.length) * rowH);
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -1410,7 +1430,7 @@ function renderCurveEditor() {
   const colAccent = cssVar("--color-accent-emphasis", "#1f6feb");
   const colSelect = cssVar("--color-attention-muted", "#9e6a03");
   ctx.clearRect(0, 0, cssW, cssH);
-  const frameToX = (f) => x0 + ((clamp(Number(f), tl.start, tl.end) - tl.start) / span) * plotW;
+  const frameToX = (f) => x0 + ((clamp(Number(f), vStart, vEnd) - vStart) / span) * plotW;
   const drag = state.curveDrag;
   const sel = state.tlSelected;
   const selPath = timelinePathOf($("#tl-path")?.value);
@@ -1441,8 +1461,8 @@ function renderCurveEditor() {
     yMin -= padY; yMax += padY;
     const innerY = (v) => top + 8 + (1 - (clamp(Number(v), yMin, yMax) - yMin) / Math.max(1e-6, yMax - yMin)) * Math.max(4, height - 16);
     const valueAt = (y) => yMax - ((y - (top + 8)) / Math.max(4, height - 16)) * (yMax - yMin);
-    const frameAt = (x) => tl.start + ((x - x0) / Math.max(1, plotW)) * span;
-    const row = { path: channel.path, param: channel.param, keys, top, height, yMin, yMax, x0, x1, frameToX, innerY, valueAt, frameAt };
+    const frameAt = (x) => vStart + ((x - x0) / Math.max(1, plotW)) * span;
+    const row = { path: channel.path, param: channel.param, keys, top, height, yMin, yMax, x0, x1, frameToX, innerY, valueAt, frameAt, view: { start: vStart, end: vEnd, zoomed: Boolean(view) } };
     rows.push(row);
     if (idx % 2 === 1) { ctx.fillStyle = colBorder; ctx.globalAlpha = 0.12; ctx.fillRect(0, top, cssW, height); ctx.globalAlpha = 1; }
     if (loop) {
@@ -1462,7 +1482,7 @@ function renderCurveEditor() {
     if (idx === 0) {
       ctx.fillStyle = colMuted; ctx.font = "9px monospace"; ctx.textAlign = "center";
       for (let i = 0; i <= 4; i++) {
-        const f = Math.round(tl.start + (span * i) / 4);
+        const f = Math.round(vStart + (span * i) / 4);
         const tx = clamp(frameToX(f), x0 + 12, x1 - 12);
         ctx.fillText(String(f), tx, top + 8);
       }
@@ -1477,7 +1497,7 @@ function renderCurveEditor() {
     ctx.strokeStyle = colAccent; ctx.lineWidth = 1.6; ctx.beginPath();
     let firstPoint = true;
     for (let i = 0; i <= n; i++) {
-      const f = tl.start + (span * i) / n;
+      const f = vStart + (span * i) / n;
       let v = state.engine?.timelineValue ? state.engine.timelineValue(channel.path, f) : NaN;
       if (!Number.isFinite(v)) v = keys[0]?.value ?? 0;
       samples++;
@@ -1486,6 +1506,7 @@ function renderCurveEditor() {
     }
     ctx.stroke();
     for (const k of keys) {
+      if (Number(k.frame) < vStart - 0.001 || Number(k.frame) > vEnd + 0.001) continue;
       const kx = frameToX(k.frame), ky = innerY(k.value);
       const kind = TIMELINE_INTERPS.includes(k.interpolation) ? k.interpolation : "linear";
       const selected = sel && sel.path === channel.path && Number(sel.frame) === Number(k.origFrame) && !drag;
@@ -1507,6 +1528,7 @@ function renderCurveEditor() {
       ctx.lineWidth = 1.2;
       keys.forEach((k, idxK) => {
         if (k.interpolation !== "bezier") return;
+        if (Number(k.frame) < vStart - 0.001 || Number(k.frame) > vEnd + 0.001) return;
         const kx = frameToX(k.frame), ky = innerY(k.value);
         const [hIn, hOut] = timelineHandlesOf(channel.path, k.origFrame);
         const prev = keys[idxK - 1] || null;
@@ -1537,9 +1559,11 @@ function renderCurveEditor() {
     ctx.globalAlpha = 1;
   }
   const drawMs = +(performance.now() - t0).toFixed(2);
-  state.curveLayout = { w: cssW, h: cssH, rowH, labelW, x0, x1, rows, hits, drawMs, samples };
+  state.curveLayout = { w: cssW, h: cssH, rowH, labelW, x0, x1, rows, hits, drawMs, samples, view: { start: vStart, end: vEnd, zoomed: Boolean(view) } };
   const read = $("#tl-curve-read");
-  if (read) read.textContent = `${channels.length} channel${channels.length === 1 ? "" : "s"} · ${tl.keys.length} keys · draw ${drawMs} ms`;
+  if (read) read.textContent = `${channels.length} channel${channels.length === 1 ? "" : "s"} · ${tl.keys.length} keys${view ? ` · view ${Math.round(vStart)}–${Math.round(vEnd)}` : ""} · draw ${drawMs} ms`;
+  const zoomReset = $("#tl-curve-reset-zoom");
+  if (zoomReset) zoomReset.disabled = !view;
 }
 function renderCurveKeyList(tl, path) {
   const body = $("#tl-key-rows");
@@ -1804,8 +1828,11 @@ function renderTimelineKeys(tl, path, frame) {
   const band = $("#tl-loop-band");
   if (band) {
     const loop = timelineLoopRange();
-    if (!loop) band.hidden = true;
-    else { band.hidden = false; band.style.left = pct(loop[0]); band.style.width = `${((loop[1] - loop[0]) / span) * 100}%`; }
+    band.hidden = false;
+    band.classList.toggle("unset", !loop);
+    const a = loop ? loop[0] : tl.start, b = loop ? loop[1] : tl.end;
+    band.style.left = pct(a);
+    band.style.width = `${((b - a) / span) * 100}%`;
   }
   renderTimelineTicks(tl, pct);
   const label = timelineParam(path).label;
@@ -2589,7 +2616,7 @@ const api = {
   curves: () => {
     const L = state.curveLayout;
     return {
-      open: Boolean(state.curvesOpen), drawMs: L?.drawMs ?? null, samples: L?.samples ?? 0, w: L?.w ?? 0, h: L?.h ?? 0, x0: L?.x0 ?? 0, x1: L?.x1 ?? 0, plotW: (L?.x1 ?? 0) - (L?.x0 ?? 0), rowH: L?.rowH ?? 0,
+      open: Boolean(state.curvesOpen), view: L?.view ? { start: +L.view.start.toFixed(2), end: +L.view.end.toFixed(2), zoomed: Boolean(L.view.zoomed) } : null, drawMs: L?.drawMs ?? null, samples: L?.samples ?? 0, w: L?.w ?? 0, h: L?.h ?? 0, x0: L?.x0 ?? 0, x1: L?.x1 ?? 0, plotW: (L?.x1 ?? 0) - (L?.x0 ?? 0), rowH: L?.rowH ?? 0,
       rows: (L?.rows || []).map((r) => ({ path: r.path, label: r.param.label, top: +r.top.toFixed(1), height: r.height, yMin: +r.yMin.toFixed(3), yMax: +r.yMax.toFixed(3), keys: r.keys.map((k) => ({ frame: k.origFrame, value: Number(k.value), interpolation: k.interpolation })) })),
       hits: (L?.hits || []).map((h) => h.kind === "key" ? { kind: "key", path: h.path, frame: h.frame, value: h.value, x: +h.x.toFixed(1), y: +h.y.toFixed(1) } : { kind: "handle", path: h.path, frame: h.frame, which: h.which, x: +h.x.toFixed(1), y: +h.y.toFixed(1), hf: h.hf, hv: h.hv }),
       listRows: Array.from(document.querySelectorAll("#tl-key-rows tr[data-frame]")).map((tr) => Number(tr.dataset.frame)),
@@ -2799,6 +2826,43 @@ function bindEvents() {
   bindLoopButton("#tl-loop-in", "in");
   bindLoopButton("#tl-loop-out", "out");
   bindLoopButton("#tl-loop-clear", "clear");
+  $$(".oe-tl-loop-handle").forEach((handle) => {
+    const which = handle.classList.contains("in") ? "in" : "out";
+    let drag = null;
+    handle.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0 || state.busy) return;
+      const tl2 = timelineOf(), track = $("#tl-track");
+      if (!tl2 || !track) return;
+      ev.preventDefault(); ev.stopPropagation();
+      const r = track.getBoundingClientRect();
+      drag = { which, left: r.left, width: Math.max(1, r.width), start: tl2.start, end: tl2.end };
+      state.loopDrag = drag;
+      try { handle.setPointerCapture(ev.pointerId); } catch (err) { /* pointer capture is optional */ }
+    });
+    handle.addEventListener("pointermove", (ev) => {
+      if (!drag || !state.loopDrag) return;
+      const tl2 = timelineOf();
+      if (!tl2) return;
+      const f = timelineSnapFrame(drag.start + ((ev.clientX - drag.left) / drag.width) * (drag.end - drag.start));
+      const a0 = tl2.loop_in ?? tl2.start, b0 = tl2.loop_out ?? tl2.end;
+      if ((which === "in" && f === a0) || (which === "out" && f === b0)) return;
+      const ok = applyEdit(() => timelineSetLoopRange(which, f), { coalesce: `loop-${which}`, rerender: false });
+      if (ok) updateTimelineUi(true);
+    });
+    const endLoopDrag = (ev, commit) => {
+      if (!drag) return;
+      drag = null; state.loopDrag = null;
+      if (commit) {
+        const loop = timelineLoopRange();
+        showToast(loop ? `Loop area ${loop[0]}–${loop[1]}.` : "No loop area; playback uses the whole range.");
+      }
+      updateTimelineUi(true);
+    };
+    handle.addEventListener("pointerup", (ev) => endLoopDrag(ev, true));
+    handle.addEventListener("pointercancel", (ev) => endLoopDrag(ev, false));
+  });
+  const zoomResetBtn = $("#tl-curve-reset-zoom");
+  if (zoomResetBtn) zoomResetBtn.addEventListener("click", () => { state.curveView = null; renderCurveEditor(); });
   const resetHandlesBtn = $("#tl-reset-handles");
   if (resetHandlesBtn) resetHandlesBtn.addEventListener("click", () => {
     const tl2 = timelineOf();
@@ -2884,7 +2948,15 @@ function bindEvents() {
         const near = (L.hits || []).filter((h) => h.kind === "key").sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y));
         if (near.length && Math.hypot(near[0].x - p.x, near[0].y - p.y) <= 9) hit = near[0];
       }
-      if (!hit) return;
+      if (!hit) {
+        if (p.x >= L.x0 && p.x <= L.x1 && p.y >= 4 && p.y <= L.h - 4) {
+          ev.preventDefault();
+          try { curveCanvas.setPointerCapture(ev.pointerId); } catch (err) { /* pointer capture is optional */ }
+          const view = L.view || { start: 0, end: 0 };
+          state.curvePan = { startX: p.x, plotW: Math.max(1, L.x1 - L.x0), viewStart: view.start, viewEnd: view.end, moved: false };
+        }
+        return;
+      }
       ev.preventDefault();
       try { curveCanvas.setPointerCapture(ev.pointerId); } catch (err) { /* pointer capture is optional */ }
       if (hit.kind === "key") {
@@ -2901,7 +2973,22 @@ function bindEvents() {
     });
     const onCurveMove = (ev) => {
       const drag = state.curveDrag;
-      if (!drag) return;
+      if (!drag) {
+        const pan = state.curvePan;
+        if (!pan || state.busy) return;
+        const p = pointOf(ev);
+        const dx = p.x - pan.startX;
+        if (!pan.moved && Math.abs(dx) < 3) return;
+        pan.moved = true;
+        const tl2 = timelineOf();
+        if (!tl2) return;
+        const vSpan = pan.viewEnd - pan.viewStart;
+        const s = clamp(pan.viewStart - (dx / pan.plotW) * vSpan, tl2.start, tl2.end - vSpan);
+        const e = s + vSpan;
+        state.curveView = (s <= tl2.start + 1e-6 && e >= tl2.end - 1e-6) ? null : { start: s, end: e };
+        renderCurveEditor();
+        return;
+      }
       const p = pointOf(ev);
       if (!drag.moved && Math.hypot(p.x - drag.startX, p.y - drag.startY) > 3) drag.moved = true;
       if (!drag.moved) return;
@@ -2956,8 +3043,29 @@ function bindEvents() {
       updateTimelineUi(true);
     };
     curveCanvas.addEventListener("pointermove", onCurveMove);
-    curveCanvas.addEventListener("pointerup", () => endCurveDrag(true));
-    curveCanvas.addEventListener("pointercancel", () => endCurveDrag(false));
+    curveCanvas.addEventListener("pointerup", () => { state.curvePan = null; endCurveDrag(true); });
+    curveCanvas.addEventListener("pointercancel", () => { state.curvePan = null; endCurveDrag(false); });
+    curveCanvas.addEventListener("wheel", (ev) => {
+      const L = state.curveLayout, tl2 = timelineOf();
+      if (!L || !tl2 || state.busy) return;
+      const p = pointOf(ev);
+      if (p.x < L.x0 || p.x > L.x1) return;
+      ev.preventDefault();
+      const v = L.view || { start: tl2.start, end: tl2.end };
+      const vSpan = Math.max(1, v.end - v.start), full = Math.max(1, tl2.end - tl2.start);
+      const frac = clamp((p.x - L.x0) / Math.max(1, L.x1 - L.x0), 0, 1);
+      const dir = Math.sign(ev.deltaY || ev.deltaX) || 1;
+      let s, e;
+      if (ev.shiftKey) {
+        s = clamp(v.start + dir * vSpan * 0.1, tl2.start, tl2.end - vSpan); e = s + vSpan;
+      } else {
+        const newSpan = clamp(vSpan * (dir < 0 ? 0.8 : 1.25), Math.min(4, full), full);
+        const anchor = v.start + frac * vSpan;
+        s = clamp(anchor - frac * newSpan, tl2.start, tl2.end - newSpan); e = s + newSpan;
+      }
+      state.curveView = (s <= tl2.start + 1e-6 && e >= tl2.end - 1e-6) ? null : { start: s, end: e };
+      renderCurveEditor();
+    }, { passive: false });
     curveCanvas.addEventListener("contextmenu", (ev) => {
       ev.preventDefault();
       const L = state.curveLayout;

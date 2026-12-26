@@ -118,7 +118,10 @@
         <div class="oe-tl-lane">
           <span class="oe-tl-lane-label" id="tl-lane-label">Keys</span>
           <div id="tl-track" class="oe-tl-track" aria-label="Keyframes on the timeline; drag sideways for frame, up/down for value; click to select, Delete removes">
-            <div id="tl-loop-band" class="oe-tl-loop" hidden></div>
+            <div id="tl-loop-band" class="oe-tl-loop unset">
+              <button type="button" class="oe-tl-loop-handle in" id="tl-loop-in-handle" title="Drag to move the loop start (snaps to the snap step)" aria-label="Loop start handle"></button>
+              <button type="button" class="oe-tl-loop-handle out" id="tl-loop-out-handle" title="Drag to move the loop end (snaps to the snap step)" aria-label="Loop end handle"></button>
+            </div>
             <div id="tl-ticks" class="oe-tl-ticks" aria-label="Ticks for every keyed parameter in the selected group; click a tick to select that key"></div>
             <div id="tl-playhead" class="oe-tl-playhead"></div>
           </div>
@@ -135,6 +138,7 @@
             <button class="btn btn-sm" id="tl-loop-out" type="button" title="Set the loop end to the playhead frame">Loop out</button>
             <button class="btn btn-sm" id="tl-loop-clear" type="button" title="Clear the loop area" disabled>Clear loop</button>
             <span class="oe-curves-loop-read" id="tl-loop-read"></span>
+            <button class="btn btn-sm" id="tl-curve-reset-zoom" type="button" title="Reset the curve view to the whole timeline" disabled>Reset zoom</button>
             <button class="btn btn-sm" id="tl-reset-handles" type="button" title="Reset the selected Bezier key's handles to automatic" disabled>Reset handles</button>
             <button class="btn btn-sm" id="tl-copy-key" type="button" title="Copy the selected key (Ctrl+C)" disabled>Copy</button>
             <button class="btn btn-sm" id="tl-paste-key" type="button" title="Paste the copied key at the playhead on the selected parameter (Ctrl+V)" disabled>Paste</button>
@@ -148,10 +152,10 @@
             </table>
           </div>
           <div class="oe-curves-plot" id="tl-curve-wrap">
-            <canvas id="tl-curve-canvas" aria-label="Curve editor: one row per animated channel. Drag a key sideways for its frame and up or down for its value; double-click a row to add a key; drag a round handle on a Bezier key; right-click for the key menu."></canvas>
+            <canvas id="tl-curve-canvas" aria-label="Curve editor: one row per animated channel; wheel to zoom, Shift+wheel or drag empty space to pan. Drag a key sideways for its frame and up or down for its value; double-click a row to add a key; drag a round handle on a Bezier key; right-click for the key menu."></canvas>
           </div>
         </div>
-        <p class="oe-curves-note text-small color-fg-muted">Drag a key sideways for its frame and up or down for its value. Double-click a row to add a key there. Bezier keys show round handles you can drag; Reset handles returns them to automatic. Right-click a key or row for Copy, Paste, Delete and Interpolation (Ctrl+C / Ctrl+V work too). The key list edits the selected parameter. Snap is on by default.</p>
+        <p class="oe-curves-note text-small color-fg-muted">Wheel over the plot to zoom around the pointer; Shift+wheel or drag the empty plot to pan; Reset zoom shows the whole range. Drag the loop handles on the timeline to move the loop start and end. Drag a key sideways for its frame and up or down for its value. Double-click a row to add a key there. Bezier keys show round handles you can drag; Reset handles returns them to automatic. Right-click a key or row for Copy, Paste, Delete and Interpolation (Ctrl+C / Ctrl+V work too). The key list edits the selected parameter. Snap is on by default.</p>
         <div id="tl-curve-menu" class="oe-curve-menu" role="menu" aria-label="Curve key menu" hidden></div>
       </div>
       <div class="oe-transport">
