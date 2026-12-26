@@ -1,15 +1,15 @@
 {
   "app": "openember-web",
-  "version": "0.37.0-web.2",
-  "coreVersion": "0.37.0",
-  "commit": "cb7da80",
-  "checkedAt": "2026-12-26T13:52:58.612Z",
+  "version": "0.39.0-web.1",
+  "coreVersion": "0.39.0",
+  "commit": "a1c7671",
+  "checkedAt": "2026-12-26T18:55:45.240Z",
   "node": "v24.22.1",
   "platform": "linux x64",
   "browser": "chromium 161.0.8219.4",
-  "passed": 95,
+  "passed": 106,
   "failed": 0,
-  "total": 95,
+  "total": 106,
   "results": [
     {
       "name": "boots with the Rust/WASM solver and WebGL 2",
@@ -19,7 +19,7 @@
     {
       "name": "WASM is the repo's solver, not a mock",
       "ok": true,
-      "detail": "1727 KB, openember-core 0.37.0, sha256 403f64d62a5e8e36…, 0.37.0-web.2+cb7da80"
+      "detail": "1774 KB, openember-core 0.39.0, sha256 9f0a1d6349f0b80a…, 0.39.0-web.1+a1c7671"
     },
     {
       "name": "default scene is Campfire Night (18 nodes, 8 emitters, 17 wires)",
@@ -34,22 +34,22 @@
     {
       "name": "60 frames grow the plume (fields and pixels both move)",
       "ok": true,
-      "detail": "density 56.42 → 252.69, tempMax 2.781, speedMax 1.494 m/s; canvas mean 28.5 → 33.63, warm px 0 → 36"
+      "detail": "density 56.42 → 252.69, tempMax 2.781, speedMax 1.494 m/s; canvas mean 28.34 → 33.36, warm px 0 → 37"
     },
     {
       "name": "per-frame solver cost is measured live",
       "ok": true,
-      "detail": "7.64 ms/frame at 32³ (32768 cells), 1 substep(s), software GL in this check"
+      "detail": "6.42 ms/frame at 32³ (32768 cells), 1 substep(s), software GL in this check"
     },
     {
       "name": "software GL frame (solve + upload + draw) stays interactive",
       "ok": true,
-      "detail": "149.2 ms/frame = 10.37 ms solve + 138.81 ms upload+draw at 32³, software GL auto quality"
+      "detail": "157.2 ms/frame = 6.23 ms solve + 150.95 ms upload+draw at 32³, software GL auto quality"
     },
     {
       "name": "status line shows real frame ms, solver ms and fps while playing",
       "ok": true,
-      "detail": "frame 126 ms, step 7.8 ms, 8 fps, 32³, software GL, auto quality"
+      "detail": "frame 217 ms, step 10.8 ms, 3 fps, 32³, software GL, auto quality"
     },
     {
       "name": "selecting Simulation fills the details panel",
@@ -74,22 +74,22 @@
     {
       "name": "editing Exposure on the Render node darkens the canvas, undo restores it",
       "ok": true,
-      "detail": "exposure 1.5 → 0.5: canvas mean 32.85 → 30.49; undo → 1.5"
+      "detail": "exposure 1.5 → 0.5: canvas mean 32.62 → 30.29; undo → 1.5"
     },
     {
       "name": "editing Top colour repaints the background, undo restores it",
       "ok": true,
-      "detail": "bgTop [1,0,0], canvas mean 32.85 → 64.24; undo → [0.1,0.13,0.17]"
+      "detail": "bgTop [1,0,0], canvas mean 32.62 → 63.86; undo → [0.1,0.13,0.17]"
     },
     {
       "name": "Render quality High raises the canvas buffer and Auto lowers it again",
       "ok": true,
-      "detail": "buffer 536x285 → 1072x569"
+      "detail": "buffer 536x279 → 1072x558"
     },
     {
       "name": "Density, Temperature and Velocity views draw different fields",
       "ok": true,
-      "detail": "means: render 32.85, density 12.28, temperature 7.13, velocity 102.49"
+      "detail": "means: render 32.62, density 12.12, temperature 7.07, velocity 100.33"
     },
     {
       "name": "dragging orbits the camera, wheel and buttons zoom, double-click resets",
@@ -99,7 +99,7 @@
     {
       "name": "Save .ember downloads a checked project file with the edit",
       "ok": true,
-      "detail": "campfire-night.ember, 44876 bytes, buoyancy 2.75, web={\"version\":1,\"resolution\":32,\"quality\":\"auto\",\"app\":\"openember-web\",\"appVersion\":\"0.37.0-web.2\"}"
+      "detail": "campfire-night.ember, 44965 bytes, buoyancy 2.75, web={\"version\":1,\"resolution\":32,\"quality\":\"auto\",\"app\":\"openember-web\",\"appVersion\":\"0.39.0-web.1\"}"
     },
     {
       "name": "Open .ember reopens the saved project with the edit intact",
@@ -119,7 +119,7 @@
     {
       "name": "Viewport clip records a real video file",
       "ok": true,
-      "detail": "campfire-night-clip-2s-536x285.webm, 6 KB, EBML/WebM header"
+      "detail": "campfire-night-clip-2s-536x279.webm, 4 KB, EBML/WebM header"
     },
     {
       "name": "Add Emitter adds a linked Shape + Emitter and selects it",
@@ -139,7 +139,7 @@
     {
       "name": "status dialog states what works, what is missing and what is untested",
       "ok": true,
-      "detail": "36 lines"
+      "detail": "37 lines"
     },
     {
       "name": "particle emitter scene loads and samples CPU puffs from openember-graph",
@@ -149,52 +149,52 @@
     {
       "name": "WebGL 2 draws the particle sprites over the volume",
       "ok": true,
-      "detail": "423 sprites drawn, 142 bright pixels, mean 16.01, renderer webgl2 (software GL)"
+      "detail": "423 sprites drawn, 140 bright pixels, mean 15.71, renderer webgl2 (software GL)"
     },
     {
       "name": "scene campfire-night: loads, steps and renders",
       "ok": true,
-      "detail": "18 nodes, 8 emitters; density 116.58, Tmax 2.84; 31.38 mean, 29 warm px; 16.5 ms/step, 1 substep(s)"
+      "detail": "18 nodes, 8 emitters; density 116.58, Tmax 2.84; 31.17 mean, 31 warm px; 7.2 ms/step, 1 substep(s)"
     },
     {
       "name": "scene candle-flame: loads, steps and renders",
       "ok": true,
-      "detail": "4 nodes, 1 emitters; density 14.17, Tmax 2.238; 11.16 mean, 18 warm px; 16.2 ms/step, 1 substep(s)"
+      "detail": "4 nodes, 1 emitters; density 14.17, Tmax 2.238; 11.08 mean, 16 warm px; 6.9 ms/step, 1 substep(s)"
     },
     {
       "name": "scene candle-study: loads, steps and renders",
       "ok": true,
-      "detail": "4 nodes, 1 emitters; density 26.41, Tmax 2.831; 31.04 mean, 14 warm px; 28.9 ms/step, 2 substep(s)"
+      "detail": "4 nodes, 1 emitters; density 27.86, Tmax 2.819; 30.95 mean, 14 warm px; 10.2 ms/step, 2 substep(s)"
     },
     {
       "name": "scene dusk-smoke: loads, steps and renders",
       "ok": true,
-      "detail": "11 nodes, 1 emitters; density 782.74, Tmax 0.393; 36.27 mean, 0 warm px; 19.5 ms/step, 1 substep(s)"
+      "detail": "11 nodes, 1 emitters; density 782.74, Tmax 0.393; 35.97 mean, 0 warm px; 6.8 ms/step, 1 substep(s)"
     },
     {
       "name": "scene explosion-breakdown: loads, steps and renders",
       "ok": true,
-      "detail": "4 nodes, 1 emitters; density 1599.12, Tmax 2.705; 40.78 mean, 89 warm px; 17.6 ms/step, 2 substep(s)"
+      "detail": "4 nodes, 1 emitters; density 1599.12, Tmax 2.705; 40.35 mean, 85 warm px; 11.0 ms/step, 2 substep(s)"
     },
     {
       "name": "scene fireball: loads, steps and renders",
       "ok": true,
-      "detail": "4 nodes, 1 emitters; density 1019.65, Tmax 2.29; 23.9 mean, 106 warm px; 14.9 ms/step, 2 substep(s)"
+      "detail": "4 nodes, 1 emitters; density 1019.65, Tmax 2.29; 23.56 mean, 101 warm px; 11.2 ms/step, 2 substep(s)"
     },
     {
       "name": "scene jet-afterburner: loads, steps and renders",
       "ok": true,
-      "detail": "4 nodes, 1 emitters; density 434.51, Tmax 2.845; 36.5 mean, 28 warm px; 22.7 ms/step, 2 substep(s)"
+      "detail": "4 nodes, 1 emitters; density 417.5, Tmax 2.859; 35.88 mean, 26 warm px; 10.2 ms/step, 2 substep(s)"
     },
     {
       "name": "scene rolling-smoke: loads, steps and renders",
       "ok": true,
-      "detail": "4 nodes, 1 emitters; density 2006.05, Tmax 0.448; 28.63 mean, 0 warm px; 16.4 ms/step, 1 substep(s)"
+      "detail": "4 nodes, 1 emitters; density 2006.05, Tmax 0.448; 28.33 mean, 0 warm px; 9.0 ms/step, 1 substep(s)"
     },
     {
       "name": "scene __new__: loads, steps and renders",
       "ok": true,
-      "detail": "5 nodes, 1 emitters; density 0.67, Tmax 0.486; 27.62 mean, 0 warm px; 8.5 ms/step, 1 substep(s)"
+      "detail": "5 nodes, 1 emitters; density 0.67, Tmax 0.475; 27.48 mean, 0 warm px; 9.7 ms/step, 1 substep(s)"
     },
     {
       "name": "adaptive substeps trigger on fast scenes and stay at 1 on slow ones",
@@ -224,7 +224,7 @@
     {
       "name": "volume force cost is measured per substep and stays inside the stated budget",
       "ok": true,
-      "detail": "10-frame runs x3 at 32³ (headless Chromium, SwiftShader VM), campfire-night with the substep count fixed, forces applied every substep: 1 substep: none 12.48 ms/frame; wind 5.0 12.93 (+0.45); turbulence 3.0 31.26 (+18.78); 2 substeps: none 23.22 ms/frame; wind 23.93 (+0.71); turbulence 54.84 (+31.62); budget: each force adds under 50 ms/frame at up to 2 substeps; budget check: inside, 1 attempt(s), chosen attempt 1"
+      "detail": "10-frame runs x3 at 32³ (headless Chromium, SwiftShader VM), campfire-night with the substep count fixed, forces applied every substep: 1 substep: none 5.92 ms/frame; wind 5.0 7.91 (+1.99); turbulence 3.0 20.8 (+14.88); 2 substeps: none 22.58 ms/frame; wind 26.49 (+3.91); turbulence 36.74 (+14.16); budget: each force adds under 50 ms/frame at up to 2 substeps; budget check: inside, 1 attempt(s), chosen attempt 1"
     },
     {
       "name": "force nodes on the Simulation are explained in the details and status text",
@@ -234,42 +234,42 @@
     {
       "name": "48³ per-substep force cost is measured (solver frame times, 5-frame runs x3)",
       "ok": true,
-      "detail": "5-frame runs x3 at 48³ (110,592 cells; headless Chromium, SwiftShader VM), campfire-night with the substep count fixed, forces applied every substep: 1 substep: none 22.32 ms/frame (22.32, 25.14, 17.32); wind 5.0 47.2 (+24.88; 57.84, 39.76, 47.2); turbulence 3.0 67.78 (+45.46; 67.78, 65.96, 73.42); 2 substeps: none 58.58 ms/frame (58.58, 63.48, 53.18); wind 99.68 (+41.1; 81.96, 99.68, 119.88); turbulence 169.2 (+110.62; 160.04, 186.86, 169.2)"
+      "detail": "5-frame runs x3 at 48³ (110,592 cells; headless Chromium, SwiftShader VM), campfire-night with the substep count fixed, forces applied every substep: 1 substep: none 16.68 ms/frame (16.32, 16.68, 17.7); wind 5.0 29.08 (+12.4; 24.72, 29.08, 31.64); turbulence 3.0 53.26 (+36.58; 50.74, 53.26, 56.58); 2 substeps: none 37.14 ms/frame (33.56, 37.14, 47.34); wind 66.26 (+29.12; 56.44, 66.26, 73.36); turbulence 119.4 (+82.26; 102.96, 119.4, 119.56)"
     },
     {
       "name": "48³ per-cell force cost stays inside the budget scaled from 32³ (168.75 ms added per force per frame at up to 2 substeps)",
       "ok": true,
-      "detail": "48³ added per force per frame: wind +24.88 (1 substep), +41.1 (2 substeps); turbulence +45.46 (1 substep), +110.62 (2 substeps); scaled budget 168.75 ms (32³ budget 50 ms × (48/32)³)"
+      "detail": "48³ added per force per frame: wind +12.4 (1 substep), +29.12 (2 substeps); turbulence +36.58 (1 substep), +82.26 (2 substeps); scaled budget 168.75 ms (32³ budget 50 ms × (48/32)³)"
     },
     {
       "name": "force cost budget checks use the load guard and at most one retry",
       "ok": true,
-      "detail": "rule: load guard (8 calm timer gaps) then measure; if over budget wait 1.5 s and re-measure once; pass when the chosen attempt is inside budget; if both attempts are over budget, record slow/loaded VM (not a failure) only when the no-force base frame is inflated by at least the same factor as the worst excess; a force-only excess with a normal base frame fails; 32³: inside after 1 attempt(s), worst over factor 0.63; 48³: inside after 1 attempt(s), worst over factor 0.66; load guard waits recorded for each attempt"
+      "detail": "rule: load guard (8 calm timer gaps) then measure; if over budget wait 1.5 s and re-measure once; pass when the chosen attempt is inside budget; if both attempts are over budget, record slow/loaded VM (not a failure) only when the no-force base frame is inflated by at least the same factor as the worst excess; a force-only excess with a normal base frame fails; 32³: inside after 1 attempt(s), worst over factor 0.3; 48³: inside after 1 attempt(s), worst over factor 0.49; load guard waits recorded for each attempt"
     },
     {
       "name": "retry branch: attempt 1 over budget with the slow-VM seam, 1.5 s wait, guard and clean retry inside budget",
       "ok": true,
-      "detail": "logs:   load guard (forced retry 32³ attempt 1): waited 8 ms, max gap 4.2 ms, calm 8 |   force cost forced retry 32³: attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once |   load guard (forced retry 32³ attempt 2): waited 9 ms, max gap 4.4 ms, calm 8 |   force cost forced retry 32³: retry-inside after 2 attempt(s), chosen attempt 2"
+      "detail": "logs:   load guard (forced retry 32³ attempt 1): waited 8 ms, max gap 4.1 ms, calm 8 |   force cost forced retry 32³: attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once |   load guard (forced retry 32³ attempt 2): waited 8 ms, max gap 4.2 ms, calm 8 |   force cost forced retry 32³: retry-inside after 2 attempt(s), chosen attempt 2"
     },
     {
       "name": "slow-VM branch: both attempts over budget with the slow-VM seam, base frame inflated at least as much, classified slow-vm (not a failure)",
       "ok": true,
-      "detail": "logs:   load guard (forced slow-vm 32³ attempt 1): waited 8 ms, max gap 4.2 ms, calm 8 |   force cost forced slow-vm 32³: attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once |   load guard (forced slow-vm 32³ attempt 2): waited 9 ms, max gap 4.2 ms, calm 8 |   force cost forced slow-vm 32³: slow-vm after 2 attempt(s), chosen attempt 1"
+      "detail": "logs:   load guard (forced slow-vm 32³ attempt 1): waited 8 ms, max gap 4.2 ms, calm 8 |   force cost forced slow-vm 32³: attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once |   load guard (forced slow-vm 32³ attempt 2): waited 8 ms, max gap 4.2 ms, calm 8 |   force cost forced slow-vm 32³: slow-vm after 2 attempt(s), chosen attempt 1"
     },
     {
       "name": "force-only excess with a normal base frame classifies over-budget and would fail",
       "ok": true,
-      "detail": "logs:   load guard (forced force-only 32³ attempt 1): waited 8 ms, max gap 4.2 ms, calm 8 |   force cost forced force-only 32³: attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once |   load guard (forced force-only 32³ attempt 2): waited 11 ms, max gap 6.2 ms, calm 8 |   force cost forced force-only 32³: over-budget after 2 attempt(s), chosen attempt 1"
+      "detail": "logs:   load guard (forced force-only 32³ attempt 1): waited 9 ms, max gap 5.2 ms, calm 8 |   force cost forced force-only 32³: attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once |   load guard (forced force-only 32³ attempt 2): waited 8 ms, max gap 4.1 ms, calm 8 |   force cost forced force-only 32³: over-budget after 2 attempt(s), chosen attempt 1"
     },
     {
       "name": "footer guard line shows the last check run's report values: attempt count, retry yes/no, worst factor vs budget, forced proof",
       "ok": true,
-      "detail": "\"Force-cost guard, last check run 2026-12-26T13:49:01.151Z, v0.37.0-web.1: 32³ 1 attempt, no retry, worst factor 0.91 of budget (45.30 of 50 ms); 48³ 1 attempt, no retry, worst factor 0.51 of budget (85.96 of 168.75 ms). forced proof: retry ran with chosen attempt 2 (retry-inside, pass true); slow-vm slow-vm (pass true); force-only excess over-budget (pass false).\""
+      "detail": "\"Force-cost guard, last check run 2026-12-26T17:40:06.035Z, v0.38.0-web.1: 32³ 1 attempt, no retry, worst factor 0.47 of budget (23.61 of 50 ms); 48³ 1 attempt, no retry, worst factor 0.63 of budget (106.70 of 168.75 ms). forced proof: retry ran with chosen attempt 2 (retry-inside, pass true); slow-vm slow-vm (pass true); force-only excess over-budget (pass false).\""
     },
     {
       "name": "status dialog shows the same report-derived guard line",
       "ok": true,
-      "detail": "\"Force-cost guard, last check run 2026-12-26T13:49:01.151Z, v0.37.0-web.1: 32³ 1 attempt, no retry, worst factor 0.91 of budget (45.30 of 50 ms); 48³ 1 attempt, no retry, worst fact\""
+      "detail": "\"Force-cost guard, last check run 2026-12-26T17:40:06.035Z, v0.38.0-web.1: 32³ 1 attempt, no retry, worst factor 0.47 of budget (23.61 of 50 ms); 48³ 1 attempt, no retry, worst fact\""
     },
     {
       "name": "candle-study timeline keys evaluate and reach the renderer and solver",
@@ -294,12 +294,12 @@
     {
       "name": "keyed buoyancy and exposure change the solver run and the rendered frame",
       "ok": true,
-      "detail": "24 frames density 128.34 → 120.61, speed 8915.04 → 8875.34; exposure key 0.3 → look 0.30000001192092896; canvas mean 31.56 → 29.4"
+      "detail": "24 frames density 128.34 → 120.61, speed 8915.04 → 8875.34; exposure key 0.3 → look 0.30000001192092896; canvas mean 31.35 → 29.22"
     },
     {
       "name": "Save .ember keeps the timeline keys and Open restores them",
       "ok": true,
-      "detail": "campfire-night.ember, 45296 bytes, 3 keys saved; reopened 3 keys, buoyancy at 60 = 3.1000001430511475, exposure at frame 0 = 0.30000001192092896"
+      "detail": "campfire-night.ember, 45790 bytes, 3 keys saved; reopened 3 keys, buoyancy at 60 = 3.1000001430511475, exposure at frame 0 = 0.30000001192092896"
     },
     {
       "name": "the Remove key button removes the key on the current frame",
@@ -334,7 +334,7 @@
     {
       "name": "Save .ember keeps the moved key and the edited interpolation; Open restores them",
       "ok": true,
-      "detail": "timeline-drag.ember, 45295 bytes; keys render.exposure@45:linear, sim.buoyancy@45:smooth, sim.buoyancy@85:linear; reopened value at frame 60 = 2.03515625"
+      "detail": "timeline-drag.ember, 45789 bytes; keys render.exposure@45:linear, sim.buoyancy@45:smooth, sim.buoyancy@85:linear; reopened value at frame 60 = 2.03515625"
     },
     {
       "name": "dragging a key up/down changes its value in the document timeline",
@@ -379,7 +379,7 @@
     {
       "name": "Save .ember keeps Emitter and Shape keys and Open restores them",
       "ok": true,
-      "detail": "timeline-node-keys.ember, 45428 bytes; saved emitter.fuel@0=0, emitter.fuel@30=4, shape.density@0=0, shape.density@30=2; reopened emitter.fuel@15 = 2, shape.density@15 = 1"
+      "detail": "timeline-node-keys.ember, 46057 bytes; saved emitter.fuel@0=0, emitter.fuel@30=4, shape.density@0=0, shape.density@30=2; reopened emitter.fuel@15 = 2, shape.density@15 = 1"
     },
     {
       "name": "the timeline shows one tick per key for every parameter in the selected group",
@@ -389,7 +389,7 @@
     {
       "name": "ticks sit at the key frames, differ per parameter and are distinct from key markers",
       "ok": true,
-      "detail": "max tick offset 1.00 px; tick 3×5 px (y 741.2) vs key 10×10 px (y 748.8); parameter colors rgb(229, 83, 75), rgb(210, 153, 34), rgb(63, 185, 80)"
+      "detail": "max tick offset 1.00 px; tick 3×5 px (y 735.2) vs key 10×10 px (y 742.8); parameter colors rgb(229, 83, 75), rgb(210, 153, 34), rgb(63, 185, 80)"
     },
     {
       "name": "clicking a parameter tick selects that key and syncs the key marker, menu and frame field",
@@ -434,7 +434,57 @@
     {
       "name": "Save .ember keeps typed key frames and Open restores them",
       "ok": true,
-      "detail": "timeline-ticks.ember, 45976 bytes; reopened buoyancy 17, 30, emitter.fuel 12, 30, shape.density 6, 30; buoyancy@23.5 = 2.0000, emitter.fuel@21 = 2.0000, shape.density@18 = 1.0000"
+      "detail": "timeline-ticks.ember, 47145 bytes; reopened buoyancy 17, 30, emitter.fuel 12, 30, shape.density 6, 30; buoyancy@23.5 = 2.0000, emitter.fuel@21 = 2.0000, shape.density@18 = 1.0000"
+    },
+    {
+      "name": "the Curves button opens the curve editor with one row per animated channel and the curve sampled from the real timeline",
+      "ok": true,
+      "detail": "panel hidden=false, expanded=true; rows render.exposure(3 keys, 2.52..3.08), sim.turbulence(3 keys, 0.82..1.38); key hits 6; 404 samples in 5.9 ms on 722×132; key list rows 45, 80, 110; \"2 channels · 6 keys · draw 5.9 ms\""
+    },
+    {
+      "name": "the curve editor at 1440 px has no sideways scroll and no clipped text",
+      "ok": true,
+      "detail": "scrollWidth 1440/1440, issues none"
+    },
+    {
+      "name": "the Interp menu sets a key to Bezier and the real timeline evaluates the curve with automatic handles",
+      "ok": true,
+      "detail": "render.exposure@62.5 preview linear 2.8000 → bezier 2.8433 (auto handles); marker \"oe-tl-key bezier current selected\"; handles out"
+    },
+    {
+      "name": "dragging a round Bezier handle bends the curve, undo restores automatic handles, and Reset handles returns them to automatic",
+      "ok": true,
+      "detail": "out handle 14.05,0.289 → value@62.5 2.8914 (auto 2.8433); undo → handle 0,0, value 2.8433; drag 13.46,0.242; Reset handles → 0,0, value 2.8433"
+    },
+    {
+      "name": "dragging a key in the curve editor moves its frame and value as one undo step",
+      "ok": true,
+      "detail": "keys 45@2.6 / 80@3 / 110@2.7 → 45@2.6 / 85@3.08 / 110@2.7; undo → 45@2.6 / 80@3 / 110@2.7"
+    },
+    {
+      "name": "snap step 5 lands a 3-frame key drag on the nearest multiple of 5 frames and undo restores it",
+      "ok": true,
+      "detail": "snap true, step 5; dragged key 45 by 3 frames → keys 50, 80, 110; undo → 45, 80, 110"
+    },
+    {
+      "name": "double-clicking a curve row adds a key at the pointer frame and value, and undo removes it",
+      "ok": true,
+      "detail": "added frame 90 = 2.86 (pointer wanted 2.85), selected {\"path\":\"render.exposure\",\"frame\":90}; undo → 45, 80, 110"
+    },
+    {
+      "name": "the key list edits value and frame, jumps to a key and deletes it, with undo",
+      "ok": true,
+      "detail": "value 80 → 3.2; frame 80 → 45,82,110; Go 110 → frame 110, selected {\"path\":\"render.exposure\",\"frame\":110}; delete → 45,80; undo → 45,80,110"
+    },
+    {
+      "name": "Loop in and Loop out set the loop area, shade it on the timeline, and looping playback wraps from loop out to loop in",
+      "ok": true,
+      "detail": "loop range 60–100, band 354 px, read \"loop 60–100\"; playback from frame 99 wrapped to frame 60"
+    },
+    {
+      "name": "Save .ember keeps Bezier handles, snap step and loop area, and Open redraws the curve and handles",
+      "ok": true,
+      "detail": "candle-study.ember, 15099 bytes; saved key 45 bezier handle_out [13.75, 0.273], snap_step 5, loop 60–100; reopened value@62.5 2.8865 → 2.8865, handles redrawn 1"
     },
     {
       "name": "theme button cycles dark → light → auto → dark and repaints with Primer tokens",
@@ -454,7 +504,7 @@
     {
       "name": "phone: 24³ grid, real edit and Step tap work",
       "ok": true,
-      "detail": "res=24 (13824 cells), buoyancy 1.3 → 3, frame 1 → 2 (paused=true)"
+      "detail": "res=24 (13824 cells), buoyancy 1.3 → 3, frame 5 → 6 (paused=true)"
     },
     {
       "name": "phone layout: no sideways scroll and no clipped text with Parameters open",
@@ -472,6 +522,11 @@
       "detail": "graph visible=true, details visible=false, nodes drawn=18, scrollWidth 390/390"
     },
     {
+      "name": "phone layout: the curve editor fits 390 px without sideways scroll or clipped text",
+      "ok": true,
+      "detail": "curve rows render.exposure, sim.turbulence; canvas 350×132; scrollWidth 390/390, issues none"
+    },
+    {
       "name": "phone page has no console errors",
       "ok": true,
       "detail": ""
@@ -479,7 +534,7 @@
     {
       "name": "?gl=1 falls back to WebGL 1, steps the solver and renders the volume",
       "ok": true,
-      "detail": "webgl1, 8-bit slice atlases, canvas 536x285, mean 33.46, bright 217, warm 39 px"
+      "detail": "webgl1, 8-bit slice atlases, canvas 536x279, mean 33.21, bright 210, warm 41 px"
     },
     {
       "name": "WebGL 1 page has no console errors",
@@ -495,11 +550,11 @@
       "floatFormat": "rgba16f",
       "res": 32,
       "cells": 32768,
-      "wasmBytes": 1768145,
-      "version": "0.37.0-web.2",
-      "coreVersion": "0.37.0",
-      "commit": "cb7da80",
-      "wasmSha256": "403f64d62a5e8e360450832ad28c8475a4a3e4a0ce0c7f3134239ff37c7417fb"
+      "wasmBytes": 1816200,
+      "version": "0.39.0-web.1",
+      "coreVersion": "0.39.0",
+      "commit": "a1c7671",
+      "wasmSha256": "9f0a1d6349f0b80aaae15fa1c3e5527c92d4062428953053ccf39f8b30956835"
     },
     "campfire": {
       "f0": {
@@ -535,38 +590,38 @@
       "p0": {
         "w": 48,
         "h": 32,
-        "mean": 28.5,
-        "max": 43.666666666666664,
-        "brightPixels": 119,
+        "mean": 28.34,
+        "max": 43,
+        "brightPixels": 113,
         "warmPixels": 0,
         "total": 1536,
         "canvasWidth": 536,
-        "canvasHeight": 285
+        "canvasHeight": 279
       },
       "p60": {
         "w": 48,
         "h": 32,
-        "mean": 33.63,
-        "max": 184.66666666666666,
-        "brightPixels": 226,
-        "warmPixels": 36,
+        "mean": 33.36,
+        "max": 183,
+        "brightPixels": 219,
+        "warmPixels": 37,
         "total": 1536,
         "canvasWidth": 536,
-        "canvasHeight": 285
+        "canvasHeight": 279
       },
-      "stepMs": 7.64,
+      "stepMs": 6.42,
       "renderMs": 0.6,
       "substeps": 1,
       "frame32": {
-        "solveMs": 10.37,
-        "drawMs": 138.81,
-        "frameMs": 149.2
+        "solveMs": 6.23,
+        "drawMs": 150.95,
+        "frameMs": 157.2
       }
     },
     "playback32": {
-      "fps": 8,
-      "frameMs": 126,
-      "stepMs": 7.8,
+      "fps": 3,
+      "frameMs": 217,
+      "stepMs": 10.8,
       "quality": "auto",
       "software": true
     },
@@ -594,44 +649,44 @@
       }
     },
     "look": {
-      "meanBase": 32.85,
-      "meanExposure0_5": 30.49,
-      "meanRedBackground": 64.24
+      "meanBase": 32.62,
+      "meanExposure0_5": 30.29,
+      "meanRedBackground": 63.86
     },
     "quality": {
       "autoBuffer": [
         536,
-        285
+        279
       ],
       "highBuffer": [
         1072,
-        569
+        558
       ]
     },
     "views": {
       "0": {
         "view": 0,
-        "mean": 32.85,
-        "bright": 214,
-        "warm": 37
+        "mean": 32.62,
+        "bright": 206,
+        "warm": 38
       },
       "1": {
         "view": 1,
-        "mean": 12.28,
-        "bright": 84,
+        "mean": 12.12,
+        "bright": 81,
         "warm": 0
       },
       "2": {
         "view": 2,
-        "mean": 7.13,
-        "bright": 37,
-        "warm": 42
+        "mean": 7.07,
+        "bright": 34,
+        "warm": 41
       },
       "3": {
         "view": 3,
-        "mean": 102.49,
-        "bright": 820,
-        "warm": 0
+        "mean": 100.33,
+        "bright": 795,
+        "warm": 1
       }
     },
     "camera": {
@@ -663,7 +718,7 @@
     },
     "save": {
       "name": "campfire-night.ember",
-      "bytes": 44876,
+      "bytes": 44965,
       "nodes": 18,
       "buoyancy": 2.75,
       "web": {
@@ -671,7 +726,7 @@
         "resolution": 32,
         "quality": "auto",
         "app": "openember-web",
-        "appVersion": "0.37.0-web.2"
+        "appVersion": "0.39.0-web.1"
       }
     },
     "exportPng": {
@@ -693,8 +748,8 @@
       "endFrame": 61
     },
     "exportClip": {
-      "name": "campfire-night-clip-2s-536x285.webm",
-      "bytes": 6432
+      "name": "campfire-night-clip-2s-536x279.webm",
+      "bytes": 4480
     },
     "graphEdit": {
       "before": 18,
@@ -737,9 +792,9 @@
       "sprites25": 360,
       "firstRadius": 0.12004301697015762,
       "drawn": 423,
-      "brightPixels": 142,
-      "stepMs": 18.62,
-      "renderMs": 2.2
+      "brightPixels": 140,
+      "stepMs": 18.1,
+      "renderMs": 2.1
     },
     "scenes": [
       {
@@ -750,12 +805,12 @@
         "densitySum": 116.58,
         "temperatureMax": 2.84,
         "speedMax": 1.1,
-        "stepMs": 16.52,
+        "stepMs": 7.19,
         "substeps": 1,
         "adaptive": true,
-        "probeMean": 31.38,
-        "brightPixels": 188,
-        "warmPixels": 29,
+        "probeMean": 31.17,
+        "brightPixels": 179,
+        "warmPixels": 31,
         "emission": 0.175
       },
       {
@@ -766,12 +821,12 @@
         "densitySum": 14.17,
         "temperatureMax": 2.238,
         "speedMax": 0.976,
-        "stepMs": 16.24,
+        "stepMs": 6.9,
         "substeps": 1,
         "adaptive": true,
-        "probeMean": 11.16,
-        "brightPixels": 18,
-        "warmPixels": 18,
+        "probeMean": 11.08,
+        "brightPixels": 19,
+        "warmPixels": 16,
         "emission": 1.15
       },
       {
@@ -779,14 +834,14 @@
         "nodes": 4,
         "emitters": 1,
         "res": 32,
-        "densitySum": 26.41,
-        "temperatureMax": 2.831,
-        "speedMax": 2.251,
-        "stepMs": 28.88,
+        "densitySum": 27.86,
+        "temperatureMax": 2.819,
+        "speedMax": 2.342,
+        "stepMs": 10.18,
         "substeps": 2,
         "adaptive": true,
-        "probeMean": 31.04,
-        "brightPixels": 165,
+        "probeMean": 30.95,
+        "brightPixels": 160,
         "warmPixels": 14,
         "emission": 1.6
       },
@@ -798,11 +853,11 @@
         "densitySum": 782.74,
         "temperatureMax": 0.393,
         "speedMax": 1.484,
-        "stepMs": 19.54,
+        "stepMs": 6.75,
         "substeps": 1,
         "adaptive": true,
-        "probeMean": 36.27,
-        "brightPixels": 277,
+        "probeMean": 35.97,
+        "brightPixels": 267,
         "warmPixels": 0,
         "emission": 0
       },
@@ -814,12 +869,12 @@
         "densitySum": 1599.12,
         "temperatureMax": 2.705,
         "speedMax": 3.398,
-        "stepMs": 17.63,
+        "stepMs": 10.99,
         "substeps": 2,
         "adaptive": true,
-        "probeMean": 40.78,
-        "brightPixels": 239,
-        "warmPixels": 89,
+        "probeMean": 40.35,
+        "brightPixels": 232,
+        "warmPixels": 85,
         "emission": 0.4599999785423279
       },
       {
@@ -830,12 +885,12 @@
         "densitySum": 1019.65,
         "temperatureMax": 2.29,
         "speedMax": 3.016,
-        "stepMs": 14.94,
+        "stepMs": 11.16,
         "substeps": 2,
         "adaptive": true,
-        "probeMean": 23.9,
-        "brightPixels": 170,
-        "warmPixels": 106,
+        "probeMean": 23.56,
+        "brightPixels": 166,
+        "warmPixels": 101,
         "emission": 0.46
       },
       {
@@ -843,15 +898,15 @@
         "nodes": 4,
         "emitters": 1,
         "res": 32,
-        "densitySum": 434.51,
-        "temperatureMax": 2.845,
-        "speedMax": 3.989,
-        "stepMs": 22.67,
+        "densitySum": 417.5,
+        "temperatureMax": 2.859,
+        "speedMax": 4.003,
+        "stepMs": 10.16,
         "substeps": 2,
         "adaptive": true,
-        "probeMean": 36.5,
-        "brightPixels": 199,
-        "warmPixels": 28,
+        "probeMean": 35.88,
+        "brightPixels": 187,
+        "warmPixels": 26,
         "emission": 1.7
       },
       {
@@ -862,11 +917,11 @@
         "densitySum": 2006.05,
         "temperatureMax": 0.448,
         "speedMax": 1.581,
-        "stepMs": 16.36,
+        "stepMs": 8.97,
         "substeps": 1,
         "adaptive": true,
-        "probeMean": 28.63,
-        "brightPixels": 144,
+        "probeMean": 28.33,
+        "brightPixels": 140,
         "warmPixels": 0,
         "emission": 0
       },
@@ -876,59 +931,59 @@
         "emitters": 1,
         "res": 32,
         "densitySum": 0.67,
-        "temperatureMax": 0.486,
-        "speedMax": 0.802,
-        "stepMs": 8.49,
+        "temperatureMax": 0.475,
+        "speedMax": 0.914,
+        "stepMs": 9.68,
         "substeps": 1,
         "adaptive": true,
-        "probeMean": 27.62,
-        "brightPixels": 118,
+        "probeMean": 27.48,
+        "brightPixels": 112,
         "warmPixels": 0,
         "emission": 0
       }
     ],
     "forces": {
-      "baseMs": 12.48,
-      "windMs": 12.93,
-      "turbulenceMs": 31.26,
-      "windDeltaMs": 0.45,
-      "turbulenceDeltaMs": 18.78,
+      "baseMs": 5.92,
+      "windMs": 7.91,
+      "turbulenceMs": 20.8,
+      "windDeltaMs": 1.99,
+      "turbulenceDeltaMs": 14.88,
       "baseSamples": [
-        12.48,
-        14.61,
-        11.47
+        5.25,
+        5.92,
+        6.17
       ],
       "windSamples": [
-        12.27,
-        18.71,
-        12.93
+        9.19,
+        7.91,
+        7.73
       ],
       "turbulenceSamples": [
-        33.25,
-        31.26,
-        25.72
+        19.88,
+        20.8,
+        21.89
       ],
       "fixedSubsteps": {
         "substeps1": {
-          "baseMs": 12.48,
-          "windMs": 12.93,
-          "turbulenceMs": 31.26,
-          "windDeltaMs": 0.45,
-          "turbulenceDeltaMs": 18.78,
+          "baseMs": 5.92,
+          "windMs": 7.91,
+          "turbulenceMs": 20.8,
+          "windDeltaMs": 1.99,
+          "turbulenceDeltaMs": 14.88,
           "baseSamples": [
-            12.48,
-            14.61,
-            11.47
+            5.25,
+            5.92,
+            6.17
           ],
           "windSamples": [
-            12.27,
-            18.71,
-            12.93
+            9.19,
+            7.91,
+            7.73
           ],
           "turbulenceSamples": [
-            33.25,
-            31.26,
-            25.72
+            19.88,
+            20.8,
+            21.89
           ],
           "frames": 10,
           "runs": 3,
@@ -946,25 +1001,25 @@
           ]
         },
         "substeps2": {
-          "baseMs": 23.22,
-          "windMs": 23.93,
-          "turbulenceMs": 54.84,
-          "windDeltaMs": 0.71,
-          "turbulenceDeltaMs": 31.62,
+          "baseMs": 22.58,
+          "windMs": 26.49,
+          "turbulenceMs": 36.74,
+          "windDeltaMs": 3.91,
+          "turbulenceDeltaMs": 14.16,
           "baseSamples": [
-            23.71,
-            17.76,
-            23.22
+            21.27,
+            22.58,
+            23
           ],
           "windSamples": [
-            43.21,
-            23.93,
-            22.77
+            38.26,
+            26.49,
+            17.3
           ],
           "turbulenceSamples": [
-            51.78,
-            56.64,
-            54.84
+            35.05,
+            36.74,
+            38.32
           ],
           "frames": 10,
           "runs": 3,
@@ -1065,25 +1120,25 @@
       ],
       "cost48": {
         "substeps1": {
-          "baseMs": 22.32,
-          "windMs": 47.2,
-          "turbulenceMs": 67.78,
-          "windDeltaMs": 24.88,
-          "turbulenceDeltaMs": 45.46,
+          "baseMs": 16.68,
+          "windMs": 29.08,
+          "turbulenceMs": 53.26,
+          "windDeltaMs": 12.4,
+          "turbulenceDeltaMs": 36.58,
           "baseSamples": [
-            22.32,
-            25.14,
-            17.32
+            16.32,
+            16.68,
+            17.7
           ],
           "windSamples": [
-            57.84,
-            39.76,
-            47.2
+            24.72,
+            29.08,
+            31.64
           ],
           "turbulenceSamples": [
-            67.78,
-            65.96,
-            73.42
+            50.74,
+            53.26,
+            56.58
           ],
           "frames": 5,
           "runs": 3,
@@ -1101,25 +1156,25 @@
           ]
         },
         "substeps2": {
-          "baseMs": 58.58,
-          "windMs": 99.68,
-          "turbulenceMs": 169.2,
-          "windDeltaMs": 41.1,
-          "turbulenceDeltaMs": 110.62,
+          "baseMs": 37.14,
+          "windMs": 66.26,
+          "turbulenceMs": 119.4,
+          "windDeltaMs": 29.12,
+          "turbulenceDeltaMs": 82.26,
           "baseSamples": [
-            58.58,
-            63.48,
-            53.18
+            33.56,
+            37.14,
+            47.34
           ],
           "windSamples": [
-            81.96,
-            99.68,
-            119.88
+            56.44,
+            66.26,
+            73.36
           ],
           "turbulenceSamples": [
-            160.04,
-            186.86,
-            169.2
+            102.96,
+            119.4,
+            119.56
           ],
           "frames": 5,
           "runs": 3,
@@ -1147,25 +1202,25 @@
               "attempt": 1,
               "table": {
                 "substeps1": {
-                  "baseMs": 12.48,
-                  "windMs": 12.93,
-                  "turbulenceMs": 31.26,
-                  "windDeltaMs": 0.45,
-                  "turbulenceDeltaMs": 18.78,
+                  "baseMs": 5.92,
+                  "windMs": 7.91,
+                  "turbulenceMs": 20.8,
+                  "windDeltaMs": 1.99,
+                  "turbulenceDeltaMs": 14.88,
                   "baseSamples": [
-                    12.48,
-                    14.61,
-                    11.47
+                    5.25,
+                    5.92,
+                    6.17
                   ],
                   "windSamples": [
-                    12.27,
-                    18.71,
-                    12.93
+                    9.19,
+                    7.91,
+                    7.73
                   ],
                   "turbulenceSamples": [
-                    33.25,
-                    31.26,
-                    25.72
+                    19.88,
+                    20.8,
+                    21.89
                   ],
                   "frames": 10,
                   "runs": 3,
@@ -1183,25 +1238,25 @@
                   ]
                 },
                 "substeps2": {
-                  "baseMs": 23.22,
-                  "windMs": 23.93,
-                  "turbulenceMs": 54.84,
-                  "windDeltaMs": 0.71,
-                  "turbulenceDeltaMs": 31.62,
+                  "baseMs": 22.58,
+                  "windMs": 26.49,
+                  "turbulenceMs": 36.74,
+                  "windDeltaMs": 3.91,
+                  "turbulenceDeltaMs": 14.16,
                   "baseSamples": [
-                    23.71,
-                    17.76,
-                    23.22
+                    21.27,
+                    22.58,
+                    23
                   ],
                   "windSamples": [
-                    43.21,
-                    23.93,
-                    22.77
+                    38.26,
+                    26.49,
+                    17.3
                   ],
                   "turbulenceSamples": [
-                    51.78,
-                    56.64,
-                    54.84
+                    35.05,
+                    36.74,
+                    38.32
                   ],
                   "frames": 10,
                   "runs": 3,
@@ -1225,40 +1280,40 @@
                   {
                     "substeps": 1,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 18.78,
-                    "overFactor": 0.38,
-                    "baseMs": 12.48,
-                    "baseFactor": 1.62,
+                    "worstDeltaMs": 14.88,
+                    "overFactor": 0.3,
+                    "baseMs": 5.92,
+                    "baseFactor": 0.77,
                     "inside": true,
                     "loadEvidence": false
                   },
                   {
                     "substeps": 2,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 31.62,
-                    "overFactor": 0.63,
-                    "baseMs": 23.22,
-                    "baseFactor": 1.41,
+                    "worstDeltaMs": 14.16,
+                    "overFactor": 0.28,
+                    "baseMs": 22.58,
+                    "baseFactor": 1.37,
                     "inside": true,
                     "loadEvidence": false
                   }
                 ],
-                "worstOverFactor": 0.63,
+                "worstOverFactor": 0.3,
                 "inside": true,
                 "loadEvidence": false
               },
               "guard": {
-                "waitedMs": 9,
-                "maxGapMs": 4.2,
+                "waitedMs": 8,
+                "maxGapMs": 4.1,
                 "samples": [
-                  0.3,
+                  0.1,
                   0,
                   0,
                   0,
                   0,
                   0,
-                  4.2,
-                  4.2
+                  4.1,
+                  4.1
                 ],
                 "calm": 8
               }
@@ -1273,25 +1328,25 @@
               "attempt": 1,
               "table": {
                 "substeps1": {
-                  "baseMs": 22.32,
-                  "windMs": 47.2,
-                  "turbulenceMs": 67.78,
-                  "windDeltaMs": 24.88,
-                  "turbulenceDeltaMs": 45.46,
+                  "baseMs": 16.68,
+                  "windMs": 29.08,
+                  "turbulenceMs": 53.26,
+                  "windDeltaMs": 12.4,
+                  "turbulenceDeltaMs": 36.58,
                   "baseSamples": [
-                    22.32,
-                    25.14,
-                    17.32
+                    16.32,
+                    16.68,
+                    17.7
                   ],
                   "windSamples": [
-                    57.84,
-                    39.76,
-                    47.2
+                    24.72,
+                    29.08,
+                    31.64
                   ],
                   "turbulenceSamples": [
-                    67.78,
-                    65.96,
-                    73.42
+                    50.74,
+                    53.26,
+                    56.58
                   ],
                   "frames": 5,
                   "runs": 3,
@@ -1309,25 +1364,25 @@
                   ]
                 },
                 "substeps2": {
-                  "baseMs": 58.58,
-                  "windMs": 99.68,
-                  "turbulenceMs": 169.2,
-                  "windDeltaMs": 41.1,
-                  "turbulenceDeltaMs": 110.62,
+                  "baseMs": 37.14,
+                  "windMs": 66.26,
+                  "turbulenceMs": 119.4,
+                  "windDeltaMs": 29.12,
+                  "turbulenceDeltaMs": 82.26,
                   "baseSamples": [
-                    58.58,
-                    63.48,
-                    53.18
+                    33.56,
+                    37.14,
+                    47.34
                   ],
                   "windSamples": [
-                    81.96,
-                    99.68,
-                    119.88
+                    56.44,
+                    66.26,
+                    73.36
                   ],
                   "turbulenceSamples": [
-                    160.04,
-                    186.86,
-                    169.2
+                    102.96,
+                    119.4,
+                    119.56
                   ],
                   "frames": 5,
                   "runs": 3,
@@ -1351,41 +1406,40 @@
                   {
                     "substeps": 1,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 45.46,
-                    "overFactor": 0.27,
-                    "baseMs": 22.32,
-                    "baseFactor": 1.16,
+                    "worstDeltaMs": 36.58,
+                    "overFactor": 0.22,
+                    "baseMs": 16.68,
+                    "baseFactor": 0.86,
                     "inside": true,
                     "loadEvidence": false
                   },
                   {
                     "substeps": 2,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 110.62,
-                    "overFactor": 0.66,
-                    "baseMs": 58.58,
-                    "baseFactor": 1.25,
+                    "worstDeltaMs": 82.26,
+                    "overFactor": 0.49,
+                    "baseMs": 37.14,
+                    "baseFactor": 0.8,
                     "inside": true,
                     "loadEvidence": false
                   }
                 ],
-                "worstOverFactor": 0.66,
+                "worstOverFactor": 0.49,
                 "inside": true,
                 "loadEvidence": false
               },
               "guard": {
-                "waitedMs": 33,
-                "maxGapMs": 20.8,
+                "waitedMs": 15,
+                "maxGapMs": 7.1,
                 "samples": [
-                  20.8,
+                  7.1,
                   0,
                   0,
                   0,
                   0,
                   0,
                   4.1,
-                  4.1,
-                  4.2
+                  4.1
                 ],
                 "calm": 8
               }
@@ -1407,7 +1461,7 @@
       "guardProof": {
         "forcedBy": {
           "load": "slow-VM seam: the proof table (measured force deltas; no-force base frames anchored to the clean reference 7.7 / 16.5 ms) with base and force frame times scaled uniformly x4, the same state as a VM 4x slower",
-          "budget": "measured clean proof worst force delta 28.04 ms; lowered budget 42.06 ms (1.5 x worst)",
+          "budget": "measured clean proof worst force delta 25.3 ms; lowered budget 37.95 ms (1.5 x worst)",
           "retry": "attempt 1 uses the x4 slow-VM seam (over budget); then the 1.5 s wait and guard run; attempt 2 is the real clean table (inside)",
           "slowVm": "both attempts use the x4 slow-VM seam",
           "forceOnly": "seam: real clean proof table with force-added frame times multiplied x4, base frame unchanged, same lowered budget"
@@ -1415,24 +1469,24 @@
         "cleanProof": {
           "substeps1": {
             "baseMs": 7.7,
-            "windMs": 12.22,
-            "turbulenceMs": 20.84,
-            "windDeltaMs": 4.52,
-            "turbulenceDeltaMs": 13.14,
+            "windMs": 12.3,
+            "turbulenceMs": 22.68,
+            "windDeltaMs": 4.6,
+            "turbulenceDeltaMs": 14.98,
             "baseSamples": [
-              8.42,
-              8.68,
-              8.62
+              4.82,
+              4.74,
+              5.34
             ],
             "windSamples": [
-              13.14,
-              12.78,
-              14.8
+              7.72,
+              9.42,
+              9.66
             ],
             "turbulenceSamples": [
-              21.76,
-              20.94,
-              28.02
+              19.8,
+              18.62,
+              20.82
             ],
             "frames": 5,
             "runs": 3,
@@ -1448,29 +1502,29 @@
               1,
               1
             ],
-            "measuredBaseMs": 8.62,
+            "measuredBaseMs": 4.82,
             "baseAnchoredToRefMs": 7.7
           },
           "substeps2": {
             "baseMs": 16.5,
-            "windMs": 31.18,
-            "turbulenceMs": 44.54,
-            "windDeltaMs": 14.68,
-            "turbulenceDeltaMs": 28.04,
+            "windMs": 25.1,
+            "turbulenceMs": 41.8,
+            "windDeltaMs": 8.6,
+            "turbulenceDeltaMs": 25.3,
             "baseSamples": [
-              17.36,
-              17.6,
-              17.08
+              11.94,
+              12.74,
+              12.8
             ],
             "windSamples": [
-              28.04,
-              32.04,
-              43.2
+              21.34,
+              23.9,
+              20.62
             ],
             "turbulenceSamples": [
-              44.96,
-              45.4,
-              48.98
+              38.04,
+              36,
+              42.6
             ],
             "frames": 5,
             "runs": 3,
@@ -1486,16 +1540,16 @@
               2,
               2
             ],
-            "measuredBaseMs": 17.36,
+            "measuredBaseMs": 12.74,
             "baseAnchoredToRefMs": 16.5
           }
         },
         "measuredProofBasesMs": {
-          "1": 8.62,
-          "2": 17.36
+          "1": 4.82,
+          "2": 12.74
         },
-        "cleanWorstDeltaMs": 28.04,
-        "budgetMs": 42.06,
+        "cleanWorstDeltaMs": 25.3,
+        "budgetMs": 37.95,
         "slowVmFactor": 4,
         "retryInside": {
           "outcome": "retry-inside",
@@ -1507,24 +1561,24 @@
               "table": {
                 "substeps1": {
                   "baseMs": 30.8,
-                  "windMs": 48.88,
-                  "turbulenceMs": 83.36,
-                  "windDeltaMs": 18.08,
-                  "turbulenceDeltaMs": 52.56,
+                  "windMs": 49.2,
+                  "turbulenceMs": 90.72,
+                  "windDeltaMs": 18.4,
+                  "turbulenceDeltaMs": 59.92,
                   "baseSamples": [
-                    8.42,
-                    8.68,
-                    8.62
+                    4.82,
+                    4.74,
+                    5.34
                   ],
                   "windSamples": [
-                    13.14,
-                    12.78,
-                    14.8
+                    7.72,
+                    9.42,
+                    9.66
                   ],
                   "turbulenceSamples": [
-                    21.76,
-                    20.94,
-                    28.02
+                    19.8,
+                    18.62,
+                    20.82
                   ],
                   "frames": 5,
                   "runs": 3,
@@ -1540,29 +1594,29 @@
                     1,
                     1
                   ],
-                  "measuredBaseMs": 8.62,
+                  "measuredBaseMs": 4.82,
                   "baseAnchoredToRefMs": 7.7
                 },
                 "substeps2": {
                   "baseMs": 66,
-                  "windMs": 124.72,
-                  "turbulenceMs": 178.16,
-                  "windDeltaMs": 58.72,
-                  "turbulenceDeltaMs": 112.16,
+                  "windMs": 100.4,
+                  "turbulenceMs": 167.2,
+                  "windDeltaMs": 34.4,
+                  "turbulenceDeltaMs": 101.2,
                   "baseSamples": [
-                    17.36,
-                    17.6,
-                    17.08
+                    11.94,
+                    12.74,
+                    12.8
                   ],
                   "windSamples": [
-                    28.04,
-                    32.04,
-                    43.2
+                    21.34,
+                    23.9,
+                    20.62
                   ],
                   "turbulenceSamples": [
-                    44.96,
-                    45.4,
-                    48.98
+                    38.04,
+                    36,
+                    42.6
                   ],
                   "frames": 5,
                   "runs": 3,
@@ -1578,18 +1632,18 @@
                     2,
                     2
                   ],
-                  "measuredBaseMs": 17.36,
+                  "measuredBaseMs": 12.74,
                   "baseAnchoredToRefMs": 16.5
                 }
               },
               "verdict": {
-                "budgetMs": 42.06,
+                "budgetMs": 37.95,
                 "rows": [
                   {
                     "substeps": 1,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 52.56,
-                    "overFactor": 1.25,
+                    "worstDeltaMs": 59.92,
+                    "overFactor": 1.58,
                     "baseMs": 30.8,
                     "baseFactor": 4,
                     "inside": false,
@@ -1598,7 +1652,7 @@
                   {
                     "substeps": 2,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 112.16,
+                    "worstDeltaMs": 101.2,
                     "overFactor": 2.67,
                     "baseMs": 66,
                     "baseFactor": 4,
@@ -1612,7 +1666,7 @@
               },
               "guard": {
                 "waitedMs": 8,
-                "maxGapMs": 4.2,
+                "maxGapMs": 4.1,
                 "samples": [
                   0.1,
                   0,
@@ -1620,7 +1674,7 @@
                   0,
                   0,
                   0,
-                  4.2,
+                  4,
                   4.1
                 ],
                 "calm": 8
@@ -1631,24 +1685,24 @@
               "table": {
                 "substeps1": {
                   "baseMs": 7.7,
-                  "windMs": 12.22,
-                  "turbulenceMs": 20.84,
-                  "windDeltaMs": 4.52,
-                  "turbulenceDeltaMs": 13.14,
+                  "windMs": 12.3,
+                  "turbulenceMs": 22.68,
+                  "windDeltaMs": 4.6,
+                  "turbulenceDeltaMs": 14.98,
                   "baseSamples": [
-                    8.42,
-                    8.68,
-                    8.62
+                    4.82,
+                    4.74,
+                    5.34
                   ],
                   "windSamples": [
-                    13.14,
-                    12.78,
-                    14.8
+                    7.72,
+                    9.42,
+                    9.66
                   ],
                   "turbulenceSamples": [
-                    21.76,
-                    20.94,
-                    28.02
+                    19.8,
+                    18.62,
+                    20.82
                   ],
                   "frames": 5,
                   "runs": 3,
@@ -1664,29 +1718,29 @@
                     1,
                     1
                   ],
-                  "measuredBaseMs": 8.62,
+                  "measuredBaseMs": 4.82,
                   "baseAnchoredToRefMs": 7.7
                 },
                 "substeps2": {
                   "baseMs": 16.5,
-                  "windMs": 31.18,
-                  "turbulenceMs": 44.54,
-                  "windDeltaMs": 14.68,
-                  "turbulenceDeltaMs": 28.04,
+                  "windMs": 25.1,
+                  "turbulenceMs": 41.8,
+                  "windDeltaMs": 8.6,
+                  "turbulenceDeltaMs": 25.3,
                   "baseSamples": [
-                    17.36,
-                    17.6,
-                    17.08
+                    11.94,
+                    12.74,
+                    12.8
                   ],
                   "windSamples": [
-                    28.04,
-                    32.04,
-                    43.2
+                    21.34,
+                    23.9,
+                    20.62
                   ],
                   "turbulenceSamples": [
-                    44.96,
-                    45.4,
-                    48.98
+                    38.04,
+                    36,
+                    42.6
                   ],
                   "frames": 5,
                   "runs": 3,
@@ -1702,18 +1756,18 @@
                     2,
                     2
                   ],
-                  "measuredBaseMs": 17.36,
+                  "measuredBaseMs": 12.74,
                   "baseAnchoredToRefMs": 16.5
                 }
               },
               "verdict": {
-                "budgetMs": 42.06,
+                "budgetMs": 37.95,
                 "rows": [
                   {
                     "substeps": 1,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 13.14,
-                    "overFactor": 0.31,
+                    "worstDeltaMs": 14.98,
+                    "overFactor": 0.39,
                     "baseMs": 7.7,
                     "baseFactor": 1,
                     "inside": true,
@@ -1722,7 +1776,7 @@
                   {
                     "substeps": 2,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 28.04,
+                    "worstDeltaMs": 25.3,
                     "overFactor": 0.67,
                     "baseMs": 16.5,
                     "baseFactor": 1,
@@ -1735,8 +1789,8 @@
                 "loadEvidence": false
               },
               "guard": {
-                "waitedMs": 9,
-                "maxGapMs": 4.4,
+                "waitedMs": 8,
+                "maxGapMs": 4.2,
                 "samples": [
                   0.1,
                   0,
@@ -1744,17 +1798,17 @@
                   0,
                   0,
                   0,
-                  4.2,
-                  4.4
+                  4.1,
+                  4.2
                 ],
                 "calm": 8
               }
             }
           ],
           "logs": [
-            "  load guard (forced retry 32³ attempt 1): waited 8 ms, max gap 4.2 ms, calm 8",
+            "  load guard (forced retry 32³ attempt 1): waited 8 ms, max gap 4.1 ms, calm 8",
             "  force cost forced retry 32³: attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once",
-            "  load guard (forced retry 32³ attempt 2): waited 9 ms, max gap 4.4 ms, calm 8",
+            "  load guard (forced retry 32³ attempt 2): waited 8 ms, max gap 4.2 ms, calm 8",
             "  force cost forced retry 32³: retry-inside after 2 attempt(s), chosen attempt 2"
           ]
         },
@@ -1768,24 +1822,24 @@
               "table": {
                 "substeps1": {
                   "baseMs": 30.8,
-                  "windMs": 48.88,
-                  "turbulenceMs": 83.36,
-                  "windDeltaMs": 18.08,
-                  "turbulenceDeltaMs": 52.56,
+                  "windMs": 49.2,
+                  "turbulenceMs": 90.72,
+                  "windDeltaMs": 18.4,
+                  "turbulenceDeltaMs": 59.92,
                   "baseSamples": [
-                    8.42,
-                    8.68,
-                    8.62
+                    4.82,
+                    4.74,
+                    5.34
                   ],
                   "windSamples": [
-                    13.14,
-                    12.78,
-                    14.8
+                    7.72,
+                    9.42,
+                    9.66
                   ],
                   "turbulenceSamples": [
-                    21.76,
-                    20.94,
-                    28.02
+                    19.8,
+                    18.62,
+                    20.82
                   ],
                   "frames": 5,
                   "runs": 3,
@@ -1801,29 +1855,29 @@
                     1,
                     1
                   ],
-                  "measuredBaseMs": 8.62,
+                  "measuredBaseMs": 4.82,
                   "baseAnchoredToRefMs": 7.7
                 },
                 "substeps2": {
                   "baseMs": 66,
-                  "windMs": 124.72,
-                  "turbulenceMs": 178.16,
-                  "windDeltaMs": 58.72,
-                  "turbulenceDeltaMs": 112.16,
+                  "windMs": 100.4,
+                  "turbulenceMs": 167.2,
+                  "windDeltaMs": 34.4,
+                  "turbulenceDeltaMs": 101.2,
                   "baseSamples": [
-                    17.36,
-                    17.6,
-                    17.08
+                    11.94,
+                    12.74,
+                    12.8
                   ],
                   "windSamples": [
-                    28.04,
-                    32.04,
-                    43.2
+                    21.34,
+                    23.9,
+                    20.62
                   ],
                   "turbulenceSamples": [
-                    44.96,
-                    45.4,
-                    48.98
+                    38.04,
+                    36,
+                    42.6
                   ],
                   "frames": 5,
                   "runs": 3,
@@ -1839,18 +1893,18 @@
                     2,
                     2
                   ],
-                  "measuredBaseMs": 17.36,
+                  "measuredBaseMs": 12.74,
                   "baseAnchoredToRefMs": 16.5
                 }
               },
               "verdict": {
-                "budgetMs": 42.06,
+                "budgetMs": 37.95,
                 "rows": [
                   {
                     "substeps": 1,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 52.56,
-                    "overFactor": 1.25,
+                    "worstDeltaMs": 59.92,
+                    "overFactor": 1.58,
                     "baseMs": 30.8,
                     "baseFactor": 4,
                     "inside": false,
@@ -1859,7 +1913,7 @@
                   {
                     "substeps": 2,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 112.16,
+                    "worstDeltaMs": 101.2,
                     "overFactor": 2.67,
                     "baseMs": 66,
                     "baseFactor": 4,
@@ -1876,7 +1930,7 @@
                 "maxGapMs": 4.2,
                 "samples": [
                   0,
-                  0.1,
+                  0,
                   0,
                   0,
                   0,
@@ -1892,24 +1946,24 @@
               "table": {
                 "substeps1": {
                   "baseMs": 30.8,
-                  "windMs": 48.88,
-                  "turbulenceMs": 83.36,
-                  "windDeltaMs": 18.08,
-                  "turbulenceDeltaMs": 52.56,
+                  "windMs": 49.2,
+                  "turbulenceMs": 90.72,
+                  "windDeltaMs": 18.4,
+                  "turbulenceDeltaMs": 59.92,
                   "baseSamples": [
-                    8.42,
-                    8.68,
-                    8.62
+                    4.82,
+                    4.74,
+                    5.34
                   ],
                   "windSamples": [
-                    13.14,
-                    12.78,
-                    14.8
+                    7.72,
+                    9.42,
+                    9.66
                   ],
                   "turbulenceSamples": [
-                    21.76,
-                    20.94,
-                    28.02
+                    19.8,
+                    18.62,
+                    20.82
                   ],
                   "frames": 5,
                   "runs": 3,
@@ -1925,29 +1979,29 @@
                     1,
                     1
                   ],
-                  "measuredBaseMs": 8.62,
+                  "measuredBaseMs": 4.82,
                   "baseAnchoredToRefMs": 7.7
                 },
                 "substeps2": {
                   "baseMs": 66,
-                  "windMs": 124.72,
-                  "turbulenceMs": 178.16,
-                  "windDeltaMs": 58.72,
-                  "turbulenceDeltaMs": 112.16,
+                  "windMs": 100.4,
+                  "turbulenceMs": 167.2,
+                  "windDeltaMs": 34.4,
+                  "turbulenceDeltaMs": 101.2,
                   "baseSamples": [
-                    17.36,
-                    17.6,
-                    17.08
+                    11.94,
+                    12.74,
+                    12.8
                   ],
                   "windSamples": [
-                    28.04,
-                    32.04,
-                    43.2
+                    21.34,
+                    23.9,
+                    20.62
                   ],
                   "turbulenceSamples": [
-                    44.96,
-                    45.4,
-                    48.98
+                    38.04,
+                    36,
+                    42.6
                   ],
                   "frames": 5,
                   "runs": 3,
@@ -1963,18 +2017,18 @@
                     2,
                     2
                   ],
-                  "measuredBaseMs": 17.36,
+                  "measuredBaseMs": 12.74,
                   "baseAnchoredToRefMs": 16.5
                 }
               },
               "verdict": {
-                "budgetMs": 42.06,
+                "budgetMs": 37.95,
                 "rows": [
                   {
                     "substeps": 1,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 52.56,
-                    "overFactor": 1.25,
+                    "worstDeltaMs": 59.92,
+                    "overFactor": 1.58,
                     "baseMs": 30.8,
                     "baseFactor": 4,
                     "inside": false,
@@ -1983,7 +2037,7 @@
                   {
                     "substeps": 2,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 112.16,
+                    "worstDeltaMs": 101.2,
                     "overFactor": 2.67,
                     "baseMs": 66,
                     "baseFactor": 4,
@@ -1996,10 +2050,10 @@
                 "loadEvidence": true
               },
               "guard": {
-                "waitedMs": 9,
+                "waitedMs": 8,
                 "maxGapMs": 4.2,
                 "samples": [
-                  0.1,
+                  0,
                   0.1,
                   0,
                   0,
@@ -2015,7 +2069,7 @@
           "logs": [
             "  load guard (forced slow-vm 32³ attempt 1): waited 8 ms, max gap 4.2 ms, calm 8",
             "  force cost forced slow-vm 32³: attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once",
-            "  load guard (forced slow-vm 32³ attempt 2): waited 9 ms, max gap 4.2 ms, calm 8",
+            "  load guard (forced slow-vm 32³ attempt 2): waited 8 ms, max gap 4.2 ms, calm 8",
             "  force cost forced slow-vm 32³: slow-vm after 2 attempt(s), chosen attempt 1"
           ]
         },
@@ -2029,24 +2083,24 @@
               "table": {
                 "substeps1": {
                   "baseMs": 7.7,
-                  "windMs": 25.78,
-                  "turbulenceMs": 60.26,
-                  "windDeltaMs": 18.08,
-                  "turbulenceDeltaMs": 52.56,
+                  "windMs": 26.1,
+                  "turbulenceMs": 67.62,
+                  "windDeltaMs": 18.4,
+                  "turbulenceDeltaMs": 59.92,
                   "baseSamples": [
-                    8.42,
-                    8.68,
-                    8.62
+                    4.82,
+                    4.74,
+                    5.34
                   ],
                   "windSamples": [
-                    13.14,
-                    12.78,
-                    14.8
+                    7.72,
+                    9.42,
+                    9.66
                   ],
                   "turbulenceSamples": [
-                    21.76,
-                    20.94,
-                    28.02
+                    19.8,
+                    18.62,
+                    20.82
                   ],
                   "frames": 5,
                   "runs": 3,
@@ -2062,29 +2116,29 @@
                     1,
                     1
                   ],
-                  "measuredBaseMs": 8.62,
+                  "measuredBaseMs": 4.82,
                   "baseAnchoredToRefMs": 7.7
                 },
                 "substeps2": {
                   "baseMs": 16.5,
-                  "windMs": 75.22,
-                  "turbulenceMs": 128.66,
-                  "windDeltaMs": 58.72,
-                  "turbulenceDeltaMs": 112.16,
+                  "windMs": 50.9,
+                  "turbulenceMs": 117.7,
+                  "windDeltaMs": 34.4,
+                  "turbulenceDeltaMs": 101.2,
                   "baseSamples": [
-                    17.36,
-                    17.6,
-                    17.08
+                    11.94,
+                    12.74,
+                    12.8
                   ],
                   "windSamples": [
-                    28.04,
-                    32.04,
-                    43.2
+                    21.34,
+                    23.9,
+                    20.62
                   ],
                   "turbulenceSamples": [
-                    44.96,
-                    45.4,
-                    48.98
+                    38.04,
+                    36,
+                    42.6
                   ],
                   "frames": 5,
                   "runs": 3,
@@ -2100,18 +2154,18 @@
                     2,
                     2
                   ],
-                  "measuredBaseMs": 17.36,
+                  "measuredBaseMs": 12.74,
                   "baseAnchoredToRefMs": 16.5
                 }
               },
               "verdict": {
-                "budgetMs": 42.06,
+                "budgetMs": 37.95,
                 "rows": [
                   {
                     "substeps": 1,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 52.56,
-                    "overFactor": 1.25,
+                    "worstDeltaMs": 59.92,
+                    "overFactor": 1.58,
                     "baseMs": 7.7,
                     "baseFactor": 1,
                     "inside": false,
@@ -2120,7 +2174,131 @@
                   {
                     "substeps": 2,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 112.16,
+                    "worstDeltaMs": 101.2,
+                    "overFactor": 2.67,
+                    "baseMs": 16.5,
+                    "baseFactor": 1,
+                    "inside": false,
+                    "loadEvidence": false
+                  }
+                ],
+                "worstOverFactor": 2.67,
+                "inside": false,
+                "loadEvidence": false
+              },
+              "guard": {
+                "waitedMs": 9,
+                "maxGapMs": 5.2,
+                "samples": [
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  4.1,
+                  5.2
+                ],
+                "calm": 8
+              }
+            },
+            {
+              "attempt": 2,
+              "table": {
+                "substeps1": {
+                  "baseMs": 7.7,
+                  "windMs": 26.1,
+                  "turbulenceMs": 67.62,
+                  "windDeltaMs": 18.4,
+                  "turbulenceDeltaMs": 59.92,
+                  "baseSamples": [
+                    4.82,
+                    4.74,
+                    5.34
+                  ],
+                  "windSamples": [
+                    7.72,
+                    9.42,
+                    9.66
+                  ],
+                  "turbulenceSamples": [
+                    19.8,
+                    18.62,
+                    20.82
+                  ],
+                  "frames": 5,
+                  "runs": 3,
+                  "res": 32,
+                  "cells": 32768,
+                  "substeps": [
+                    1,
+                    1,
+                    1
+                  ],
+                  "forceCalls": [
+                    0,
+                    1,
+                    1
+                  ],
+                  "measuredBaseMs": 4.82,
+                  "baseAnchoredToRefMs": 7.7
+                },
+                "substeps2": {
+                  "baseMs": 16.5,
+                  "windMs": 50.9,
+                  "turbulenceMs": 117.7,
+                  "windDeltaMs": 34.4,
+                  "turbulenceDeltaMs": 101.2,
+                  "baseSamples": [
+                    11.94,
+                    12.74,
+                    12.8
+                  ],
+                  "windSamples": [
+                    21.34,
+                    23.9,
+                    20.62
+                  ],
+                  "turbulenceSamples": [
+                    38.04,
+                    36,
+                    42.6
+                  ],
+                  "frames": 5,
+                  "runs": 3,
+                  "res": 32,
+                  "cells": 32768,
+                  "substeps": [
+                    2,
+                    2,
+                    2
+                  ],
+                  "forceCalls": [
+                    0,
+                    2,
+                    2
+                  ],
+                  "measuredBaseMs": 12.74,
+                  "baseAnchoredToRefMs": 16.5
+                }
+              },
+              "verdict": {
+                "budgetMs": 37.95,
+                "rows": [
+                  {
+                    "substeps": 1,
+                    "worstKind": "turbulence",
+                    "worstDeltaMs": 59.92,
+                    "overFactor": 1.58,
+                    "baseMs": 7.7,
+                    "baseFactor": 1,
+                    "inside": false,
+                    "loadEvidence": false
+                  },
+                  {
+                    "substeps": 2,
+                    "worstKind": "turbulence",
+                    "worstDeltaMs": 101.2,
                     "overFactor": 2.67,
                     "baseMs": 16.5,
                     "baseFactor": 1,
@@ -2134,159 +2312,35 @@
               },
               "guard": {
                 "waitedMs": 8,
-                "maxGapMs": 4.2,
+                "maxGapMs": 4.1,
                 "samples": [
-                  0,
                   0.1,
+                  0,
                   0,
                   0,
                   0,
                   0,
                   4.1,
-                  4.2
-                ],
-                "calm": 8
-              }
-            },
-            {
-              "attempt": 2,
-              "table": {
-                "substeps1": {
-                  "baseMs": 7.7,
-                  "windMs": 25.78,
-                  "turbulenceMs": 60.26,
-                  "windDeltaMs": 18.08,
-                  "turbulenceDeltaMs": 52.56,
-                  "baseSamples": [
-                    8.42,
-                    8.68,
-                    8.62
-                  ],
-                  "windSamples": [
-                    13.14,
-                    12.78,
-                    14.8
-                  ],
-                  "turbulenceSamples": [
-                    21.76,
-                    20.94,
-                    28.02
-                  ],
-                  "frames": 5,
-                  "runs": 3,
-                  "res": 32,
-                  "cells": 32768,
-                  "substeps": [
-                    1,
-                    1,
-                    1
-                  ],
-                  "forceCalls": [
-                    0,
-                    1,
-                    1
-                  ],
-                  "measuredBaseMs": 8.62,
-                  "baseAnchoredToRefMs": 7.7
-                },
-                "substeps2": {
-                  "baseMs": 16.5,
-                  "windMs": 75.22,
-                  "turbulenceMs": 128.66,
-                  "windDeltaMs": 58.72,
-                  "turbulenceDeltaMs": 112.16,
-                  "baseSamples": [
-                    17.36,
-                    17.6,
-                    17.08
-                  ],
-                  "windSamples": [
-                    28.04,
-                    32.04,
-                    43.2
-                  ],
-                  "turbulenceSamples": [
-                    44.96,
-                    45.4,
-                    48.98
-                  ],
-                  "frames": 5,
-                  "runs": 3,
-                  "res": 32,
-                  "cells": 32768,
-                  "substeps": [
-                    2,
-                    2,
-                    2
-                  ],
-                  "forceCalls": [
-                    0,
-                    2,
-                    2
-                  ],
-                  "measuredBaseMs": 17.36,
-                  "baseAnchoredToRefMs": 16.5
-                }
-              },
-              "verdict": {
-                "budgetMs": 42.06,
-                "rows": [
-                  {
-                    "substeps": 1,
-                    "worstKind": "turbulence",
-                    "worstDeltaMs": 52.56,
-                    "overFactor": 1.25,
-                    "baseMs": 7.7,
-                    "baseFactor": 1,
-                    "inside": false,
-                    "loadEvidence": false
-                  },
-                  {
-                    "substeps": 2,
-                    "worstKind": "turbulence",
-                    "worstDeltaMs": 112.16,
-                    "overFactor": 2.67,
-                    "baseMs": 16.5,
-                    "baseFactor": 1,
-                    "inside": false,
-                    "loadEvidence": false
-                  }
-                ],
-                "worstOverFactor": 2.67,
-                "inside": false,
-                "loadEvidence": false
-              },
-              "guard": {
-                "waitedMs": 11,
-                "maxGapMs": 6.2,
-                "samples": [
-                  0.1,
-                  0,
-                  0,
-                  0,
-                  0,
-                  0,
-                  4.2,
-                  6.2
+                  4.1
                 ],
                 "calm": 8
               }
             }
           ],
           "logs": [
-            "  load guard (forced force-only 32³ attempt 1): waited 8 ms, max gap 4.2 ms, calm 8",
+            "  load guard (forced force-only 32³ attempt 1): waited 9 ms, max gap 5.2 ms, calm 8",
             "  force cost forced force-only 32³: attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once",
-            "  load guard (forced force-only 32³ attempt 2): waited 11 ms, max gap 6.2 ms, calm 8",
+            "  load guard (forced force-only 32³ attempt 2): waited 8 ms, max gap 4.1 ms, calm 8",
             "  force cost forced force-only 32³: over-budget after 2 attempt(s), chosen attempt 1"
           ]
         }
       }
     },
     "guardLine": {
-      "foot": "Force-cost guard, last check run 2026-12-26T13:49:01.151Z, v0.37.0-web.1: 32³ 1 attempt, no retry, worst factor 0.91 of budget (45.30 of 50 ms); 48³ 1 attempt, no retry, worst factor 0.51 of budget (85.96 of 168.75 ms). forced proof: retry ran with chosen attempt 2 (retry-inside, pass true); slow-vm slow-vm (pass true); force-only excess over-budget (pass false).",
+      "foot": "Force-cost guard, last check run 2026-12-26T17:40:06.035Z, v0.38.0-web.1: 32³ 1 attempt, no retry, worst factor 0.47 of budget (23.61 of 50 ms); 48³ 1 attempt, no retry, worst factor 0.63 of budget (106.70 of 168.75 ms). forced proof: retry ran with chosen attempt 2 (retry-inside, pass true); slow-vm slow-vm (pass true); force-only excess over-budget (pass false).",
       "report": {
-        "checkedAt": "2026-12-26T13:49:01.151Z",
-        "version": "0.37.0-web.1",
+        "checkedAt": "2026-12-26T17:40:06.035Z",
+        "version": "0.38.0-web.1",
         "guard": {
           "32": {
             "attempts": 1,
@@ -2294,8 +2348,8 @@
             "outcome": "inside",
             "chosenAttempt": 1,
             "budgetMs": 50,
-            "worstOverFactor": 0.91,
-            "worstDeltaMs": 45.3,
+            "worstOverFactor": 0.47,
+            "worstDeltaMs": 23.61,
             "worstKind": "turbulence",
             "inside": true
           },
@@ -2305,15 +2359,15 @@
             "outcome": "inside",
             "chosenAttempt": 1,
             "budgetMs": 168.75,
-            "worstOverFactor": 0.51,
-            "worstDeltaMs": 85.96,
+            "worstOverFactor": 0.63,
+            "worstDeltaMs": 106.7,
             "worstKind": "turbulence",
             "inside": true
           }
         },
         "proof": {
-          "budgetMs": 59.55,
-          "cleanWorstDeltaMs": 39.7,
+          "budgetMs": 49.98,
+          "cleanWorstDeltaMs": 33.32,
           "slowVmFactor": 4,
           "retryInside": {
             "outcome": "retry-inside",
@@ -2395,12 +2449,12 @@
         },
         "look": {
           "keyedExposure": 0.30000001192092896,
-          "baseMean": 31.56,
-          "keyedMean": 29.4
+          "baseMean": 31.35,
+          "keyedMean": 29.22
         }
       },
       "saveOpen": {
-        "bytes": 45296,
+        "bytes": 45790,
         "savedKeys": [
           [
             "render.exposure",
@@ -2456,7 +2510,7 @@
           "at60": 0.20000000298023224
         },
         "saved": {
-          "bytes": 45295,
+          "bytes": 45789,
           "keys": [
             [
               "render.exposure",
@@ -2887,7 +2941,7 @@
         ]
       },
       "nodeSaveOpen": {
-        "bytes": 45428,
+        "bytes": 46057,
         "keys": [
           [
             "emitter.fuel",
@@ -2982,8 +3036,8 @@
                 10,
                 10
               ],
-              "tickCenterY": 741.2,
-              "keyCenterY": 748.8
+              "tickCenterY": 735.2,
+              "keyCenterY": 742.8
             },
             {
               "path": "sim.buoyancy",
@@ -2999,8 +3053,8 @@
                 10,
                 10
               ],
-              "tickCenterY": 741.2,
-              "keyCenterY": 748.8
+              "tickCenterY": 735.2,
+              "keyCenterY": 742.8
             },
             {
               "path": "sim.buoyancy",
@@ -3016,15 +3070,15 @@
                 10,
                 10
               ],
-              "tickCenterY": 741.2,
-              "keyCenterY": 748.8
+              "tickCenterY": 735.2,
+              "keyCenterY": 742.8
             },
             {
               "path": "sim.turbulence",
               "frame": 20,
               "param": "3",
               "color": "rgb(63, 185, 80)",
-              "offsetPx": 0.32,
+              "offsetPx": 0.33,
               "tickSize": [
                 3,
                 5
@@ -3033,8 +3087,8 @@
                 10,
                 10
               ],
-              "tickCenterY": 741.2,
-              "keyCenterY": 748.8
+              "tickCenterY": 735.2,
+              "keyCenterY": 742.8
             }
           ],
           "markers": [
@@ -3399,7 +3453,7 @@
         }
       },
       "keyFrameSaveOpen": {
-        "bytes": 45976,
+        "bytes": 47145,
         "keys": [
           [
             "emitter.fuel",
@@ -3461,6 +3515,1198 @@
         }
       }
     },
+    "curves": {
+      "initial": {
+        "keys": [
+          {
+            "frame": 45,
+            "value": 2.6,
+            "interpolation": "linear",
+            "handle_in": [
+              0,
+              0
+            ],
+            "handle_out": [
+              0,
+              0
+            ]
+          },
+          {
+            "frame": 80,
+            "value": 3,
+            "interpolation": "linear",
+            "handle_in": [
+              0,
+              0
+            ],
+            "handle_out": [
+              0,
+              0
+            ]
+          },
+          {
+            "frame": 110,
+            "value": 2.7,
+            "interpolation": "linear",
+            "handle_in": [
+              0,
+              0
+            ],
+            "handle_out": [
+              0,
+              0
+            ]
+          }
+        ],
+        "at625": 2.799999952316284,
+        "selected": null,
+        "snap": true,
+        "snapStep": 1,
+        "loopIn": null,
+        "loopOut": null,
+        "loopRange": null,
+        "frame": 45
+      },
+      "open": {
+        "rows": [
+          {
+            "path": "render.exposure",
+            "label": "Exposure",
+            "top": 4,
+            "height": 52,
+            "yMin": 2.52,
+            "yMax": 3.08,
+            "keys": [
+              {
+                "frame": 45,
+                "value": 2.6,
+                "interpolation": "linear"
+              },
+              {
+                "frame": 80,
+                "value": 3,
+                "interpolation": "linear"
+              },
+              {
+                "frame": 110,
+                "value": 2.7,
+                "interpolation": "linear"
+              }
+            ]
+          },
+          {
+            "path": "sim.turbulence",
+            "label": "Turbulence",
+            "top": 60,
+            "height": 52,
+            "yMin": 0.82,
+            "yMax": 1.38,
+            "keys": [
+              {
+                "frame": 45,
+                "value": 0.9,
+                "interpolation": "linear"
+              },
+              {
+                "frame": 70,
+                "value": 1.3,
+                "interpolation": "linear"
+              },
+              {
+                "frame": 110,
+                "value": 1,
+                "interpolation": "linear"
+              }
+            ]
+          }
+        ],
+        "drawMs": 5.9,
+        "samples": 404,
+        "w": 722,
+        "h": 132,
+        "listRows": [
+          45,
+          80,
+          110
+        ],
+        "read": "2 channels · 6 keys · draw 5.9 ms",
+        "hidden": false,
+        "expanded": "true"
+      },
+      "bezier": {
+        "linearAt625": 2.799999952316284,
+        "bezier": {
+          "keys": [
+            {
+              "frame": 45,
+              "value": 2.6,
+              "interpolation": "bezier",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 80,
+              "value": 3,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 110,
+              "value": 2.7,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            }
+          ],
+          "at625": 2.843268871307373,
+          "selected": {
+            "path": "render.exposure",
+            "frame": 45
+          },
+          "snap": true,
+          "snapStep": 1,
+          "loopIn": null,
+          "loopOut": null,
+          "loopRange": null,
+          "frame": 45
+        },
+        "ui": {
+          "interp": "bezier",
+          "marker": "oe-tl-key bezier current selected",
+          "handles": [
+            {
+              "kind": "handle",
+              "path": "render.exposure",
+              "frame": 45,
+              "which": "out",
+              "x": 188,
+              "y": 34.3,
+              "hf": 56.666666666666664,
+              "hv": 2.7333333333333334
+            }
+          ]
+        }
+      },
+      "handleDrag": {
+        "dragged": {
+          "keys": [
+            {
+              "frame": 45,
+              "value": 2.6,
+              "interpolation": "bezier",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                14.05,
+                0.289
+              ]
+            },
+            {
+              "frame": 80,
+              "value": 3,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 110,
+              "value": 2.7,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            }
+          ],
+          "at625": 2.8914287090301514,
+          "selected": {
+            "path": "render.exposure",
+            "frame": 45
+          },
+          "snap": true,
+          "snapStep": 1,
+          "loopIn": null,
+          "loopOut": null,
+          "loopRange": null,
+          "frame": 45
+        },
+        "undo": {
+          "keys": [
+            {
+              "frame": 45,
+              "value": 2.6,
+              "interpolation": "bezier",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 80,
+              "value": 3,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 110,
+              "value": 2.7,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            }
+          ],
+          "at625": 2.843268871307373,
+          "selected": {
+            "path": "render.exposure",
+            "frame": 45
+          },
+          "snap": true,
+          "snapStep": 1,
+          "loopIn": null,
+          "loopOut": null,
+          "loopRange": null,
+          "frame": 45
+        },
+        "set": {
+          "keys": [
+            {
+              "frame": 45,
+              "value": 2.6,
+              "interpolation": "bezier",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                13.46,
+                0.242
+              ]
+            },
+            {
+              "frame": 80,
+              "value": 3,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 110,
+              "value": 2.7,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            }
+          ],
+          "at625": 2.8758058547973633,
+          "selected": {
+            "path": "render.exposure",
+            "frame": 45
+          },
+          "snap": true,
+          "snapStep": 1,
+          "loopIn": null,
+          "loopOut": null,
+          "loopRange": null,
+          "frame": 45
+        },
+        "reset": {
+          "keys": [
+            {
+              "frame": 45,
+              "value": 2.6,
+              "interpolation": "bezier",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 80,
+              "value": 3,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 110,
+              "value": 2.7,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            }
+          ],
+          "at625": 2.843268871307373,
+          "selected": {
+            "path": "render.exposure",
+            "frame": 45
+          },
+          "snap": true,
+          "snapStep": 1,
+          "loopIn": null,
+          "loopOut": null,
+          "loopRange": null,
+          "frame": 45
+        }
+      },
+      "keyDrag": {
+        "drag": {
+          "keys": [
+            {
+              "frame": 45,
+              "value": 2.6,
+              "interpolation": "bezier",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 85,
+              "value": 3.08,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 110,
+              "value": 2.7,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            }
+          ],
+          "at625": 2.8550543785095215,
+          "selected": {
+            "path": "render.exposure",
+            "frame": 85
+          },
+          "snap": true,
+          "snapStep": 1,
+          "loopIn": null,
+          "loopOut": null,
+          "loopRange": null,
+          "frame": 45
+        },
+        "undo": {
+          "keys": [
+            {
+              "frame": 45,
+              "value": 2.6,
+              "interpolation": "bezier",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 80,
+              "value": 3,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 110,
+              "value": 2.7,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            }
+          ],
+          "at625": 2.843268871307373,
+          "selected": null,
+          "snap": true,
+          "snapStep": 1,
+          "loopIn": null,
+          "loopOut": null,
+          "loopRange": null,
+          "frame": 45
+        }
+      },
+      "snap": {
+        "ui": {
+          "snap": true,
+          "step": 5,
+          "stepValue": "5"
+        },
+        "drag": {
+          "keys": [
+            {
+              "frame": 50,
+              "value": 2.6,
+              "interpolation": "bezier",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 80,
+              "value": 3,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 110,
+              "value": 2.7,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            }
+          ],
+          "at625": 2.802112102508545,
+          "selected": {
+            "path": "render.exposure",
+            "frame": 50
+          },
+          "snap": true,
+          "snapStep": 5,
+          "loopIn": null,
+          "loopOut": null,
+          "loopRange": null,
+          "frame": 45
+        },
+        "undo": {
+          "keys": [
+            {
+              "frame": 45,
+              "value": 2.6,
+              "interpolation": "bezier",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 80,
+              "value": 3,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 110,
+              "value": 2.7,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            }
+          ],
+          "at625": 2.843268871307373,
+          "selected": null,
+          "snap": true,
+          "snapStep": 5,
+          "loopIn": null,
+          "loopOut": null,
+          "loopRange": null,
+          "frame": 45
+        }
+      },
+      "addKey": {
+        "added": {
+          "keys": [
+            {
+              "frame": 45,
+              "value": 2.6,
+              "interpolation": "bezier",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 80,
+              "value": 3,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 90,
+              "value": 2.86,
+              "interpolation": "bezier",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 110,
+              "value": 2.7,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            }
+          ],
+          "at625": 2.8247218132019043,
+          "selected": {
+            "path": "render.exposure",
+            "frame": 90
+          },
+          "snap": true,
+          "snapStep": 5,
+          "loopIn": null,
+          "loopOut": null,
+          "loopRange": null,
+          "frame": 45
+        },
+        "undo": {
+          "keys": [
+            {
+              "frame": 45,
+              "value": 2.6,
+              "interpolation": "bezier",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 80,
+              "value": 3,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 110,
+              "value": 2.7,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            }
+          ],
+          "at625": 2.843268871307373,
+          "selected": null,
+          "snap": true,
+          "snapStep": 5,
+          "loopIn": null,
+          "loopOut": null,
+          "loopRange": null,
+          "frame": 45
+        }
+      },
+      "keyList": {
+        "value": {
+          "keys": [
+            {
+              "frame": 45,
+              "value": 2.6,
+              "interpolation": "bezier",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 80,
+              "value": 3.2,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 110,
+              "value": 2.7,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            }
+          ],
+          "at625": 2.968269109725952,
+          "selected": {
+            "path": "render.exposure",
+            "frame": 80
+          },
+          "snap": true,
+          "snapStep": 5,
+          "loopIn": null,
+          "loopOut": null,
+          "loopRange": null,
+          "frame": 45
+        },
+        "frame": {
+          "keys": [
+            {
+              "frame": 45,
+              "value": 2.6,
+              "interpolation": "bezier",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 82,
+              "value": 3,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 110,
+              "value": 2.7,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            }
+          ],
+          "at625": 2.8296375274658203,
+          "selected": {
+            "path": "render.exposure",
+            "frame": 82
+          },
+          "snap": true,
+          "snapStep": 5,
+          "loopIn": null,
+          "loopOut": null,
+          "loopRange": null,
+          "frame": 45
+        },
+        "jump": {
+          "frame": 110,
+          "selected": {
+            "path": "render.exposure",
+            "frame": 110
+          },
+          "rows": [
+            45,
+            80,
+            110
+          ]
+        },
+        "delete": {
+          "keys": [
+            {
+              "frame": 45,
+              "value": 2.6,
+              "interpolation": "bezier",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 80,
+              "value": 3,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            }
+          ],
+          "at625": 2.799999713897705,
+          "selected": null,
+          "snap": true,
+          "snapStep": 5,
+          "loopIn": null,
+          "loopOut": null,
+          "loopRange": null,
+          "frame": 110
+        },
+        "undo": {
+          "keys": [
+            {
+              "frame": 45,
+              "value": 2.6,
+              "interpolation": "bezier",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 80,
+              "value": 3,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 110,
+              "value": 2.7,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            }
+          ],
+          "at625": 2.843268871307373,
+          "selected": null,
+          "snap": true,
+          "snapStep": 5,
+          "loopIn": null,
+          "loopOut": null,
+          "loopRange": null,
+          "frame": 110
+        }
+      },
+      "loop": {
+        "loop": {
+          "tl": {
+            "start": 45,
+            "end": 135,
+            "fps": 60,
+            "looping": true,
+            "snap": true,
+            "snapStep": 5,
+            "loopIn": 60,
+            "loopOut": 100,
+            "loopRange": [
+              60,
+              100
+            ],
+            "frame": 100,
+            "path": "render.exposure",
+            "scope": "volume",
+            "selected": null,
+            "value": 2.799999952316284,
+            "keys": [
+              {
+                "path": "render.exposure",
+                "frame": 45,
+                "value": 2.6,
+                "interpolation": "bezier",
+                "handle_out": [
+                  0,
+                  0
+                ],
+                "handle_in": [
+                  0,
+                  0
+                ]
+              },
+              {
+                "path": "render.exposure",
+                "frame": 80,
+                "value": 3,
+                "interpolation": "linear"
+              },
+              {
+                "path": "render.exposure",
+                "frame": 110,
+                "value": 2.7,
+                "interpolation": "linear"
+              },
+              {
+                "path": "sim.turbulence",
+                "frame": 45,
+                "value": 0.9,
+                "interpolation": "linear"
+              },
+              {
+                "path": "sim.turbulence",
+                "frame": 70,
+                "value": 1.3,
+                "interpolation": "linear"
+              },
+              {
+                "path": "sim.turbulence",
+                "frame": 110,
+                "value": 1,
+                "interpolation": "linear"
+              }
+            ]
+          },
+          "bandHidden": false,
+          "bandWidth": 354,
+          "read": "loop 60–100",
+          "clearDisabled": false
+        },
+        "wrappedTo": {
+          "frame": 60,
+          "playing": true
+        }
+      },
+      "saveOpen": {
+        "bytes": 15099,
+        "savedKey45": {
+          "path": "render.exposure",
+          "frame": 45,
+          "value": 2.6,
+          "interpolation": "bezier",
+          "handle_in": [
+            0,
+            0
+          ],
+          "handle_out": [
+            13.75,
+            0.273
+          ]
+        },
+        "savedSnap": [
+          true,
+          5
+        ],
+        "savedLoop": [
+          60,
+          100
+        ],
+        "before": {
+          "keys": [
+            {
+              "frame": 45,
+              "value": 2.6,
+              "interpolation": "bezier",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                13.75,
+                0.273
+              ]
+            },
+            {
+              "frame": 80,
+              "value": 3,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 110,
+              "value": 2.7,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            }
+          ],
+          "at625": 2.886535882949829,
+          "selected": {
+            "path": "render.exposure",
+            "frame": 45
+          },
+          "snap": true,
+          "snapStep": 5,
+          "loopIn": 60,
+          "loopOut": 100,
+          "loopRange": [
+            60,
+            100
+          ],
+          "frame": 45
+        },
+        "reopened": {
+          "keys": [
+            {
+              "frame": 45,
+              "value": 2.6,
+              "interpolation": "bezier",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                13.75,
+                0.273
+              ]
+            },
+            {
+              "frame": 80,
+              "value": 3,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            },
+            {
+              "frame": 110,
+              "value": 2.7,
+              "interpolation": "linear",
+              "handle_in": [
+                0,
+                0
+              ],
+              "handle_out": [
+                0,
+                0
+              ]
+            }
+          ],
+          "at625": 2.886535882949829,
+          "selected": null,
+          "snap": true,
+          "snapStep": 5,
+          "loopIn": 60,
+          "loopOut": 100,
+          "loopRange": [
+            60,
+            100
+          ],
+          "frame": 45
+        },
+        "view": {
+          "open": true,
+          "rows": [
+            "render.exposure",
+            "sim.turbulence"
+          ],
+          "handles": [
+            {
+              "kind": "handle",
+              "path": "render.exposure",
+              "frame": 45,
+              "which": "out",
+              "x": 202,
+              "y": 25.3,
+              "hf": 58.75,
+              "hv": 2.873
+            }
+          ]
+        }
+      }
+    },
     "theme": {
       "cycle": [
         "dark",
@@ -3475,13 +4721,13 @@
       "probe": {
         "w": 48,
         "h": 32,
-        "mean": 34.57,
-        "max": 166,
-        "brightPixels": 262,
-        "warmPixels": 43,
+        "mean": 34.32,
+        "max": 165.66666666666666,
+        "brightPixels": 249,
+        "warmPixels": 42,
         "total": 1536,
         "canvasWidth": 1072,
-        "canvasHeight": 569
+        "canvasHeight": 558
       },
       "scan": {
         "scrollWidth": 1440,
@@ -3496,10 +4742,10 @@
       "probe": {
         "w": 48,
         "h": 32,
-        "mean": 38.11,
-        "max": 173.66666666666666,
-        "brightPixels": 347,
-        "warmPixels": 52,
+        "mean": 38.47,
+        "max": 173,
+        "brightPixels": 358,
+        "warmPixels": 50,
         "total": 1536,
         "canvasWidth": 736,
         "canvasHeight": 552
@@ -3533,6 +4779,133 @@
         "y": 10,
         "width": 370,
         "height": 566.28125
+      },
+      "curves": {
+        "open": true,
+        "drawMs": 5.5,
+        "samples": 168,
+        "w": 350,
+        "h": 132,
+        "x0": 90,
+        "x1": 340,
+        "plotW": 250,
+        "rowH": 48,
+        "rows": [
+          {
+            "path": "render.exposure",
+            "label": "Exposure",
+            "top": 4,
+            "height": 44,
+            "yMin": 2.52,
+            "yMax": 3.08,
+            "keys": [
+              {
+                "frame": 45,
+                "value": 2.6,
+                "interpolation": "linear"
+              },
+              {
+                "frame": 80,
+                "value": 3,
+                "interpolation": "linear"
+              },
+              {
+                "frame": 110,
+                "value": 2.7,
+                "interpolation": "linear"
+              }
+            ]
+          },
+          {
+            "path": "sim.turbulence",
+            "label": "Turbulence",
+            "top": 52,
+            "height": 44,
+            "yMin": 0.82,
+            "yMax": 1.38,
+            "keys": [
+              {
+                "frame": 45,
+                "value": 0.9,
+                "interpolation": "linear"
+              },
+              {
+                "frame": 70,
+                "value": 1.3,
+                "interpolation": "linear"
+              },
+              {
+                "frame": 110,
+                "value": 1,
+                "interpolation": "linear"
+              }
+            ]
+          }
+        ],
+        "hits": [
+          {
+            "kind": "key",
+            "path": "render.exposure",
+            "frame": 45,
+            "value": 2.6,
+            "x": 90,
+            "y": 36
+          },
+          {
+            "kind": "key",
+            "path": "render.exposure",
+            "frame": 80,
+            "value": 3,
+            "x": 187.2,
+            "y": 16
+          },
+          {
+            "kind": "key",
+            "path": "render.exposure",
+            "frame": 110,
+            "value": 2.7,
+            "x": 270.6,
+            "y": 31
+          },
+          {
+            "kind": "key",
+            "path": "sim.turbulence",
+            "frame": 45,
+            "value": 0.9,
+            "x": 90,
+            "y": 84
+          },
+          {
+            "kind": "key",
+            "path": "sim.turbulence",
+            "frame": 70,
+            "value": 1.3,
+            "x": 159.4,
+            "y": 64
+          },
+          {
+            "kind": "key",
+            "path": "sim.turbulence",
+            "frame": 110,
+            "value": 1,
+            "x": 270.6,
+            "y": 79
+          }
+        ],
+        "listRows": [
+          45,
+          80,
+          110
+        ],
+        "canvasHeight": 132
+      },
+      "scanCurves": {
+        "scrollWidth": 390,
+        "bodyScrollWidth": 390,
+        "innerWidth": 390,
+        "scrollHeight": 1947,
+        "innerHeight": 844,
+        "bad": []
       }
     },
     "webgl1": {
@@ -3540,15 +4913,15 @@
       "probe": {
         "w": 48,
         "h": 32,
-        "mean": 33.46,
-        "max": 185.66666666666666,
-        "brightPixels": 217,
-        "warmPixels": 39,
+        "mean": 33.21,
+        "max": 188.33333333333334,
+        "brightPixels": 210,
+        "warmPixels": 41,
         "total": 1536,
         "canvasWidth": 536,
-        "canvasHeight": 285
+        "canvasHeight": 279
       },
-      "banner": "v0.37.0-web.2 · CPU reference solver in Rust/WASM · 32³ grid · WebGL 1 fallback · software GL"
+      "banner": "v0.39.0-web.1 · CPU reference solver in Rust/WASM · 32³ grid · WebGL 1 fallback · software GL"
     },
     "screenshots": [
       "desktop-dark-1440.png",
@@ -3557,6 +4930,10 @@
       "phone-light-390.png",
       "phone-export-390.png",
       "phone-graph-390.png",
+      "phone-curves-390.png",
+      "desktop-curves-1440.png",
+      "desktop-curves-light-1440.png",
+      "desktop-curves-saved-1440.png",
       "desktop-webgl1-1440.png"
     ]
   }

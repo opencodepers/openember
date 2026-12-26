@@ -77,6 +77,114 @@ because they change the output. The default solver path and the golden hashes
 - **GPU inject pass** reuses its host packing buffer across frames and slabs
   instead of allocating a new `Vec<f32>` per slab.
 - Version 0.39.0 in every crate and the lockfile.
+## [0.39.0-web.1] — 2026-12-26
+
+Web release on the 0.39.0 core (`1b1b217`, tag `v0.39.0`). Upstream v0.39.0
+landed mid-turn (`0e1b7a7`, then the wasm-safety fix `1b1b217`): the curve
+editor work was rebased onto it and the wasm was rebuilt on the 0.39.0 core
+(the `0e1b7a7` wasm panicked at boot in `oe_pack`; `1b1b217` makes the profiler
+timing wasm-safe). No Rust source changed for the web feature. Live at
+<https://opencodepers.github.io/openember/> (tag `web-v0.39.0-web.1`). The CPU
+reference solver still runs in WebAssembly; no GPU solver is claimed. The
+desktop 0.38.0 right-click curve menu, curve zoom/pan, key copy/paste and
+per-node key list, and the new desktop 0.39.0 profiler / Performance panel,
+stay desktop-only.
+
+### Added
+
+- **Browser curve editor** (Primer panel under the timeline, **Curves**
+  button or backtick): one row per animated channel of the selected timeline
+  group, curve sampled from the real Rust timeline, frame grid, playhead and
+  loop shading; drag a key sideways for frame and up/down for value as one
+  undo step; double-click a row to add a key at the pointer frame and value;
+  round draggable handles on Bezier keys of the selected parameter; **Reset
+  handles**. Panel title shows channels, keys and draw time.
+- **Bezier interpolation** in the Interp menu: keyed with `handle_in` /
+  `handle_out` and evaluated by the real timeline (frame 62.5: linear 2.8000 →
+  bezier 2.8433 with automatic handles; handle drag → 2.8914, undo → 2.8433).
+- **Key list table**: frame, value, interpolation, **Go** and delete for the
+  selected parameter's keys, all with undo.
+- **Snap step and loop area:** Snap (on by default) with a snap step in frames
+  (step 5 lands a 3-frame drag from 45 on 50; undo → 45); **Loop in**, **Loop
+  out**, **Clear loop**, shaded band (354 px for 60–100) and playback wrap
+  from loop out to loop in (99 → 60).
+- **Save/open:** `.ember` keeps Bezier handles, snap step and loop area;
+  reopening redraws the curve, handles and band (15,099-byte round trip; key
+  45 `handle_out [13.75, 0.273]`, snap step 5, loop 60–100, value at 62.5
+  2.8865 before and after).
+- **Check:** 106/106 on the check VM (95 previous + 11 new curve checks,
+  including 390 px phone layout). Report `checkedAt` 2026-12-26T18:55:45.240Z,
+  version 0.39.0-web.1, core 0.39.0, report build commit `a1c7671`. Local
+  release wasm 1,816,200 bytes (1,773.6 KB), SHA-256
+  `9f0a1d6349f0b80aaae15fa1c3e5527c92d4062428953053ccf39f8b30956835` (0.39.0
+  core; changed from 1,782,762 bytes on the 0.38.0 core because the core
+  changed, not because of a web Rust edit). New screenshots
+  `desktop-curves-1440.png`, `desktop-curves-light-1440.png`,
+  `desktop-curves-saved-1440.png`, `phone-curves-390.png`. Earlier attempts on
+  the shared 2-core VM failed only on load-sensitive timing lines (software-GL
+  frame 250 ms limit at 311–768 ms; once the 48³ force table at +170.16 ms vs
+  168.75 ms); the recorded run is a quiet-VM run (157.2 ms; 48³ worst +82.26
+  ms) and no check was skipped or weakened.
+
+### Measured in the check
+
+Curve editor (final run): panel open 2 rows (`render.exposure`,
+`sim.turbulence`), 6 keys, 404 samples in 5.9 ms on 722×132, key list
+45/80/110; 1440/1440 and phone 390/390 with no sideways scroll (phone canvas
+350×132); Bezier at frame 62.5 linear 2.8000 → 2.8433, handle drag →
+`[14.05, 0.289]` value 2.8914, undo → 2.8433, drag → `[13.46, 0.242]`, Reset
+handles → 2.8433; key drag 80@3.0 → 85@3.08, undo → 80@3.0; snap step 5:
+45 → 50, undo → 45; double-click adds key 90 = 2.86, undo removes; key list
+value 80 → 3.2, frame 80 → 82, Go 110 selects 110, delete → 45/80, undo →
+45/80/110; loop 60–100, band 354 px, playback 99 → 60; 15,099-byte `.ember`
+round trip with handle_out `[13.75, 0.273]`, snap step 5, loop 60–100,
+reopened value 2.8865.
+
+Solver numbers on the 0.39.0 core (final run): live per-frame solver cost
+6.42 ms/frame at 32³ 1 substep; software GL frame 157.2 ms = 6.23 solve +
+150.95 upload+draw; playback sample 3 fps / 217 ms / step 10.8 ms. 32³ force
+tables (1 substep base / wind / turbulence added): 5.92 / +1.99 / +14.88 ms;
+2 substeps 22.58 / +3.91 / +14.16 ms; guard waited 8 ms / max gap 4.1 ms;
+1 attempt, no retry; worst 14.88 of 50 ms (0.30). 48³: 1 substep 16.68 /
++12.40 / +36.58 ms; 2 substeps 37.14 / +29.12 / +82.26 ms; guard waited 15 ms /
+max gap 7.1 ms; 1 attempt, no retry; worst 82.26 of 168.75 ms (0.49). Ratios
+48³/32³: base 2.82×, turbulence added 2.46× at 1 substep and 5.81× at 2,
+against 3.375× cells.
+
+Same-core before/after (0.38.0 core, same wasm 1,782,762 bytes, before 17:16:44
+95/95 → with feature 17:40:06 106/106; the web change adds no solver code):
+per-frame solver cost 11.62 → 7.29 ms/frame; software GL frame 221.3 → 195.2
+ms; 32³ worst 26.95 of 50 ms (0.54) → 23.61 of 50 ms (0.47); 48³ worst 108.52
+of 168.75 ms (0.64) → 106.70 of 168.75 ms (0.63); differences are VM noise.
+
+Forced proof (final run): clean 32³ table anchored to 7.7 / 16.5 ms (measured
+bases 4.82 / 12.74 ms), deltas +4.60 wind / +14.98 turbulence at 1 substep and
++8.60 / +25.30 at 2; clean worst delta 25.30 ms, proof budget 37.95 ms (1.5×).
+Retry-inside pass with attempt 2 chosen (attempt 1 ×4 seam over 1.58 / 2.67,
+base factors 4.00 / 4.00; attempt 2 inside 0.39 / 0.67, base factors 1.00);
+slow-vm pass attempt 1 (over 1.58 / 2.67, base factors 4.00); over-budget pass
+false (force-only ×4 over 1.58 / 2.67, base factors 1.00); logs in
+`web/checks/report.json` under `numbers.forces.guardProof`.
+
+Page line the committed report produces (live after the CI build): "Force-cost
+guard, last check run 2026-12-26T18:55:45.240Z, v0.39.0-web.1: 32³ 1 attempt,
+no retry, worst factor 0.30 of budget (14.88 of 50 ms); 48³ 1 attempt, no
+retry, worst factor 0.49 of budget (82.26 of 168.75 ms). forced proof: retry
+ran with chosen attempt 2 (retry-inside, pass true); slow-vm slow-vm (pass
+true); force-only excess over-budget (pass false)." The local 18:55 run
+embedded the previous 17:40 report, so its `numbers.guardLine` records the
+17:40 line (v0.38.0-web.1; 32³ 0.47, 23.61 of 50 ms; 48³ 0.63, 106.70 of
+168.75 ms). Full note: `docs/releases/web-0.39.0-web.1.md`.
+
+### Limits
+
+No key copy/paste or right-click menu on the curves, no curve zoom/pan, no
+loop-mark drag handles, key list covers the selected parameter only,
+Particle Emitter and Burst timeline keys are still not applied. Still missing:
+wgpu GPU solver, v0.37.0 desktop render features, v0.39.0 profiler /
+Performance panel, EXR/OpenVDB/OBJ/MP4/ffmpeg exports, render farm, MCP
+server, keymap editor. Hardware GPU, iOS Safari, Firefox and a physical phone
+are untested.
 
 ## [0.38.0] — 2026-12-26
 

@@ -58,8 +58,9 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > menu, an editable per-node key list, frame snapping, loop area, zoom and pan,
 > key stepping, a fullscreen timeline and `key edit`, `key remove`,
 > `timeline show` and `timeline edit` in the CLI and MCP) and the browser build
-> (0.35.0-web.1) that runs the CPU reference
-> solver in WebAssembly with a WebGL 2 volume viewport.
+> (0.39.0-web.1) that runs the CPU reference
+> solver in WebAssembly with a WebGL 2 volume viewport, a timeline with
+> keyframes and a curve editor.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window in the Primer dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_primer_interactive_dark_1600x1200.png)
@@ -81,8 +82,9 @@ build steps: [web/README.md](web/README.md).
 
 It is not a video or a mock. The simulation runs the repository's own CPU
 reference solver (`openember-core`) and graph compiler (`openember-graph`),
-compiled to WebAssembly (about 1.6 MB: 1,563 KB built with Rust 1.95.0 here,
-1,586 KB from the Pages workflow). The viewport raymarches density,
+compiled to WebAssembly (1,816,200 bytes, 1,773.6 KB built on the 0.39.0 core
+here; the live Pages size is recorded in
+[docs/releases/web-0.39.0-web.1.md](docs/releases/web-0.39.0-web.1.md)). The viewport raymarches density,
 temperature and fuel in WebGL 2 with RGBA16F 3D textures, blackbody emission,
 smoke self-shadow and ACES tone map, and falls back to WebGL 1 with 8-bit
 slice atlases (`?gl=1` forces it).
@@ -92,7 +94,14 @@ slice atlases (`?gl=1` forces it).
 - **Editing:** node graph (drag, zoom, fit, add a linked Shape + Emitter, delete,
   drag wires) and the real parameter rows of Simulation, Emitter, Shape and
   Render nodes. Look changes come from the Render node inside the project.
-- **Views:** Render, Density, Temperature and Velocity; orbit and zoom camera.
+- **Timeline and curves:** keyframes for volume, Emitter and Shape
+  parameters (Linear, Smooth, Step, Bezier) that save in `.ember`; the
+  **Curves** panel draws one row per animated channel with draggable keys,
+  draggable Bezier handles, double-click add key and a key list; snap step,
+  loop area with playback wrap, undo/redo, and loop shading on the timeline.
+- **Forces, particles and views:** all nine Force kinds on the volume and
+  particle sprites on WebGL 2; Render, Density, Temperature and Velocity views;
+  orbit and zoom camera.
 - **Export:** PNG frame (up to 1920 × 1080), 4 × 4 flipbook PNG, viewport clip
   through MediaRecorder, and `.ember` project save and open checked by the
   repository's project reader.
@@ -101,16 +110,21 @@ slice atlases (`?gl=1` forces it).
 
 The **Status** button in the app states what works, what is missing against
 the desktop app and what is not tested yet. Missing here: the wgpu GPU solver
-(128³–768³), Force nodes, particle sprites, EXR and VDB, MP4 through ffmpeg,
-zipped PNG sequences, the timeline editor and keyframes, and node kinds other
-than Simulation, Emitter/Particle Emitter/Burst, Shape, Render, Collider and
-Mask. Not tested on a hardware GPU, iOS Safari, Firefox or a physical phone.
+(128³–768³), the v0.37.0 desktop render features (volumetric light, density
+self-shadow, motion blur, bloom, tone mapping), key copy/paste and curve
+zoom/pan in the curve editor, drag handles on the loop marks, Particle
+Emitter and Burst timeline keys, EXR and VDB, MP4 through ffmpeg, zipped PNG
+sequences, render farm, MCP server, keymap editor, and node kinds other than
+Simulation, Emitter/Particle Emitter/Burst, Shape, Render, Collider, Cylinder
+Collider and Mask. Not tested on a hardware GPU, iOS Safari, Firefox or a
+physical phone.
 
 `node web/scripts/check-web.mjs` drives headless Chromium with real pointer,
-keyboard and file events: 43 checks, all passing — screenshots and the JSON
+keyboard and file events: 106 checks, all passing — screenshots and the JSON
 report are in [web/checks/](web/checks/report.json). See
-[docs/releases/web-0.28.0-web.1.md](docs/releases/web-0.28.0-web.1.md) for the
-numbers from this machine.
+[docs/releases/web-0.39.0-web.1.md](docs/releases/web-0.39.0-web.1.md) for the
+numbers from this machine and [web/README.md](web/README.md) for the build,
+the measured solver cost and the limits.
 
 ## Download
 

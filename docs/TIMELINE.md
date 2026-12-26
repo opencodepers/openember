@@ -272,6 +272,24 @@ machine and backend give byte-identical PNG frames.
 - `crates/openember-cli/tests/timeline.rs` checks `key edit`, `key remove`,
   `key list` handles, `timeline show`/`timeline edit` and the JSON fields.
 
+## Browser curve editor (0.39.0-web.1)
+
+The web build (core 0.39.0, tag `web-v0.39.0-web.1`, rebased onto upstream v0.39.0 `1b1b217`) reads and writes the same
+timeline fields (`snap`, `snap_step`, `loop_in`, `loop_out`, key
+`interpolation: "bezier"`, `handle_in`, `handle_out`) and evaluates them with
+`oe_timeline_value` in the real Rust timeline. The **Curves** panel under the
+browser timeline draws one row per animated channel of the selected group,
+with draggable keys, draggable round handles on Bezier keys of the selected
+parameter (plus Reset handles), double-click add key, a key list table for the
+selected parameter's keys, Snap with a snap step, and Loop in / Loop out /
+Clear loop with shading on the timeline and playback wrap. It has no key
+copy/paste, right-click menu, curve zoom/pan or loop-mark drag handles; the
+key list covers the selected parameter only; Particle Emitter and Burst keys
+are still not applied in the browser. Measured browser numbers and the 106/106
+check are in [docs/releases/web-0.39.0-web.1.md](releases/web-0.39.0-web.1.md);
+the desktop curve editor above has the right-click menu, zoom/pan and
+per-node key list.
+
 ## What is checked headless, and what still needs a display or hardware GPU
 
 Checked headless on this host with Mesa lavapipe 25.2.8 software Vulkan: key

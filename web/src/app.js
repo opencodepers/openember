@@ -122,6 +122,9 @@ const state = {
   tlScope: "volume",
   tlSelected: null,
   tlOptionSig: "",
+  curvesOpen: false,
+  curveDrag: null,
+  curveLayout: null,
   lastReadout: 0,
   lastTick: 0,
   graphView: { tx: 0, ty: 0, k: 1 },
@@ -550,15 +553,32 @@ function timelineOf() {
   tl.end = Math.max(tl.start, Math.round(num(tl.end, 119)));
   tl.fps = Math.max(1, Math.round(num(tl.fps, 60)));
   tl.looping = Boolean(tl.looping);
+  tl.snap = tl.snap !== false;
+  tl.snap_step = Math.max(1, Math.round(num(tl.snap_step, 1)));
+  tl.loop_in = tl.loop_in === null || tl.loop_in === undefined || tl.loop_in === "" ? null : clamp(Math.round(Number(tl.loop_in) || 0), tl.start, tl.end);
+  tl.loop_out = tl.loop_out === null || tl.loop_out === undefined || tl.loop_out === "" ? null : clamp(Math.round(Number(tl.loop_out) || 0), tl.start, tl.end);
   return tl;
 }
 function timelineParam(path) { return TIMELINE_PARAMS.find((p) => p.path === path) || TIMELINE_PARAMS[0]; }
+// Any path with keys can be drawn, including paths loaded from a desktop file
+// that the browser menu does not list. Known menu parameters keep their slider
+// range; other paths get a range from their own keys.
+function curveParamInfo(path) {
+  const known = TIMELINE_PARAMS.find((p) => p.path === path);
+  if (known) return known;
+  const tl = timelineOf();
+  const values = (tl?.keys || []).filter((k) => k.path === path).map((k) => Number(k.value) || 0);
+  const min = values.length ? Math.min(...values) : 0;
+  const max = values.length ? Math.max(...values) : 1;
+  const pad = Math.max(0.1, (max - min) * 0.25, Math.abs(max) * 0.25);
+  return { path, label: path, min: min - pad, max: max + pad, step: 0.01, fallback: true };
+}
 // The #tl-path select stores "<scope>|<path>". The scope names the node group
 // shown in the menu; the key path written to the .ember timeline is the path.
 function timelinePathOf(value) { return String(value || "").split("|")[1] || TIMELINE_VOLUME_PARAMS[0].path; }
 function timelineScopeOf(value) { return String(value || "").split("|")[0] || "volume"; }
 // The project timeline is plain .ember JSON here; the Rust side evaluates it.
-const TIMELINE_INTERPS = ["linear", "smooth", "step"];
+const TIMELINE_INTERPS = ["linear", "smooth", "step", "bezier"];
 function sortTimelineKeys(tl) {
   tl.keys.sort((a, b) => (a.path === b.path ? Number(a.frame) - Number(b.frame) : (a.path < b.path ? -1 : 1)));
 }
@@ -569,7 +589,7 @@ function timelineSetKey(path, frame, value, interpolation = "linear") {
   const existing = tl.keys.find((k) => k.path === path && Number(k.frame) === f);
   if (existing) { existing.value = Number(value); return existing; }
   const interp = TIMELINE_INTERPS.includes(interpolation) ? interpolation : "linear";
-  const key = { path, frame: f, value: Number(value), interpolation: interp };
+  const key = { path, frame: f, value: Number(value), interpolation: interp, handle_in: [0, 0], handle_out: [0, 0] };
   tl.keys.push(key);
   sortTimelineKeys(tl);
   return key;
@@ -623,6 +643,82 @@ function timelineInterpolationAt(path, frame) {
   const f = Math.round(Number(frame) || 0);
   const key = tl.keys.find((k) => k.path === path && Number(k.frame) === f);
   return TIMELINE_INTERPS.includes(key?.interpolation) ? key.interpolation : "linear";
+}
+// Same rule as openember_graph::timeline::Timeline::snap_frame: round to the
+// snap step measured from the timeline start, then clamp to the range.
+function timelineSnapFrame(frame) {
+  const tl = timelineOf();
+  const raw = Number(frame) || 0;
+  if (!tl) return Math.round(raw);
+  if (!tl.snap) return clamp(Math.round(raw), tl.start, tl.end);
+  const step = Math.max(1, tl.snap_step || 1);
+  const snapped = tl.start + Math.round((raw - tl.start) / step) * step;
+  return clamp(snapped, tl.start, tl.end);
+}
+// Automatic Bezier handles, the same rule as Timeline::auto_handles in
+// crates/openember-graph/src/timeline.rs: one third of the gap to each
+// neighbour, along the slope through the key. A zero handle means automatic.
+function timelineAutoHandles(path, frame) {
+  const tl = timelineOf();
+  const keys = (tl?.keys || []).filter((k) => k.path === path).sort((a, b) => Number(a.frame) - Number(b.frame));
+  const i = keys.findIndex((k) => Number(k.frame) === Number(frame));
+  if (i < 0) return [[0, 0], [0, 0]];
+  const key = keys[i], before = keys[i - 1], after = keys[i + 1];
+  const slope = before && after ? (after.value - before.value) / Math.max(1, after.frame - before.frame)
+    : after ? (after.value - key.value) / Math.max(1, after.frame - key.frame)
+    : before ? (key.value - before.value) / Math.max(1, key.frame - before.frame) : 0;
+  const inDx = before ? (key.frame - before.frame) / 3 : 0;
+  const outDx = after ? (after.frame - key.frame) / 3 : 0;
+  return [[-inDx, -slope * inDx], [outDx, slope * outDx]];
+}
+function timelineHandlesOf(path, frame) {
+  const tl = timelineOf();
+  const key = tl?.keys.find((k) => k.path === path && Number(k.frame) === Number(frame));
+  const [autoIn, autoOut] = timelineAutoHandles(path, frame);
+  const own = (h, auto) => (Array.isArray(h) && (Number(h[0]) !== 0 || Number(h[1]) !== 0) ? [Number(h[0]), Number(h[1])] : auto);
+  return [own(key?.handle_in, autoIn), own(key?.handle_out, autoOut)];
+}
+function timelineSetHandle(path, frame, out, handle) {
+  const tl = timelineOf();
+  const key = tl?.keys.find((k) => k.path === path && Number(k.frame) === Number(frame));
+  if (!key) return false;
+  const h = [Number(handle[0]) || 0, Number(handle[1]) || 0];
+  if (out) key.handle_out = h; else key.handle_in = h;
+  return true;
+}
+function timelineResetHandles(path, frame) {
+  const tl = timelineOf();
+  const key = tl?.keys.find((k) => k.path === path && Number(k.frame) === Number(frame));
+  if (!key) return false;
+  key.handle_in = [0, 0];
+  key.handle_out = [0, 0];
+  return true;
+}
+function timelineLoopRange() {
+  const tl = timelineOf();
+  if (!tl) return null;
+  if (tl.loop_in === null && tl.loop_out === null) return null;
+  const a = tl.loop_in ?? tl.start;
+  const b = tl.loop_out ?? tl.end;
+  return a < b ? [a, b] : null;
+}
+function timelineSetLoopMark(which) {
+  const tl = timelineOf();
+  if (!tl) return false;
+  const f = clamp(Math.round(state.frame || 0), tl.start, tl.end);
+  if (which === "in") {
+    if (tl.loop_in === f) { tl.loop_in = null; return true; }
+    tl.loop_in = Math.min(f, Math.max(tl.start, tl.end - 1));
+    if (tl.loop_out !== null && tl.loop_out <= tl.loop_in) tl.loop_out = tl.loop_in < tl.end ? tl.loop_in + 1 : null;
+  } else if (which === "out") {
+    if (tl.loop_out === f) { tl.loop_out = null; return true; }
+    tl.loop_out = Math.max(f, Math.min(tl.end, tl.start + 1));
+    if (tl.loop_in !== null && tl.loop_in >= tl.loop_out) tl.loop_in = tl.loop_out > tl.start ? tl.loop_out - 1 : null;
+  } else {
+    tl.loop_in = null;
+    tl.loop_out = null;
+  }
+  return true;
 }
 function timelineBaseValue(path) {
   if (path === "render.exposure") return num(renderNode()?.exposure, 1.5);
@@ -751,12 +847,15 @@ function tick(ts) {
   if (!state.ready || !state.engine || !state.renderer) return;
   if (state.playing && !state.busy && !document.hidden) {
     const tl = timelineOf();
-    if (tl && state.frame >= tl.end) {
+    const loop = timelineLoopRange();
+    const loopEnd = loop ? loop[1] : (tl?.end ?? 0);
+    if (tl && state.frame >= loopEnd) {
       if (tl.looping) {
-        try { state.engine.reset(); } catch (err) { /* keep the last frame */ }
+        const loopStart = loop ? loop[0] : 0;
+        try { state.engine.reset(); if (loopStart > 0) state.engine.step(loopStart); } catch (err) { /* keep the last frame */ }
         state.renderer?.clearVolume();
-        state.frame = 0;
-        state.substeps = 0;
+        state.frame = loopStart;
+        state.substeps = state.engine.lastSubsteps();
         state.fieldsDirty = true;
         state.renderDirty = true;
       } else {
@@ -1101,6 +1200,232 @@ function buildTimelineParams(wantScope = null, wantPath = null) {
   if (sel.value !== value) sel.value = value;
   return value;
 }
+// ---------- curve editor ----------
+function setCurvesOpen(on) {
+  state.curvesOpen = Boolean(on);
+  const panel = $("#tl-curves");
+  if (panel) panel.hidden = !state.curvesOpen;
+  const btn = $("#tl-curves-toggle");
+  if (btn) {
+    btn.setAttribute("aria-expanded", state.curvesOpen ? "true" : "false");
+    btn.classList.toggle("is-active", state.curvesOpen);
+  }
+  if (state.curvesOpen) {
+    const id = state.tlScope || "volume";
+    buildTimelineParams(id);
+    updateTimelineUi(true);
+  }
+  return state.curvesOpen;
+}
+function quantizeValue(value, param) {
+  const decimals = param.step >= 0.1 ? 1 : 2;
+  const q = 10 ** decimals;
+  return Math.round(value * q) / q;
+}
+function fitText(ctx, text, maxW) {
+  let t = String(text ?? "");
+  if (ctx.measureText(t).width <= maxW) return t;
+  while (t.length > 1 && ctx.measureText(t + "…").width > maxW) t = t.slice(0, -1);
+  return t + "…";
+}
+function curveRowHeight() { return window.innerWidth <= 600 ? 48 : 56; }
+function curveLabelWidth(w) { return w <= 460 ? 84 : (w <= 760 ? 104 : 132); }
+function curveChannels(tl) {
+  const paths = [];
+  for (const key of tl.keys) if (key.path && !paths.includes(key.path)) paths.push(key.path);
+  const order = TIMELINE_PARAMS.map((p) => p.path);
+  paths.sort((a, b) => {
+    const ia = order.indexOf(a), ib = order.indexOf(b);
+    return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib) || (a < b ? -1 : 1);
+  });
+  return paths.map((path) => ({ path, param: curveParamInfo(path), keys: tl.keys.filter((k) => k.path === path).sort((a, b) => Number(a.frame) - Number(b.frame)) }));
+}
+// One row per animated channel. Curves are sampled through the real Rust
+// timeline (oe_timeline_value), so Bezier keys bend the drawn curve exactly
+// as the solver and renderer see it. Keys are drawn at their frame and value;
+// Bezier keys on the selected parameter show their round handles.
+function renderCurveEditor() {
+  const wrap = $("#tl-curve-wrap"), canvas = $("#tl-curve-canvas"), tl = timelineOf();
+  if (!wrap || !canvas || !tl || !state.curvesOpen) return;
+  const t0 = performance.now();
+  const cssW = Math.max(220, Math.round(wrap.clientWidth || 640));
+  const rowH = curveRowHeight();
+  const labelW = curveLabelWidth(cssW);
+  const x0 = labelW + 6;
+  const x1 = Math.max(x0 + 30, cssW - 10);
+  const plotW = x1 - x0;
+  const span = Math.max(1, tl.end - tl.start);
+  const channels = curveChannels(tl);
+  const cssH = Math.max(132, 8 + Math.max(1, channels.length) * rowH);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  canvas.style.height = `${cssH}px`;
+  const ctx = canvas.getContext("2d");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const styles = getComputedStyle(document.documentElement);
+  const cssVar = (name, fallback) => (styles.getPropertyValue(name) || "").trim() || fallback;
+  const colBg = cssVar("--color-canvas-default", "#0d1117");
+  const colBorder = cssVar("--color-border-muted", "#30363d");
+  const colMuted = cssVar("--color-fg-muted", "#8b949e");
+  const colFg = cssVar("--color-fg-default", "#e6edf3");
+  const colAccent = cssVar("--color-accent-emphasis", "#1f6feb");
+  const colSelect = cssVar("--color-attention-muted", "#9e6a03");
+  ctx.clearRect(0, 0, cssW, cssH);
+  const frameToX = (f) => x0 + ((clamp(Number(f), tl.start, tl.end) - tl.start) / span) * plotW;
+  const drag = state.curveDrag;
+  const sel = state.tlSelected;
+  const selPath = timelinePathOf($("#tl-path")?.value);
+  const loop = timelineLoopRange();
+  const rows = [];
+  const hits = [];
+  let samples = 0;
+  if (!channels.length) {
+    ctx.fillStyle = colMuted;
+    ctx.font = "12px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("No keys yet. Add a key below, then drag it here.", cssW / 2, cssH / 2);
+    ctx.textAlign = "left";
+  }
+  channels.forEach((channel, idx) => {
+    const top = 4 + idx * rowH;
+    const height = rowH - 4;
+    const keys = channel.keys.map((k) => {
+      const isDrag = drag && drag.kind === "key" && drag.path === channel.path && Number(k.frame) === Number(drag.fromFrame);
+      return { ...k, origFrame: Number(k.frame), frame: isDrag ? drag.frame : Number(k.frame), value: isDrag ? drag.value : Number(k.value) };
+    });
+    let yMin = Infinity, yMax = -Infinity;
+    for (const k of keys) { if (k.value < yMin) yMin = k.value; if (k.value > yMax) yMax = k.value; }
+    if (!Number.isFinite(yMin)) { yMin = 0; yMax = 1; }
+    const spread = yMax - yMin;
+    const padY = spread > 1e-6 ? spread * 0.2 : Math.max(0.25, Math.abs(yMax) * 0.25);
+    yMin -= padY; yMax += padY;
+    const innerY = (v) => top + 8 + (1 - (clamp(Number(v), yMin, yMax) - yMin) / Math.max(1e-6, yMax - yMin)) * Math.max(4, height - 16);
+    const valueAt = (y) => yMax - ((y - (top + 8)) / Math.max(4, height - 16)) * (yMax - yMin);
+    const frameAt = (x) => tl.start + ((x - x0) / Math.max(1, plotW)) * span;
+    const row = { path: channel.path, param: channel.param, keys, top, height, yMin, yMax, x0, x1, frameToX, innerY, valueAt, frameAt };
+    rows.push(row);
+    if (idx % 2 === 1) { ctx.fillStyle = colBorder; ctx.globalAlpha = 0.12; ctx.fillRect(0, top, cssW, height); ctx.globalAlpha = 1; }
+    if (loop) {
+      ctx.fillStyle = colAccent; ctx.globalAlpha = 0.08;
+      ctx.fillRect(frameToX(loop[0]), top, Math.max(1, frameToX(loop[1]) - frameToX(loop[0])), height);
+      ctx.globalAlpha = 1;
+    }
+    ctx.strokeStyle = colBorder; ctx.globalAlpha = 0.55; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = 1; i < 4; i++) { const gx = Math.round(x0 + (plotW * i) / 4) + 0.5; ctx.moveTo(gx, top); ctx.lineTo(gx, top + height); }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = colFg; ctx.font = "600 11px sans-serif"; ctx.textBaseline = "middle";
+    ctx.fillText(fitText(ctx, channel.param.label, labelW - 8), 4, top + height * 0.36);
+    ctx.fillStyle = colMuted; ctx.font = "9px monospace";
+    ctx.fillText(fitText(ctx, channel.path, labelW - 8), 4, top + height * 0.68);
+    if (idx === 0) {
+      ctx.fillStyle = colMuted; ctx.font = "9px monospace"; ctx.textAlign = "center";
+      for (let i = 0; i <= 4; i++) {
+        const f = Math.round(tl.start + (span * i) / 4);
+        const tx = clamp(frameToX(f), x0 + 12, x1 - 12);
+        ctx.fillText(String(f), tx, top + 8);
+      }
+      ctx.textAlign = "left";
+    }
+    if (yMin < 0 && yMax > 0) {
+      ctx.strokeStyle = colMuted; ctx.globalAlpha = 0.5; ctx.setLineDash([3, 3]);
+      ctx.beginPath(); const zy = Math.round(innerY(0)) + 0.5; ctx.moveTo(x0, zy); ctx.lineTo(x1, zy); ctx.stroke();
+      ctx.setLineDash([]); ctx.globalAlpha = 1;
+    }
+    const n = clamp(Math.round(plotW / 3), 24, 240);
+    ctx.strokeStyle = colAccent; ctx.lineWidth = 1.6; ctx.beginPath();
+    let firstPoint = true;
+    for (let i = 0; i <= n; i++) {
+      const f = tl.start + (span * i) / n;
+      let v = state.engine?.timelineValue ? state.engine.timelineValue(channel.path, f) : NaN;
+      if (!Number.isFinite(v)) v = keys[0]?.value ?? 0;
+      samples++;
+      const px = frameToX(f), py = innerY(v);
+      if (firstPoint) { ctx.moveTo(px, py); firstPoint = false; } else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+    for (const k of keys) {
+      const kx = frameToX(k.frame), ky = innerY(k.value);
+      const kind = TIMELINE_INTERPS.includes(k.interpolation) ? k.interpolation : "linear";
+      const selected = sel && sel.path === channel.path && Number(sel.frame) === Number(k.origFrame) && !drag;
+      if (selected) {
+        ctx.strokeStyle = colSelect; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(kx, ky, 8.5, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.fillStyle = colBg; ctx.strokeStyle = colAccent; ctx.lineWidth = 2;
+      ctx.beginPath();
+      if (kind === "smooth") ctx.arc(kx, ky, 4.5, 0, Math.PI * 2);
+      else if (kind === "bezier") ctx.arc(kx, ky, 5, 0, Math.PI * 2);
+      else if (kind === "step") { ctx.moveTo(kx, ky - 5.5); ctx.lineTo(kx + 5.5, ky); ctx.lineTo(kx, ky + 5.5); ctx.lineTo(kx - 5.5, ky); ctx.closePath(); }
+      else ctx.rect(kx - 4.5, ky - 4.5, 9, 9);
+      if (kind === "linear" || kind === "step") { ctx.fillStyle = colAccent; ctx.fill(); ctx.strokeStyle = colFg; ctx.lineWidth = 1; ctx.stroke(); }
+      else { ctx.fill(); if (kind === "bezier") { ctx.strokeStyle = colAccent; ctx.stroke(); ctx.fillStyle = colAccent; ctx.beginPath(); ctx.arc(kx, ky, 1.8, 0, Math.PI * 2); ctx.fill(); } else ctx.stroke(); }
+      hits.push({ kind: "key", path: channel.path, frame: k.origFrame, value: Number(k.value), x: kx, y: ky });
+    }
+    if (channel.path === selPath) {
+      ctx.lineWidth = 1.2;
+      keys.forEach((k, idxK) => {
+        if (k.interpolation !== "bezier") return;
+        const kx = frameToX(k.frame), ky = innerY(k.value);
+        const [hIn, hOut] = timelineHandlesOf(channel.path, k.origFrame);
+        const prev = keys[idxK - 1] || null;
+        const next = keys[idxK + 1] || null;
+        const useDrag = drag && drag.kind === "handle" && drag.path === channel.path && Number(drag.fromFrame) === Number(k.origFrame);
+        const pieces = [];
+        if (prev) pieces.push({ which: "in", h: useDrag && drag.which === "in" ? [drag.dx, drag.dy] : hIn, minDx: Number(prev.frame) - Number(k.frame), maxDx: 0 });
+        if (next) pieces.push({ which: "out", h: useDrag && drag.which === "out" ? [drag.dx, drag.dy] : hOut, minDx: 0, maxDx: Number(next.frame) - Number(k.frame) });
+        for (const piece of pieces) {
+          const hx = frameToX(Number(k.frame) + piece.h[0]);
+          const hy = innerY(Number(k.value) + piece.h[1]);
+          ctx.strokeStyle = colAccent; ctx.globalAlpha = 0.75;
+          ctx.beginPath(); ctx.moveTo(kx, ky); ctx.lineTo(hx, hy); ctx.stroke();
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = colAccent; ctx.strokeStyle = colBg; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(hx, hy, 4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          hits.push({ kind: "handle", path: channel.path, frame: k.origFrame, which: piece.which, x: hx, y: hy, hf: Number(k.frame) + piece.h[0], hv: Number(k.value) + piece.h[1], minDx: piece.minDx, maxDx: piece.maxDx, row });
+        }
+      });
+    }
+    ctx.strokeStyle = colBorder; ctx.lineWidth = 1; ctx.beginPath();
+    const sy = Math.round(top + height) + 0.5; ctx.moveTo(0, sy); ctx.lineTo(cssW, sy); ctx.stroke();
+  });
+  if (channels.length) {
+    const px = Math.round(frameToX(state.frame || 0)) + 0.5;
+    ctx.strokeStyle = colFg; ctx.globalAlpha = 0.8; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(px, 4); ctx.lineTo(px, 4 + channels.length * rowH - 4); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  const drawMs = +(performance.now() - t0).toFixed(2);
+  state.curveLayout = { w: cssW, h: cssH, rowH, labelW, x0, x1, rows, hits, drawMs, samples };
+  const read = $("#tl-curve-read");
+  if (read) read.textContent = `${channels.length} channel${channels.length === 1 ? "" : "s"} · ${tl.keys.length} keys · draw ${drawMs} ms`;
+}
+function renderCurveKeyList(tl, path) {
+  const body = $("#tl-key-rows");
+  if (!body) return;
+  const param = curveParamInfo(path);
+  const keys = tl.keys.filter((k) => k.path === path).sort((a, b) => Number(a.frame) - Number(b.frame));
+  if (!keys.length) {
+    body.innerHTML = `<tr><td colspan="5" class="oe-kl-empty">No keys for ${esc(param.label)} yet. Add a key below or double-click a curve row.</td></tr>`;
+    return;
+  }
+  const opts = (cur) => TIMELINE_INTERPS.map((k) => `<option value="${k}"${k === cur ? " selected" : ""}>${k[0].toUpperCase() + k.slice(1)}</option>`).join("");
+  const sel = state.tlSelected && state.tlSelected.path === path ? state.tlSelected : null;
+  body.innerHTML = keys.map((k) => {
+    const kind = TIMELINE_INTERPS.includes(k.interpolation) ? k.interpolation : "linear";
+    const on = sel && Number(sel.frame) === Number(k.frame);
+    const step = param.fallback ? 0.01 : (param.step >= 0.1 ? 0.1 : 0.01);
+    return `<tr data-frame="${Number(k.frame)}"${on ? ' class="selected"' : ""}><td class="oe-kl-name" title="${esc(param.label)}">${esc(param.label)}</td>
+      <td><input class="form-control input-sm oe-kl-frame" data-field="frame" type="number" step="1" value="${Number(k.frame)}" aria-label="${esc(param.label)} key frame"></td>
+      <td><input class="form-control input-sm oe-kl-value" data-field="value" type="number" step="${step}" value="${+Number(k.value).toFixed(3)}" aria-label="${esc(param.label)} key value"></td>
+      <td><select class="form-select form-select-sm oe-kl-interp" data-field="interp" aria-label="${esc(param.label)} key interpolation">${opts(kind)}</select></td>
+      <td class="oe-kl-actions"><button class="btn btn-sm" type="button" data-action="jump" title="Move the playhead to this key">Go</button><button class="btn btn-sm oe-icon-only" type="button" data-action="delete" title="Delete this key" aria-label="Delete key on frame ${Number(k.frame)}"><span data-icon="trash"></span></button></td></tr>`;
+  }).join("");
+  body.querySelectorAll("[data-icon]").forEach((el) => { el.innerHTML = icon(el.dataset.icon, 12); });
+}
 function updateTimelineUi(force = false) {
   const tl = timelineOf();
   const scrub = $("#tl-scrub");
@@ -1144,6 +1469,28 @@ function updateTimelineUi(force = false) {
     if (document.activeElement !== interp || force) interp.value = kind;
   }
   renderTimelineKeys(tl, path, frame);
+  const curves = $("#tl-curves");
+  if (curves) {
+    const open = Boolean(state.curvesOpen);
+    curves.hidden = !open;
+    const toggle = $("#tl-curves-toggle");
+    if (toggle) { toggle.setAttribute("aria-expanded", open ? "true" : "false"); toggle.classList.toggle("is-active", open); }
+    const snap = $("#tl-snap");
+    if (snap) snap.checked = Boolean(tl.snap);
+    const stepEl = $("#tl-snap-step");
+    if (stepEl && (force || document.activeElement !== stepEl)) stepEl.value = String(tl.snap_step);
+    const loop = timelineLoopRange();
+    const clearLoop = $("#tl-loop-clear");
+    if (clearLoop) clearLoop.disabled = !loop;
+    set("tl-loop-read", loop ? `loop ${loop[0]}–${loop[1]}` : "loop: whole range");
+    const resetH = $("#tl-reset-handles");
+    if (resetH) {
+      const pickedKey = selected ? tl.keys.find((k) => k.path === path && Number(k.frame) === Number(selected.frame)) : null;
+      resetH.disabled = !(pickedKey && pickedKey.interpolation === "bezier");
+    }
+    renderCurveKeyList(tl, path);
+    renderCurveEditor();
+  }
 }
 const TL_TICK_COLORS = ["#e5534b", "#db6d28", "#d29922", "#3fb950", "#2bba9a", "#39c5cf", "#4a9eff", "#a371f7", "#db61a2", "#f0883e", "#8ddb8c", "#a5d6ff"];
 // A tick per key for every parameter in the selected menu group, drawn in a
@@ -1203,6 +1550,12 @@ function renderTimelineKeys(tl, path, frame) {
   const span = Math.max(1, tl.end - tl.start);
   const pct = (f) => `${((clamp(Number(f), tl.start, tl.end) - tl.start) / span) * 100}%`;
   track.querySelectorAll(".oe-tl-key").forEach((el) => el.remove());
+  const band = $("#tl-loop-band");
+  if (band) {
+    const loop = timelineLoopRange();
+    if (!loop) band.hidden = true;
+    else { band.hidden = false; band.style.left = pct(loop[0]); band.style.width = `${((loop[1] - loop[0]) / span) * 100}%`; }
+  }
   renderTimelineTicks(tl, pct);
   const label = timelineParam(path).label;
   const selected = state.tlSelected && state.tlSelected.path === path ? state.tlSelected : null;
@@ -1239,7 +1592,7 @@ function beginTimelineKeyDrag(ev, path, fromFrame, track) {
   const param = timelineParam(path);
   const rect = track.getBoundingClientRect();
   const span = Math.max(1, tl.end - tl.start);
-  const frameAt = (clientX) => clamp(Math.round(tl.start + ((clientX - rect.left) / Math.max(1, rect.width)) * span), tl.start, tl.end);
+  const frameAt = (clientX) => timelineSnapFrame(tl.start + ((clientX - rect.left) / Math.max(1, rect.width)) * span);
   const startValue = Number(key.value) || 0;
   const decimals = param.step >= 0.1 ? 1 : 2;
   const quantum = 10 ** decimals;
@@ -1772,7 +2125,8 @@ function renderStatus() {
         <li>Real 3D grid fluid solver from this repo, compiled to WebAssembly: advection, buoyancy, gravity, wind, vorticity + confinement, turbulence, pressure projection, combustion, cooling, dissipation and open-top outflow.</li>
         <li>Emitters, all seven shape primitives, falloff, surface noise, masks and colliders from the project.</li>
         <li>Force nodes on the Simulation node act on the smoke volume on the CPU fields: all nine kinds with the channel mask, box falloff, Shape/Mask region cut and mask-chain strength scale, applied in every substep after advection (the GPU force pass runs in the same place). Particle Sparks' wind Force also shapes its sprites. This CPU cost is measured in the check.</li>
-        <li>Timeline: the scrub bar moves to any frame in the range. The Key menu groups Volume (Exposure, Emission, Buoyancy, Turbulence, Vorticity), every Emitter node (Fuel, Rate ×, Temperature, Blend weight) and every Shape node (x/y/z position, pitch/yaw/roll, scale, density, temperature, velocity); selecting an Emitter or Shape in the graph opens its parameters. Add key / Update key / Remove key, the Linear/Smooth/Step menu, and the solver, injector and renderer read the keys every frame. Drag a key marker sideways to move its frame and up/down to change its value; click a key to select it, then Delete or Remove key deletes it, or type an exact frame in the Frame field. A tick rail above the lane shows one tick per key for every parameter in the selected group; click a tick to select that key. Emitter and Shape keys use the desktop's shared paths (one key drives that parameter on every Emitter or Shape node). Keys save and reopen with the project; playback stops at the range end and looping restarts at frame 0.</li>
+        <li>Timeline: the scrub bar moves to any frame in the range. The Key menu groups Volume (Exposure, Emission, Buoyancy, Turbulence, Vorticity), every Emitter node (Fuel, Rate ×, Temperature, Blend weight) and every Shape node (x/y/z position, pitch/yaw/roll, scale, density, temperature, velocity); selecting an Emitter or Shape in the graph opens its parameters. Add key / Update key / Remove key, the Linear/Smooth/Bezier/Step menu, and the solver, injector and renderer read the keys every frame. Drag a key marker sideways to move its frame and up/down to change its value; click a key to select it, then Delete or Remove key deletes it, or type an exact frame in the Frame field. A tick rail above the lane shows one tick per key for every parameter in the selected group; click a tick to select that key. Emitter and Shape keys use the desktop's shared paths (one key drives that parameter on every Emitter or Shape node). Keys save and reopen with the project; playback stops at the range end and looping restarts at the loop-in frame when a loop area is set, or at frame 0 otherwise.</li>
+        <li>Curve editor (button Curves or the backtick key): one Primer panel under the timeline with one row per animated channel, the sampled curve from the real Rust timeline, frame grid, playhead and loop shading. Drag a key sideways for its frame and up or down for its value (snapped to the snap step), double-click a row to add a key there, and drag the round handles of Bezier keys on the selected parameter. Reset handles returns the selected Bezier key to automatic handles. The key list table edits the selected parameter's keys: frame, value, interpolation, Jump (Go) and Delete. Snap is on by default with an optional snap step in frames; Loop in, Loop out and Clear loop set the playback loop area. Every curve edit is one undo step and saves in .ember.</li>
         <li>Particle sprites: the CPU puff flight of <code>openember-graph</code> (emission, forces, colliders, bounds) places sprites each frame, and the WebGL 2 renderer draws them as camera-facing radial cards over the volume (blend modes translucent, additive and translucent additive). The <em>Particle Sparks</em> preset shows it; WebGL 1 does not draw the sprite pass.</li>
         <li>Eight sample scenes, the Particle Sparks CPU particle scene and the built-in new plume. Node graph: drag nodes, add a linked Shape + Emitter, draw a wire, select and delete. Parameter editing with undo and redo.</li>
         <li>Views: Render, Density, Temperature and Velocity. Orbit and zoom camera. WebGL 2 first, WebGL 1 fallback.</li>
@@ -1783,7 +2137,7 @@ function renderStatus() {
         <li>The wgpu GPU solver: desktop grids run 128³ to 768³; this page runs the CPU reference solver at 24³ to 48³ (the wrapper accepts up to 64³). No multi-grid.</li>
         <li>The CPU force pass runs once per substep with the substep dt, like the GPU solver. The desktop CPU fallback does not run graph forces on the volume at all; this is a web-side CPU port.</li>
         <li>The sprite card shader is simpler than the desktop render pass (radial falloff, approximate tone map, no depth occlusion against the volume), and WebGL 1 skips sprites.</li>
-        <li>No curve editor or key copy/paste. Particle Emitter and Burst timeline keys are not applied; Emitter and Shape keys are single shared paths, so one key drives that parameter on every node of that kind. Keys can be added, updated, removed, moved along frames and edited in value, interpolation and exact frame number here.</li>
+        <li>No key copy/paste or right-click menu on the curves, no drag handles on the loop marks (loop in/out come from the buttons), and the key list shows the selected parameter's keys only. Particle Emitter and Burst timeline keys are not applied; Emitter and Shape keys are single shared paths, so one key drives that parameter on every node of that kind. No curve zoom or pan (each row fits the timeline range and its key values).</li>
         <li>No EXR, OpenVDB, OBJ mesh import, MP4 through ffmpeg, zipped PNG sequence, Blender bridge, render farm, MCP server, keymap editor, project manager or the other 30-plus node kinds.</li>
       </ul></div>
       <div class="oe-status-card"><h3>${icon("alert", 14)} Not tested yet</h3><ul>
@@ -1926,10 +2280,21 @@ const api = {
     const value = buildTimelineParams();
     const path = timelinePathOf(value);
     const frame = tl ? clamp(Math.round(state.frame || 0), tl.start, tl.end) : (state.frame || 0);
-    return { start: tl?.start ?? 0, end: tl?.end ?? 0, fps: tl?.fps ?? 60, looping: Boolean(tl?.looping), frame, path, scope: timelineScopeOf(value), selected: state.tlSelected ? { ...state.tlSelected } : null, value: timelineShownValue(path, frame), keys: tl ? clone(tl.keys) : [] };
+    return { start: tl?.start ?? 0, end: tl?.end ?? 0, fps: tl?.fps ?? 60, looping: Boolean(tl?.looping), snap: tl ? tl.snap !== false : true, snapStep: tl?.snap_step ?? 1, loopIn: tl?.loop_in ?? null, loopOut: tl?.loop_out ?? null, loopRange: timelineLoopRange(), frame, path, scope: timelineScopeOf(value), selected: state.tlSelected ? { ...state.tlSelected } : null, value: timelineShownValue(path, frame), keys: tl ? clone(tl.keys) : [] };
   },
   timelineValue: (path, frame) => { const v = state.engine.timelineValue(path, frame); return Number.isFinite(v) ? v : null; },
   timelineTicks: () => Array.from(document.querySelectorAll("#tl-ticks .oe-tl-tick")).map((el) => ({ path: el.dataset.path, frame: Number(el.dataset.frame), scope: el.dataset.scope, selected: /selected/.test(el.className) })),
+  curves: () => {
+    const L = state.curveLayout;
+    return {
+      open: Boolean(state.curvesOpen), drawMs: L?.drawMs ?? null, samples: L?.samples ?? 0, w: L?.w ?? 0, h: L?.h ?? 0, x0: L?.x0 ?? 0, x1: L?.x1 ?? 0, plotW: (L?.x1 ?? 0) - (L?.x0 ?? 0), rowH: L?.rowH ?? 0,
+      rows: (L?.rows || []).map((r) => ({ path: r.path, label: r.param.label, top: +r.top.toFixed(1), height: r.height, yMin: +r.yMin.toFixed(3), yMax: +r.yMax.toFixed(3), keys: r.keys.map((k) => ({ frame: k.origFrame, value: Number(k.value), interpolation: k.interpolation })) })),
+      hits: (L?.hits || []).map((h) => h.kind === "key" ? { kind: "key", path: h.path, frame: h.frame, value: h.value, x: +h.x.toFixed(1), y: +h.y.toFixed(1) } : { kind: "handle", path: h.path, frame: h.frame, which: h.which, x: +h.x.toFixed(1), y: +h.y.toFixed(1), hf: h.hf, hv: h.hv }),
+      listRows: Array.from(document.querySelectorAll("#tl-key-rows tr[data-frame]")).map((tr) => Number(tr.dataset.frame)),
+      canvasHeight: Math.round(document.querySelector("#tl-curve-canvas")?.getBoundingClientRect().height || 0),
+    };
+  },
+  setCurvesOpen: (on) => setCurvesOpen(on),
   seek: (frame) => seekFrame(frame),
   addKey: (path, frame, value) => {
     const tl = timelineOf(); if (!tl) return false;
@@ -2041,6 +2406,222 @@ function bindEvents() {
     const ok = applyEdit(() => timelineSetInterpolation(path, frame, kind), { rerender: true });
     if (ok) showToast(`${timelineParam(path).label} key on frame ${frame}: ${kind}.`);
   });
+  const curvesToggle = $("#tl-curves-toggle");
+  if (curvesToggle) curvesToggle.addEventListener("click", () => setCurvesOpen(!state.curvesOpen));
+  const snapEl = $("#tl-snap");
+  if (snapEl) snapEl.addEventListener("change", () => {
+    const tl2 = timelineOf();
+    if (!tl2 || Boolean(tl2.snap) === Boolean(snapEl.checked)) { updateTimelineUi(true); return; }
+    const ok = applyEdit(() => { timelineOf().snap = Boolean(snapEl.checked); }, {});
+    if (ok) showToast(`Snap ${snapEl.checked ? "on" : "off"}.`);
+    updateTimelineUi(true);
+  });
+  const snapStepEl = $("#tl-snap-step");
+  if (snapStepEl) snapStepEl.addEventListener("change", () => {
+    const n = Math.round(Number(snapStepEl.value));
+    const tl2 = timelineOf();
+    if (!Number.isFinite(n) || n < 1 || !tl2) { updateTimelineUi(true); return; }
+    const step = Math.max(1, n);
+    if (tl2.snap_step === step) { updateTimelineUi(true); return; }
+    const ok = applyEdit(() => { timelineOf().snap_step = step; }, {});
+    if (ok) showToast(`Snap step: ${step} frame${step === 1 ? "" : "s"}.`);
+    updateTimelineUi(true);
+  });
+  const bindLoopButton = (id, which) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener("click", () => {
+      const ok = applyEdit(() => timelineSetLoopMark(which), {});
+      if (ok) {
+        const loop = timelineLoopRange();
+        showToast(loop ? `Loop area ${loop[0]}–${loop[1]}.` : "No loop area; playback uses the whole range.");
+      }
+      updateTimelineUi(true);
+    });
+  };
+  bindLoopButton("#tl-loop-in", "in");
+  bindLoopButton("#tl-loop-out", "out");
+  bindLoopButton("#tl-loop-clear", "clear");
+  const resetHandlesBtn = $("#tl-reset-handles");
+  if (resetHandlesBtn) resetHandlesBtn.addEventListener("click", () => {
+    const tl2 = timelineOf();
+    const sel = state.tlSelected;
+    if (!tl2 || !sel) return;
+    const ok = applyEdit(() => timelineResetHandles(sel.path, sel.frame), { rerender: true });
+    if (ok) { showToast(`Reset ${curveParamInfo(sel.path).label} key on frame ${sel.frame} to automatic handles.`); updateTimelineUi(true); }
+  });
+  const keyRows = $("#tl-key-rows");
+  if (keyRows) {
+    keyRows.addEventListener("change", (e) => {
+      const el = e.target.closest("[data-field]");
+      const tr = e.target.closest("tr[data-frame]");
+      if (!el || !tr) return;
+      const tl = timelineOf();
+      const path = timelinePathOf($("#tl-path")?.value);
+      if (!tl) return;
+      const frame = Number(tr.dataset.frame);
+      const param = curveParamInfo(path);
+      const key = tl.keys.find((k) => k.path === path && Number(k.frame) === frame);
+      if (!key) return;
+      const field = el.dataset.field;
+      if (field === "frame") {
+        const n = Number(el.value);
+        if (!Number.isFinite(n)) { updateTimelineUi(true); return; }
+        const to = clamp(Math.round(n), tl.start, tl.end);
+        if (to === frame) { updateTimelineUi(true); return; }
+        if (tl.keys.some((k) => k !== key && k.path === path && Number(k.frame) === to)) {
+          showToast(`Frame ${to} already has a ${param.label} key.`, "error");
+          updateTimelineUi(true);
+          return;
+        }
+        const ok = applyEdit(() => timelineMoveKey(path, frame, to), { rerender: true });
+        if (ok) {
+          state.tlSelected = { path, frame: to };
+          showToast(`Moved ${param.label} key from frame ${frame} to frame ${to}.`);
+          updateTimelineUi(true);
+        }
+      } else if (field === "value") {
+        const v = Number(el.value);
+        if (!Number.isFinite(v)) { updateTimelineUi(true); return; }
+        if (Math.abs(Number(key.value) - v) < 1e-9) { updateTimelineUi(true); return; }
+        const ok = applyEdit(() => timelineMoveKeyValue(path, frame, frame, v), { rerender: true });
+        if (ok) {
+          state.tlSelected = { path, frame };
+          showToast(`Set ${param.label} key on frame ${frame} to ${+v.toFixed(3)}.`);
+          updateTimelineUi(true);
+        }
+      } else if (field === "interp") {
+        if (key.interpolation === el.value) { updateTimelineUi(true); return; }
+        const ok = applyEdit(() => timelineSetInterpolation(path, frame, el.value), { rerender: true });
+        if (ok) {
+          state.tlSelected = { path, frame };
+          showToast(`${param.label} key on frame ${frame}: ${el.value}.`);
+          updateTimelineUi(true);
+        }
+      }
+    });
+    keyRows.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-action]");
+      const tr = e.target.closest("tr[data-frame]");
+      if (!btn || !tr) return;
+      const path = timelinePathOf($("#tl-path")?.value);
+      const frame = Number(tr.dataset.frame);
+      if (btn.dataset.action === "jump") { state.tlSelected = { path, frame }; seekFrame(frame); updateTimelineUi(true); }
+      else if (btn.dataset.action === "delete") { state.tlSelected = { path, frame }; deleteSelectedTimelineKey(); }
+    });
+  }
+  const curveCanvas = $("#tl-curve-canvas");
+  if (curveCanvas) {
+    const pointOf = (ev) => {
+      const r = curveCanvas.getBoundingClientRect();
+      const L = state.curveLayout;
+      return { x: ((ev.clientX - r.left) / Math.max(1, r.width)) * (L?.w || r.width), y: ((ev.clientY - r.top) / Math.max(1, r.height)) * (L?.h || r.height) };
+    };
+    curveCanvas.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0 || state.busy) return;
+      const L = state.curveLayout;
+      if (!L) return;
+      const p = pointOf(ev);
+      let hit = (L.hits || []).find((h) => h.kind === "handle" && Math.hypot(h.x - p.x, h.y - p.y) <= 9);
+      if (!hit) {
+        const near = (L.hits || []).filter((h) => h.kind === "key").sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y));
+        if (near.length && Math.hypot(near[0].x - p.x, near[0].y - p.y) <= 9) hit = near[0];
+      }
+      if (!hit) return;
+      ev.preventDefault();
+      try { curveCanvas.setPointerCapture(ev.pointerId); } catch (err) { /* pointer capture is optional */ }
+      if (hit.kind === "key") {
+        selectTimelineKey(hit.path, hit.frame);
+        const row = state.curveLayout?.rows.find((r) => r.path === hit.path) || L.rows.find((r) => r.path === hit.path);
+        if (!row) return;
+        state.curveDrag = { kind: "key", path: hit.path, fromFrame: hit.frame, frame: hit.frame, value: hit.value, startX: p.x, startY: p.y, row, moved: false };
+      } else {
+        state.tlSelected = { path: hit.path, frame: hit.frame };
+        updateTimelineUi(true);
+        const k = hit.row.keys.find((o) => Number(o.origFrame) === Number(hit.frame));
+        state.curveDrag = { kind: "handle", path: hit.path, fromFrame: hit.frame, which: hit.which, dx: 0, dy: 0, minDx: hit.minDx, maxDx: hit.maxDx, startX: p.x, startY: p.y, row: hit.row, moved: false, keyFrame: k ? Number(k.frame) : Number(hit.frame), keyValue: k ? Number(k.value) : 0 };
+      }
+    });
+    const onCurveMove = (ev) => {
+      const drag = state.curveDrag;
+      if (!drag) return;
+      const p = pointOf(ev);
+      if (!drag.moved && Math.hypot(p.x - drag.startX, p.y - drag.startY) > 3) drag.moved = true;
+      if (!drag.moved) return;
+      const param = drag.row.param;
+      const read = $("#tl-curve-read");
+      if (drag.kind === "key") {
+        const f = timelineSnapFrame(drag.row.frameAt(p.x));
+        const lo = param.fallback ? -1000 : param.min;
+        const hi = param.fallback ? 1000 : param.max;
+        const v = clamp(quantizeValue(drag.row.valueAt(p.y), param), Math.max(lo, drag.row.yMin), Math.min(hi, drag.row.yMax));
+        drag.frame = f;
+        drag.value = v;
+        if (read) read.textContent = `${param.label}: frame ${f} = ${+v.toFixed(3)}`;
+      } else {
+        const f = drag.row.frameAt(p.x);
+        const v = drag.row.valueAt(p.y);
+        let dx = clamp(f - drag.keyFrame, drag.minDx, drag.maxDx);
+        let dy = v - drag.keyValue;
+        dx = Math.round(dx * 100) / 100;
+        dy = Math.round(dy * 1000) / 1000;
+        drag.dx = dx;
+        drag.dy = dy;
+        if (read) read.textContent = `${drag.which === "out" ? "Out" : "In"} handle: ${dx} frames, ${dy} value`;
+      }
+      renderCurveEditor();
+    };
+    const endCurveDrag = (commit) => {
+      const drag = state.curveDrag;
+      if (!drag) return;
+      state.curveDrag = null;
+      if (commit && drag.moved) {
+        const tl2 = timelineOf();
+        if (tl2) {
+          const param = drag.row.param;
+          if (drag.kind === "key") {
+            const ok = applyEdit(() => timelineMoveKeyValue(drag.path, drag.fromFrame, drag.frame, drag.value), { rerender: true });
+            if (ok) {
+              state.tlSelected = { path: drag.path, frame: drag.frame };
+              showToast(`Moved ${param.label} key to frame ${drag.frame} = ${+drag.value.toFixed(3)}.`);
+            } else {
+              showToast(`Frame ${drag.frame} already has a ${param.label} key.`, "error");
+            }
+          } else {
+            const ok = applyEdit(() => timelineSetHandle(drag.path, drag.fromFrame, drag.which === "out", [drag.dx, drag.dy]), { rerender: true });
+            if (ok) {
+              state.tlSelected = { path: drag.path, frame: drag.fromFrame };
+              showToast(`${param.label} ${drag.which === "out" ? "out" : "in"} handle: ${drag.dx} frames, ${drag.dy} value.`);
+            }
+          }
+        }
+      }
+      updateTimelineUi(true);
+    };
+    curveCanvas.addEventListener("pointermove", onCurveMove);
+    curveCanvas.addEventListener("pointerup", () => endCurveDrag(true));
+    curveCanvas.addEventListener("pointercancel", () => endCurveDrag(false));
+    curveCanvas.addEventListener("dblclick", (ev) => {
+      const L = state.curveLayout, tl2 = timelineOf();
+      if (!L || !tl2 || state.busy) return;
+      const p = pointOf(ev);
+      const row = L.rows.find((r) => p.y >= r.top && p.y <= r.top + r.height);
+      if (!row) return;
+      const frame = timelineSnapFrame(row.frameAt(p.x));
+      const param = row.param;
+      const lo = param.fallback ? -1000 : param.min;
+      const hi = param.fallback ? 1000 : param.max;
+      const value = clamp(quantizeValue(row.valueAt(p.y), param), lo, hi);
+      const interpSel = $("#tl-interp");
+      const interp = TIMELINE_INTERPS.includes(interpSel?.value) ? interpSel.value : "linear";
+      const ok = applyEdit(() => timelineSetKey(row.path, frame, value, interp), { rerender: true });
+      if (ok) {
+        state.tlSelected = { path: row.path, frame };
+        showToast(`Keyed ${param.label} = ${+value.toFixed(3)} on frame ${frame}.`);
+        selectTimelineKey(row.path, frame);
+      }
+    });
+  }
   $("#btn-delete").addEventListener("click", deleteSelection);
   $("#btn-fit").addEventListener("click", fitGraph);
 
@@ -2199,10 +2780,11 @@ function bindEvents() {
     else if (lower === "r") { resetSim(); }
     else if (e.key === "Delete" || e.key === "Backspace") { deleteSelection(); }
     else if (lower === "f") { fitGraph(); }
+    else if (e.key === "`") { e.preventDefault(); setCurvesOpen(!state.curvesOpen); }
     else if (["1", "2", "3", "4"].includes(e.key)) setView(Number(e.key) - 1);
   });
 
-  window.addEventListener("resize", () => { resizeCanvas(); state.renderDirty = true; });
+  window.addEventListener("resize", () => { resizeCanvas(); state.renderDirty = true; if (state.curvesOpen) renderCurveEditor(); });
   if (window.ResizeObserver) new ResizeObserver(() => { resizeCanvas(); }).observe($("#canvas-wrap"));
   document.addEventListener("visibilitychange", () => { state.lastTick = performance.now(); state.fpsAccum = { frames: 0, ms: 0 }; });
 }

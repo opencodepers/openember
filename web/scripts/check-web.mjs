@@ -1359,6 +1359,226 @@ try {
       `${frameSaved.name}, ${frameSaved.buf.length} bytes; reopened buoyancy ${frameReopen.buoyancy.join(", ")}, emitter.fuel ${frameReopen.emitter.join(", ")}, shape.density ${frameReopen.shape.join(", ")}; buoyancy@23.5 = ${frameReopen.at23_5.toFixed(4)}, emitter.fuel@21 = ${frameReopen.emitterAt21.toFixed(4)}, shape.density@18 = ${frameReopen.shapeAt18.toFixed(4)}`);
   }
 
+  // ---- curve editor: Bezier keys, handles, drags, snap, loop area, key list, save/open
+  section("Curve editor, Bezier keys, snap and loop");
+  await page.selectOption("#preset-select", "candle-study");
+  await page.waitForFunction(() => window.__openember.status().preset === "candle-study", null, { timeout: 30000 });
+  await pause(page);
+  await page.selectOption("#tl-path", "volume|render.exposure");
+  const curveState = () => page.evaluate(() => {
+    const a = window.__openember;
+    const t = a.timeline();
+    const keys = t.keys.filter((k) => k.path === "render.exposure").map((k) => ({ frame: Number(k.frame), value: +Number(k.value).toFixed(4), interpolation: k.interpolation, handle_in: (k.handle_in || [0, 0]).map(Number), handle_out: (k.handle_out || [0, 0]).map(Number) }));
+    return { keys, at625: a.timelineValue("render.exposure", 62.5), selected: t.selected ? { ...t.selected } : null, snap: t.snap, snapStep: t.snapStep, loopIn: t.loopIn, loopOut: t.loopOut, loopRange: t.loopRange, frame: t.frame };
+  });
+  const curveInit = await curveState();
+  await page.click("#tl-curves-toggle");
+  await page.waitForTimeout(180);
+  const curveOpen = await page.evaluate(() => {
+    const a = window.__openember;
+    const c = a.curves();
+    const panel = document.querySelector("#tl-curves");
+    return { c, hidden: panel.hidden, expanded: document.querySelector("#tl-curves-toggle").getAttribute("aria-expanded"), read: document.querySelector("#tl-curve-read").textContent, listRows: c.listRows, snapChecked: document.querySelector("#tl-snap").checked, stepValue: document.querySelector("#tl-snap-step").value };
+  });
+  numbers.curves = { initial: curveInit, open: { rows: curveOpen.c.rows, drawMs: curveOpen.c.drawMs, samples: curveOpen.c.samples, w: curveOpen.c.w, h: curveOpen.c.h, listRows: curveOpen.listRows, read: curveOpen.read, hidden: curveOpen.hidden, expanded: curveOpen.expanded } };
+  ok("the Curves button opens the curve editor with one row per animated channel and the curve sampled from the real timeline", curveOpen.hidden === false && curveOpen.expanded === "true" && curveOpen.c.open && curveOpen.c.rows.length === 2 && curveOpen.c.rows[0].path === "render.exposure" && curveOpen.c.rows[1].path === "sim.turbulence" && curveOpen.c.rows[0].keys.length === 3 && curveOpen.c.hits.filter((h) => h.kind === "key").length === 6 && curveOpen.c.samples > 100 && curveOpen.c.drawMs > 0 && curveOpen.c.w > 300 && curveOpen.c.h >= 120 && curveOpen.listRows.join(",") === "45,80,110" && curveOpen.snapChecked === true && curveOpen.stepValue === "1" && /2 channels/.test(curveOpen.read),
+    `panel hidden=${curveOpen.hidden}, expanded=${curveOpen.expanded}; rows ${curveOpen.c.rows.map((r) => `${r.path}(${r.keys.length} keys, ${r.yMin}..${r.yMax})`).join(", ")}; key hits ${curveOpen.c.hits.filter((h) => h.kind === "key").length}; ${curveOpen.c.samples} samples in ${curveOpen.c.drawMs} ms on ${curveOpen.c.w}×${curveOpen.c.h}; key list rows ${curveOpen.listRows.join(", ")}; "${curveOpen.read}"`);
+  const curveScan = await layoutScan(page);
+  ok("the curve editor at 1440 px has no sideways scroll and no clipped text", curveScan.scrollWidth <= 1440 && curveScan.bodyScrollWidth <= 1440 && curveScan.bad.length === 0,
+    `scrollWidth ${curveScan.scrollWidth}/1440, issues ${curveScan.bad.length ? curveScan.bad.join(" ; ") : "none"}`);
+  const curveBox = async () => page.locator("#tl-curve-canvas").boundingBox();
+  const curveClient = async (lx, ly) => { const b = await curveBox(); const L = await page.evaluate(() => window.__openember.curves()); return { x: b.x + (lx / L.w) * b.width, y: b.y + (ly / L.h) * b.height }; };
+  const curveHits = async () => (await page.evaluate(() => window.__openember.curves())).hits;
+
+  // Bezier interpolation through the Interp menu.
+  await page.locator('.oe-tl-key[data-frame="45"]').click();
+  await page.waitForTimeout(80);
+  await page.selectOption("#tl-interp", "bezier");
+  await page.waitForTimeout(120);
+  const curveBez = await curveState();
+  const curveBezUi = await page.evaluate(() => ({ interp: document.querySelector("#tl-interp").value, marker: document.querySelector('.oe-tl-key[data-frame="45"]')?.className || "", handles: window.__openember.curves().hits.filter((h) => h.kind === "handle" && h.path === "render.exposure" && h.frame === 45) }));
+  await page.screenshot({ path: path.join(CHECKS, "desktop-curves-1440.png"), fullPage: true });
+  await setTheme(page, "light");
+  await page.waitForTimeout(120);
+  await page.screenshot({ path: path.join(CHECKS, "desktop-curves-light-1440.png"), fullPage: true });
+  await setTheme(page, "dark");
+  await page.waitForTimeout(120);
+  numbers.curves.bezier = { linearAt625: curveInit.at625, bezier: curveBez, ui: curveBezUi };
+  const bezKey = curveBez.keys.find((k) => k.frame === 45);
+  ok("the Interp menu sets a key to Bezier and the real timeline evaluates the curve with automatic handles", bezKey?.interpolation === "bezier" && /bezier/.test(curveBezUi.marker) && curveBezUi.interp === "bezier" && Math.abs(curveInit.at625 - 2.8) < 0.01 && Math.abs(curveBez.at625 - 2.8433) < 0.003 && curveBezUi.handles.some((h) => h.which === "out"),
+    `render.exposure@62.5 preview linear ${curveInit.at625.toFixed(4)} → bezier ${curveBez.at625.toFixed(4)} (auto handles); marker "${curveBezUi.marker}"; handles ${curveBezUi.handles.map((h) => h.which).join(", ") || "none"}`);
+
+  // Drag the out handle of the Bezier key and check the curve bends, then undo.
+  const hOut = (await curveHits()).find((h) => h.kind === "handle" && h.path === "render.exposure" && h.frame === 45 && h.which === "out");
+  const hStart = await curveClient(hOut.x, hOut.y);
+  await page.mouse.move(hStart.x, hStart.y);
+  await page.mouse.down();
+  await page.mouse.move(hStart.x + 16, hStart.y - 10, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(180);
+  const curveHandleDrag = await curveState();
+  await page.click("#btn-undo");
+  await page.waitForTimeout(160);
+  const curveHandleUndo = await curveState();
+  const hOut2 = (await curveHits()).find((h) => h.kind === "handle" && h.path === "render.exposure" && h.frame === 45 && h.which === "out");
+  const hStart2 = await curveClient(hOut2.x, hOut2.y);
+  await page.mouse.move(hStart2.x, hStart2.y);
+  await page.mouse.down();
+  await page.mouse.move(hStart2.x + 12, hStart2.y - 7, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(160);
+  const curveHandleSet = await curveState();
+  await page.click("#tl-reset-handles");
+  await page.waitForTimeout(160);
+  const curveHandleReset = await curveState();
+  numbers.curves.handleDrag = { dragged: curveHandleDrag, undo: curveHandleUndo, set: curveHandleSet, reset: curveHandleReset };
+  const hdKey = curveHandleDrag.keys.find((k) => k.frame === 45);
+  const hsKey = curveHandleSet.keys.find((k) => k.frame === 45);
+  const hrKey = curveHandleReset.keys.find((k) => k.frame === 45);
+  ok("dragging a round Bezier handle bends the curve, undo restores automatic handles, and Reset handles returns them to automatic", (hdKey.handle_out[0] !== 0 || hdKey.handle_out[1] !== 0) && hdKey.handle_out[0] > 0 && Math.abs(curveHandleDrag.at625 - curveBez.at625) > 0.005 && curveHandleUndo.keys.find((k) => k.frame === 45).handle_out.join(",") === "0,0" && Math.abs(curveHandleUndo.at625 - curveBez.at625) < 0.002 && (hsKey.handle_out[0] !== 0 || hsKey.handle_out[1] !== 0) && hrKey.handle_out.join(",") === "0,0" && hrKey.handle_in.join(",") === "0,0" && Math.abs(curveHandleReset.at625 - curveBez.at625) < 0.002,
+    `out handle ${hdKey.handle_out.join(",")} → value@62.5 ${curveHandleDrag.at625.toFixed(4)} (auto ${curveBez.at625.toFixed(4)}); undo → handle ${curveHandleUndo.keys.find((k) => k.frame === 45).handle_out.join(",")}, value ${curveHandleUndo.at625.toFixed(4)}; drag ${hsKey.handle_out.join(",")}; Reset handles → ${hrKey.handle_out.join(",")}, value ${curveHandleReset.at625.toFixed(4)}`);
+
+  // Drag a curve key on X and Y, then undo.
+  const k80 = (await curveHits()).find((h) => h.kind === "key" && h.path === "render.exposure" && h.frame === 80);
+  const curveL = await page.evaluate(() => window.__openember.curves());
+  const kStart = await curveClient(k80.x, k80.y);
+  const kDx = (5 / 90) * curveL.plotW;
+  await page.mouse.move(kStart.x, kStart.y);
+  await page.mouse.down();
+  await page.mouse.move(kStart.x + kDx, kStart.y - 12, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(180);
+  const curveKeyDrag = await curveState();
+  await page.click("#btn-undo");
+  await page.waitForTimeout(160);
+  const curveKeyUndo = await curveState();
+  numbers.curves.keyDrag = { drag: curveKeyDrag, undo: curveKeyUndo };
+  const kd80 = curveKeyDrag.keys.find((k) => k.frame === 85);
+  ok("dragging a key in the curve editor moves its frame and value as one undo step", curveKeyDrag.keys.map((k) => k.frame).join(",") === "45,85,110" && kd80 && kd80.value > 3.02 && curveKeyUndo.keys.map((k) => k.frame).join(",") === "45,80,110" && Math.abs(curveKeyUndo.keys.find((k) => k.frame === 80).value - 3.0) < 0.001,
+    `keys ${curveKeyUndo.keys.map((k) => `${k.frame}@${k.value}`).join(" / ")} → ${curveKeyDrag.keys.map((k) => `${k.frame}@${k.value}`).join(" / ")}; undo → ${curveKeyUndo.keys.map((k) => `${k.frame}@${k.value}`).join(" / ")}`);
+
+  // Snap: step 5 makes a small drag land on a multiple of 5 frames from the start.
+  await page.locator("#tl-snap-step").fill("5");
+  await page.locator("#tl-snap-step").dispatchEvent("change");
+  await page.waitForTimeout(140);
+  const curveSnapUi = await page.evaluate(() => ({ snap: window.__openember.timeline().snap, step: window.__openember.timeline().snapStep, stepValue: document.querySelector("#tl-snap-step").value }));
+  const k45 = (await curveHits()).find((h) => h.kind === "key" && h.path === "render.exposure" && h.frame === 45);
+  const k45Start = await curveClient(k45.x, k45.y);
+  const k45Dx = (3 / 90) * curveL.plotW;
+  await page.mouse.move(k45Start.x, k45Start.y);
+  await page.mouse.down();
+  await page.mouse.move(k45Start.x + k45Dx, k45Start.y, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(180);
+  const curveSnap = await curveState();
+  await page.click("#btn-undo");
+  await page.waitForTimeout(160);
+  const curveSnapUndo = await curveState();
+  numbers.curves.snap = { ui: curveSnapUi, drag: curveSnap, undo: curveSnapUndo };
+  ok("snap step 5 lands a 3-frame key drag on the nearest multiple of 5 frames and undo restores it", curveSnapUi.snap === true && curveSnapUi.step === 5 && curveSnap.keys.map((k) => k.frame).join(",") === "50,80,110" && curveSnapUndo.keys.map((k) => k.frame).join(",") === "45,80,110",
+    `snap ${curveSnapUi.snap}, step ${curveSnapUi.step}; dragged key 45 by 3 frames → keys ${curveSnap.keys.map((k) => k.frame).join(", ")}; undo → ${curveSnapUndo.keys.map((k) => k.frame).join(", ")}`);
+
+  // Double-click a curve row to add a key there, then undo.
+  const curveForAdd = await page.evaluate(() => { const c = window.__openember.curves(); const r = c.rows.find((x) => x.path === "render.exposure"); const value = 2.85; const y = r.top + 8 + (1 - (value - r.yMin) / (r.yMax - r.yMin)) * (r.height - 16); const x = c.x0 + ((90 - 45) / 90) * c.plotW; return { x, y, value }; });
+  const addPoint = await curveClient(curveForAdd.x, curveForAdd.y);
+  await page.mouse.dblclick(addPoint.x, addPoint.y);
+  await page.waitForTimeout(200);
+  const curveAdd = await curveState();
+  await page.click("#btn-undo");
+  await page.waitForTimeout(160);
+  const curveAddUndo = await curveState();
+  numbers.curves.addKey = { added: curveAdd, undo: curveAddUndo };
+  const addedKey = curveAdd.keys.find((k) => k.frame === 90);
+  ok("double-clicking a curve row adds a key at the pointer frame and value, and undo removes it", addedKey && Math.abs(addedKey.value - 2.85) < 0.03 && curveAdd.selected?.path === "render.exposure" && curveAdd.selected?.frame === 90 && curveAdd.keys.length === 4 && curveAddUndo.keys.length === 3 && !curveAddUndo.keys.some((k) => k.frame === 90),
+    `added frame 90 = ${addedKey ? addedKey.value : "none"} (pointer wanted ${curveForAdd.value}), selected ${JSON.stringify(curveAdd.selected)}; undo → ${curveAddUndo.keys.map((k) => k.frame).join(", ")}`);
+
+  // Key list: edit value, edit frame, jump and delete, each with undo.
+  await page.locator('#tl-key-rows tr[data-frame="80"] .oe-kl-value').fill("3.2");
+  await page.locator('#tl-key-rows tr[data-frame="80"] .oe-kl-value').dispatchEvent("change");
+  await page.waitForTimeout(160);
+  const curveListVal = await curveState();
+  await page.click("#btn-undo");
+  await page.waitForTimeout(160);
+  await page.locator('#tl-key-rows tr[data-frame="80"] .oe-kl-frame').fill("82");
+  await page.locator('#tl-key-rows tr[data-frame="80"] .oe-kl-frame').dispatchEvent("change");
+  await page.waitForTimeout(160);
+  const curveListFrame = await curveState();
+  await page.click("#btn-undo");
+  await page.waitForTimeout(160);
+  await page.locator('#tl-key-rows tr[data-frame="110"] [data-action="jump"]').click();
+  await page.waitForFunction(() => window.__openember.status().frame === 110, null, { timeout: 30000 });
+  await page.waitForTimeout(120);
+  const curveJump = await page.evaluate(() => ({ frame: window.__openember.status().frame, selected: window.__openember.timeline().selected, rows: window.__openember.curves().listRows }));
+  await page.locator('#tl-key-rows tr[data-frame="110"] [data-action="delete"]').click();
+  await page.waitForTimeout(180);
+  const curveDelete = await curveState();
+  await page.click("#btn-undo");
+  await page.waitForTimeout(160);
+  const curveDeleteUndo = await curveState();
+  numbers.curves.keyList = { value: curveListVal, frame: curveListFrame, jump: curveJump, delete: curveDelete, undo: curveDeleteUndo };
+  ok("the key list edits value and frame, jumps to a key and deletes it, with undo", Math.abs(curveListVal.keys.find((k) => k.frame === 80).value - 3.2) < 0.001 && curveListFrame.keys.map((k) => k.frame).join(",") === "45,82,110" && curveJump.frame === 110 && curveJump.selected?.path === "render.exposure" && curveJump.selected?.frame === 110 && curveJump.rows.join(",") === "45,80,110" && curveDelete.keys.map((k) => k.frame).join(",") === "45,80" && curveDeleteUndo.keys.map((k) => k.frame).join(",") === "45,80,110",
+    `value 80 → ${curveListVal.keys.find((k) => k.frame === 80).value}; frame 80 → ${curveListFrame.keys.map((k) => k.frame).join(",")}; Go 110 → frame ${curveJump.frame}, selected ${JSON.stringify(curveJump.selected)}; delete → ${curveDelete.keys.map((k) => k.frame).join(",")}; undo → ${curveDeleteUndo.keys.map((k) => k.frame).join(",")}`);
+
+  // Loop area from the buttons, shaded on the timeline, and playback wraps inside it.
+  await page.evaluate(() => window.__openember.seek(60));
+  await page.waitForFunction(() => window.__openember.status().frame === 60, null, { timeout: 30000 });
+  await page.click("#tl-loop-in");
+  await page.waitForTimeout(120);
+  await page.evaluate(() => window.__openember.seek(100));
+  await page.waitForFunction(() => window.__openember.status().frame === 100, null, { timeout: 30000 });
+  await page.click("#tl-loop-out");
+  await page.waitForTimeout(140);
+  const curveLoop = await page.evaluate(() => {
+    const a = window.__openember;
+    const band = document.querySelector("#tl-loop-band");
+    const br = band.getBoundingClientRect();
+    return { tl: a.timeline(), bandHidden: band.hidden, bandWidth: Math.round(br.width), read: document.querySelector("#tl-loop-read").textContent, clearDisabled: document.querySelector("#tl-loop-clear").disabled };
+  });
+  await page.evaluate(() => window.__openember.seek(99));
+  await page.waitForFunction(() => window.__openember.status().frame === 99, null, { timeout: 30000 });
+  await page.click("#btn-play");
+  let wrapped = false;
+  try {
+    await page.waitForFunction(() => { const s = window.__openember.status(); return s.frame === 60 && s.playing; }, null, { timeout: 30000 });
+    wrapped = true;
+  } catch (err) { wrapped = false; }
+  const curveWrapFrame = await page.evaluate(() => ({ frame: window.__openember.status().frame, playing: window.__openember.status().playing }));
+  await pause(page);
+  numbers.curves.loop = { loop: curveLoop, wrappedTo: curveWrapFrame };
+  ok("Loop in and Loop out set the loop area, shade it on the timeline, and looping playback wraps from loop out to loop in", curveLoop.tl.loopRange?.join(",") === "60,100" && curveLoop.tl.loopIn === 60 && curveLoop.tl.loopOut === 100 && curveLoop.bandHidden === false && curveLoop.bandWidth > 20 && /loop 60–100/.test(curveLoop.read) && curveLoop.clearDisabled === false && wrapped && curveWrapFrame.frame === 60,
+    `loop range ${curveLoop.tl.loopRange?.join("–")}, band ${curveLoop.bandWidth} px, read "${curveLoop.read}"; playback from frame 99 wrapped to frame ${curveWrapFrame.frame}`);
+
+  // Save and reopen: Bezier handles, snap step and loop area survive; the editor redraws the handles.
+  await page.evaluate(() => window.__openember.seek(45));
+  await page.waitForFunction(() => window.__openember.status().frame === 45, null, { timeout: 30000 });
+  await page.locator('.oe-tl-key[data-frame="45"]').click();
+  await page.waitForTimeout(100);
+  const hOut3 = (await curveHits()).find((h) => h.kind === "handle" && h.path === "render.exposure" && h.frame === 45 && h.which === "out");
+  const hStart3 = await curveClient(hOut3.x, hOut3.y);
+  await page.mouse.move(hStart3.x, hStart3.y);
+  await page.mouse.down();
+  await page.mouse.move(hStart3.x + 14, hStart3.y - 9, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(180);
+  const curveSavedBefore = await curveState();
+  await page.click("#btn-export");
+  const curveSaved = await grabDownload(page, () => page.click("#btn-save-project"));
+  const curveSavedJson = JSON.parse(curveSaved.buf.toString("utf8"));
+  const curveSavedKeys = curveSavedJson.document.timeline?.keys || [];
+  const curveSavedTl = curveSavedJson.document.timeline || {};
+  await page.click('#modal-export .oe-modal-box [data-close="export"]');
+  await page.setInputFiles("#file-open", curveSaved.path);
+  await page.waitForFunction(() => { const s = window.__openember.status(); return s.preset === null && s.docName === "candle-study"; }, null, { timeout: 30000 });
+  await pause(page);
+  await page.waitForTimeout(200);
+  const curveReopen = await curveState();
+  const curveReopenView = await page.evaluate(() => { const c = window.__openember.curves(); return { open: c.open, rows: c.rows.map((r) => r.path), handles: c.hits.filter((h) => h.kind === "handle" && h.path === "render.exposure" && h.frame === 45) }; });
+  numbers.curves.saveOpen = { bytes: curveSaved.buf.length, savedKey45: curveSavedKeys.find((k) => k.path === "render.exposure" && k.frame === 45), savedSnap: [curveSavedTl.snap, curveSavedTl.snap_step], savedLoop: [curveSavedTl.loop_in, curveSavedTl.loop_out], before: curveSavedBefore, reopened: curveReopen, view: curveReopenView };
+  const reopened45 = curveReopen.keys.find((k) => k.frame === 45);
+  ok("Save .ember keeps Bezier handles, snap step and loop area, and Open redraws the curve and handles", curveSavedKeys.some((k) => k.path === "render.exposure" && k.frame === 45 && k.interpolation === "bezier" && Array.isArray(k.handle_out) && (k.handle_out[0] !== 0 || k.handle_out[1] !== 0)) && curveSavedTl.snap_step === 5 && curveSavedTl.loop_in === 60 && curveSavedTl.loop_out === 100 && curveReopen.snapStep === 5 && curveReopen.loopRange?.join(",") === "60,100" && reopened45 && reopened45.interpolation === "bezier" && reopened45.handle_out[0] === curveSavedBefore.keys.find((k) => k.frame === 45).handle_out[0] && Math.abs(curveReopen.at625 - curveSavedBefore.at625) < 0.002 && curveReopenView.open && curveReopenView.rows.includes("render.exposure") && curveReopenView.handles.length >= 1,
+    `${curveSaved.name}, ${curveSaved.buf.length} bytes; saved key 45 bezier handle_out [${(curveSavedKeys.find((k) => k.path === "render.exposure" && k.frame === 45)?.handle_out || []).join(", ")}], snap_step ${curveSavedTl.snap_step}, loop ${curveSavedTl.loop_in}–${curveSavedTl.loop_out}; reopened value@62.5 ${curveSavedBefore.at625.toFixed(4)} → ${curveReopen.at625.toFixed(4)}, handles redrawn ${curveReopenView.handles.length}`);
+  await page.screenshot({ path: path.join(CHECKS, "desktop-curves-saved-1440.png"), fullPage: true });
+
   // ---- theme cycle
   section("Theme");
   await page.selectOption("#preset-select", "campfire-night");
@@ -1451,8 +1671,18 @@ try {
     await phone.screenshot({ path: path.join(CHECKS, "phone-graph-390.png"), fullPage: true });
     ok("phone: Node graph tab swaps panels and draws the 18 nodes", graphVisible && !detailsVisible && gNodes === 18 && scanPGraph.scrollWidth <= 390 && scanPGraph.bad.length === 0,
       `graph visible=${graphVisible}, details visible=${detailsVisible}, nodes drawn=${gNodes}, scrollWidth ${scanPGraph.scrollWidth}/390`);
-    shots.push("phone-dark-390.png", "phone-light-390.png", "phone-export-390.png", "phone-graph-390.png");
-    numbers.phone = { probe: pPhone, scan: scanP0, modal: scanPModal, graph: scanPGraph, modalBox };
+    await phone.selectOption("#preset-select", "candle-study");
+    await phone.waitForFunction(() => window.__openember.status().preset === "candle-study", null, { timeout: 30000 });
+    await pause(phone);
+    await phone.evaluate(() => window.__openember.setCurvesOpen(true));
+    await phone.waitForTimeout(220);
+    const pCurves = await phone.evaluate(() => window.__openember.curves());
+    const scanPCurves = await layoutScan(phone);
+    await phone.screenshot({ path: path.join(CHECKS, "phone-curves-390.png"), fullPage: true });
+    ok("phone layout: the curve editor fits 390 px without sideways scroll or clipped text", pCurves.open && pCurves.rows.length >= 2 && pCurves.listRows.length >= 1 && scanPCurves.scrollWidth <= 390 && scanPCurves.bodyScrollWidth <= 390 && scanPCurves.bad.length === 0,
+      `curve rows ${pCurves.rows.map((r) => r.path).join(", ")}; canvas ${pCurves.w}×${pCurves.h}; scrollWidth ${scanPCurves.scrollWidth}/390, issues ${scanPCurves.bad.length ? scanPCurves.bad.join(" ; ") : "none"}`);
+    shots.push("phone-dark-390.png", "phone-light-390.png", "phone-export-390.png", "phone-graph-390.png", "phone-curves-390.png", "desktop-curves-1440.png", "desktop-curves-light-1440.png", "desktop-curves-saved-1440.png");
+    numbers.phone = { probe: pPhone, scan: scanP0, modal: scanPModal, graph: scanPGraph, modalBox, curves: pCurves, scanCurves: scanPCurves };
     ok("phone page has no console errors", pErrors.length === 0, pErrors.join(" | ").slice(0, 220));
     await pCtx.close();
 

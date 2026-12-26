@@ -102,6 +102,7 @@
           <select id="tl-interp" class="form-select form-select-sm" aria-label="Key interpolation" title="How this key reaches the next key" disabled>
             <option value="linear">Linear</option>
             <option value="smooth">Smooth</option>
+            <option value="bezier">Bezier</option>
             <option value="step">Step</option>
           </select>
         </label>
@@ -110,14 +111,45 @@
         </label>
         <button class="btn btn-sm" id="tl-add" type="button" title="Add or update a key on the current frame">Add key</button>
         <button class="btn btn-sm" id="tl-remove" type="button" title="Remove the key on the current frame" disabled>Remove key</button>
+        <button class="btn btn-sm" id="tl-curves-toggle" type="button" aria-expanded="false" title="Show or hide the curve editor (backtick)">
+          <span data-icon="graph"></span><span class="oe-btn-label">Curves</span>
+        </button>
         <span id="tl-note" class="oe-tl-note"></span>
         <div class="oe-tl-lane">
           <span class="oe-tl-lane-label" id="tl-lane-label">Keys</span>
           <div id="tl-track" class="oe-tl-track" aria-label="Keyframes on the timeline; drag sideways for frame, up/down for value; click to select, Delete removes">
+            <div id="tl-loop-band" class="oe-tl-loop" hidden></div>
             <div id="tl-ticks" class="oe-tl-ticks" aria-label="Ticks for every keyed parameter in the selected group; click a tick to select that key"></div>
             <div id="tl-playhead" class="oe-tl-playhead"></div>
           </div>
         </div>
+      </div>
+      <div class="oe-curves" id="tl-curves" hidden>
+        <div class="oe-curves-head">
+          <span class="oe-curves-title"><span data-icon="graph"></span> Curve editor</span>
+          <span class="oe-curves-read" id="tl-curve-read"></span>
+          <div class="oe-curves-tools">
+            <label class="oe-tl-field" title="Snap key, handle and curve drags to the snap step"><input type="checkbox" id="tl-snap" class="form-check-input" checked> Snap</label>
+            <label class="oe-tl-field" title="Snap step in frames">Step <input id="tl-snap-step" class="form-control input-sm oe-tl-frame" type="number" min="1" step="1" value="1" aria-label="Snap step in frames"></label>
+            <button class="btn btn-sm" id="tl-loop-in" type="button" title="Set the loop start to the playhead frame">Loop in</button>
+            <button class="btn btn-sm" id="tl-loop-out" type="button" title="Set the loop end to the playhead frame">Loop out</button>
+            <button class="btn btn-sm" id="tl-loop-clear" type="button" title="Clear the loop area" disabled>Clear loop</button>
+            <span class="oe-curves-loop-read" id="tl-loop-read"></span>
+            <button class="btn btn-sm" id="tl-reset-handles" type="button" title="Reset the selected Bezier key's handles to automatic" disabled>Reset handles</button>
+          </div>
+        </div>
+        <div class="oe-curves-body">
+          <div class="oe-curves-table" aria-label="Key list for the selected parameter">
+            <table class="oe-key-list">
+              <thead><tr><th scope="col">Key</th><th scope="col">Frame</th><th scope="col">Value</th><th scope="col">Interp</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+              <tbody id="tl-key-rows"></tbody>
+            </table>
+          </div>
+          <div class="oe-curves-plot" id="tl-curve-wrap">
+            <canvas id="tl-curve-canvas" aria-label="Curve editor: one row per animated channel. Drag a key sideways for its frame and up or down for its value; double-click a row to add a key; drag a round handle on a Bezier key."></canvas>
+          </div>
+        </div>
+        <p class="oe-curves-note text-small color-fg-muted">Drag a key sideways for its frame and up or down for its value. Double-click a row to add a key there. Bezier keys show round handles you can drag; Reset handles returns them to automatic. The key list edits the selected parameter. Snap is on by default.</p>
       </div>
       <div class="oe-transport">
         <div class="oe-transport-buttons">
