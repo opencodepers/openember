@@ -6,14 +6,35 @@
 //! directions. The minimap draws the whole graph in the corner and moves the
 //! view when it is clicked or dragged.
 
-use egui::{Rect, RichText, Stroke, Ui, pos2, vec2};
+use egui::{Rect, RichText, Stroke, Ui, pos2};
 use openember_graph::{Document, NodeId};
 use openember_ui::theme;
 
 use crate::graph_canvas::Canvas;
 use crate::graph_canvas::layout::card;
-use crate::graph_tree::{self, Section};
+use crate::graph_tree::{self, Entry, Section};
 use crate::minimap;
+
+/// The tree panel state that survives between frames: which sections are
+/// folded, the scroll offset and the tree's own filter text.
+pub struct TreeState {
+    /// Folded section flags, in [`Section::ALL`] order.
+    pub folded: [bool; 6],
+    /// The last vertical scroll offset of the tree.
+    pub scroll: f32,
+    /// The filter text inside the tree.
+    pub filter: String,
+}
+
+impl Default for TreeState {
+    fn default() -> Self {
+        Self {
+            folded: [false; 6],
+            scroll: 0.0,
+            filter: String::new(),
+        }
+    }
+}
 
 /// What the row needs to act on the canvas.
 pub struct Bar<'a> {
@@ -31,6 +52,10 @@ pub struct Bar<'a> {
     pub message: &'a mut String,
     /// True to put the cursor in the search box this frame.
     pub focus_search: bool,
+    /// True while the minimap shows.
+    pub minimap_open: &'a mut bool,
+    /// Set true when the minimap toggle changed, so the caller saves it.
+    pub preferences_changed: &'a mut bool,
 }
 
 /// Draws the row and runs the button that was pressed.
@@ -43,13 +68,16 @@ pub fn bar(ui: &mut Ui, bar: Bar<'_>) {
         search,
         message,
         focus_search,
+        minimap_open,
+        preferences_changed,
     } = bar;
     ui.horizontal(|ui| {
         ui.add_space(6.0);
+        let _ = openember_ui::icons::icon(ui, "search", 11.0, theme::faint());
         let field = ui.add(
             egui::TextEdit::singleline(search)
                 .hint_text("search nodes")
-                .desired_width(118.0)
+                .desired_width(112.0)
                 .font(egui::TextStyle::Small),
         );
         if focus_search {
@@ -69,10 +97,11 @@ pub fn bar(ui: &mut Ui, bar: Bar<'_>) {
             canvas.status = format!("picked {}", search.trim());
             *message = canvas.status.clone();
         }
-        if icon(ui, "tree", *tree_open, "node tree").clicked() {
+        if icon(ui, "list-unordered", *tree_open, "node tree").clicked() {
             *tree_open = !*tree_open;
+            *preferences_changed = true;
         }
-        if icon(ui, "seeds", false, "randomise seeds").clicked() {
+        if icon(ui, "hash", false, "randomise seeds").clicked() {
             let values = random_values();
             let changed = graph_tree::randomise_seeds(&mut document.graph, &values);
             canvas.snapshot(document);
@@ -80,18 +109,22 @@ pub fn bar(ui: &mut Ui, bar: Bar<'_>) {
             canvas.status = format!("{changed} seed(s) changed");
             *message = canvas.status.clone();
         }
-        if icon(ui, "fit", false, "fit to view").clicked() {
+        if icon(ui, "screen-full", false, "fit to view").clicked() {
             canvas.fit(area, &document.graph);
             canvas.status = "fit".into();
             *message = canvas.status.clone();
         }
-        if icon(ui, "focus", false, "focus the selected node").clicked() {
+        if icon(ui, "eye", false, "focus the selected node").clicked() {
             focus(canvas, document, area);
             *message = canvas.status.clone();
         }
-        if icon(ui, "1:1", false, "reset zoom to 100%").clicked() {
+        if icon(ui, "zoom-in", false, "reset zoom to 100%").clicked() {
             reset_zoom(canvas, area);
             *message = canvas.status.clone();
+        }
+        if icon(ui, "apps", *minimap_open, "toggle the minimap").clicked() {
+            *minimap_open = !*minimap_open;
+            *preferences_changed = true;
         }
         if !message.is_empty() {
             ui.add_space(6.0);
@@ -104,20 +137,14 @@ pub fn bar(ui: &mut Ui, bar: Bar<'_>) {
     });
 }
 
-/// One small icon button in the row style.
+/// One small Octicon button in the row style.
 fn icon(ui: &mut Ui, glyph: &str, active: bool, tip: &str) -> egui::Response {
     let colour = if active {
         theme::accent()
     } else {
         theme::muted()
     };
-    let text = RichText::new(glyph).size(theme::FONT_SMALL).color(colour);
-    ui.add(
-        egui::Button::new(text)
-            .frame(false)
-            .min_size(vec2(20.0, 18.0)),
-    )
-    .on_hover_text(tip)
+    openember_ui::icons::icon_button(ui, glyph, 12.0, colour, tip)
 }
 
 /// Moves the view so the selected cards fill it.
@@ -164,62 +191,131 @@ pub(crate) fn random_values() -> Vec<u64> {
         .collect()
 }
 
-/// Draws the tree list. True when the selection changed.
-pub fn tree(ui: &mut Ui, canvas: &mut Canvas, document: &Document, area: Rect) -> bool {
+/// Draws the tree list. True when the selection changed. The list is built
+/// from the graph every frame, so nodes that appear, move or vanish show at
+/// once, while the scroll offset and the folded sections stay put.
+pub fn tree(
+    ui: &mut Ui,
+    canvas: &mut Canvas,
+    document: &Document,
+    area: Rect,
+    state: &mut TreeState,
+) -> bool {
     let mut changed = false;
-    let lines = graph_tree::entries(&document.graph, "");
-    egui::ScrollArea::vertical()
+    ui.horizontal(|ui| {
+        ui.add_space(4.0);
+        let _ = openember_ui::icons::icon(ui, "filter", 10.0, theme::faint());
+        ui.add(
+            egui::TextEdit::singleline(&mut state.filter)
+                .hint_text("filter tree")
+                .desired_width(118.0)
+                .font(egui::TextStyle::Small),
+        );
+    });
+    let all = graph_tree::entries(&document.graph, &state.filter);
+    let counts = graph_tree::section_counts(&document.graph);
+    let mut scroll = egui::ScrollArea::vertical()
         .id_salt("openember_graph_tree")
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            let mut section: Option<Section> = None;
-            for line in &lines {
-                if section != Some(line.section) {
-                    if section.is_some() {
-                        ui.add_space(2.0);
-                    }
-                    section = Some(line.section);
-                    ui.label(
-                        RichText::new(line.section.label().to_uppercase())
-                            .size(theme::FONT_SMALL - 1.0)
-                            .strong()
-                            .color(theme::faint()),
-                    );
-                }
-                let selected = canvas.selection.contains(&line.id);
-                let shift = ui.input(|input| input.modifiers.shift);
-                let indent = if line.depth == 0 { 4.0 } else { 16.0 };
-                let mut text = RichText::new(format!("· {}", line.name))
-                    .size(theme::FONT_SMALL)
-                    .color(if selected {
-                        theme::text()
-                    } else {
-                        theme::muted()
-                    });
-                if line.depth > 0 {
-                    text = text.italics();
-                }
-                let response = ui.horizontal(|ui| {
-                    ui.add_space(indent);
-                    ui.selectable_label(selected, text)
-                });
-                if response.inner.clicked() {
-                    pick(canvas, document, line.id, shift);
-                    changed = true;
-                    if let Some(node) = document.graph.node(line.id) {
-                        minimap::jump(&mut canvas.view, area, card(node).rect.center());
-                    }
-                }
+        .auto_shrink([false, false]);
+    if state.scroll > 0.0 {
+        scroll = scroll.vertical_scroll_offset(state.scroll);
+    }
+    let output = scroll.show(ui, |ui| {
+        let mut drawn = 0usize;
+        for (index, section) in Section::ALL.iter().enumerate() {
+            let rows: Vec<&Entry> = all.iter().filter(|line| line.section == *section).collect();
+            if rows.is_empty() && (state.filter.trim().is_empty() || counts[index].1 == 0) {
+                continue;
             }
-            if lines.is_empty() {
+            if state.filter.trim().is_empty() && counts[index].1 == 0 {
+                continue;
+            }
+            if drawn > 0 {
+                ui.add_space(2.0);
+            }
+            drawn += 1;
+            let folded = state.folded[index];
+            let header = ui.horizontal(|ui| {
+                ui.add_space(2.0);
+                let arrow = if folded {
+                    "chevron-right"
+                } else {
+                    "chevron-down"
+                };
+                let _ = openember_ui::icons::icon(ui, arrow, 10.0, theme::faint());
                 ui.label(
-                    RichText::new("no nodes")
-                        .size(theme::FONT_SMALL)
-                        .color(theme::faint()),
+                    RichText::new(format!(
+                        "{} ({})",
+                        section.label().to_uppercase(),
+                        counts[index].1
+                    ))
+                    .size(theme::FONT_SMALL - 1.0)
+                    .strong()
+                    .color(theme::faint()),
                 );
+            });
+            if header.response.interact(egui::Sense::click()).clicked() {
+                state.folded[index] = !state.folded[index];
             }
-        });
+            if !folded {
+                for line in rows {
+                    tree_row(ui, line, canvas, document, area, &mut changed);
+                }
+            }
+        }
+        if drawn == 0 {
+            ui.label(
+                RichText::new("no nodes")
+                    .size(theme::FONT_SMALL)
+                    .color(theme::faint()),
+            );
+        }
+    });
+    state.scroll = output.state.clamped_offset().y.max(0.0);
     changed
+}
+
+/// One row of the tree: an Octicon selection dot, the node name and, for a
+/// feeder, an indented italic line under its parent.
+fn tree_row(
+    ui: &mut Ui,
+    line: &Entry,
+    canvas: &mut Canvas,
+    document: &Document,
+    area: Rect,
+    changed: &mut bool,
+) {
+    let selected = canvas.selection.contains(&line.id);
+    let shift = ui.input(|input| input.modifiers.shift);
+    let indent = if line.depth == 0 { 2.0 } else { 14.0 };
+    let mut text = RichText::new(line.name.as_str())
+        .size(theme::FONT_SMALL)
+        .color(if selected {
+            theme::text()
+        } else {
+            theme::muted()
+        });
+    if line.depth > 0 {
+        text = text.italics();
+    }
+    let response = ui.horizontal(|ui| {
+        ui.add_space(indent);
+        let dot = if selected { "dot-fill" } else { "dot" };
+        let colour = if selected {
+            theme::accent()
+        } else {
+            theme::faint()
+        };
+        let _ = openember_ui::icons::icon(ui, dot, 9.0, colour);
+        ui.selectable_label(selected, text)
+    });
+    if response.inner.clicked() {
+        pick(canvas, document, line.id, shift);
+        *changed = true;
+        if let Some(node) = document.graph.node(line.id) {
+            minimap::jump(&mut canvas.view, area, card(node).rect.center());
+        }
+    }
 }
 
 /// A click in the tree: one node, or one more with Shift.
@@ -278,13 +374,6 @@ pub fn minimap(ui: &mut Ui, canvas: &mut Canvas, document: &Document, area: Rect
         1.0,
         Stroke::new(1.0, theme::text()),
         egui::StrokeKind::Inside,
-    );
-    painter.text(
-        map.min + vec2(4.0, 2.0),
-        egui::Align2::LEFT_TOP,
-        "map",
-        egui::FontId::proportional(theme::FONT_SMALL - 2.0),
-        theme::faint(),
     );
     let response = ui.interact(
         map,

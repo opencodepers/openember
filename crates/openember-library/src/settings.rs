@@ -36,6 +36,8 @@ pub struct Settings {
     /// The editor preferences: timeline unit and rate, autosave, folders,
     /// undo depth and interface scale.
     pub preferences: Preferences,
+    /// Command ids run from the palettes, newest first.
+    pub recent_commands: Vec<String>,
 }
 
 /// The Scene view options: the toggles of its menu, the transform tool and the
@@ -209,6 +211,14 @@ impl Settings {
     /// How many times a preset was opened.
     pub fn uses_of(&self, id: &str) -> u32 {
         self.uses.get(id).copied().unwrap_or(0)
+    }
+
+    /// Puts a command at the top of the recent command list, without repeats,
+    /// and keeps the last eight.
+    pub fn touch_command(&mut self, id: &str) {
+        self.recent_commands.retain(|entry| entry != id);
+        self.recent_commands.insert(0, id.to_string());
+        self.recent_commands.truncate(8);
     }
 
     /// Puts a file at the top of the recent list, without repeats, and keeps

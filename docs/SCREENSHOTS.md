@@ -1,5 +1,32 @@
 # Screenshots from a real window
 
+`assets/screenshots/ui_primer_tree_dark_1440x900.png`,
+`ui_primer_tree_light_1440x900.png`,
+`ui_primer_details_reset_dark_1440x900.png`,
+`ui_primer_details_reset_light_1440x900.png`,
+`ui_primer_command_palette_dark_1440x900.png`,
+`ui_primer_command_palette_light_1440x900.png`,
+`ui_primer_parameter_palette_dark_1440x900.png` and
+`ui_primer_parameter_palette_light_1440x900.png` (v0.42.0) are fresh headless
+UI captures at **1440x900** on Mesa lavapipe 25.2.8 software Vulkan on cloud VM
+`uw5bp8rgty` (no hardware GPU), taken with `--ui-shot --size 1440x900` and
+`--view tree`, `filters`, `commands` and `parameters` (40 warm frames, then
+the captured frame), dark and light. The tree captures show the collapsible
+Node Graph tree on the left with section headers and counts (EMIT, FORCES, SIM,
+OUTPUT), feeder rows, the accent selection on Simulation, the corner minimap
+with its viewport rectangle, and the lit Scene viewport beside it. The details
+captures show the maximized Node Info panel with the `filter rows` live search,
+the key-filter Octicon, the `ellipsis` reset / randomize menu open with Reset
+this row / this tab / every tab and Randomize this row / this tab / every tab,
+the pinned Temperature row (warning Octicon) and the modulated Blend weight row
+(green graph Octicon) under the filter. The command palette captures show the
+camera search with the recent Frame all command first and Roll picked, each
+row with its Octicon, purpose and current shortcut. The parameter palette
+captures show the selected Emitter with the `rate` search and Rate x picked,
+the selected node's parameters only. The JSON metadata of each PNG was read
+back (1440x900); no typed glyphs or emoji are used and all eight images were
+viewed before release.
+
 `assets/screenshots/ui_primer_modulators_dark_1440x900.png`,
 `ui_primer_modulators_light_1440x900.png`,
 `ui_primer_overrides_dark_1440x900.png` and

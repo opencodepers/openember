@@ -68,13 +68,28 @@ impl State {
                 app.preferences_ui.open = true;
             }
             ShotView::Tree => {
-                app.mode = ViewMode::Graph;
                 if std::env::var("OPENEMBER_PRESET").is_err()
                     && let Err(error) = app.open_library_preset("vortex_plume")
                 {
                     app.menu.message = Some(error);
                 }
                 app.graph_tree_open = true;
+                app.library.settings.preferences.show_minimap = true;
+                app.layout = crate::layout::Layout::default();
+                app.layout.graph_share = 0.46;
+                app.layout.top_share = 0.76;
+                app.layout.timeline = 150.0;
+                if let Some(id) = app
+                    .document
+                    .graph
+                    .nodes()
+                    .iter()
+                    .find(|node| matches!(node.kind, openember_graph::NodeKind::Simulation(_)))
+                    .map(|node| node.id)
+                {
+                    app.canvas.selection = vec![id];
+                    app.selected_node = Some(id);
+                }
                 app.canvas_needs_fit = true;
             }
             ShotView::Filters => {
@@ -97,25 +112,45 @@ impl State {
                     app.selected_node = Some(id);
                 }
                 app.details_search = "e".to_string();
-                app.row_overrides.insert(
-                    "Rate (m/s)".to_string(),
-                    crate::node_details::Override::Timeline,
-                );
+                app.details_key_filter = openember_ui::details::KeyFilter::All;
+                app.details_menu_force = true;
                 app.row_overrides.insert(
                     "Temperature".to_string(),
                     crate::node_details::Override::Pinned,
                 );
+                app.row_overrides.insert(
+                    "Blend weight".to_string(),
+                    crate::node_details::Override::Modulated,
+                );
+                app.selected_row = Some("Temperature".to_string());
+                app.mode = ViewMode::Graph;
+                app.graph_tree_open = false;
+                app.layout = crate::layout::Layout::default();
+                app.layout.maximized = Some(crate::layout::Pane::NodeInfo);
             }
             ShotView::Commands => {
                 app.palette.open(crate::palette::Kind::Command);
                 app.palette.query = "camera".to_string();
                 app.palette.picked = 1;
+                app.library.settings.recent_commands =
+                    vec!["front".to_string(), "frame_all".to_string()];
             }
             ShotView::Parameters => {
                 if std::env::var("OPENEMBER_PRESET").is_err()
                     && let Err(error) = app.open_library_preset("vortex_plume")
                 {
                     app.menu.message = Some(error);
+                }
+                if let Some(id) = app
+                    .document
+                    .graph
+                    .nodes()
+                    .iter()
+                    .find(|node| matches!(node.kind, openember_graph::NodeKind::Emitter(_)))
+                    .map(|node| node.id)
+                {
+                    app.canvas.selection = vec![id];
+                    app.selected_node = Some(id);
                 }
                 app.palette.open(crate::palette::Kind::Parameter);
                 app.palette.query = "rate".to_string();
@@ -281,7 +316,7 @@ impl State {
                 }
                 app.ui.node_tab = 2;
                 app.details_search.clear();
-                app.details_keys_only = false;
+                app.details_key_filter = openember_ui::details::KeyFilter::All;
                 app.row_overrides.clear();
                 app.row_overrides
                     .insert("Fuel".to_string(), crate::node_details::Override::Timeline);
@@ -494,7 +529,7 @@ impl State {
         }
         self.ui.node_tab = 3;
         self.details_search.clear();
-        self.details_keys_only = false;
+        self.details_key_filter = openember_ui::details::KeyFilter::All;
         // The Solver tab is the subject: maximize Node Info, like the
         // overrides shot, so the full panel reads at 1440x900.
         self.mode = ViewMode::Graph;
@@ -1549,9 +1584,11 @@ impl State {
             view_menu_open: false,
             graph_search: String::new(),
             graph_tree_open: true,
+            graph_tree: crate::graph_toolbar::TreeState::default(),
             graph_message: String::new(),
             details_search: String::new(),
-            details_keys_only: false,
+            details_key_filter: openember_ui::details::KeyFilter::All,
+            details_menu_force: false,
             row_overrides: crate::node_details::States::new(),
             selected_row: None,
             graph_area: egui::Rect::NOTHING,

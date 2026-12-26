@@ -8,6 +8,7 @@ mod blender;
 mod doctor;
 mod emitters;
 mod export;
+mod graph;
 mod keys;
 mod node;
 mod presets;
@@ -76,6 +77,7 @@ pub fn dispatch(parsed: &Parsed) -> Result<Output, CliError> {
         "blender" => blender::blender(parsed),
         "emitters" => emitters::emitters(parsed),
         "node" => node::node(parsed),
+        "graph tree" => graph::tree(parsed),
         "params" => doctor::params(),
         "preset list" => presets::preset_list(),
         "preset apply" => presets::preset_apply(parsed),

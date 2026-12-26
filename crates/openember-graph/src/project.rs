@@ -202,6 +202,8 @@ pub struct Preferences {
     pub ui_scale: f32,
     /// Viewport render resolution while the camera or timeline is moving.
     pub interactive_scale: InteractiveScale,
+    /// True while the Node Graph minimap is drawn in the corner.
+    pub show_minimap: bool,
 }
 
 impl Preferences {
@@ -241,6 +243,7 @@ impl Preferences {
             undo_depth,
             ui_scale,
             interactive_scale: self.interactive_scale,
+            show_minimap: self.show_minimap,
         }
     }
 }
@@ -256,6 +259,7 @@ impl Default for Preferences {
             undo_depth: Self::UNDO_DEPTH,
             ui_scale: 1.0,
             interactive_scale: InteractiveScale::Half,
+            show_minimap: true,
         }
     }
 }

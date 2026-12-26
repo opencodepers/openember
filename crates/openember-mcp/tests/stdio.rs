@@ -19,6 +19,7 @@ impl Client {
         let mut child = Command::new(env!("CARGO_BIN_EXE_openember-mcp"))
             .current_dir(root)
             .env("OPENEMBER_CPU", "1")
+            .env("XDG_DATA_HOME", root.join("home"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -317,6 +318,56 @@ fn a_client_can_make_run_tune_export_and_render() {
 
     assert_eq!(client.close(), 0);
     println!("artifacts: {}", root.display());
+}
+
+#[test]
+fn graph_tree_tool_returns_the_same_tree_as_the_cli() {
+    let root = temp_root("graph-tree");
+    let home = root.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut client = Client::start(&root);
+    let response = client.request(
+        "initialize",
+        json!({
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "stdio-test", "version": "0.0.0"},
+        }),
+    );
+    assert_eq!(response["result"]["protocolVersion"], "2025-06-18");
+
+    let tools = client.request("tools/list", json!({}));
+    let tree_tool = tools["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .find(|tool| tool["name"] == "graph tree")
+        .expect("graph tree tool");
+    assert!(tree_tool["description"].is_string());
+
+    client.ok_tool("new", json!({"scene": "plume.json", "preset": "plume"}));
+    let tree = client.ok_tool("graph tree", json!({"scene": "plume.json"}));
+    let nodes = tree["nodes"].as_array().expect("nodes");
+    assert!(!nodes.is_empty());
+    assert!(nodes.iter().all(|node| {
+        node["id"].is_u64()
+            && node["name"].is_string()
+            && node["section"].is_string()
+            && node["parent"].is_string()
+            && node["parents"].is_array()
+            && node["params"].as_u64().is_some_and(|count| count > 0)
+    }));
+
+    let first = nodes[0]["name"].as_str().expect("name");
+    let filtered = client.ok_tool(
+        "graph tree",
+        json!({"scene": "plume.json", "filter": first}),
+    );
+    let filtered_nodes = filtered["nodes"].as_array().expect("filtered nodes");
+    assert!(!filtered_nodes.is_empty());
+    assert!(filtered_nodes.len() <= nodes.len());
+    assert_eq!(client.close(), 0);
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 fn temp_root(tag: &str) -> PathBuf {

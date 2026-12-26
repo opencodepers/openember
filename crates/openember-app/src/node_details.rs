@@ -685,8 +685,8 @@ pub fn modulated_labels(
     labels
 }
 
-/// The row labels of every keyed table, for the tracker.
-#[cfg(test)]
+/// The row labels of every keyed table, for the tracker and the every-tab
+/// reset and randomize scope.
 pub fn all_labels() -> Vec<&'static str> {
     let mut labels: Vec<&'static str> = crate::keyed_params::SIM
         .iter()
@@ -714,6 +714,51 @@ pub fn roll(label: &str, frame: u32) -> f32 {
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
     }
     ((hash >> 40) as f32) / 16_777_216.0
+}
+
+/// The rows a reset or randomize menu item acts on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// The row last clicked in Node Details.
+    Row,
+    /// Every row of the current details tab.
+    Tab,
+    /// Every row the panel can edit, across all tabs.
+    All,
+}
+
+/// Applies a reset or randomize to one row, one tab or every tab. The caller
+/// takes one document snapshot before the call and pushes one undo step after
+/// it, so a whole-tab or every-tab action undoes in one step. Returns the
+/// number of rows that changed.
+pub fn apply_scope(
+    action: RowAction,
+    scope: Scope,
+    selected: Option<&str>,
+    tab_labels: &[String],
+    states: &mut States,
+    document: &mut Document,
+    state: &mut openember_ui::UiState,
+) -> usize {
+    let labels: Vec<String> = match scope {
+        Scope::Row => selected
+            .map(|label| vec![label.to_string()])
+            .unwrap_or_default(),
+        Scope::Tab => tab_labels.to_vec(),
+        Scope::All => all_labels().into_iter().map(str::to_string).collect(),
+    };
+    let mut seen: Vec<String> = Vec::new();
+    let mut changed = 0usize;
+    for label in labels {
+        if seen.iter().any(|other| other == &label) {
+            continue;
+        }
+        seen.push(label.clone());
+        if apply_row(action, &label, states, document, state) {
+            changed += 1;
+        }
+    }
+    changed
 }
 
 /// Does what a click on a row asked for: the next state, the default value, or
@@ -750,6 +795,82 @@ pub fn apply_row(
 mod tests {
     use super::*;
     use openember_graph::presets;
+
+    #[test]
+    fn a_tab_or_every_tab_reset_and_randomize_is_one_undo_step() {
+        let mut document = presets::vortex_plume_document();
+        let mut state = openember_ui::UiState::default();
+        let mut states = States::new();
+        states.insert("Temperature".to_string(), Override::Pinned);
+        states.insert("Blend weight".to_string(), Override::Modulated);
+
+        // One tab: every listed row changes and the override states survive.
+        let row_before = document.clone();
+        let labels = vec!["Temperature".to_string(), "Blend weight".to_string()];
+        let changed = apply_scope(
+            RowAction::Randomize,
+            Scope::Tab,
+            None,
+            &labels,
+            &mut states,
+            &mut document,
+            &mut state,
+        );
+        assert!(changed >= 1, "at least one row changed");
+        assert_eq!(states.get("Temperature"), Some(&Override::Pinned));
+        assert_eq!(states.get("Blend weight"), Some(&Override::Modulated));
+        let mut canvas = crate::graph_canvas::Canvas::default();
+        assert!(canvas.push_document(row_before.clone(), &document));
+        assert!(canvas.undo(&mut document));
+        assert_eq!(document, row_before, "one undo returns the whole tab");
+
+        // Every tab: reset touches many labels and is still one undo step.
+        let before = document.clone();
+        let changed = apply_scope(
+            RowAction::Reset,
+            Scope::All,
+            None,
+            &[],
+            &mut states,
+            &mut document,
+            &mut state,
+        );
+        assert!(changed > 0, "reset writes defaults for known rows");
+        assert!(canvas.push_document(before.clone(), &document));
+        assert!(canvas.undo(&mut document));
+        assert_eq!(document, before, "one undo returns every tab");
+        states.insert("Temperature".to_string(), Override::Pinned);
+        states.insert("Blend weight".to_string(), Override::Modulated);
+
+        // One row: only the named row changes and the undo pops one step.
+        let before = document.clone();
+        let changed = apply_scope(
+            RowAction::Randomize,
+            Scope::Row,
+            Some("Temperature"),
+            &labels,
+            &mut states,
+            &mut document,
+            &mut state,
+        );
+        assert!(changed >= 1);
+        assert!(canvas.push_document(before.clone(), &document));
+        assert!(canvas.undo(&mut document));
+        assert_eq!(document, before);
+
+        // A reset of one row clears that row's override state only.
+        apply_scope(
+            RowAction::Reset,
+            Scope::Row,
+            Some("Temperature"),
+            &labels,
+            &mut states,
+            &mut document,
+            &mut state,
+        );
+        assert!(!states.contains_key("Temperature"));
+        assert_eq!(states.get("Blend weight"), Some(&Override::Modulated));
+    }
 
     #[test]
     fn the_override_state_cycles_through_the_four_states() {
@@ -795,14 +916,14 @@ mod tests {
         assert!(filter.visible("Exposure", false));
         let filter = Filter {
             query: "expo".into(),
-            keys_only: false,
+            key_filter: openember_ui::details::KeyFilter::All,
         };
         assert!(filter.active());
         assert!(filter.visible("Exposure", false));
         assert!(!filter.visible("Bloom", false));
         let filter = Filter {
             query: "  BLOOM ".into(),
-            keys_only: false,
+            key_filter: openember_ui::details::KeyFilter::All,
         };
         assert!(filter.visible("Bloom threshold", false));
         assert!(!filter.visible("Exposure", false));
@@ -812,13 +933,13 @@ mod tests {
     fn the_key_filter_shows_only_rows_with_a_key() {
         let filter = Filter {
             query: String::new(),
-            keys_only: true,
+            key_filter: openember_ui::details::KeyFilter::Animated,
         };
         assert!(filter.visible("Exposure", true));
         assert!(!filter.visible("Exposure", false));
         let filter = Filter {
             query: "bloom".into(),
-            keys_only: true,
+            key_filter: openember_ui::details::KeyFilter::Animated,
         };
         assert!(filter.visible("Bloom", true));
         assert!(!filter.visible("Bloom", false));

@@ -104,25 +104,72 @@ pub enum RowAction {
     Randomize,
 }
 
+/// The key filter of the Node Details panel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum KeyFilter {
+    /// Show every row, default values included.
+    #[default]
+    All,
+    /// Hide rows that are at their default, with no key, override or driver.
+    HideDefaults,
+    /// Show only pinned rows.
+    Pinned,
+    /// Show only rows that a key or a modulator animates.
+    Animated,
+}
+
+impl KeyFilter {
+    /// Every choice, in menu order.
+    pub const ALL: [Self; 4] = [Self::All, Self::HideDefaults, Self::Pinned, Self::Animated];
+
+    /// The menu label.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::All => "All rows (show defaults)",
+            Self::HideDefaults => "Hide default values",
+            Self::Pinned => "Pinned only",
+            Self::Animated => "Animated only",
+        }
+    }
+}
+
 /// The filter of the panel.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Filter {
     /// Text typed in the search box.
     pub query: String,
-    /// True when only rows with a key show.
-    pub keys_only: bool,
+    /// Which rows the key filter keeps.
+    pub key_filter: KeyFilter,
 }
 
 impl Filter {
     /// True when a filter hides anything.
     pub fn active(&self) -> bool {
-        !self.query.trim().is_empty() || self.keys_only
+        !self.query.trim().is_empty() || self.key_filter != KeyFilter::All
     }
 
-    /// True when a row shows: its name holds the query, and it has a key when
-    /// the key filter is on.
+    /// True when a row shows by name, and the key filter allows a row with a key.
     pub fn visible(&self, label: &str, has_key: bool) -> bool {
-        if self.keys_only && !has_key {
+        self.visible_row(label, has_key, false, Override::None)
+    }
+
+    /// True when a row shows: its name holds the query and the key filter
+    /// keeps it. `state` is the effective override state of the row.
+    pub fn visible_row(
+        &self,
+        label: &str,
+        has_key: bool,
+        modulated: bool,
+        state: Override,
+    ) -> bool {
+        let animated = has_key || modulated || state == Override::Timeline;
+        let keep = match self.key_filter {
+            KeyFilter::All => true,
+            KeyFilter::HideDefaults => animated || state != Override::None,
+            KeyFilter::Pinned => state == Override::Pinned,
+            KeyFilter::Animated => animated || state == Override::Modulated,
+        };
+        if !keep {
             return false;
         }
         let query = self.query.trim().to_lowercase();
@@ -148,6 +195,9 @@ struct Shared {
     action: Option<(String, RowAction)>,
     /// A row the panel has to bring into view.
     scroll: Option<String>,
+    /// Every row the panel drew this frame, in drawing order. The header's
+    /// one-tab reset and randomize menu reads the rows of the last frame.
+    drawn: Vec<String>,
 }
 
 fn store(ctx: &egui::Context) -> Shared {
@@ -176,9 +226,15 @@ pub fn set(
                 action: None,
                 scroll: None,
                 selected,
+                drawn: Vec::new(),
             },
         )
     });
+}
+
+/// The rows of the current details tab from the last drawn frame, in order.
+pub fn tab_labels(ctx: &egui::Context) -> Vec<String> {
+    store(ctx).drawn
 }
 
 /// The last row the artist clicked, for the pin hotkey.
@@ -250,16 +306,33 @@ pub fn arrived(ui: &Ui, label: &str) {
 
 /// True when a row draws: it holds the query, and the key filter allows it.
 pub fn row_visible(ui: &Ui, label: &str) -> bool {
-    let shared = store(ui.ctx());
-    let has_key = shared.keyed.iter().any(|keyed| keyed == label);
-    shared.filter.visible(label, has_key)
+    let has_key;
+    let is_modulated;
+    let state;
+    let visible;
+    {
+        let shared = store(ui.ctx());
+        has_key = shared.keyed.iter().any(|keyed| keyed == label);
+        is_modulated = shared.modulated.iter().any(|driven| driven == label);
+        state = effective(&shared, label);
+        visible = shared
+            .filter
+            .visible_row(label, has_key, is_modulated, state);
+    }
+    ui.ctx().data_mut(|data| {
+        let mut shared = data.get_temp::<Shared>(egui::Id::NULL).unwrap_or_default();
+        if !shared.drawn.iter().any(|entry| entry == label) {
+            shared.drawn.push(label.to_string());
+        }
+        data.insert_temp(egui::Id::NULL, shared);
+    });
+    visible
 }
 
-/// True while a filter is set, so a panel can drop the rows that carry no
-/// name, such as a header.
+/// True while a filter is set, so a panel can drop rows that carry no name,
+/// such as a header.
 pub fn filtering(ctx: &egui::Context) -> bool {
-    let filter = store(ctx).filter;
-    !filter.query.trim().is_empty() || filter.keys_only
+    store(ctx).filter.active()
 }
 
 /// Records a click on one row.
@@ -411,16 +484,40 @@ mod tests {
         assert!(filter.visible("Exposure", false));
         let filter = Filter {
             query: " EXP ".into(),
-            keys_only: false,
+            key_filter: KeyFilter::All,
         };
         assert!(filter.active());
         assert!(filter.visible("Exposure", false));
         assert!(!filter.visible("Bloom", false));
         let filter = Filter {
             query: String::new(),
-            keys_only: true,
+            key_filter: KeyFilter::Animated,
         };
         assert!(filter.visible("Exposure", true));
         assert!(!filter.visible("Exposure", false));
+
+        // The key filter options keep the right rows and leave other rows off.
+        let hide = Filter {
+            key_filter: KeyFilter::HideDefaults,
+            ..Filter::default()
+        };
+        assert!(!hide.visible_row("Exposure", false, false, Override::None));
+        assert!(hide.visible_row("Exposure", true, false, Override::None));
+        assert!(hide.visible_row("Exposure", false, true, Override::None));
+        assert!(hide.visible_row("Exposure", false, false, Override::Pinned));
+        let pinned = Filter {
+            key_filter: KeyFilter::Pinned,
+            ..Filter::default()
+        };
+        assert!(pinned.visible_row("Exposure", false, false, Override::Pinned));
+        assert!(!pinned.visible_row("Exposure", true, true, Override::Timeline));
+        let animated = Filter {
+            key_filter: KeyFilter::Animated,
+            ..Filter::default()
+        };
+        assert!(animated.visible_row("Exposure", true, false, Override::None));
+        assert!(animated.visible_row("Exposure", false, true, Override::None));
+        assert!(!animated.visible_row("Exposure", false, false, Override::Pinned));
+        assert!(animated.visible_row("Exposure", false, false, Override::Modulated));
     }
 }

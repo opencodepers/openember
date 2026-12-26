@@ -1359,6 +1359,27 @@ pub const COMMANDS: &[CommandSpec] = &[
             },
         ],
     },
+    CommandSpec {
+        name: "graph tree",
+        summary: "Print the node graph tree: every node by section, its parents, and its parameter count.",
+        args: &[ArgSpec {
+            name: "scene",
+            kind: ArgKind::Path,
+            required: true,
+            variadic: false,
+            default: None,
+            help: "Project or scene file whose graph tree to list.",
+        }],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--filter",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Show only nodes whose name contains this text.",
+            },
+        ],
+    },
 ];
 
 /// Simulation and render fields.

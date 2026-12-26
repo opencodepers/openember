@@ -222,6 +222,16 @@ pub fn window(ctx: &egui::Context, state: &mut PreferencesUi, prefs: &mut Prefer
                         }
                     });
                     ui.end_row();
+
+                    ui.label("Node Graph minimap");
+                    if ui
+                        .checkbox(&mut prefs.show_minimap, "Show the minimap in the graph corner")
+                        .on_hover_text("the graph toolbar toggle remembers this choice too")
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                    ui.end_row();
                 });
             ui.add_space(4.0);
             ui.label(

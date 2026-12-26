@@ -85,10 +85,12 @@ impl State {
         let library = &mut self.library;
         let view_menu_open = self.view_menu_open;
         let graph_tree_open = &mut self.graph_tree_open;
+        let graph_tree = &mut self.graph_tree;
         let graph_search = &mut self.graph_search;
         let graph_message = &mut self.graph_message;
         let details_search = &mut self.details_search;
-        let details_keys_only = &mut self.details_keys_only;
+        let details_key_filter = &mut self.details_key_filter;
+        let details_menu_force = &mut self.details_menu_force;
         let row_overrides = &mut self.row_overrides;
         let graph_area = &mut self.graph_area;
         let graph_search_focus = &mut self.graph_search_focus;
@@ -111,6 +113,7 @@ impl State {
         let mut render_settings_open = self.render_settings_open;
         let mut queue_open = queue_ui.open;
         let mut layout_changed = false;
+        let mut preferences_changed = false;
         let mut ui_output = openember_ui::UiOutput::default();
         let graph_rect = &mut self.graph_rect;
 
@@ -237,6 +240,8 @@ impl State {
                     search: graph_search,
                     message: graph_message,
                     focus_search: *graph_search_focus,
+                    minimap_open: &mut library.settings.preferences.show_minimap,
+                    preferences_changed: &mut preferences_changed,
                 },
             );
             *graph_search_focus = false;
@@ -247,7 +252,7 @@ impl State {
                 let edge = below.min.x + 150.0;
                 let tree_rect = Rect::from_min_max(below.min, pos2(edge, below.max.y));
                 let mut tree_ui = child(ui, tree_rect);
-                crate::graph_toolbar::tree(&mut tree_ui, canvas, document, below);
+                crate::graph_toolbar::tree(&mut tree_ui, canvas, document, below, &mut *graph_tree);
                 ui.painter()
                     .vline(edge, below.y_range(), egui::Stroke::new(1.0, theme::line()));
                 Rect::from_min_max(pos2(edge + 1.0, below.min.y), below.max)
@@ -268,7 +273,9 @@ impl State {
             }
             *graph_area = canvas_rect;
             // The map sits on top of the canvas, in its corner.
-            crate::graph_toolbar::minimap(ui, canvas, document, canvas_rect);
+            if library.settings.preferences.show_minimap {
+                crate::graph_toolbar::minimap(ui, canvas, document, canvas_rect);
+            }
         }
 
         // The node info.
@@ -281,43 +288,87 @@ impl State {
             let (tabs, rows) = split_header(after_head);
             let mut tab_ui = child(ui, tabs);
             tab_ui.add_space(4.0);
+            let previous_tabs = openember_ui::details::tab_labels(ui.ctx());
+            let row_selected = openember_ui::details::selected(ui.ctx());
+            let mut scope_action: Option<(
+                crate::node_details::RowAction,
+                crate::node_details::Scope,
+            )> = None;
             tab_ui.horizontal(|ui| {
                 info_tabs(ui, info_tab);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add_space(6.0);
-                    let colour = if *details_keys_only {
-                        theme::accent()
-                    } else {
-                        theme::muted()
-                    };
-                    let icon = if *details_keys_only {
-                        "diamond"
-                    } else {
-                        "circle"
-                    };
-                    if openember_ui::icons::icon_text_button(
-                        ui,
-                        icon,
-                        12.0,
-                        "keyed",
-                        theme::FONT_SMALL,
-                        colour,
-                        "show only rows with a keyframe",
-                    )
-                    .clicked()
-                    {
-                        *details_keys_only = !*details_keys_only;
-                    }
                     let field = ui.add(
                         egui::TextEdit::singleline(details_search)
                             .hint_text("filter rows")
-                            .desired_width(120.0)
+                            .desired_width(0.0)
+                            .desired_width(130.0)
                             .font(egui::TextStyle::Small),
                     );
                     if *details_search_focus {
                         field.request_focus();
                         *details_search_focus = false;
                     }
+                    let menu = openember_ui::icons::icon_button(
+                        ui,
+                        "ellipsis",
+                        12.0,
+                        theme::muted(),
+                        "reset or randomize this row, this tab or every tab",
+                    );
+                    let popup = egui::Popup::menu(&menu);
+                    if *details_menu_force {
+                        egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&menu));
+                        *details_menu_force = false;
+                    }
+                    popup.show(|ui| {
+                        use crate::node_details::{RowAction, Scope};
+                        for (label, scope) in [
+                            ("Reset this row", Scope::Row),
+                            ("Reset this tab", Scope::Tab),
+                            ("Reset every tab", Scope::All),
+                        ] {
+                            if ui.button(label).clicked() {
+                                scope_action = Some((RowAction::Reset, scope));
+                                ui.close();
+                            }
+                        }
+                        ui.separator();
+                        for (label, scope) in [
+                            ("Randomize this row", Scope::Row),
+                            ("Randomize this tab", Scope::Tab),
+                            ("Randomize every tab", Scope::All),
+                        ] {
+                            if ui.button(label).clicked() {
+                                scope_action = Some((RowAction::Randomize, scope));
+                                ui.close();
+                            }
+                        }
+                    });
+                    let active = *details_key_filter != openember_ui::details::KeyFilter::All;
+                    let colour = if active {
+                        theme::accent()
+                    } else {
+                        theme::muted()
+                    };
+                    let key = openember_ui::icons::icon_button(
+                        ui,
+                        "key",
+                        12.0,
+                        colour,
+                        details_key_filter.label(),
+                    );
+                    egui::Popup::menu(&key).show(|ui| {
+                        for choice in openember_ui::details::KeyFilter::ALL {
+                            if ui
+                                .selectable_label(*details_key_filter == choice, choice.label())
+                                .clicked()
+                            {
+                                *details_key_filter = choice;
+                                ui.close();
+                            }
+                        }
+                    });
                 });
             });
             let mut child = child(ui, rows);
@@ -330,7 +381,7 @@ impl State {
                 ui.ctx(),
                 crate::node_details::Filter {
                     query: details_search.clone(),
-                    keys_only: *details_keys_only,
+                    key_filter: *details_key_filter,
                 },
                 &keyed,
                 &modulated,
@@ -379,15 +430,53 @@ impl State {
                         }
                     }
                     // A click on a row's chip moves that row's state on, and a
-                    // pick in its menu resets the row or randomizes it.
+                    // pick in its menu resets the row or randomizes it. Every
+                    // value change is one undo step.
                     if let Some((label, action)) = openember_ui::details::take_action(ui.ctx()) {
-                        crate::node_details::apply_row(
+                        let before = document.clone();
+                        let changed = crate::node_details::apply_row(
                             action,
                             &label,
                             row_overrides,
                             document,
                             ui_state,
                         );
+                        if changed && canvas.push_document(before, document) {
+                            graph_changed = true;
+                        }
+                    }
+                    if let Some((action, scope)) = scope_action {
+                        use crate::node_details::Scope;
+                        let before = document.clone();
+                        let fallback: Vec<String> = selected_node
+                            .and_then(|id| document.graph.node(id))
+                            .map(|node| {
+                                crate::palette::node_rows(&node.kind)
+                                    .into_iter()
+                                    .map(|(_, label)| label.to_string())
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        let labels = if scope == Scope::Tab && previous_tabs.is_empty() {
+                            fallback
+                        } else {
+                            previous_tabs.clone()
+                        };
+                        let selected = row_selected
+                            .clone()
+                            .or_else(|| openember_ui::details::selected(ui.ctx()));
+                        let changed = crate::node_details::apply_scope(
+                            action,
+                            scope,
+                            selected.as_deref(),
+                            &labels,
+                            row_overrides,
+                            document,
+                            ui_state,
+                        );
+                        if changed > 0 && canvas.push_document(before, document) {
+                            graph_changed = true;
+                        }
                     }
                 }
                 InfoTab::Stats => {
@@ -634,7 +723,7 @@ impl State {
         preferences_ui.open |= preferences_open;
         let keys_changed = crate::shortcuts::window(ui.ctx(), shortcuts, &mut self.keys);
         crate::shortcuts::help_window(ui.ctx(), &mut self.hotkeys, &self.keys);
-        let preferences_changed =
+        preferences_changed |=
             crate::preferences::window(ui.ctx(), preferences_ui, &mut library.settings.preferences);
         crate::statistics::window(ui.ctx(), statistics_open, &statistics_live);
         if let Some(message) =
@@ -661,8 +750,10 @@ impl State {
             palette,
             &palette_keys,
             &*document,
+            *selected_node,
             &library.library,
             &library.settings,
+            &*recents,
         );
         if layout_changed {
             self.save_layout();
@@ -690,14 +781,18 @@ impl State {
     pub(crate) fn run_palette(&mut self, action: crate::palette::Action) {
         use crate::palette::Action;
         match action {
-            Action::Run(command) => self.run_shortcut(command),
+            Action::Run(command) => {
+                self.library.settings.touch_command(command.id());
+                self.library.save_settings();
+                self.run_shortcut(command);
+            }
             Action::Jump { node, label } => {
                 self.mode = ViewMode::Graph;
                 self.canvas.selection = vec![node];
                 self.selected_node = Some(node);
                 self.info_tab = InfoTab::Properties;
                 self.details_search = label.clone();
-                self.details_keys_only = false;
+                self.details_key_filter = openember_ui::details::KeyFilter::All;
                 self.details_search_focus = true;
                 openember_ui::details::focus_row(&self.egui_ctx, &label);
                 let name = self
@@ -715,6 +810,9 @@ impl State {
                 }
                 Err(error) => self.palette.message = Some(error),
             },
+            Action::Project(path) => {
+                self.apply_manager_action(crate::project_manager::Action::OpenProject(path));
+            }
         }
     }
 

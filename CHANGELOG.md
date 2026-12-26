@@ -2,6 +2,69 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.42.0] — 2026-12-26
+
+OpenEmber 0.42.0 is the remaining navigation and keyboard parity release. The
+Node Graph panel gets a collapsible EmberGen-grouped tree and a working corner
+minimap; Node Details gets live all-tab search, a key filter and a reset /
+randomize menu that acts on one row, one tab or every tab as one undo step; the
+three palettes gain fuzzy ranking, recent commands first, Octicons and complete
+project, parameter and command wiring; CLI and MCP gain `graph tree` in text
+and JSON. Golden look hash `0x48a7b2e9b41e16c4` and full hash
+`0xef27bc9c0005b1fe` are unchanged at defaults.
+
+### Added
+
+- **Node Graph tree** (`graph_tree.rs`, `graph_toolbar.rs`): collapsible tree of
+  every node grouped in Emit, Forces, Colliders, Sim, Render and Output, with
+  section node counts, fold chevrons, a name filter, feeder rows indented under
+  their parent, accent `dot-fill` / `dot` selection markers, click to select and
+  frame (Shift-click toggles multi-select), kept scroll offset and folded state
+  across rebuilds, and a 210-node model test. Toolbar icons now use Octicons
+  (`list-unordered`, `hash`, `screen-full`, `eye`, `zoom-in`, `apps`) with no
+  typed glyphs.
+- **Node Graph minimap**: corner overview with node boxes, accent selected
+  node, viewport rectangle, click to centre and drag to move without changing
+  zoom; updates while nodes move; toolbar toggle remembered in preferences as
+  `show_minimap` (default on) with a Preferences checkbox. The typed "map"
+  corner label was removed; no typed glyph is drawn.
+- **Node Details search, key filter and scope menu**: `KeyFilter::{All,
+  HideDefaults, Pinned, Animated}` in `openember-ui::details` with `Ctrl+K`
+  toggling All / Animated; live search filters rows across all tabs of the
+  selected node in `graph_panel.rs`; an `ellipsis` menu resets or randomizes this
+  row, this tab or every tab (`node_details::Scope`), each as one document
+  snapshot and one undo step; per-row override states survive filtering.
+- **Palettes** (`palette.rs`): fuzzy scoring and ranked hits, recent commands
+  first from `Settings.recent_commands` (limit 8), Octicon and current shortcut
+  on every command row; parameter palette lists selected-node parameters only
+  and Enter focuses that row in Node Details; project palette lists recent
+  projects, recent presets and the library with search and Enter open; Up /
+  Down / Enter / Esc and mouse click supported in all three.
+- **CLI and MCP**: `openember graph tree <scene|project> [--filter <text>]
+  [--json]` and the matching `graph tree` MCP tool, listing sections, nodes,
+  node type, parent section, `parents` and `inputs` node ids, `feeds` and
+  `params` count; accepts `.ember` projects, bare documents and legacy scenes.
+  The palettes and tree are UI only by design.
+- **Tests**: tree ordering/filtering/folding and 210-node model; minimap
+  mapping, click, drag and zoom maths; palette ranking, selected-node
+  parameters, recents and projects; key filter and override survival; reset /
+  randomize scope as one undo step; CLI `graph tree` text/JSON/filter and MCP
+  `graph tree` parity. Full workspace suite: 1147 passed, 6 ignored.
+- **Docs and captures**: new `docs/NAVIGATION.md`; v0.42.0 sections in
+  `docs/PERFORMANCE.md`, `docs/SCREENSHOTS.md`, `README.md`, `CHANGELOG.md`,
+  `docs/ROADMAP.md` and `docs/releases/v0.42.0.md`; eight 1440×900 software
+  Vulkan captures (four views in dark and light) viewed before release.
+
+### Notes
+
+- Navigation and palettes are UI only; no existing panel or shortcut was
+  removed or hidden, and all new icons are Octicons.
+- Measured before/after on `uw5bp8rgty` (AMD Ryzen 7 3800X, 4 vCPU, 15 GiB,
+  Ubuntu 24.04, no hardware GPU): CPU 64³ median 14.22 → 14.38 ms; CPU 128³
+  median 103.97 → 97.80 ms; **software Vulkan** (llvmpipe, lavapipe 25.2.8,
+  device type Cpu) 32³ median 8.55 → 8.73 ms. Every move is inside the shared
+  VM spread; no speedup is claimed.
+
 ## [0.41.0-web.1] — 2026-12-26
 
 Web curve editor zoom and pan plus loop-mark drag handles; desktop curve key

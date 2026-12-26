@@ -189,6 +189,33 @@ mod tests {
     }
 
     #[test]
+    fn a_drag_across_the_map_moves_the_view_without_changing_zoom() {
+        let canvas = canvas();
+        let map = area(canvas, 8.0);
+        let fit = fit(bounds(&graph()), map);
+        let mut view = View {
+            zoom: 1.5,
+            ..View::default()
+        };
+        let first = pos2(map.center().x - 20.0, map.center().y);
+        let second = pos2(map.center().x + 20.0, map.center().y);
+        click(&mut view, canvas, fit, first);
+        let left = view.graph(canvas, canvas.center());
+        click(&mut view, canvas, fit, second);
+        let right = view.graph(canvas, canvas.center());
+        assert!(right.x > left.x, "dragging right moves the view right");
+        assert_eq!(view.zoom, 1.5, "dragging keeps the zoom");
+        // The viewport box follows the view: a point at the canvas centre is
+        // inside the box, and the box maps back to the visible corners.
+        let shown = view_box(&view, canvas, fit);
+        assert!(shown.contains(project(fit, right)));
+        let low = unproject(fit, shown.min);
+        let high = unproject(fit, shown.max);
+        assert!((low.x - view.graph(canvas, canvas.min).x).abs() < 1.0e-3);
+        assert!((high.x - view.graph(canvas, canvas.max).x).abs() < 1.0e-3);
+    }
+
+    #[test]
     fn an_empty_graph_gives_a_unit_box() {
         let empty = Graph::default();
         let boxed = bounds(&empty);

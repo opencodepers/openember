@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.41.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.41.0)
+[![Release](https://img.shields.io/badge/release-v0.42.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.42.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.41.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.42.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -60,7 +60,7 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > `timeline show` and `timeline edit` in the CLI and MCP), the v0.39.0 profiler
 > and solver performance release, the v0.40.0 oscillators, modulators and
 > parameter overrides release, the v0.41.0 export variations and solver tuning
-> parity release, and the browser build (0.40.0-web.1) that runs the CPU
+> parity release, the v0.42.0 navigation and keyboard parity release, and the browser build (0.40.0-web.1) that runs the CPU
 > reference solver in WebAssembly in a Web Worker with a WebGL 2 volume
 > viewport, a timeline with keyframes, curve keys with copy/paste and a
 > right-click menu, Particle Emitter and Burst keys, and grids up to 64³.
@@ -145,10 +145,10 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-v0.41.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.41.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
-| `openember-v0.41.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-0.41.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.41.0` tag |
+| `openember-v0.42.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.42.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
+| `openember-v0.42.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-0.42.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.42.0` tag |
 
 Windows, macOS and Linux builds are attached to the release, each with a
 `.sha256` file, next to the source archive and a `SHA256SUMS` file that lists
@@ -284,6 +284,61 @@ captures:
 ![A lit render of the Campfire Ring preset with a Volumetric Light shining through the smoke, dark theme](assets/screenshots/ui_primer_lit_render_dark_1440x900.png)
 
 ![The same lit render in the light theme](assets/screenshots/ui_primer_lit_render_light_1440x900.png)
+
+## Navigation and keyboard parity (0.42.0)
+
+Version 0.42.0 closes the remaining navigation and keyboard parity rows. The
+Node Graph panel now has a collapsible tree of every node on its left side,
+grouped the EmberGen way in **Emit**, **Forces**, **Colliders**, **Sim**,
+**Render** and **Output**, with section counts, a name filter, feeder rows under
+their parent, the current selection marked by an Octicon dot and the scroll
+offset kept when the list rebuilds. Click a row to select and frame that node;
+the list stays usable on graphs of 200+ nodes (tested on a 210-node model).
+
+The corner minimap draws the whole graph with a viewport rectangle that shows
+what the main graph is showing, updates while nodes move, and moves the view on
+click or drag without changing the zoom. The graph toolbar toggles it and the
+choice is saved in preferences (`show_minimap`, default on).
+
+Node Details now filters parameter rows live across **all tabs** of the selected
+node, adds a key filter (**All rows**, **Hide default values**, **Pinned rows**,
+**Animated rows**; **Ctrl+K** toggles All / Animated), and an `ellipsis` menu
+that resets or randomizes one row, one tab or every tab. Each action snapshots
+the document once, so every tab is one undo step, and the per-row override
+states survive filtering.
+
+The three palettes are fully wired: **Ctrl+Return** opens the command palette
+with every command, its Octicon, its current shortcut, fuzzy search, arrow keys
+and Enter, and recent commands first; **Ctrl+P** opens the parameter palette
+for the selected node only and Enter focuses that row in Node Details;
+**Ctrl+Shift+O** opens the project palette with recent projects and scenes,
+recent presets and the library, search and open on Enter. CLI and MCP parity
+adds `openember graph tree <scene|project> [--filter <text>] [--json]` and the
+matching MCP tool, listing sections, nodes, parents and parameter counts. The
+palettes are UI only.
+
+Golden look hash `0x48a7b2e9b41e16c4` and full hash `0xef27bc9c0005b1fe` are
+unchanged at defaults. Measured before/after numbers on `uw5bp8rgty` (no
+hardware GPU; software Vulkan labeled as software) are in
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md). See
+[docs/NAVIGATION.md](docs/NAVIGATION.md) and
+[docs/releases/v0.42.0.md](docs/releases/v0.42.0.md).
+
+![The Node Graph tree with the current selection and the corner minimap, dark theme](assets/screenshots/ui_primer_tree_dark_1440x900.png)
+
+![The Node Graph tree with the corner minimap, light theme](assets/screenshots/ui_primer_tree_light_1440x900.png)
+
+![Node Details live search filtered across tabs with the key filter, override chips and the reset / randomize menu open, dark theme](assets/screenshots/ui_primer_details_reset_dark_1440x900.png)
+
+![Node Details search and reset / randomize menu, light theme](assets/screenshots/ui_primer_details_reset_light_1440x900.png)
+
+![The command palette with Octicons, shortcuts, recent commands first and a camera search, dark theme](assets/screenshots/ui_primer_command_palette_dark_1440x900.png)
+
+![The command palette, light theme](assets/screenshots/ui_primer_command_palette_light_1440x900.png)
+
+![The parameter palette showing the selected node's parameters with Rate x picked, dark theme](assets/screenshots/ui_primer_parameter_palette_dark_1440x900.png)
+
+![The parameter palette, light theme](assets/screenshots/ui_primer_parameter_palette_light_1440x900.png)
 
 ## Export variations and solver tuning parity (0.41.0)
 
@@ -431,6 +486,7 @@ and an animated render stays byte-identical on a second run. The guide is
 
 ## Features
 
+- **Navigation and keyboard parity, 0.42.0.** Collapsible Node Graph tree grouped by EmberGen sections with counts, filter, feeder rows, selection and framing and kept scroll; corner minimap with viewport box, click/drag navigation and a saved preference; Node Details live all-tab search, key filter and one-row / one-tab / every-tab reset and randomize as one undo step; command palette (Ctrl+Return, fuzzy, recent first, Octicon and shortcut), parameter palette (Ctrl+P) and project palette (Ctrl+Shift+O); `graph tree` text and JSON in the CLI and MCP; new `docs/NAVIGATION.md`. See [docs/NAVIGATION.md](docs/NAVIGATION.md) and [docs/releases/v0.42.0.md](docs/releases/v0.42.0.md).
 - **Export variations and solver tuning parity, 0.41.0.** Seeded Export variations window (count, varying parameters, min/max or step per axis, full preview list, copy one variation to the scene as one undo step), one render-queue batch job with one subfolder per variation and a JSON manifest (seed, parameter values, output paths, hashes), byte-identical output for the same seed proven by test, projection presets Fast/Balanced/Accurate, pressure iterations, MacCormack advection and sub-grid turbulence in the Simulation Solver tab and Node Details with Octicon badges, scene JSON round trip, and `variations plan`, `variations run` plus solver flags on `run` and `benchmark` in the CLI and MCP. See [docs/VARIATIONS.md](docs/VARIATIONS.md), [docs/SOLVER.md](docs/SOLVER.md) and [docs/releases/v0.41.0.md](docs/releases/v0.41.0.md).
 - **Oscillators, modulators and parameter overrides, 0.40.0.** Six-shape Oscillator driving any numeric node parameter, Modulator reading a parameter and remapping it with range, response curve and clamp every solve step, four Node Details override states with Octicon badges and per-row pinned values, scene JSON round-trip and old-file compatibility, the Ctrl+Shift+K pin hotkey, measured modulators-off/on numbers, and fresh light/dark 1440×900 captures. See [docs/MODULATORS.md](docs/MODULATORS.md) and [docs/releases/v0.40.0.md](docs/releases/v0.40.0.md).
 - **Animation curves and timeline polish, 0.38.0.** A Primer curve editor under the timeline with one row per animated channel, draggable keys on X and Y, Bezier interpolation with draggable handles, a right-click menu (add, delete, interpolation, fit view) and undo grouping; an editable per-node key list with jump to key; snap on by default with a step, fit keys, reset zoom, zoom and pan, loop area in/out, previous/next key and fullscreen timeline; Space, R, Z, Left, Right, L and Shift+F hotkeys. CLI and MCP add `key edit`, `key remove`, `timeline show` and `timeline edit`, Bezier handles on `key set`, and full `--json` output. No render or simulation change: the golden look hash `0x48a7b2e9b41e16c4` and full hash `0xef27bc9c0005b1fe` are unchanged. See [docs/TIMELINE.md](docs/TIMELINE.md) and [docs/releases/v0.38.0.md](docs/releases/v0.38.0.md).
@@ -879,7 +935,7 @@ claim.
 ## Roadmap
 
 The plan to EmberGen parity is one checkbox per item in
-[docs/ROADMAP.md](docs/ROADMAP.md): all 50 boxes are closed (50/50, 100%; the
+[docs/ROADMAP.md](docs/ROADMAP.md): all 54 boxes are closed (54/54, 100%; the
 hardware GPU performance boxes are marked software Vulkan verified, hardware
 GPU pending). The follow-up pieces:
 

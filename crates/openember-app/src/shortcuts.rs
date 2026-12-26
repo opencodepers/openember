@@ -211,6 +211,57 @@ impl Command {
         Self::Profiler,
     ];
 
+    /// The Octicon shown beside the command in the palettes.
+    pub fn icon(self) -> &'static str {
+        match self {
+            Self::PlayPause => "play",
+            Self::Reset | Self::Loop | Self::RotateTool | Self::Roll => "sync",
+            Self::NextFrame | Self::ScrubEnd => "chevron-right",
+            Self::PrevKey | Self::ScrubStart => "arrow-left",
+            Self::NextKey => "arrow-right",
+            Self::AddKey | Self::PinParameter => "diamond",
+            Self::FramesSeconds | Self::OpenRecent | Self::Profiler => "clock",
+            Self::CurveEditor | Self::Wireframe => "graph",
+            Self::Unlit => "sun",
+            Self::SimulationView => "flame",
+            Self::BoundingBox | Self::Front | Self::Right | Self::Top => "square",
+            Self::Grid => "square-fill",
+            Self::Aov | Self::QualityLow | Self::QualityMedium | Self::QualityHigh => "circle",
+            Self::ShapesView => "circle",
+            Self::ParticlesView => "dot-fill",
+            Self::Backplates => "image",
+            Self::Manipulators => "grabber",
+            Self::MoveTool => "arrow-right",
+            Self::ScaleTool | Self::ZoomIn => "zoom-in",
+            Self::ZoomOut => "zoom-out",
+            Self::FrameShape => "eye",
+            Self::FrameAll | Self::FitGraph => "screen-full",
+            Self::OrbitUp => "arrow-up",
+            Self::OrbitDown => "arrow-down",
+            Self::OrbitLeft | Self::PanLeft => "arrow-left",
+            Self::OrbitRight | Self::PanRight => "arrow-right",
+            Self::PanUp => "arrow-up",
+            Self::PanDown => "arrow-down",
+            Self::SearchGraph | Self::SearchDetails | Self::OpenCommands => "search",
+            Self::AddNode => "plus",
+            Self::GroupNodes => "apps",
+            Self::ShowTree => "list-unordered",
+            Self::KeyFilter => "key",
+            Self::RandomSeeds => "sync",
+            Self::CreateNote => "pencil",
+            Self::OpenParameters => "sliders",
+            Self::OpenProjects => "bookmark",
+            Self::NewProject | Self::OpenProject | Self::SaveProjectAs => "file",
+            Self::SaveProject => "download",
+            Self::ExportProject => "upload",
+            Self::Undo => "undo",
+            Self::Redo | Self::RedoAlt => "redo",
+            Self::Delete | Self::DeleteBack => "trash",
+            Self::HotkeyHelp => "question",
+            Self::Quit => "x",
+        }
+    }
+
     /// The name the command is saved under. It never changes.
     pub fn id(self) -> &'static str {
         match self {
@@ -1486,7 +1537,12 @@ impl crate::app::State {
             }
             Command::SearchDetails => self.details_search_focus = true,
             Command::KeyFilter => {
-                self.details_keys_only = !self.details_keys_only;
+                self.details_key_filter =
+                    if self.details_key_filter == openember_ui::details::KeyFilter::All {
+                        openember_ui::details::KeyFilter::Animated
+                    } else {
+                        openember_ui::details::KeyFilter::All
+                    };
             }
             Command::PinParameter => {
                 if let Some(label) = self.selected_row.clone() {

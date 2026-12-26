@@ -43,6 +43,7 @@ fn the_table_has_every_required_verb_once() {
         "render animation",
         "variations plan",
         "variations run",
+        "graph tree",
     ];
     assert_eq!(names.len(), expected.len());
     for name in expected {

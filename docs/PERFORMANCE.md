@@ -4,6 +4,69 @@ Release benchmark data for 0.30.0 (solver benchmark on `uw5bp8rgty`, real
 ffmpeg exports, chunked VDB 300³ round-trip): [docs/benchmarks/v0.30.0.md](benchmarks/v0.30.0.md)
 and [docs/benchmarks/v0.30.0.json](benchmarks/v0.30.0.json).
 
+## Navigation and keyboard parity, v0.42.0 (host `uw5bp8rgty`)
+
+Machine: cloud VM host `uw5bp8rgty`, AMD Ryzen 7 3800X 8-Core Processor
+(4 vCPU), 15 GiB RAM, Ubuntu 24.04, **no hardware GPU**. Release builds of the
+v0.41.0 tag and the v0.42.0 working tree. Interleaved ABBA runs on the same
+host while nothing else was running. This shared VM varies by up to about 1.5
+times between runs of the same binary, so the ranges are shown next to the
+medians and no speedup is claimed.
+
+The release changes UI navigation, palettes and CLI tree output only; the
+default solver code and golden hashes are unchanged. The numbers below confirm
+that the solver is inside the VM spread.
+
+### Default solver before and after: CPU
+
+Fixed one substep, 4 worker threads, `--backend cpu --json`. Command shape:
+
+```sh
+OPENEMBER_CPU=1 openember-cli benchmark --backend cpu --threads 4 \
+  --res 64 --steps 20 --substeps 1 --json
+```
+
+64³, 20 steps, 8 runs each (ABBA order, 4 pairs):
+
+| Build | min ms | median ms | mean ms | max ms | raw runs (ms) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| v0.41.0 before | 13.26 | 14.22 | 14.39 | 16.10 | 14.32, 13.26, 14.13, 15.27, 16.10, 14.35, 14.10, 13.62 |
+| v0.42.0 after | 13.32 | 14.38 | 14.44 | 16.28 | 15.22, 13.83, 16.28, 14.43, 13.32, 14.32, 14.63, 13.46 |
+
+128³, 10 steps, 6 runs each (ABBA order, 3 pairs):
+
+| Build | min ms | median ms | mean ms | max ms | raw runs (ms) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| v0.41.0 before | 97.03 | 103.97 | 106.59 | 119.41 | 106.24, 97.75, 97.03, 119.41, 117.45, 101.69 |
+| v0.42.0 after | 94.61 | 97.80 | 99.66 | 109.71 | 94.62, 94.61, 103.40, 109.71, 97.81, 97.79 |
+
+The 64³ median moved +0.15 ms (+1.1%). The 128³ median moved -6.17 ms
+(-5.9%), but the before and after ranges overlap widely (before 97.03-119.41,
+after 94.61-109.71). Both moves are inside the shared VM spread; no speedup and
+no regression is claimed.
+
+### Default solver before and after: software Vulkan
+
+The adapter is **software Vulkan**: llvmpipe (LLVM 20.1.2, 256 bits), Vulkan,
+device type Cpu, driver Mesa 25.2.8-0ubuntu0.24.04.5 through lavapipe. It is
+not a hardware GPU and no hardware-GPU number is claimed.
+
+```sh
+openember-cli benchmark --backend gpu --device --res 32 \
+  --steps 8 --substeps 1 --json
+```
+
+32³, 8 device-only steps, 8 runs each (ABBA order, 4 pairs):
+
+| Build | min ms | median ms | mean ms | max ms | raw runs (ms) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| v0.41.0 before | 8.32 | 8.55 | 8.92 | 10.48 | 8.39, 9.59, 8.32, 8.52, 8.57, 10.48, 9.01, 8.50 |
+| v0.42.0 after | 8.03 | 8.73 | 9.96 | 14.76 | 8.34, 8.29, 8.03, 9.29, 14.76, 13.58, 8.31, 9.13 |
+
+The median moved +0.19 ms (+2.2%) and the after spread (8.03-14.76) is wider
+than the before spread (8.32-10.48). No speedup is claimed. The captures in
+this release are also software Vulkan, not hardware GPU.
+
 ## Export variations and solver tuning, v0.41.0 (host `uw5bp8rgty`)
 
 Machine: cloud VM host `uw5bp8rgty`, AMD Ryzen 7 3800X 8-Core Processor

@@ -163,12 +163,16 @@ pub(crate) struct State {
     pub(crate) graph_search: String,
     /// True while the node tree shows.
     pub(crate) graph_tree_open: bool,
+    /// The tree's folded sections, filter and scroll offset.
+    pub(crate) graph_tree: crate::graph_toolbar::TreeState,
     /// The line under the graph tools: what the last button did.
     pub(crate) graph_message: String,
     /// Text of the node details search box.
     pub(crate) details_search: String,
-    /// True when the details panel shows only rows with a key.
-    pub(crate) details_keys_only: bool,
+    /// Which rows the Node Details key filter keeps.
+    pub(crate) details_key_filter: openember_ui::details::KeyFilter,
+    /// Opens the details reset / randomize menu for one headless frame.
+    pub(crate) details_menu_force: bool,
     /// The override state of every row, by row label.
     pub(crate) row_overrides: crate::node_details::States,
     /// The last Node Details row clicked, for the pin hotkey.

@@ -30,189 +30,237 @@ pub(crate) fn inspector(
                 state.node_tab = node_tab_bar(ui, document, id, state.node_tab);
             }
 
-            if let Some(id) = id {
-                force_changed |= crate::force_panel::force_panel(
-                    ui,
-                    id,
-                    &mut document.graph,
-                    &mut document.timeline,
-                    state.frame as u32,
-                    state.node_tab,
-                );
-            }
-            if let Some(id) = id
-                && matches!(
-                    document.graph.node(id).map(|node| &node.kind),
-                    Some(openember_graph::NodeKind::Emitter(_))
-                )
+            let original_tab = state.node_tab;
+            let draw_tabs: Vec<usize> = if openember_ui::details::filtering(ui.ctx())
+                && let Some(id) = id
+                && let Some(node) = document.graph.node(id)
             {
-                shape_changed |=
-                    crate::emitter_panel::panel(ui, &mut document.graph, id, state.node_tab);
-            }
-            if let Some(id) = id
-                && matches!(
-                    document.graph.node(id).map(|node| &node.kind),
-                    Some(openember_graph::NodeKind::Collider(_))
-                        | Some(openember_graph::NodeKind::CylinderCollider(_))
-                )
-            {
-                shape_changed |=
-                    crate::collider_panel::panel(ui, &mut document.graph, id, state.node_tab);
-            }
-            if let Some(id) = id
-                && matches!(
-                    document.graph.node(id).map(|node| &node.kind),
-                    Some(openember_graph::NodeKind::Modulator(_))
-                        | Some(openember_graph::NodeKind::ModConstant(_))
-                        | Some(openember_graph::NodeKind::ModCycle(_))
-                        | Some(openember_graph::NodeKind::ModCombine(_))
-                        | Some(openember_graph::NodeKind::ModAdsr(_))
-                )
-            {
-                shape_changed |= crate::modulator_panel::panel(
-                    ui,
-                    &mut document.graph,
-                    id,
-                    state.frame as f32,
-                    &document.timeline,
-                    state.node_tab,
-                );
-            }
-            if let Some(id) = id
-                && matches!(
-                    document.graph.node(id).map(|node| &node.kind),
-                    Some(openember_graph::NodeKind::ColourRamp(_))
-                        | Some(openember_graph::NodeKind::GradientMap(_))
-                        | Some(openember_graph::NodeKind::ColourAdjust(_))
-                        | Some(openember_graph::NodeKind::Colour(_))
-                        | Some(openember_graph::NodeKind::ColourSelector(_))
-                )
-            {
-                shape_changed |=
-                    crate::colour_panel::panel(ui, &mut document.graph, id, state.node_tab);
-            }
-            if let Some(id) = id
-                && matches!(
-                    document.graph.node(id).map(|node| &node.kind),
-                    Some(openember_graph::NodeKind::PointLight(_))
-                        | Some(openember_graph::NodeKind::SpotLight(_))
-                        | Some(openember_graph::NodeKind::DirectionalLight(_))
-                        | Some(openember_graph::NodeKind::Ambient(_))
-                        | Some(openember_graph::NodeKind::VolumeLight(_))
-                        | Some(openember_graph::NodeKind::Camera(_))
-                        | Some(openember_graph::NodeKind::CameraLookAt(_))
-                        | Some(openember_graph::NodeKind::ToneCurve(_))
-                        | Some(openember_graph::NodeKind::Skybox(_))
-                        | Some(openember_graph::NodeKind::Ground(_))
-                        | Some(openember_graph::NodeKind::VolumeShade(_))
-                        | Some(openember_graph::NodeKind::Blur(_))
-                        | Some(openember_graph::NodeKind::Remap(_))
-                        | Some(openember_graph::NodeKind::Transform(_))
-                        | Some(openember_graph::NodeKind::Blend(_))
-                        | Some(openember_graph::NodeKind::VolumeBlur(_))
-                        | Some(openember_graph::NodeKind::VolumeRemap(_))
-                        | Some(openember_graph::NodeKind::VolumeTransform(_))
-                        | Some(openember_graph::NodeKind::VolumeBlend(_))
-                        | Some(openember_graph::NodeKind::MeshImport(_))
-                        | Some(openember_graph::NodeKind::VdbImport(_))
-                        | Some(openember_graph::NodeKind::CameraImport(_))
-                        | Some(openember_graph::NodeKind::MidiImport(_))
-                )
-            {
-                shape_changed |=
-                    crate::scene_panel::panel(ui, &mut document.graph, id, state.node_tab);
-            }
-            if let Some(id) = id
-                && document
-                    .graph
-                    .node(id)
-                    .is_some_and(|node| crate::node_extra_panel::owns(&node.kind))
-            {
-                shape_changed |= crate::node_extra_panel::panel(
-                    ui,
-                    &mut document.graph,
-                    id,
-                    state.node_tab,
-                    &mut state.look,
-                );
-            }
-            if let Some(id) = id
-                && matches!(
-                    document.graph.node(id).map(|node| &node.kind),
-                    Some(openember_graph::NodeKind::ParticleEmitter(_))
-                )
-            {
-                shape_changed |= crate::particle_panel::panel(
-                    ui,
-                    &mut document.graph,
-                    id,
-                    state.node_tab,
-                    &mut document.timeline,
-                    state.frame as u32,
-                );
-            }
-            if let Some(id) = id
-                && matches!(
-                    document.graph.node(id).map(|node| &node.kind),
-                    Some(openember_graph::NodeKind::Burst(_))
-                )
-            {
-                shape_changed |=
-                    crate::burst_panel::burst_panel(ui, &mut document.graph, id, state.node_tab);
-            }
-            if let Some(id) = id
-                && matches!(
-                    document.graph.node(id).map(|node| &node.kind),
-                    Some(openember_graph::NodeKind::ExportParticles(_))
-                )
-            {
-                shape_changed |=
-                    crate::burst_panel::export_panel(ui, &mut document.graph, id, state.node_tab);
-            }
-            if let Some(id) = id
-                && matches!(
-                    document.graph.node(id).map(|node| &node.kind),
-                    Some(openember_graph::NodeKind::Import(_))
-                )
-            {
-                shape_changed |=
-                    crate::import_panel::panel(ui, &mut document.graph, id, state.node_tab);
-            }
-            if let Some(id) = id
-                && matches!(
-                    document.graph.node(id).map(|node| &node.kind),
-                    Some(openember_graph::NodeKind::Oscillator(_))
-                )
-            {
-                shape_changed |= crate::oscillator_panel::panel(
-                    ui,
-                    &mut document.graph,
-                    id,
-                    state.frame as f32,
-                    60.0,
-                    state.node_tab,
-                );
-            }
-            if let Some(id) = id
-                && matches!(
-                    document.graph.node(id).map(|node| &node.kind),
-                    Some(kind) if crate::shape_nodes_panel::owns(kind)
-                )
-            {
-                shape_changed |=
-                    crate::shape_nodes_panel::panel(ui, &mut document.graph, id, state.node_tab);
-            }
-            if let Some(id) = id
-                && matches!(
-                    document.graph.node(id).map(|node| &node.kind),
-                    Some(openember_graph::NodeKind::Shape(_))
-                )
-            {
-                if state.node_tab == 0 {
-                    mesh_changed |= crate::mesh_panel::mesh_panel(ui, &mut document.graph, id);
+                (0..node_tabs(&node.kind).len().max(1)).collect()
+            } else {
+                vec![state.node_tab]
+            };
+            for tab in draw_tabs {
+                state.node_tab = tab;
+                if let Some(id) = id {
+                    force_changed |= crate::force_panel::force_panel(
+                        ui,
+                        id,
+                        &mut document.graph,
+                        &mut document.timeline,
+                        state.frame as u32,
+                        state.node_tab,
+                    );
                 }
-                if state.node_tab == 1 {
-                    shape_changed |= crate::keyed_params::shape_key_rows(
+                if let Some(id) = id
+                    && matches!(
+                        document.graph.node(id).map(|node| &node.kind),
+                        Some(openember_graph::NodeKind::Emitter(_))
+                    )
+                {
+                    shape_changed |=
+                        crate::emitter_panel::panel(ui, &mut document.graph, id, state.node_tab);
+                }
+                if let Some(id) = id
+                    && matches!(
+                        document.graph.node(id).map(|node| &node.kind),
+                        Some(openember_graph::NodeKind::Collider(_))
+                            | Some(openember_graph::NodeKind::CylinderCollider(_))
+                    )
+                {
+                    shape_changed |=
+                        crate::collider_panel::panel(ui, &mut document.graph, id, state.node_tab);
+                }
+                if let Some(id) = id
+                    && matches!(
+                        document.graph.node(id).map(|node| &node.kind),
+                        Some(openember_graph::NodeKind::Modulator(_))
+                            | Some(openember_graph::NodeKind::ModConstant(_))
+                            | Some(openember_graph::NodeKind::ModCycle(_))
+                            | Some(openember_graph::NodeKind::ModCombine(_))
+                            | Some(openember_graph::NodeKind::ModAdsr(_))
+                    )
+                {
+                    shape_changed |= crate::modulator_panel::panel(
+                        ui,
+                        &mut document.graph,
+                        id,
+                        state.frame as f32,
+                        &document.timeline,
+                        state.node_tab,
+                    );
+                }
+                if let Some(id) = id
+                    && matches!(
+                        document.graph.node(id).map(|node| &node.kind),
+                        Some(openember_graph::NodeKind::ColourRamp(_))
+                            | Some(openember_graph::NodeKind::GradientMap(_))
+                            | Some(openember_graph::NodeKind::ColourAdjust(_))
+                            | Some(openember_graph::NodeKind::Colour(_))
+                            | Some(openember_graph::NodeKind::ColourSelector(_))
+                    )
+                {
+                    shape_changed |=
+                        crate::colour_panel::panel(ui, &mut document.graph, id, state.node_tab);
+                }
+                if let Some(id) = id
+                    && matches!(
+                        document.graph.node(id).map(|node| &node.kind),
+                        Some(openember_graph::NodeKind::PointLight(_))
+                            | Some(openember_graph::NodeKind::SpotLight(_))
+                            | Some(openember_graph::NodeKind::DirectionalLight(_))
+                            | Some(openember_graph::NodeKind::Ambient(_))
+                            | Some(openember_graph::NodeKind::VolumeLight(_))
+                            | Some(openember_graph::NodeKind::Camera(_))
+                            | Some(openember_graph::NodeKind::CameraLookAt(_))
+                            | Some(openember_graph::NodeKind::ToneCurve(_))
+                            | Some(openember_graph::NodeKind::Skybox(_))
+                            | Some(openember_graph::NodeKind::Ground(_))
+                            | Some(openember_graph::NodeKind::VolumeShade(_))
+                            | Some(openember_graph::NodeKind::Blur(_))
+                            | Some(openember_graph::NodeKind::Remap(_))
+                            | Some(openember_graph::NodeKind::Transform(_))
+                            | Some(openember_graph::NodeKind::Blend(_))
+                            | Some(openember_graph::NodeKind::VolumeBlur(_))
+                            | Some(openember_graph::NodeKind::VolumeRemap(_))
+                            | Some(openember_graph::NodeKind::VolumeTransform(_))
+                            | Some(openember_graph::NodeKind::VolumeBlend(_))
+                            | Some(openember_graph::NodeKind::MeshImport(_))
+                            | Some(openember_graph::NodeKind::VdbImport(_))
+                            | Some(openember_graph::NodeKind::CameraImport(_))
+                            | Some(openember_graph::NodeKind::MidiImport(_))
+                    )
+                {
+                    shape_changed |=
+                        crate::scene_panel::panel(ui, &mut document.graph, id, state.node_tab);
+                }
+                if let Some(id) = id
+                    && document
+                        .graph
+                        .node(id)
+                        .is_some_and(|node| crate::node_extra_panel::owns(&node.kind))
+                {
+                    shape_changed |= crate::node_extra_panel::panel(
+                        ui,
+                        &mut document.graph,
+                        id,
+                        state.node_tab,
+                        &mut state.look,
+                    );
+                }
+                if let Some(id) = id
+                    && matches!(
+                        document.graph.node(id).map(|node| &node.kind),
+                        Some(openember_graph::NodeKind::ParticleEmitter(_))
+                    )
+                {
+                    shape_changed |= crate::particle_panel::panel(
+                        ui,
+                        &mut document.graph,
+                        id,
+                        state.node_tab,
+                        &mut document.timeline,
+                        state.frame as u32,
+                    );
+                }
+                if let Some(id) = id
+                    && matches!(
+                        document.graph.node(id).map(|node| &node.kind),
+                        Some(openember_graph::NodeKind::Burst(_))
+                    )
+                {
+                    shape_changed |= crate::burst_panel::burst_panel(
+                        ui,
+                        &mut document.graph,
+                        id,
+                        state.node_tab,
+                    );
+                }
+                if let Some(id) = id
+                    && matches!(
+                        document.graph.node(id).map(|node| &node.kind),
+                        Some(openember_graph::NodeKind::ExportParticles(_))
+                    )
+                {
+                    shape_changed |= crate::burst_panel::export_panel(
+                        ui,
+                        &mut document.graph,
+                        id,
+                        state.node_tab,
+                    );
+                }
+                if let Some(id) = id
+                    && matches!(
+                        document.graph.node(id).map(|node| &node.kind),
+                        Some(openember_graph::NodeKind::Import(_))
+                    )
+                {
+                    shape_changed |=
+                        crate::import_panel::panel(ui, &mut document.graph, id, state.node_tab);
+                }
+                if let Some(id) = id
+                    && matches!(
+                        document.graph.node(id).map(|node| &node.kind),
+                        Some(openember_graph::NodeKind::Oscillator(_))
+                    )
+                {
+                    shape_changed |= crate::oscillator_panel::panel(
+                        ui,
+                        &mut document.graph,
+                        id,
+                        state.frame as f32,
+                        60.0,
+                        state.node_tab,
+                    );
+                }
+                if let Some(id) = id
+                    && matches!(
+                        document.graph.node(id).map(|node| &node.kind),
+                        Some(kind) if crate::shape_nodes_panel::owns(kind)
+                    )
+                {
+                    shape_changed |= crate::shape_nodes_panel::panel(
+                        ui,
+                        &mut document.graph,
+                        id,
+                        state.node_tab,
+                    );
+                }
+                if let Some(id) = id
+                    && matches!(
+                        document.graph.node(id).map(|node| &node.kind),
+                        Some(openember_graph::NodeKind::Shape(_))
+                    )
+                {
+                    if state.node_tab == 0 {
+                        mesh_changed |= crate::mesh_panel::mesh_panel(ui, &mut document.graph, id);
+                    }
+                    if state.node_tab == 1 {
+                        shape_changed |= crate::keyed_params::shape_key_rows(
+                            ui,
+                            &mut document.timeline,
+                            state.frame as u32,
+                            &mut document.graph,
+                            id,
+                        );
+                    }
+                }
+                if let Some(id) = id
+                    && matches!(
+                        document.graph.node(id).map(|node| &node.kind),
+                        Some(openember_graph::NodeKind::VolumeMask(_))
+                    )
+                {
+                    mask_changed |= crate::mask_panel::mask_panel(
+                        ui,
+                        &mut document.timeline,
+                        state.frame as u32,
+                        &mut document.graph,
+                        id,
+                        state.node_tab,
+                    );
+                }
+                if let Some(id) = id {
+                    shape_changed |= crate::keyed_params::node_key_rows(
                         ui,
                         &mut document.timeline,
                         state.frame as u32,
@@ -220,44 +268,21 @@ pub(crate) fn inspector(
                         id,
                     );
                 }
-            }
-            if let Some(id) = id
-                && matches!(
-                    document.graph.node(id).map(|node| &node.kind),
-                    Some(openember_graph::NodeKind::VolumeMask(_))
-                )
-            {
-                mask_changed |= crate::mask_panel::mask_panel(
+                crate::keyed_params::panel(
+                    ui,
+                    &mut document.timeline,
+                    state.frame as u32,
+                    &mut state.sim,
+                    &mut state.render,
+                );
+                crate::keyed_params::collider_panel(
                     ui,
                     &mut document.timeline,
                     state.frame as u32,
                     &mut document.graph,
-                    id,
-                    state.node_tab,
                 );
             }
-            if let Some(id) = id {
-                shape_changed |= crate::keyed_params::node_key_rows(
-                    ui,
-                    &mut document.timeline,
-                    state.frame as u32,
-                    &mut document.graph,
-                    id,
-                );
-            }
-            crate::keyed_params::panel(
-                ui,
-                &mut document.timeline,
-                state.frame as u32,
-                &mut state.sim,
-                &mut state.render,
-            );
-            crate::keyed_params::collider_panel(
-                ui,
-                &mut document.timeline,
-                state.frame as u32,
-                &mut document.graph,
-            );
+            state.node_tab = original_tab;
             ui.add_space(6.0);
         });
     let _ = theme;

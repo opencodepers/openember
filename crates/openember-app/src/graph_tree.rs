@@ -104,6 +104,15 @@ pub struct Entry {
     pub section: Section,
     /// 0 for a node, 1 for a node that feeds the one above it.
     pub depth: u8,
+    /// The parent node when this line is a feeder under it.
+    pub parent: Option<NodeId>,
+    /// The number of scalar parameters the node owns.
+    pub params: usize,
+}
+
+/// True when a node kind has parameters the Node Details panel can edit.
+pub fn parameter_count(kind: &NodeKind) -> usize {
+    openember_graph::numeric_paths(kind).len()
 }
 
 /// The lines of the tree: every section that holds a node, each node, and the
@@ -135,14 +144,18 @@ pub fn entries(graph: &Graph, query: &str) -> Vec<Entry> {
                 name: node.name.clone(),
                 section,
                 depth: 0,
+                parent: None,
+                params: parameter_count(&node.kind),
             });
             for feeder in feeders(graph, node.id) {
-                if let Some(node) = graph.node(feeder) {
+                if let Some(feeder_node) = graph.node(feeder) {
                     lines.push(Entry {
                         id: feeder,
-                        name: node.name.clone(),
+                        name: feeder_node.name.clone(),
                         section,
                         depth: 1,
+                        parent: Some(node.id),
+                        params: parameter_count(&feeder_node.kind),
                     });
                 }
             }
@@ -152,6 +165,95 @@ pub fn entries(graph: &Graph, query: &str) -> Vec<Entry> {
         }
     }
     out
+}
+
+/// The lines the tree shows with some sections folded shut. A folded section
+/// keeps its nodes in the model but hides their rows in the list.
+#[cfg(test)]
+pub fn visible_entries(entries: &[Entry], folded: &[bool; 6]) -> Vec<Entry> {
+    entries
+        .iter()
+        .filter(|entry| {
+            !folded[Section::ALL
+                .iter()
+                .position(|s| *s == entry.section)
+                .unwrap_or(0)]
+        })
+        .cloned()
+        .collect()
+}
+
+/// How many top-level nodes each section holds, in section order.
+pub fn section_counts(graph: &Graph) -> [(Section, usize); 6] {
+    let mut counts = [(Section::Emit, 0usize); 6];
+    for (index, each) in Section::ALL.iter().enumerate() {
+        counts[index] = (
+            *each,
+            graph
+                .nodes()
+                .iter()
+                .filter(|node| section(&node.kind) == *each)
+                .count(),
+        );
+    }
+    counts
+}
+
+/// The top-level node lines of a graph, with the parent of each feeder line
+/// and the parameter count of every line.
+#[cfg(test)]
+pub struct TreeNode {
+    /// Node id.
+    pub id: NodeId,
+    /// Node display name.
+    pub name: String,
+    /// Node kind label.
+    pub kind: String,
+    /// Section label.
+    pub section: Section,
+    /// Parent when this node is a feeder of another node.
+    pub parent: Option<NodeId>,
+    /// Scalar parameter count.
+    pub params: usize,
+}
+
+/// One entry per top-level node, in tree order. Feeder relations are kept in
+/// `parents` as a map from node id to its target ids, so each node appears
+/// once in the CLI list while the UI tree still shows feeders under their
+/// parent.
+#[cfg(test)]
+pub fn tree_nodes(graph: &Graph) -> (Vec<TreeNode>, Vec<(NodeId, Vec<NodeId>)>) {
+    let mut nodes = Vec::new();
+    for section in Section::ALL {
+        for node in graph.nodes() {
+            if section_of(graph, node.id) != Some(section) {
+                continue;
+            }
+            nodes.push(TreeNode {
+                id: node.id,
+                name: node.name.clone(),
+                kind: node.kind.label().to_string(),
+                section,
+                parent: None,
+                params: parameter_count(&node.kind),
+            });
+        }
+    }
+    let parents = graph
+        .nodes()
+        .iter()
+        .map(|node| {
+            let mut targets: Vec<NodeId> = Vec::new();
+            for link in graph.links() {
+                if link.from.node == node.id && !targets.contains(&link.to.node) {
+                    targets.push(link.to.node);
+                }
+            }
+            (node.id, targets)
+        })
+        .filter(|(_, targets)| !targets.is_empty())
+        .collect();
+    (nodes, parents)
 }
 
 /// The section of one node.
@@ -350,5 +452,118 @@ mod tests {
         }
         // The preset wires at least one input, so a feeder line exists.
         assert!(lines.iter().any(|line| line.depth == 1) || graph.links().is_empty());
+    }
+
+    #[test]
+    fn the_tree_keeps_section_order_and_filters_by_name() {
+        let document = document();
+        let graph = &document.graph;
+        let lines = entries(graph, "");
+        let section_rank = |section: Section| Section::ALL.iter().position(|s| *s == section);
+        let mut last = 0usize;
+        for line in &lines {
+            let rank = section_rank(line.section).expect("a section");
+            assert!(rank >= last, "sections are out of order at {}", line.name);
+            last = rank;
+        }
+        // Every top-level line keeps graph order inside its section.
+        let sim: Vec<NodeId> = lines
+            .iter()
+            .filter(|line| line.depth == 0 && line.section == Section::Sim)
+            .map(|line| line.id)
+            .collect();
+        let expected: Vec<NodeId> = graph
+            .nodes()
+            .iter()
+            .filter(|node| section(&node.kind) == Section::Sim)
+            .map(|node| node.id)
+            .collect();
+        assert_eq!(sim, expected);
+
+        // A filter keeps the matching node and every feeder under it.
+        let node = graph.nodes().first().expect("a node");
+        let filtered = entries(graph, &node.name);
+        assert!(filtered.iter().any(|line| line.id == node.id));
+        let needle = node.name.to_lowercase();
+        let matched: Vec<NodeId> = graph
+            .nodes()
+            .iter()
+            .filter(|other| other.name.to_lowercase().contains(&needle))
+            .map(|other| other.id)
+            .collect();
+        for line in &filtered {
+            let is_match = line.name.to_lowercase().contains(&needle);
+            let feeder_of_match = matched
+                .iter()
+                .any(|id| feeders(graph, *id).contains(&line.id));
+            let has_matching_feeder = feeders(graph, line.id)
+                .iter()
+                .any(|id| matched.contains(id));
+            assert!(
+                is_match || feeder_of_match || has_matching_feeder,
+                "{} is not part of the filtered tree",
+                line.name
+            );
+        }
+        // Parameter counts and parents are on every line.
+        for line in &lines {
+            assert!(line.params > 0 || line.depth == 0);
+            if line.depth == 1 {
+                assert!(line.parent.is_some());
+            } else {
+                assert!(line.parent.is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn folded_sections_hide_only_their_rows() {
+        let document = document();
+        let lines = entries(&document.graph, "");
+        let mut folded = [false; 6];
+        assert_eq!(visible_entries(&lines, &folded).len(), lines.len());
+        let emit = Section::ALL
+            .iter()
+            .position(|s| *s == Section::Emit)
+            .unwrap();
+        folded[emit] = true;
+        let shown = visible_entries(&lines, &folded);
+        assert!(shown.iter().all(|line| line.section != Section::Emit));
+        assert!(shown.len() < lines.len());
+    }
+
+    #[test]
+    fn a_tree_of_two_hundred_nodes_stays_in_one_list() {
+        let mut graph = Graph::default();
+        let mut ids = Vec::new();
+        for index in 0..210 {
+            let id = graph
+                .add_node(NodeKind::Emitter(openember_graph::params::EmitterParams {
+                    fuel: index as f32 * 0.01,
+                    ..Default::default()
+                }))
+                .expect("a node");
+            graph.set_name(id, &format!("Emitter {index:03}"));
+            ids.push(id);
+        }
+        let lines = entries(&graph, "");
+        assert_eq!(
+            lines.iter().filter(|line| line.depth == 0).count(),
+            210,
+            "every node has one top line"
+        );
+        let filtered = entries(&graph, "Emitter 207");
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].id, ids[207]);
+
+        // The CLI tree model lists the same nodes once with their parents.
+        let (nodes, _links) = tree_nodes(&graph);
+        assert_eq!(nodes.len(), 210);
+        assert_eq!(nodes[207].name, "Emitter 207");
+        assert_eq!(nodes[207].id, ids[207]);
+        assert_eq!(nodes[207].section, Section::Emit);
+        assert!(nodes[207].kind.contains("Emitter"));
+        assert!(nodes[207].parent.is_none());
+        assert!(nodes.iter().all(|node| node.params > 0));
     }
 }
