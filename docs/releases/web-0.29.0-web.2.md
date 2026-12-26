@@ -44,10 +44,10 @@ solve, then upload + draw with a pixel readback that forces completion):
 | 32³ upload + draw | 276.0 ms | 88.2 ms |
 | 32³ frame total | ~286 ms (~3.5 fps) | ~97 ms (~10.3 fps) |
 
-In the final browser check at 32³: fresh frame 89 ms (6.9 ms solve + 82.1 ms
-upload+draw); a 1.5 s playback sample read 89 ms/frame, 6.4 ms solver step,
-12 fps on the software GL renderer. An earlier run of the same check read
-114 ms/frame and 10 fps, so treat these as run-to-run figures on SwiftShader.
+Across browser check runs at 32³: fresh frame 80–114 ms (last run 80 ms =
+6.3 ms solve + 73.7 ms upload+draw); a 1.5 s playback sample read 89–94 ms per
+frame, 6.4–6.7 ms solver step and 9–12 fps on the software GL renderer. These
+are run-to-run figures on SwiftShader.
 
 ## Adaptive substeps
 

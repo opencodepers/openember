@@ -51,7 +51,7 @@ reference solver still runs on the CPU in WebAssembly; no GPU solver is claimed.
 | 32³ solver step | 9.5 ms | 8.5 ms |
 | 32³ upload + draw (synced frame) | 276.0 ms | 88.2 ms |
 | 32³ frame total | ~286 ms (~3.5 fps) | ~97 ms (~10.3 fps) |
-| Status-line playback sample, 32³ | – | 89 ms/frame, 6.4 ms step, 12 fps (final check run) |
+| Status-line playback sample, 32³ | – | 89–94 ms/frame, 6.4–6.7 ms step, 9–12 fps across check runs |
 
 The solver step gain is small and within run-to-run variance; most of the
 frame-time gain comes from the software-GL render profile. Adaptive substeps
