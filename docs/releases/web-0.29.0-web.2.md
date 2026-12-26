@@ -16,7 +16,9 @@ in WebAssembly; no GPU solver is claimed.
 - **Pressure solve** — `jacobi` dispatches to a relaxed or plain inner loop once
   per call instead of per cell; `prolong_add` precomputes its axis weight
   tables; the CFL check uses squared speeds with one square root per frame.
-  Same arithmetic; `cargo test -p openember-core` and `-p openember-web` pass.
+  Same arithmetic; `cargo test -p openember-core` and `-p openember-web` pass,
+  plus a new 64³ multi-slab regression test (slab-local z offsets had panicked
+  on the debug GPU-parity run).
 - **Software-GL Auto profile** — with no hardware GPU, Auto uses 24 raymarch
   steps, one shadow tap and a half-resolution buffer (was 40 / 2 / 0.66); the
   WebGL 1 software profile uses 36 steps (was 44); playback render throttle
@@ -25,8 +27,8 @@ in WebAssembly; no GPU solver is claimed.
   `status()` exposes `renderMs` and `frameMs`; the check uses `setResolution`.
 - **Checks and docs** — `check-web.mjs` runs 46 checks (fresh-frame timing at
   32³, 1.5 s playback sample, adaptive-substep per scene). Local release wasm:
-  1,615,468 bytes, SHA-256
-  `62697f06cd84d1d86cdf8a46a039e18655f32c748a90bae292419c4d4ab33f26`.
+  1,615,511 bytes, SHA-256
+  `7dc7084f06db72338a6edfe7802b35faf3592cb22a73c05b327da9c1c186b0fd`.
 
 ## Before and after (Campfire Night, SwiftShader software GL, Auto quality)
 

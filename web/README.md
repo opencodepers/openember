@@ -12,7 +12,7 @@ with WebGL.
   `openember-graph` (compiler, emitters, masks, colliders, shape sampling).
   It exposes a plain C ABI (`oe_load_project`, `oe_update_project`, `oe_step`,
   `oe_pack`, `oe_density_ptr`, …) and needs no wasm-bindgen. The local release
-  build is 1,615,468 bytes (1,578 KB); the live Pages build is
+  build is 1,615,511 bytes (1,578 KB); the live Pages build is
   1,615,339 bytes.
 - **Renderer:** `web/src/renderer.js` raymarches density, temperature, fuel and
   velocity. WebGL 2 uses RGBA16F 3D textures with blackbody emission, smoke

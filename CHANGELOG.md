@@ -34,8 +34,8 @@ reference solver still runs on the CPU in WebAssembly; no GPU solver is claimed.
   adaptive-substep assertion (explosion-breakdown, fireball and jet-afterburner
   pick 2 substeps, their preset ceiling; campfire-night stays at 1 because its
   flow is below the CFL limit), and `status().renderMs/frameMs` plus the
-  `setResolution` test helper. Local release wasm is 1,615,468 bytes, SHA-256
-  `62697f06cd84d1d86cdf8a46a039e18655f32c748a90bae292419c4d4ab33f26`.
+  `setResolution` test helper. Local release wasm is 1,615,511 bytes, SHA-256
+  `7dc7084f06db72338a6edfe7802b35faf3592cb22a73c05b327da9c1c186b0fd`.
 - **Docs:** [web/README.md](../web/README.md) updated with the measured
   before/after numbers and live/local wasm sizes,
   `docs/releases/web-0.29.0-web.2.md`, roadmap updated.

@@ -258,9 +258,12 @@ fn jacobi_impl<const RELAXED: bool>(
                 for y in 0..ny {
                     let start = ((color as usize) ^ ((y + z) & 1)) & 1;
                     let base = row + y * sy;
+                    // Neighbours are read from the whole-grid pressure and
+                    // right-hand side, so index those with the global z.
+                    let global = z * sz + y * sy;
                     let has_y_plus = y + 1 < ny;
                     for x in (start..nx).step_by(2) {
-                        let i = base + x;
+                        let i = global + x;
                         let xm = if x > 0 { i - 1 } else { i };
                         let xp = if x + 1 < nx { i + 1 } else { i };
                         let ym = if y > 0 { i - sy } else { i };
