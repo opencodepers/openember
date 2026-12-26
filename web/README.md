@@ -12,7 +12,7 @@ with WebGL.
   `openember-graph` (compiler, emitters, masks, colliders, shape sampling).
   It exposes a plain C ABI (`oe_load_project`, `oe_update_project`, `oe_step`,
   `oe_pack`, `oe_density_ptr`, …) and needs no wasm-bindgen. The local release
-  build is 1,615,660 bytes (1,578 KB); the live Pages build is
+  build is 1,615,468 bytes (1,578 KB); the live Pages build is
   1,615,531 bytes.
 - **Renderer:** `web/src/renderer.js` raymarches density, temperature, fuel and
   velocity. WebGL 2 uses RGBA16F 3D textures with blackbody emission, smoke
@@ -80,9 +80,10 @@ software GL, Auto quality), same measurement loop. "Before" is the
 | 32³ upload + draw (synced frame) | 276.0 ms | 88.2 ms |
 | 32³ frame total | ~286 ms (~3.5 fps) | ~97 ms (~10.3 fps) |
 
-Final check run at 32³: fresh frame 114.3 ms (7.9 ms solve + 106.5 ms
-upload+draw); a 1.5 s playback sample read 109 ms/frame, 7.4 ms solver step
-and 10 fps. The solver gain is small and within run-to-run variance; most of
+Final check run at 32³: fresh frame 89 ms (6.9 ms solve + 82.1 ms upload+draw);
+a 1.5 s playback sample read 89 ms/frame, 6.4 ms solver step and 12 fps. An
+earlier run of the same check read 114 ms/frame and 10 fps, so treat these as
+run-to-run figures on SwiftShader. The solver gain is small and within run-to-run variance; most of
 the gain is the software-GL Auto profile. In software GL the 3D view is still
 rasterised on the CPU and rendered through WebGL — there is no GPU solver and
 no GPU compute path in this build.

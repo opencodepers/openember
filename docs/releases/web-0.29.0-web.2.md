@@ -25,8 +25,8 @@ in WebAssembly; no GPU solver is claimed.
   `status()` exposes `renderMs` and `frameMs`; the check uses `setResolution`.
 - **Checks and docs** — `check-web.mjs` runs 46 checks (fresh-frame timing at
   32³, 1.5 s playback sample, adaptive-substep per scene). Local release wasm:
-  1,615,660 bytes, SHA-256
-  `de81ea398cddce25f42fa0543f4cb2614e8e07fa99b114242ae6a8a5f1dd2d52`.
+  1,615,468 bytes, SHA-256
+  `62697f06cd84d1d86cdf8a46a039e18655f32c748a90bae292419c4d4ab33f26`.
 
 ## Before and after (Campfire Night, SwiftShader software GL, Auto quality)
 
@@ -42,9 +42,10 @@ solve, then upload + draw with a pixel readback that forces completion):
 | 32³ upload + draw | 276.0 ms | 88.2 ms |
 | 32³ frame total | ~286 ms (~3.5 fps) | ~97 ms (~10.3 fps) |
 
-In the final browser check at 32³: fresh frame 114.3 ms (7.9 ms solve +
-106.5 ms upload+draw); a 1.5 s playback sample read 109 ms/frame, 7.4 ms solver
-step, 10 fps on the software GL renderer.
+In the final browser check at 32³: fresh frame 89 ms (6.9 ms solve + 82.1 ms
+upload+draw); a 1.5 s playback sample read 89 ms/frame, 6.4 ms solver step,
+12 fps on the software GL renderer. An earlier run of the same check read
+114 ms/frame and 10 fps, so treat these as run-to-run figures on SwiftShader.
 
 ## Adaptive substeps
 

@@ -371,13 +371,11 @@ fn prolong_add(pressure: &mut [f32], coarse: &[f32], d: &Dims, c: &Dims) {
             let (z0, z1, tz) = wz[z];
             let z0 = z0 * c.sz;
             let z1 = z1 * c.sz;
-            for y in 0..d.ny {
-                let (y0, y1, ty) = wy[y];
+            for (y, &(y0, y1, ty)) in wy.iter().enumerate() {
                 let y0 = y0 * c.sy;
                 let y1 = y1 * c.sy;
                 let row = (z - z_start) * sz + y * sy;
-                for x in 0..d.nx {
-                    let (x0, x1, tx) = wx[x];
+                for (x, &(x0, x1, tx)) in wx.iter().enumerate() {
                     let s0 = coarse[z0 + y0 + x0];
                     let s1 = coarse[z0 + y0 + x1];
                     let c00 = s0 * (1.0 - tx) + s1 * tx;

@@ -34,8 +34,8 @@ reference solver still runs on the CPU in WebAssembly; no GPU solver is claimed.
   adaptive-substep assertion (explosion-breakdown, fireball and jet-afterburner
   pick 2 substeps, their preset ceiling; campfire-night stays at 1 because its
   flow is below the CFL limit), and `status().renderMs/frameMs` plus the
-  `setResolution` test helper. Local release wasm is 1,615,660 bytes, SHA-256
-  `de81ea398cddce25f42fa0543f4cb2614e8e07fa99b114242ae6a8a5f1dd2d52`.
+  `setResolution` test helper. Local release wasm is 1,615,468 bytes, SHA-256
+  `62697f06cd84d1d86cdf8a46a039e18655f32c748a90bae292419c4d4ab33f26`.
 - **Docs:** [web/README.md](../web/README.md) updated with the measured
   before/after numbers and live/local wasm sizes,
   `docs/releases/web-0.29.0-web.2.md`, roadmap updated.
@@ -51,7 +51,7 @@ reference solver still runs on the CPU in WebAssembly; no GPU solver is claimed.
 | 32³ solver step | 9.5 ms | 8.5 ms |
 | 32³ upload + draw (synced frame) | 276.0 ms | 88.2 ms |
 | 32³ frame total | ~286 ms (~3.5 fps) | ~97 ms (~10.3 fps) |
-| Status-line playback sample, 32³ | – | 109 ms/frame, 7.4 ms step, 10 fps |
+| Status-line playback sample, 32³ | – | 89 ms/frame, 6.4 ms step, 12 fps (final check run) |
 
 The solver step gain is small and within run-to-run variance; most of the
 frame-time gain comes from the software-GL render profile. Adaptive substeps

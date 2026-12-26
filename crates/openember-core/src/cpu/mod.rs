@@ -414,7 +414,7 @@ fn cfl_substeps(vol: &Volume, p: &SimParams, cell_size: f32) -> u32 {
             velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2]
         })
         .fold(0.0f32, f32::max);
-    if !(max_speed_sq > 1.0e-12) {
+    if max_speed_sq.is_nan() || max_speed_sq <= 1.0e-12 {
         return 1;
     }
     let limit_speed = 0.5 * cell_size / p.dt;
