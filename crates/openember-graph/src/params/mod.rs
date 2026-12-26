@@ -24,6 +24,7 @@ mod shape_nodes;
 mod simulation;
 mod sky;
 mod volume_ops;
+mod volume_processing;
 
 pub use burst::{BurstParams, BurstParticle, burst_particles};
 pub use channel_mask::ChannelMask;
@@ -68,3 +69,7 @@ pub use shape_nodes::{
 pub use simulation::SimulationParams;
 pub use sky::{GroundParams, SkyboxParams};
 pub use volume_ops::{BlendParams, BlurParams, RemapParams, TransformParams, VolumeBlend};
+pub use volume_processing::{
+    ChannelStyle, CurveInterp, ModOperator, ModSource, ModTarget, PostProcessMode, SliceAxis,
+    VolumeBlendParams, VolumeBlurParams, VolumeRemapParams, VolumeTransformParams, curve_sample,
+};

@@ -68,6 +68,12 @@ pub struct BlendSettings {
     pub mode: BlendMode,
     /// How far the blend moves towards the second volume, 0 to 1.
     pub factor: f32,
+    /// True blends the smoke density; off keeps the first volume.
+    pub smoke: bool,
+    /// True blends the temperature; off keeps the first volume.
+    pub temperature: bool,
+    /// True blends the age field; off keeps the first volume.
+    pub age: bool,
 }
 
 impl Default for BlendSettings {
@@ -76,6 +82,9 @@ impl Default for BlendSettings {
             on: false,
             mode: BlendMode::Mix,
             factor: 0.5,
+            smoke: true,
+            temperature: true,
+            age: true,
         }
     }
 }
@@ -165,7 +174,7 @@ impl Blend {
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("blend params"),
-            size: 40,
+            size: 48,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -230,11 +239,14 @@ impl Blend {
         out: (&wgpu::TextureView, &wgpu::TextureView, &wgpu::TextureView),
         settings: BlendSettings,
     ) {
-        let mut words = [0u8; 40];
+        let mut words = [0u8; 48];
         words[0..4].copy_from_slice(&settings.mode.code().to_le_bytes());
         words[4..8].copy_from_slice(&settings.factor.clamp(0.0, 1.0).to_le_bytes());
+        words[8..12].copy_from_slice(&u32::from(settings.smoke).to_le_bytes());
+        words[12..16].copy_from_slice(&u32::from(settings.temperature).to_le_bytes());
+        words[16..20].copy_from_slice(&u32::from(settings.age).to_le_bytes());
         for (index, axis) in size.iter().enumerate() {
-            let at = 16 + index * 4;
+            let at = 32 + index * 4;
             words[at..at + 4].copy_from_slice(&axis.to_le_bytes());
         }
         queue.write_buffer(&self.params, 0, &words);

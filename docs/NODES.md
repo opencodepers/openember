@@ -6,7 +6,7 @@ Simulation node, a Render node, the example node, and only the supporting
 nodes it needs. Open a file with **File > Open project** and press **Space**
 to play it. Paths inside the import examples are relative to the repository
 root, the same folder the app uses for built-in assets. The test
-`crates/openember-graph/tests/node_examples.rs` checks that all 45 files
+`crates/openember-graph/tests/node_examples.rs` checks that all 49 files
 exist, parse and compile.
 
 The examples use a small 48³ grid and one plume so they load fast. The
@@ -49,10 +49,14 @@ viewport column says what the node adds on top of that base plume.
 | `skybox.ember` | Skybox | Draws the sky or background behind the volume: atmosphere, uniform, shade or none. | Scene | Scene | A sky background appears behind the plume instead of the flat dark background. |
 | `ground.ember` | Ground | Adds the floor plane, its shadow and its look under the simulation box. | Scene | Scene | A floor and contact shadow appear under the plume at the bottom of the box. |
 | `volume_shade.ember` | Volume Shade | Full eight-tab material of the smoke: Lighting, Scattering, AO (adv), Emissive Masking, Flames, Smoke, Fuel and Rendering rows on the node. | Scene | Scene | The plume edges and self-shadowing change as the volume shading settings apply. |
-| `blur.ember` | Blur | Softens density and temperature with a radius and one to three passes. | Simulation, Volume | Volume | The plume edges look softer and smoother than the sharp solver output. |
-| `remap.ember` | Remap | Stretches density between low and high levels and cuts thin haze. | Simulation, Volume | Volume | Thin smoke at the edges disappears while the dense centre stays strong. |
-| `transform.ember` | Transform | Moves, turns and scales the whole volume inside the box. | Simulation, Volume | Volume | Identity in this example, so the plume matches the base; change the values to shift it. |
-| `blend.ember` | Blend | Combines two solver volumes with mix, add, max or multiply. | Volume, Simulation | Volume | Two plumes combine into one render pass, each with its own solver. |
+| `blur.ember` | Blur (merged) | Softens density and temperature with a radius and one to three passes. | Simulation, Volume | Volume | The plume edges look softer and smoother than the sharp solver output. |
+| `remap.ember` | Remap (merged) | Stretches density between low and high levels and cuts thin haze. | Simulation, Volume | Volume | Thin smoke at the edges disappears while the dense centre stays strong. |
+| `transform.ember` | Transform (merged) | Moves, turns and scales the whole volume inside the box. | Simulation, Volume | Volume | Identity in this example, so the plume matches the base; change the values to shift it. |
+| `blend.ember` | Blend (merged) | Combines two solver volumes with mix, add, max or multiply. | Volume, Simulation | Volume | Two plumes combine into one render pass, each with its own solver. |
+| `volume_blur.ember` | Volume Processing: Blur | Split EmberGen-style Post Process tab: mode None/Motion Blur/Sharpen/Dilate, Motion blur intensity, per-channel styles, sharpen/dilate arrays and softness. | Simulation, Volume | Volume | With the default neutral rows the plume matches the base; set Motion Blur or Sharpen to soften or crisp the volume. |
+| `volume_remap.ember` | Volume Processing: Remap | Split EmberGen-style Post Modulation tab: Active, source, noise rows, constant, target, operator, ranges, interpolation, 4-point curve and masking source/range. | Simulation, Volume | Volume | The remap curve shapes density in the viewport and render; neutral by default. |
+| `volume_transform.ember` | Volume Processing: Transform | Transform rows plus the full Slicing Mask tab: slice on/off, offset, width, ramp and axis. | Simulation, Volume | Volume | Turn on slicing to crop the volume along X, Y or Z; neutral by default. |
+| `volume_blend.ember` | Volume Processing: Blend | Enabled, mode, factor and Smoke/Temperature/Age channel switches for combining two solver volumes. | Volume, Simulation | Volume | Two plumes combine into one render pass, each with its own solver. |
 | `import.ember` | Import | Reads an OBJ mesh and/or a VDB volume from files; the mesh can act as a shape or collider. Animations, Playback, Rendering, Control and Mask rows read OBJ frame sequences, advance them with scene time, draw the shaded mesh and gate injected density and temperature. | none | Shape, Collider, Volume | Smoke rises from the imported funnel mesh; its shaded mesh and outline mark the source. |
 | `mesh_import.ember` | Mesh Import | Uses an OBJ mesh file as a solid or as an emitter surface. Animations reads OBJ sequences (`{frame}` or `_0000` suffix; frames 0–240), Playback runs Loop/Once/PingPong with fps, rate and offset, Rendering draws shaded triangles with wireframe, colour and opacity, and Mask gates emission. | none | Shape, Collider | Smoke leaves the surface of the imported chalice mesh; the shaded mesh and wireframe are visible, and the animated pulse sequence grows and shrinks with the timeline. |
 | `vdb_import.ember` | VDB Import | Reads a VDB grid file and places it in the box as a scene volume. | none | Scene | The imported VDB plume volume appears through the render chain beside the live solver plume. |

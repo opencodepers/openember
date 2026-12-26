@@ -191,6 +191,10 @@ pub fn node_rows(kind: &NodeKind) -> Vec<(&'static str, &'static str)> {
             ("import.volume.threshold", "Volume threshold"),
         ],
         NodeKind::Blur(_) => vec![("blur.radius", "Blur radius")],
+        NodeKind::VolumeBlur(_) => vec![("motion_blur_intensity", "Motion blur intensity")],
+        NodeKind::VolumeRemap(_) => vec![("constant_amplitude", "Constant amplitude")],
+        NodeKind::VolumeTransform(_) => vec![("slice_offset", "Slice offset")],
+        NodeKind::VolumeBlend(_) => vec![("factor", "Blend factor")],
         NodeKind::PointLight(_) | NodeKind::DirectionalLight(_) => {
             vec![("light.intensity", "Light intensity")]
         }

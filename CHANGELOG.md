@@ -2,6 +2,50 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.32.0] — 2026-12-26
+
+OpenEmber 0.32.0 keeps the merged Blur, Remap, Transform and Blend nodes
+untouched and adds four EmberGen-style split **Volume Processing** nodes with
+their full parameter sets, adds a **Velocity gate** to the mesh mask, proves
+OpenVDB exports in portable Blender 4.5.3 LTS, a portable OpenVDB 14.0.0
+Python reader and the built-in reader (including a 300³ export), and adds a
+three-scene `samples/vdb/` pack. The 372-float golden look hash
+(`0x48a7b2e9b41e16c4`) and the 32³ sums (`2392.1367 / -44307.55`) are
+unchanged; the new 48 look floats are appended after index 372 (full
+420-float default hash `0x61cbcf2222d9989c`). No speed change is claimed.
+
+### Added
+
+- **Split Volume Processing nodes**: `Volume Processing: Blur` (full Post
+  Process tab), `Volume Processing: Remap` (full Post Modulation tab),
+  `Volume Processing: Transform` (Transform rows and full Slicing Mask tab)
+  and `Volume Processing: Blend` (Enabled, mode, factor, Smoke/Temperature/Age
+  channel switches). They drive the solver look and viewport, save and reload
+  in `.ember`, and have example projects under `assets/examples/nodes/`.
+- **Mesh mask velocity gate**: `MeshFlowParams.mask_velocity` (default on)
+  with `MeshShape.velocity_mask` and a "Velocity gate" checkbox in the Import
+  panel; Mask velocity X/Y/Z gate injected velocity per axis beside density
+  and temperature.
+- **VDB sample pack**: `samples/vdb/candle_32.vdb`, `plume_48.vdb` and
+  `vortex_32.vdb` with `samples/vdb/README.md`.
+- **OpenVDB read-back proof**: portable Blender 4.5.3 LTS, portable OpenVDB
+  14.0.0 Python and the own reader agree on counts, bounds and values for the
+  samples and a 300³ density/temperature/velocity file.
+- **Fresh 1440x900 Primer dark/light captures**: the four new Volume
+  Processing panels and the Mesh Import Velocity gate; listed in
+  `docs/SCREENSHOTS.md`.
+
+### Changed
+
+- `LookSettings::pack()` grew from 372 to 420 floats: the new `VolumeLook`
+  block is appended at indices 372..420 and defaults to neutral, so the old
+  372 floats and the shipped look are unchanged. The golden test now hashes
+  `pack[..372]` for `0x48a7b2e9b41e16c4` and checks the full default 420-float
+  hash `0x61cbcf2222d9989c`.
+- `BlendSettings` adds `smoke`, `temperature` and `age` switches (default true)
+  and `blend.wgsl` takes 48 parameter bytes; old `Blend` node look is unchanged.
+- Version 0.32.0; web package 0.32.0-web.1.
+
 ## [0.31.0-web.2] — 2026-12-26
 
 **OpenEmber Web: Force nodes on the volume solver and a keyframe timeline**

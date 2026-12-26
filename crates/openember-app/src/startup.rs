@@ -155,6 +155,11 @@ impl State {
             ShotView::ForceVortex => app.shot_force(openember_graph::ForceKind::Vortex),
             ShotView::ForceDrag => app.shot_force(openember_graph::ForceKind::Drag),
             ShotView::ColliderRows => app.shot_collider_rows(),
+            ShotView::VolumeBlur => app.shot_volume_processing("blur"),
+            ShotView::VolumeRemap => app.shot_volume_processing("remap"),
+            ShotView::VolumeTransform => app.shot_volume_processing("transform"),
+            ShotView::VolumeBlend => app.shot_volume_processing("blend"),
+            ShotView::MeshMaskVelocity => app.shot_mesh_mask_velocity(),
             ShotView::Oscillator => {
                 app.shot_node("oscillator_breath", "oscillator", |kind| {
                     matches!(
@@ -764,6 +769,122 @@ impl State {
             self.menu.message = Some(error);
         }
         self.ui.node_tab = 2;
+        self.ui.details_scroll = 0.0;
+    }
+
+    /// Swaps the old volume processing node of an example for one of the
+    /// 0.32.0 split nodes, sets its rows and opens its tab, for a shot.
+    fn shot_volume_processing(&mut self, which: &str) {
+        let path = match which {
+            "remap" => "assets/examples/nodes/remap.ember",
+            "transform" => "assets/examples/nodes/transform.ember",
+            "blend" => "assets/examples/nodes/blend.ember",
+            _ => "assets/examples/nodes/blur.ember",
+        };
+        self.shot_example(path, |kind| match which {
+            "remap" => matches!(kind, openember_graph::NodeKind::Remap(_)),
+            "transform" => matches!(kind, openember_graph::NodeKind::Transform(_)),
+            "blend" => matches!(kind, openember_graph::NodeKind::Blend(_)),
+            _ => matches!(kind, openember_graph::NodeKind::Blur(_)),
+        });
+        let mut tab = 0usize;
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+        {
+            match which {
+                "blur" => {
+                    node.name = "Volume Processing: Blur".to_string();
+                    node.kind =
+                        openember_graph::NodeKind::VolumeBlur(openember_graph::VolumeBlurParams {
+                            post_process: openember_graph::PostProcessMode::None,
+                            motion_blur_intensity: 0.75,
+                            smoke_style: openember_graph::ChannelStyle::Gaussian,
+                            temperature_style: openember_graph::ChannelStyle::Gaussian,
+                            sharpen: [0.45, -0.20, 0.30, 0.10, 0.25],
+                            dilate: [0.35, 0.20, 0.15, 0.10, 0.05],
+                            dilate_softness: 0.25,
+                            ..openember_graph::VolumeBlurParams::default()
+                        });
+                }
+                "remap" => {
+                    node.name = "Volume Processing: Remap".to_string();
+                    node.kind = openember_graph::NodeKind::VolumeRemap(
+                        openember_graph::VolumeRemapParams {
+                            active: true,
+                            source: openember_graph::ModSource::Smoke,
+                            noise_scale: 2.0,
+                            noise_speed: 0.5,
+                            noise_octaves: 4,
+                            target: openember_graph::ModTarget::Smoke,
+                            operator: openember_graph::ModOperator::Multiply,
+                            target_range: [0.2, 1.0],
+                            remapping_curve: [0.0, 0.2, 0.8, 1.0],
+                            masking_source: openember_graph::ModSource::None,
+                            masking_range: [0.05, 0.5],
+                            ..openember_graph::VolumeRemapParams::default()
+                        },
+                    );
+                }
+                "transform" => {
+                    node.name = "Volume Processing: Transform".to_string();
+                    node.kind = openember_graph::NodeKind::VolumeTransform(
+                        openember_graph::VolumeTransformParams {
+                            slice_on: true,
+                            slice_offset: 0.18,
+                            slice_width: 0.25,
+                            slice_ramp: 1.4,
+                            slice_axis: openember_graph::SliceAxis::X,
+                            ..openember_graph::VolumeTransformParams::default()
+                        },
+                    );
+                    tab = 1;
+                }
+                "blend" => {
+                    node.name = "Volume Processing: Blend".to_string();
+                    node.kind = openember_graph::NodeKind::VolumeBlend(
+                        openember_graph::VolumeBlendParams {
+                            mode: openember_graph::VolumeBlend::Multiply,
+                            factor: 0.65,
+                            blend_smoke: true,
+                            blend_temperature: true,
+                            blend_age: false,
+                            ..openember_graph::VolumeBlendParams::default()
+                        },
+                    );
+                }
+                _ => {}
+            }
+        }
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.ui.node_tab = tab;
+        self.ui.details_scroll = 0.0;
+        self.library.settings.splits.graph = 0.32;
+        self.library.settings.splits.top = 0.08;
+        self.library.settings.splits.timeline = 110.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
+    }
+
+    /// Opens the mesh import example on its Mask tab with the velocity gate on
+    /// and the Y axis unchecked, for a 0.32.0 shot.
+    fn shot_mesh_mask_velocity(&mut self) {
+        self.shot_mesh_import(7);
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::MeshImport(params) = &mut node.kind
+        {
+            params.flow.mask_velocity = true;
+            params.flow.mask.velocity = [true, false, true];
+            params.flow.mask.density = true;
+            params.flow.mask.temperature = true;
+        }
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.ui.node_tab = 7;
         self.ui.details_scroll = 0.0;
     }
 

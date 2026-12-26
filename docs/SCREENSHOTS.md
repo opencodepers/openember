@@ -1,5 +1,19 @@
 # Screenshots from a real window
 
+`assets/screenshots/ui_primer_volume_blur_{dark,light}_1440x900.png`,
+`ui_primer_volume_remap_{dark,light}_1440x900.png`,
+`ui_primer_volume_transform_{dark,light}_1440x900.png`,
+`ui_primer_volume_blend_{dark,light}_1440x900.png` and
+`ui_primer_mesh_mask_velocity_{dark,light}_1440x900.png` (v0.32.0) are fresh
+headless UI captures at **1440x900** on Mesa lavapipe 25.2.8 software Vulkan on
+cloud VM `uw5bp8rgty` (no hardware GPU), taken with
+`--ui-shot --size 1440x900` and the `volume-blur`, `volume-remap`,
+`volume-transform`, `volume-blend` and `mesh-mask-velocity` views. They show
+the four split Volume Processing nodes on their full tab sets (Post Process,
+Post Modulation, Transform + Slicing Mask, and Blend mode/channel switches)
+and the Import panel with the **Velocity gate** checkbox and Mask velocity
+X/Y/Z rows.
+
 `assets/screenshots/ui_primer_mesh_animation_{dark,light}_1440x900.png`,
 `ui_primer_mesh_rendering_{dark,light}_1440x900.png`,
 `ui_primer_force_wind_{dark,light}_1440x900.png`,
@@ -54,6 +68,13 @@ taken on a Linux cloud VM with no hardware GPU.
 
 ## What the pictures show
 
+- **v0.32.0 captures:** the split `Volume Processing: Blur` Post Process tab
+  (mode, motion blur intensity, per-channel styles, sharpen/dilate arrays and
+  softness), `Volume Processing: Remap` Post Modulation tab (source, noise,
+  constant, target, operator, ranges, curve and masking), `Volume Processing:
+  Transform` with its Transform rows and Slicing Mask tab, `Volume Processing:
+  Blend` with mode, factor and Smoke/Temperature/Age switches, and the Mesh
+  Import Mask tab with Velocity gate on beside the Mask velocity axes.
 - **v0.31.0 captures:** Mesh Import Playback (frame 2 of 4, rate 1.5, preview
   time 0.125 s, shaded blue mesh in the viewport) and Rendering (Show in
   viewport, Shaded fill, Wireframe, Mesh color, Opacity); Wind, Vortex and Drag
@@ -95,6 +116,17 @@ taken on a Linux cloud VM with no hardware GPU.
   Blend weight row and remain in `assets/screenshots/`.
 
 ## How they were captured
+
+v0.32.0 captures (headless, no display server, release build):
+
+```sh
+export VK_ICD_FILENAMES=/tmp/vkroot/root/usr/share/vulkan/icd.d/lvp_icd.json
+export LD_LIBRARY_PATH=/tmp/vkroot/root/usr/lib/x86_64-linux-gnu
+for view in volume-blur volume-remap volume-transform volume-blend mesh-mask-velocity; do
+  ./target/release/openember --ui-shot assets/screenshots/ui_primer_${view//-/_}_dark_1440x900.png --size 1440x900 --view "$view"
+  OPENEMBER_LIGHT=1 ./target/release/openember --ui-shot assets/screenshots/ui_primer_${view//-/_}_light_1440x900.png --size 1440x900 --view "$view"
+done
+```
 
 v0.31.0 captures (headless, no display server, release build):
 

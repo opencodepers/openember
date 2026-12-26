@@ -4,9 +4,11 @@ use egui::{Color32, RichText, Sense, Stroke, Ui, pos2};
 use openember_graph::params::TonePreset;
 use openember_graph::{
     AmbientParams, BlendParams, BlurParams, CameraImportParams, CameraLookAtParams,
-    CameraNodeParams, DirectionalLightParams, Graph, GroundParams, MeshImportParams, NodeId,
-    NodeKind, PointLightParams, RemapParams, ShadeParams, SkyboxParams, SpotLightParams,
-    ToneCurveParams, TransformParams, VdbImportParams, VolumeBlend,
+    CameraNodeParams, ChannelStyle, CurveInterp, DirectionalLightParams, Graph, GroundParams,
+    MeshImportParams, ModOperator, ModSource, ModTarget, NodeId, NodeKind, PointLightParams,
+    PostProcessMode, RemapParams, ShadeParams, SkyboxParams, SliceAxis, SpotLightParams,
+    ToneCurveParams, TransformParams, VdbImportParams, VolumeBlend, VolumeBlendParams,
+    VolumeBlurParams, VolumeRemapParams, VolumeTransformParams,
 };
 use openember_ui::theme;
 
@@ -59,6 +61,18 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
         }
         NodeKind::Blend(params) => {
             changed |= blend(ui, params, tab);
+        }
+        NodeKind::VolumeBlur(params) => {
+            changed |= volume_blur(ui, params);
+        }
+        NodeKind::VolumeRemap(params) => {
+            changed |= volume_remap(ui, params);
+        }
+        NodeKind::VolumeTransform(params) => {
+            changed |= volume_transform(ui, params, tab);
+        }
+        NodeKind::VolumeBlend(params) => {
+            changed |= volume_blend(ui, params);
         }
         NodeKind::MeshImport(params) => {
             changed |= mesh_import(ui, id, params, tab);
@@ -970,6 +984,351 @@ fn blend(ui: &mut Ui, params: &mut BlendParams, _tab: usize) -> bool {
         }
     });
     changed |= row(ui, "Factor", &mut params.factor, 0.01, 0.0..=1.0);
+    ui.label(
+        RichText::new(params.summary())
+            .size(theme::FONT_SMALL)
+            .color(theme::faint()),
+    );
+    changed
+}
+
+/// A labelled dropdown over an enum whose order matches the menu order.
+fn enum_row<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut T,
+    all: &[T],
+    code: impl Fn(T) -> u32,
+    name: impl Fn(T) -> &'static str,
+) -> bool {
+    if !openember_ui::details::row_visible(ui, label) {
+        return false;
+    }
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(label)
+                .size(theme::FONT_LABEL)
+                .color(theme::muted()),
+        );
+        ui.add_space(theme::SPACE_8);
+        egui::ComboBox::from_id_salt(label)
+            .selected_text(name(*value))
+            .width(150.0)
+            .show_ui(ui, |ui| {
+                for choice in all {
+                    if ui
+                        .selectable_label(code(*choice) == code(*value), name(*choice))
+                        .clicked()
+                    {
+                        *value = *choice;
+                        changed = true;
+                    }
+                }
+            });
+    });
+    changed
+}
+
+/// The full Post Process tab of the split Volume Processing Blur node.
+fn volume_blur(ui: &mut Ui, params: &mut VolumeBlurParams) -> bool {
+    section(
+        ui,
+        "Post Process",
+        "full EmberGen Volume Processing Post Process rows",
+    );
+    let mut changed = check_row(ui, "Post process on", &mut params.on);
+    changed |= enum_row(
+        ui,
+        "Volume post process",
+        &mut params.post_process,
+        &PostProcessMode::ALL,
+        PostProcessMode::code,
+        PostProcessMode::label,
+    );
+    changed |= row(
+        ui,
+        "Motion blur intensity",
+        &mut params.motion_blur_intensity,
+        0.01,
+        0.0..=4.0,
+    );
+    for (label, value) in [
+        ("Smoke style", &mut params.smoke_style),
+        ("Temperature style", &mut params.temperature_style),
+        ("Fuel style", &mut params.fuel_style),
+        ("Flames style", &mut params.flames_style),
+    ] {
+        changed |= enum_row(
+            ui,
+            label,
+            value,
+            &ChannelStyle::ALL,
+            ChannelStyle::code,
+            ChannelStyle::label,
+        );
+    }
+    for (index, label) in [
+        "Sharpen smoke",
+        "Sharpen temperature",
+        "Sharpen flames",
+        "Sharpen fuel",
+        "Sharpen colors",
+    ]
+    .iter()
+    .enumerate()
+    {
+        changed |= row(ui, label, &mut params.sharpen[index], 0.01, -4.0..=4.0);
+    }
+    for (index, label) in [
+        "Smoke dilate",
+        "Temperature dilate",
+        "Flames dilate",
+        "Fuel dilate",
+        "Colored smoke dilate",
+    ]
+    .iter()
+    .enumerate()
+    {
+        changed |= row(ui, label, &mut params.dilate[index], 0.01, -4.0..=4.0);
+    }
+    changed |= row(
+        ui,
+        "Dilate softness",
+        &mut params.dilate_softness,
+        0.01,
+        0.0..=1.0,
+    );
+    ui.label(
+        RichText::new(params.summary())
+            .size(theme::FONT_SMALL)
+            .color(theme::faint()),
+    );
+    changed
+}
+
+/// The full Post Modulation tab of the split Volume Processing Remap node.
+fn volume_remap(ui: &mut Ui, params: &mut VolumeRemapParams) -> bool {
+    section(
+        ui,
+        "Post Modulation",
+        "full EmberGen Volume Processing Post Modulation rows",
+    );
+    let mut changed = check_row(ui, "Active", &mut params.active);
+    changed |= enum_row(
+        ui,
+        "Source",
+        &mut params.source,
+        &ModSource::ALL,
+        ModSource::code,
+        ModSource::label,
+    );
+    let mut seed = params.noise_seed as f32;
+    if row(ui, "Noise seed", &mut seed, 1.0, 0.0..=9999.0) {
+        params.noise_seed = seed.max(0.0).round() as u32;
+        changed = true;
+    }
+    changed |= row(
+        ui,
+        "Noise scale",
+        &mut params.noise_scale,
+        0.01,
+        0.01..=20.0,
+    );
+    changed |= xyz_rows(ui, "Noise position", &mut params.noise_position, 0.02);
+    changed |= row(
+        ui,
+        "Noise animation speed",
+        &mut params.noise_speed,
+        0.01,
+        0.0..=4.0,
+    );
+    let mut octaves = params.noise_octaves as f32;
+    if row(ui, "Noise octaves", &mut octaves, 1.0, 1.0..=8.0) {
+        params.noise_octaves = octaves.round().clamp(1.0, 8.0) as u32;
+        changed = true;
+    }
+    changed |= row(
+        ui,
+        "Noise FBM lacunarity",
+        &mut params.noise_lacunarity,
+        0.01,
+        0.1..=8.0,
+    );
+    changed |= row(
+        ui,
+        "Noise FBM gain",
+        &mut params.noise_gain,
+        0.01,
+        0.0..=2.0,
+    );
+    changed |= row(
+        ui,
+        "Constant amplitude",
+        &mut params.constant_amplitude,
+        0.01,
+        0.0..=4.0,
+    );
+    changed |= enum_row(
+        ui,
+        "Target",
+        &mut params.target,
+        &ModTarget::ALL,
+        ModTarget::code,
+        ModTarget::label,
+    );
+    changed |= enum_row(
+        ui,
+        "Operator",
+        &mut params.operator,
+        &ModOperator::ALL,
+        ModOperator::code,
+        ModOperator::label,
+    );
+    changed |= row(
+        ui,
+        "Source range min",
+        &mut params.source_range[0],
+        0.01,
+        -4.0..=8.0,
+    );
+    changed |= row(
+        ui,
+        "Source range max",
+        &mut params.source_range[1],
+        0.01,
+        -4.0..=8.0,
+    );
+    changed |= row(
+        ui,
+        "Target range min",
+        &mut params.target_range[0],
+        0.01,
+        -4.0..=8.0,
+    );
+    changed |= row(
+        ui,
+        "Target range max",
+        &mut params.target_range[1],
+        0.01,
+        -4.0..=8.0,
+    );
+    changed |= enum_row(
+        ui,
+        "Interpolation mode",
+        &mut params.interpolation,
+        &CurveInterp::ALL,
+        CurveInterp::code,
+        CurveInterp::label,
+    );
+    for (index, label) in [
+        "Remapping curve 0",
+        "Remapping curve 1",
+        "Remapping curve 2",
+        "Remapping curve 3",
+    ]
+    .iter()
+    .enumerate()
+    {
+        changed |= row(
+            ui,
+            label,
+            &mut params.remapping_curve[index],
+            0.01,
+            -4.0..=4.0,
+        );
+    }
+    changed |= enum_row(
+        ui,
+        "Masking source",
+        &mut params.masking_source,
+        &ModSource::ALL,
+        ModSource::code,
+        ModSource::label,
+    );
+    changed |= row(
+        ui,
+        "Masking range min",
+        &mut params.masking_range[0],
+        0.01,
+        0.0..=4.0,
+    );
+    changed |= row(
+        ui,
+        "Masking range max",
+        &mut params.masking_range[1],
+        0.01,
+        0.0..=4.0,
+    );
+    ui.label(
+        RichText::new(params.summary())
+            .size(theme::FONT_SMALL)
+            .color(theme::faint()),
+    );
+    changed
+}
+
+/// The Transform and Slicing Mask tabs of the split Volume Processing
+/// Transform node.
+fn volume_transform(ui: &mut Ui, params: &mut VolumeTransformParams, tab: usize) -> bool {
+    let mut changed = false;
+    if tab == 0 {
+        section(ui, "Transform", "move, turn and scale the whole volume");
+        changed |= xyz_rows(ui, "Position", &mut params.position, 0.02);
+        changed |= xyz_rows(ui, "Rotation°", &mut params.rotation, 1.0);
+        changed |= xyz_rows(ui, "Scale", &mut params.scale, 0.01);
+    } else {
+        section(
+            ui,
+            "Slicing Mask",
+            "full EmberGen Volume Processing Slicing Mask rows",
+        );
+        changed |= check_row(ui, "Slice on", &mut params.slice_on);
+        changed |= row(ui, "Offset", &mut params.slice_offset, 0.005, 0.0..=1.0);
+        changed |= row(ui, "Width", &mut params.slice_width, 0.005, 0.001..=1.0);
+        changed |= row(ui, "Mask ramp", &mut params.slice_ramp, 0.01, 0.05..=8.0);
+        changed |= enum_row(
+            ui,
+            "Wall axis",
+            &mut params.slice_axis,
+            &SliceAxis::ALL,
+            SliceAxis::code,
+            SliceAxis::label,
+        );
+    }
+    ui.label(
+        RichText::new(params.summary())
+            .size(theme::FONT_SMALL)
+            .color(theme::faint()),
+    );
+    changed
+}
+
+/// The Blend tab of the split Volume Processing Blend node.
+fn volume_blend(ui: &mut Ui, params: &mut VolumeBlendParams) -> bool {
+    section(ui, "Blend", "full split Volume Processing Blend rows");
+    let mut changed = check_row(ui, "Blend on", &mut params.on);
+    ui.horizontal_wrapped(|ui| {
+        ui.label(
+            RichText::new("Mode")
+                .size(theme::FONT_LABEL)
+                .color(theme::muted()),
+        );
+        ui.add_space(theme::SPACE_8);
+        for mode in VolumeBlend::ALL {
+            if ui
+                .selectable_label(params.mode == mode, mode.label())
+                .clicked()
+            {
+                params.mode = mode;
+                changed = true;
+            }
+        }
+    });
+    changed |= row(ui, "Factor", &mut params.factor, 0.01, 0.0..=1.0);
+    changed |= check_row(ui, "Blend smoke", &mut params.blend_smoke);
+    changed |= check_row(ui, "Blend temperature", &mut params.blend_temperature);
+    changed |= check_row(ui, "Blend age", &mut params.blend_age);
     ui.label(
         RichText::new(params.summary())
             .size(theme::FONT_SMALL)

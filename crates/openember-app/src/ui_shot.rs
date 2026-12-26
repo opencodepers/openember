@@ -101,6 +101,11 @@ pub fn parse(args: &[String]) -> Option<Options> {
                     "force-vortex" => ShotView::ForceVortex,
                     "force-drag" => ShotView::ForceDrag,
                     "collider-rows" => ShotView::ColliderRows,
+                    "volume-blur" => ShotView::VolumeBlur,
+                    "volume-remap" => ShotView::VolumeRemap,
+                    "volume-transform" => ShotView::VolumeTransform,
+                    "volume-blend" => ShotView::VolumeBlend,
+                    "mesh-mask-velocity" => ShotView::MeshMaskVelocity,
                     other => {
                         eprintln!(
                             "openember: unknown view {other}, use viewport, graph, library, \

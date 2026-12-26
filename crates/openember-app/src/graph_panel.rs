@@ -108,6 +108,10 @@ pub(crate) fn inspector(
                         | Some(openember_graph::NodeKind::Remap(_))
                         | Some(openember_graph::NodeKind::Transform(_))
                         | Some(openember_graph::NodeKind::Blend(_))
+                        | Some(openember_graph::NodeKind::VolumeBlur(_))
+                        | Some(openember_graph::NodeKind::VolumeRemap(_))
+                        | Some(openember_graph::NodeKind::VolumeTransform(_))
+                        | Some(openember_graph::NodeKind::VolumeBlend(_))
                         | Some(openember_graph::NodeKind::MeshImport(_))
                         | Some(openember_graph::NodeKind::VdbImport(_))
                         | Some(openember_graph::NodeKind::CameraImport(_))
@@ -407,6 +411,10 @@ pub(crate) fn node_tabs(kind: &openember_graph::NodeKind) -> &'static [&'static 
         NodeKind::Remap(_) => &["Post Modulation"],
         NodeKind::Transform(_) => &["Post Process"],
         NodeKind::Blend(_) => &["Post Process"],
+        NodeKind::VolumeBlur(_) => &["Post Process"],
+        NodeKind::VolumeRemap(_) => &["Post Modulation"],
+        NodeKind::VolumeTransform(_) => &["Transform", "Slicing Mask"],
+        NodeKind::VolumeBlend(_) => &["Blend"],
         NodeKind::MeshImport(_) => &[
             "Asset",
             "Animations",
@@ -631,6 +639,13 @@ mod tests {
             ("Remap", &["Post Modulation"]),
             ("Transform", &["Post Process"]),
             ("Blend", &["Post Process"]),
+            ("Volume Processing: Blur", &["Post Process"]),
+            ("Volume Processing: Remap", &["Post Modulation"]),
+            (
+                "Volume Processing: Transform",
+                &["Transform", "Slicing Mask"],
+            ),
+            ("Volume Processing: Blend", &["Blend"]),
             (
                 "Mesh Import",
                 &[
@@ -650,8 +665,8 @@ mod tests {
             ("Render", &["Render Passes", "Export", "Render Settings"]),
         ];
         let catalogue = NodeKind::catalogue();
-        assert_eq!(expected.len(), 45);
-        assert_eq!(catalogue.len(), 45);
+        assert_eq!(expected.len(), 49);
+        assert_eq!(catalogue.len(), 49);
         for kind in catalogue {
             let tabs = node_tabs(&kind);
             let (_, want) = expected

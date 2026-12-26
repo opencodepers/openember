@@ -73,7 +73,11 @@ pub fn section(kind: &NodeKind) -> Section {
         | NodeKind::Blur(_)
         | NodeKind::Remap(_)
         | NodeKind::Transform(_)
-        | NodeKind::Blend(_) => Section::Sim,
+        | NodeKind::Blend(_)
+        | NodeKind::VolumeBlur(_)
+        | NodeKind::VolumeRemap(_)
+        | NodeKind::VolumeTransform(_)
+        | NodeKind::VolumeBlend(_) => Section::Sim,
         NodeKind::Render(_) => Section::Output,
         _ => Section::Render,
     }

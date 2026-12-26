@@ -14,7 +14,123 @@ pub const DEFAULT_KEY: [f32; 3] = [-0.386_087, 0.858_123, 0.300_289];
 pub const RAMP_POINTS: usize = 4;
 
 /// How many floats the packed uniform block holds.
-pub const LOOK_FLOATS: usize = 372;
+pub const LOOK_FLOATS: usize = 420;
+
+/// The added state of the four EmberGen-style split Volume Processing nodes.
+///
+/// The block sits after the 372-float frame of 0.22.0 to 0.31.0, so those
+/// floats and their golden hash stay exactly as they were. Every field is
+/// neutral in `Default`, so a scene without one of the new nodes renders the
+/// same pixels as before.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VolumeLook {
+    /// 0 none, 1 motion blur, 2 sharpen, 3 dilate.
+    pub blur_mode: u32,
+    /// Reach of the motion blur along the velocity.
+    pub motion_blur: f32,
+    /// Blur style per channel: smoke, temperature, fuel, flames (0 none, 1 box, 2 gaussian).
+    pub styles: [u32; 4],
+    /// Sharpen amount for smoke, temperature, flames, fuel and colors.
+    pub sharpen: [f32; 5],
+    /// Dilate amount for smoke, temperature, flames, fuel and colored smoke.
+    pub dilate: [f32; 5],
+    /// How much the dilation is damped.
+    pub dilate_softness: f32,
+    /// True when the Post Modulation runs.
+    pub mod_active: u32,
+    /// Source code, see `ModSource::code`.
+    pub mod_source: u32,
+    /// Target code, see `ModTarget::code`.
+    pub mod_target: u32,
+    /// Operator code, see `ModOperator::code`.
+    pub mod_operator: u32,
+    /// Interpolation code, see `CurveInterp::code`.
+    pub mod_interp: u32,
+    /// Input range of the source.
+    pub mod_source_range: [f32; 2],
+    /// Output range of the remapping curve.
+    pub mod_target_range: [f32; 2],
+    /// Remapping curve points at 0, 1/3, 2/3 and 1.
+    pub mod_curve: [f32; 4],
+    /// Masking source code; 0 means no mask.
+    pub mod_masking: u32,
+    /// Input range of the masking source.
+    pub mod_masking_range: [f32; 2],
+    /// Noise seed.
+    pub noise_seed: u32,
+    /// Size of the noise pattern.
+    pub noise_scale: f32,
+    /// Centre of the noise pattern, in metres.
+    pub noise_position: [f32; 3],
+    /// Animation speed of the noise.
+    pub noise_speed: f32,
+    /// Number of summed noise octaves.
+    pub noise_octaves: u32,
+    /// Frequency multiplier between noise octaves.
+    pub noise_lacunarity: f32,
+    /// Amplitude multiplier between noise octaves.
+    pub noise_gain: f32,
+    /// Constant source amplitude.
+    pub constant: f32,
+    /// True when the Slicing Mask crops the volume.
+    pub slice_on: u32,
+    /// Crop start from the chosen wall, 0 to 1.
+    pub slice_offset: f32,
+    /// Width of the slice transition, 0 to 1.
+    pub slice_width: f32,
+    /// Gamma of the slice transition.
+    pub slice_ramp: f32,
+    /// Wall axis: 0 X, 1 Y, 2 Z.
+    pub slice_axis: u32,
+}
+
+impl Default for VolumeLook {
+    fn default() -> Self {
+        Self {
+            blur_mode: 0,
+            motion_blur: 0.0,
+            styles: [0; 4],
+            sharpen: [0.0; 5],
+            dilate: [0.0; 5],
+            dilate_softness: 0.0,
+            mod_active: 0,
+            mod_source: 1,
+            mod_target: 1,
+            mod_operator: 4,
+            mod_interp: 0,
+            mod_source_range: [0.0, 1.0],
+            mod_target_range: [0.0, 1.0],
+            mod_curve: [0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0],
+            mod_masking: 0,
+            mod_masking_range: [0.0, 1.0],
+            noise_seed: 1,
+            noise_scale: 1.0,
+            noise_position: [0.0; 3],
+            noise_speed: 0.0,
+            noise_octaves: 3,
+            noise_lacunarity: 2.0,
+            noise_gain: 0.5,
+            constant: 1.0,
+            slice_on: 0,
+            slice_offset: 0.0,
+            slice_width: 0.1,
+            slice_ramp: 1.0,
+            slice_axis: 0,
+        }
+    }
+}
+
+impl VolumeLook {
+    /// True when anything in the split nodes changes the volume.
+    pub fn is_active(&self) -> bool {
+        (self.blur_mode != 0
+            && (self.motion_blur > 0.0
+                || self.sharpen.iter().any(|v| v.abs() > 1.0e-6)
+                || self.dilate.iter().any(|v| v.abs() > 1.0e-6)))
+            || self.mod_active > 0
+            || self.slice_on > 0
+    }
+}
 
 /// One point light in the volume.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -168,6 +284,8 @@ pub struct LookSettings {
     pub xform_rotation: [f32; 3],
     /// How much the volume grows about each axis.
     pub xform_scale: [f32; 3],
+    /// State of the four EmberGen-style split Volume Processing nodes.
+    pub volume_processing: VolumeLook,
     /// True runs the light march, so the smoke casts shadows on itself.
     pub shadows_on: u32,
     /// How dark the shadow side goes, 1 keeps the full shadow.
@@ -614,6 +732,7 @@ impl LookSettings {
             xform_position: [0.0; 3],
             xform_rotation: [0.0; 3],
             xform_scale: [1.0; 3],
+            volume_processing: VolumeLook::default(),
             shadows_on: 1,
             shadow_strength: 1.0,
             self_shadow: 1,
@@ -818,6 +937,7 @@ impl LookSettings {
             xform_position: [0.0; 3],
             xform_rotation: [0.0; 3],
             xform_scale: [1.0; 3],
+            volume_processing: VolumeLook::default(),
             shadows_on: 1,
             shadow_strength: 1.0,
             self_shadow: 1,
@@ -1283,6 +1403,71 @@ impl LookSettings {
         out[369] = self.detail_scale.clamp(2.0, 4.0);
         out[370] = self.detail_speed.max(0.0);
         out[371] = self.detail_interior.clamp(0.0, 1.0);
+        // 0.32.0: the split Volume Processing block, 12 vec4s after the
+        // frozen 372-float frame.
+        let vp = &self.volume_processing;
+        out[372..376].copy_from_slice(&[
+            vp.blur_mode as f32,
+            vp.motion_blur.max(0.0),
+            vp.styles[0] as f32,
+            vp.styles[1] as f32,
+        ]);
+        out[376..380].copy_from_slice(&[
+            vp.styles[2] as f32,
+            vp.styles[3] as f32,
+            vp.sharpen[0],
+            vp.sharpen[1],
+        ]);
+        out[380..384].copy_from_slice(&[vp.sharpen[2], vp.sharpen[3], vp.sharpen[4], vp.dilate[0]]);
+        out[384..388].copy_from_slice(&[vp.dilate[1], vp.dilate[2], vp.dilate[3], vp.dilate[4]]);
+        out[388..392].copy_from_slice(&[
+            vp.dilate_softness.max(0.0),
+            vp.mod_active as f32,
+            vp.mod_source as f32,
+            vp.mod_target as f32,
+        ]);
+        out[392..396].copy_from_slice(&[
+            vp.mod_operator as f32,
+            vp.mod_interp as f32,
+            vp.mod_masking as f32,
+            vp.mod_source_range[0],
+        ]);
+        out[396..400].copy_from_slice(&[
+            vp.mod_source_range[1],
+            vp.mod_target_range[0],
+            vp.mod_target_range[1],
+            vp.mod_curve[0],
+        ]);
+        out[400..404].copy_from_slice(&[
+            vp.mod_curve[1],
+            vp.mod_curve[2],
+            vp.mod_curve[3],
+            vp.mod_masking_range[0],
+        ]);
+        out[404..408].copy_from_slice(&[
+            vp.mod_masking_range[1],
+            vp.noise_scale.max(1.0e-4),
+            vp.noise_speed,
+            vp.noise_position[0],
+        ]);
+        out[408..412].copy_from_slice(&[
+            vp.noise_position[1],
+            vp.noise_position[2],
+            vp.noise_lacunarity.max(1.0e-4),
+            vp.noise_gain.max(0.0),
+        ]);
+        out[412..416].copy_from_slice(&[
+            vp.constant,
+            vp.noise_seed as f32,
+            vp.noise_octaves.clamp(1, 8) as f32,
+            vp.slice_on as f32,
+        ]);
+        out[416..420].copy_from_slice(&[
+            vp.slice_offset,
+            vp.slice_width.max(1.0e-4),
+            vp.slice_ramp.max(0.05),
+            vp.slice_axis as f32,
+        ]);
         out
     }
 }

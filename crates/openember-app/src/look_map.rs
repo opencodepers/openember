@@ -250,8 +250,8 @@ mod tests {
                 assert_eq!(a[index], b[index], "index {index}");
             }
         }
-        assert_eq!(a.len(), 372);
-        for index in 292..372 {
+        assert_eq!(a.len(), 420);
+        for index in 292..420 {
             if (312..=325).contains(&index) {
                 continue;
             }

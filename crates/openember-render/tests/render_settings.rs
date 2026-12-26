@@ -395,10 +395,18 @@ fn the_default_look_pack_matches_0_13_0() {
         }
         hash
     };
-    let hash = hash_pack(&pack);
+    // 0.32.0 appends the 48-float split Volume Processing block after the
+    // frozen 372-float frame. The old golden hash still covers those 372
+    // floats exactly; the full 420-float block has its own hash below.
+    let hash = hash_pack(&pack[..372]);
     assert_eq!(
         hash, 0x48a7b2e9b41e16c4,
-        "the default look pack moved away from the v0.22.0 phase 4 frame (hash {hash:#018x})"
+        "the 372-float golden frame moved away from v0.22.0 phase 4 (hash {hash:#018x})"
+    );
+    let full = hash_pack(&pack);
+    assert_eq!(
+        full, 0x61cbcf2222d9989c,
+        "the full 420-float block moved (hash {full:#018x})"
     );
     assert_eq!(
         hash_pack(&pack[..292]),
@@ -485,9 +493,10 @@ fn the_fire_look_ships_with_the_studio_stage_and_light_rig() {
         "cool studio top"
     );
     assert!(look.background_top.iter().sum::<f32>() < 0.6, "dark studio");
-    // The stage and rig rows reach the end of the packed look block.
+    // The stage and rig rows still sit in the frozen 372-float frame; 0.32.0
+    // appends 48 floats for the split Volume Processing nodes after it.
     let pack = look.pack();
-    assert_eq!(pack.len(), 372);
+    assert_eq!(pack.len(), 420);
     assert_eq!(&pack[352..356], &[1.0, 1.0, 0.84, 0.85]);
     assert_eq!(&pack[356..360], &[0.12, 0.135, 0.16, 0.75]);
     assert_eq!(pack[363], 1.0, "rim on");

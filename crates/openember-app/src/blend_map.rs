@@ -20,9 +20,25 @@ pub fn settings(graph: &Graph) -> Option<BlendSettings> {
     let node = graph
         .nodes()
         .iter()
-        .find(|node| matches!(node.kind, NodeKind::Blend(_)))?;
-    let NodeKind::Blend(params) = &node.kind else {
-        return None;
+        .find(|node| matches!(node.kind, NodeKind::Blend(_) | NodeKind::VolumeBlend(_)))?;
+    let (on, mode, factor, smoke, temperature, age) = match &node.kind {
+        NodeKind::Blend(params) => (
+            params.on,
+            params.mode,
+            params.factor_or_default(),
+            true,
+            true,
+            true,
+        ),
+        NodeKind::VolumeBlend(params) => (
+            params.is_on(),
+            params.mode,
+            params.factor_or_default(),
+            params.blend_smoke,
+            params.blend_temperature,
+            params.blend_age,
+        ),
+        _ => return None,
     };
     let wired = |kind: PinKind| {
         !graph
@@ -34,14 +50,17 @@ pub fn settings(graph: &Graph) -> Option<BlendSettings> {
     };
     let ready = wired(PinKind::Volume) && wired(PinKind::Simulation);
     Some(BlendSettings {
-        on: params.on && ready,
-        mode: match params.mode {
+        on: on && ready,
+        mode: match mode {
             openember_graph::VolumeBlend::Mix => BlendMode::Mix,
             openember_graph::VolumeBlend::Add => BlendMode::Add,
             openember_graph::VolumeBlend::Max => BlendMode::Max,
             openember_graph::VolumeBlend::Multiply => BlendMode::Multiply,
         },
-        factor: crate::blend_map::factor_from_env().unwrap_or(params.factor_or_default()),
+        factor: crate::blend_map::factor_from_env().unwrap_or(factor),
+        smoke,
+        temperature,
+        age,
     })
 }
 
@@ -118,5 +137,74 @@ mod tests {
         let settings = settings(&graph).expect("a blend node");
         assert_eq!(settings.mode, BlendMode::Multiply);
         assert!((settings.factor - 0.75).abs() < 1.0e-6);
+        assert!(settings.smoke && settings.temperature && settings.age);
+    }
+
+    #[test]
+    fn the_split_blend_node_carries_its_channel_switches() {
+        use openember_graph::VolumeBlendParams;
+        let mut graph = Graph::default();
+        let solver = graph
+            .add_node(NodeKind::Simulation(Default::default()))
+            .expect("a solver");
+        let second = graph
+            .add_node(NodeKind::Simulation(Default::default()))
+            .expect("a second solver");
+        let blur = graph
+            .add_node(NodeKind::VolumeBlur(Default::default()))
+            .expect("a volume chain");
+        let blend = graph
+            .add_node(NodeKind::VolumeBlend(VolumeBlendParams {
+                on: true,
+                mode: openember_graph::VolumeBlend::Add,
+                factor: 0.4,
+                blend_smoke: true,
+                blend_temperature: false,
+                blend_age: false,
+            }))
+            .expect("a split blend");
+        graph
+            .add_link(
+                PinRef {
+                    node: solver,
+                    pin: Pin::output(PinKind::Simulation),
+                },
+                PinRef {
+                    node: blur,
+                    pin: Pin::input(PinKind::Simulation),
+                },
+            )
+            .expect("solver feeds the volume chain");
+        graph
+            .add_link(
+                PinRef {
+                    node: blur,
+                    pin: Pin::output(PinKind::Volume),
+                },
+                PinRef {
+                    node: blend,
+                    pin: Pin::input(PinKind::Volume),
+                },
+            )
+            .expect("the chain feeds the volume pin");
+        graph
+            .add_link(
+                PinRef {
+                    node: second,
+                    pin: Pin::output(PinKind::Simulation),
+                },
+                PinRef {
+                    node: blend,
+                    pin: Pin::input(PinKind::Simulation),
+                },
+            )
+            .expect("the second solver");
+        let settings = settings(&graph).expect("a split blend node");
+        assert!(settings.on);
+        assert_eq!(settings.mode, BlendMode::Add);
+        assert!((settings.factor - 0.4).abs() < 1.0e-6);
+        assert!(settings.smoke);
+        assert!(!settings.temperature);
+        assert!(!settings.age);
     }
 }

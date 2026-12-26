@@ -10,7 +10,8 @@ use crate::params::{
     ModulatorParams, OscillatorParams, ParticleParams, PointLightParams, RemapParams, RenderParams,
     ShadeParams, ShapeBlendParams, ShapeModifierParams, ShapeNoiseParams, ShapeParams,
     ShapeTransformParams, SimulationParams, SkyboxParams, SpotLightParams, ToneCurveParams,
-    TransformParams, VdbImportParams, VolumeMaskParams,
+    TransformParams, VdbImportParams, VolumeBlendParams, VolumeBlurParams, VolumeMaskParams,
+    VolumeRemapParams, VolumeTransformParams,
 };
 use crate::pin::PinKind;
 use serde::{Deserialize, Serialize};
@@ -115,6 +116,14 @@ pub enum NodeKind {
     Transform(TransformParams),
     /// A blend of two volumes into one.
     Blend(BlendParams),
+    /// EmberGen-style split Volume Processing: full Post Process set.
+    VolumeBlur(VolumeBlurParams),
+    /// EmberGen-style split Volume Processing: full Post Modulation set.
+    VolumeRemap(VolumeRemapParams),
+    /// EmberGen-style split Volume Processing: Slicing Mask and Transform.
+    VolumeTransform(VolumeTransformParams),
+    /// EmberGen-style split Volume Processing: full Blend set.
+    VolumeBlend(VolumeBlendParams),
     /// An OBJ mesh and a VDB volume read from files: a shape and a density
     /// source in one node.
     Import(ImportParams),
@@ -174,6 +183,10 @@ impl NodeKind {
             Self::Remap(_) => "Remap",
             Self::Transform(_) => "Transform",
             Self::Blend(_) => "Blend",
+            Self::VolumeBlur(_) => "Volume Processing: Blur",
+            Self::VolumeRemap(_) => "Volume Processing: Remap",
+            Self::VolumeTransform(_) => "Volume Processing: Transform",
+            Self::VolumeBlend(_) => "Volume Processing: Blend",
             Self::MeshImport(_) => "Mesh Import",
             Self::VdbImport(_) => "VDB Import",
             Self::CameraImport(_) => "Camera Import",
@@ -208,12 +221,15 @@ impl NodeKind {
                 PinKind::Scene,
             ],
             // The processing nodes sit between the solver and the render.
-            Self::Blur(_) | Self::Remap(_) | Self::Transform(_) => {
-                &[PinKind::Simulation, PinKind::Volume]
-            }
+            Self::Blur(_)
+            | Self::Remap(_)
+            | Self::Transform(_)
+            | Self::VolumeBlur(_)
+            | Self::VolumeRemap(_)
+            | Self::VolumeTransform(_) => &[PinKind::Simulation, PinKind::Volume],
             // The first volume comes down the volume chain, the second one
             // straight from its own solver.
-            Self::Blend(_) => &[PinKind::Volume, PinKind::Simulation],
+            Self::Blend(_) | Self::VolumeBlend(_) => &[PinKind::Volume, PinKind::Simulation],
             Self::PointLight(_)
             | Self::SpotLight(_)
             | Self::DirectionalLight(_)
@@ -277,9 +293,14 @@ impl NodeKind {
             | Self::Skybox(_)
             | Self::Ground(_)
             | Self::VolumeShade(_) => &[PinKind::Scene],
-            Self::Blur(_) | Self::Remap(_) | Self::Transform(_) | Self::Blend(_) => {
-                &[PinKind::Volume]
-            }
+            Self::Blur(_)
+            | Self::Remap(_)
+            | Self::Transform(_)
+            | Self::Blend(_)
+            | Self::VolumeBlur(_)
+            | Self::VolumeRemap(_)
+            | Self::VolumeTransform(_)
+            | Self::VolumeBlend(_) => &[PinKind::Volume],
             Self::Shape(_) => &[PinKind::Shape],
             Self::ShapeTransform(_)
             | Self::ShapeBlend(_)
@@ -360,6 +381,10 @@ impl NodeKind {
             Self::Remap(RemapParams::default()),
             Self::Transform(TransformParams::default()),
             Self::Blend(BlendParams::default()),
+            Self::VolumeBlur(VolumeBlurParams::default()),
+            Self::VolumeRemap(VolumeRemapParams::default()),
+            Self::VolumeTransform(VolumeTransformParams::default()),
+            Self::VolumeBlend(VolumeBlendParams::default()),
             Self::Import(ImportParams::default()),
             Self::MeshImport(MeshImportParams::default()),
             Self::VdbImport(VdbImportParams::default()),
@@ -442,6 +467,10 @@ impl NodeKind {
             Self::Remap(params) => params.summary(),
             Self::Blend(params) => params.summary(),
             Self::Transform(params) => params.summary(),
+            Self::VolumeBlur(params) => params.summary(),
+            Self::VolumeRemap(params) => params.summary(),
+            Self::VolumeTransform(params) => params.summary(),
+            Self::VolumeBlend(params) => params.summary(),
             Self::MeshImport(params) => params.summary(),
             Self::VdbImport(params) => params.summary(),
             Self::CameraImport(params) => params.summary(),

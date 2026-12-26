@@ -337,7 +337,7 @@ fn cell_source(
         let axis = unit(emitter.velocity);
         for (channel, slot) in target.iter_mut().enumerate() {
             let speed = emitter.velocity_rate * speed_gain * (1.0 + jitter(cell, channel as u32));
-            *slot += axis[channel] * speed * w;
+            *slot += axis[channel] * speed * w * emitter.shape.mesh.velocity_mask[channel];
         }
         // Emitter pressure: a radial push away from the shape centre that fades
         // to zero at the shape edge plus the falloff distance. Zero is off, so

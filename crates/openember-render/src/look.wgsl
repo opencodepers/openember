@@ -147,6 +147,30 @@ struct Look {
     rim_colour: vec4<f32>,
     // detail strength, frequency scale, animation speed, interior erosion
     detail: vec4<f32>,
+    // 0.32.0 split volume processing: post mode, motion blur, smoke style, temperature style
+    vp_blur_a: vec4<f32>,
+    // fuel style, flames style, sharpen smoke, sharpen temperature
+    vp_blur_b: vec4<f32>,
+    // sharpen flames, sharpen fuel, sharpen colors, dilate smoke
+    vp_sharpen: vec4<f32>,
+    // dilate temperature, dilate flames, dilate fuel, dilate colored smoke
+    vp_dilate_a: vec4<f32>,
+    // dilate softness, mod active, mod source, mod target
+    vp_dilate_b: vec4<f32>,
+    // mod operator, mod interpolation, mod masking source, source range min
+    vp_mod_a: vec4<f32>,
+    // source range max, target range min, target range max, curve point 0
+    vp_mod_b: vec4<f32>,
+    // curve points 1, 2, 3, masking range min
+    vp_mod_curve: vec4<f32>,
+    // masking range max, noise scale, noise speed, noise position x
+    vp_mod_curve_b: vec4<f32>,
+    // noise position y, noise position z, noise lacunarity, noise gain
+    vp_noise_a: vec4<f32>,
+    // constant, noise seed, noise octaves, slice on
+    vp_noise_b: vec4<f32>,
+    // slice offset, slice width, slice ramp, slice axis
+    vp_slice: vec4<f32>,
 };
 
 // True runs the light march, so the smoke casts shadows on itself.

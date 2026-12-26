@@ -78,6 +78,10 @@ pub use params::{
     ShapeParams, SimulationParams, VolumeMaskParams, role_index,
 };
 pub use params::{
+    ChannelStyle, CurveInterp, ModOperator, ModSource, ModTarget, PostProcessMode, SliceAxis,
+    VolumeBlendParams, VolumeBlurParams, VolumeRemapParams, VolumeTransformParams, curve_sample,
+};
+pub use params::{
     OSCILLATOR_AMPLITUDE_MAX, OSCILLATOR_RATE_MAX, PARTICLE_COUNT_MAX, PARTICLE_LIFE_MAX,
 };
 pub use params::{OscillatorParams, ParticleRender, particle_step};

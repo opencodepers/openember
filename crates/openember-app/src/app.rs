@@ -372,6 +372,16 @@ pub(crate) enum ShotView {
     ForceDrag,
     /// The 0.31.0 Collider Physics tab with the remaining rows.
     ColliderRows,
+    /// The 0.32.0 split Volume Processing Blur node with its Post Process rows.
+    VolumeBlur,
+    /// The 0.32.0 split Volume Processing Remap node with its Post Modulation rows.
+    VolumeRemap,
+    /// The 0.32.0 split Volume Processing Transform node on its Slicing Mask tab.
+    VolumeTransform,
+    /// The 0.32.0 split Volume Processing Blend node with its Blend rows.
+    VolumeBlend,
+    /// The 0.32.0 Mesh Import Mask tab with the velocity gate on.
+    MeshMaskVelocity,
 }
 
 /// What one drawn frame asked the app to do.

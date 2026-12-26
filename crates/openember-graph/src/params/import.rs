@@ -58,6 +58,9 @@ pub struct MeshFlowParams {
     /// Channels the mesh may write; on an emitter, density and temperature
     /// gate the injected fuel and heat.
     pub mask: ChannelMask,
+    /// True lets `mask.velocity` gate the velocity components a mesh emitter
+    /// injects. Off keeps the old path where the axes are saved but not read.
+    pub mask_velocity: bool,
     /// Draw the mesh in the viewport.
     pub show_in_viewport: bool,
     /// Fill the triangles with lambert shading.
@@ -92,6 +95,7 @@ impl Default for MeshFlowParams {
             playback_offset: 0.0,
             preview_time: 0.0,
             mask: ChannelMask::all(),
+            mask_velocity: true,
             show_in_viewport: true,
             shaded: true,
             wireframe: true,
@@ -289,6 +293,11 @@ impl MeshImportParams {
         if !self.flow.mask.temperature {
             mesh.temperature = 0.0;
         }
+        if self.flow.mask_velocity {
+            for axis in 0..3 {
+                mesh.velocity_mask[axis] = f32::from(u8::from(self.flow.mask.velocity[axis]));
+            }
+        }
         mesh
     }
 
@@ -425,6 +434,11 @@ impl ImportParams {
         }
         if !self.flow.mask.temperature {
             mesh.temperature = 0.0;
+        }
+        if self.flow.mask_velocity {
+            for axis in 0..3 {
+                mesh.velocity_mask[axis] = f32::from(u8::from(self.flow.mask.velocity[axis]));
+            }
         }
         mesh
     }

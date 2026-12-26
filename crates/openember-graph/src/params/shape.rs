@@ -156,6 +156,10 @@ pub struct MeshShape {
     pub temperature: f32,
     /// Seed of the surface sampling; the same seed gives the same points.
     pub seed: u64,
+    /// Per-axis gate on the velocity a mesh emitter injects, 0 or 1. Set by
+    /// the mesh import mask; not saved, because the mask rows hold the switch.
+    #[serde(skip)]
+    pub velocity_mask: [f32; 3],
 }
 
 impl Default for MeshShape {
@@ -169,6 +173,7 @@ impl Default for MeshShape {
             density: 0.6,
             temperature: 0.0,
             seed: 1,
+            velocity_mask: [1.0; 3],
         }
     }
 }

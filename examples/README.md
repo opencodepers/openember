@@ -46,4 +46,4 @@ The two new samples are produced by the ignored test
 cargo test -p openember-io --test vdb_roundtrip write_examples -- --ignored
 ```
 
-They have not been opened in Blender or Houdini on this machine.
+`examples/velocity.vdb` was opened in Blender 4.5.3 LTS and read by portable OpenVDB 14.0.0 Python in 0.32.0 with matching counts and bounds; Houdini was not tested. The three scenes in `samples/vdb/` are also read by Blender 4.5.3 LTS.

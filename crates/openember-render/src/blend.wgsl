@@ -8,8 +8,13 @@ struct Params {
     // 0 mix, 1 add, 2 max, 3 multiply
     mode: u32,
     factor: f32,
-    unused_a: f32,
-    unused_b: f32,
+    // channel switches: smoke, temperature, age
+    smoke: u32,
+    temperature: u32,
+    age: u32,
+    unused_a: u32,
+    unused_b: u32,
+    unused_c: u32,
     // cells along x, y and z, then unused
     size: vec4<u32>,
 };
@@ -53,7 +58,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let b_t = textureLoad(b_temperature, cell, 0).r;
     let a_a = textureLoad(a_age, cell, 0).r;
     let b_a = textureLoad(b_age, cell, 0).r;
-    textureStore(out_density, cell, vec4<f32>(blended(a_d, b_d, 1.0), 0.0, 0.0, 0.0));
-    textureStore(out_temperature, cell, vec4<f32>(blended(a_t, b_t, 1.0), 0.0, 0.0, 0.0));
-    textureStore(out_age, cell, vec4<f32>(blended(a_a, b_a, 120.0), 0.0, 0.0, 0.0));
+    textureStore(out_density, cell, vec4<f32>(select(a_d, blended(a_d, b_d, 1.0), params.smoke != 0u), 0.0, 0.0, 0.0));
+    textureStore(out_temperature, cell, vec4<f32>(select(a_t, blended(a_t, b_t, 1.0), params.temperature != 0u), 0.0, 0.0, 0.0));
+    textureStore(out_age, cell, vec4<f32>(select(a_a, blended(a_a, b_a, 120.0), params.age != 0u), 0.0, 0.0, 0.0));
 }

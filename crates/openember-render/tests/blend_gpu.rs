@@ -165,6 +165,7 @@ fn mix_and_add_blend_the_three_fields() {
         on: true,
         mode: BlendMode::Mix,
         factor: 0.5,
+        ..BlendSettings::default()
     };
     let (density, temperature, age) = run(settings);
     assert!(
@@ -186,6 +187,7 @@ fn mix_and_add_blend_the_three_fields() {
         on: true,
         mode: BlendMode::Add,
         factor: 1.0,
+        ..BlendSettings::default()
     };
     let (density, temperature, _) = run(settings);
     assert!(

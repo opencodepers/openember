@@ -317,24 +317,30 @@ pub(crate) fn flow_panel(ui: &mut Ui, flow: &mut MeshFlowParams, tab: usize) -> 
         }
         7 => {
             section(ui, "Mask", "channels the mesh may write");
+            changed |= ui
+                .checkbox(&mut flow.mask_velocity, "Velocity gate")
+                .on_hover_text("gate the injected velocity by the X, Y and Z boxes")
+                .changed();
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new("Velocity")
                         .size(theme::FONT_LABEL)
                         .color(theme::muted()),
                 );
-                for axis in 0..3 {
-                    changed |= ui
-                        .checkbox(&mut flow.mask.velocity[axis], ["X", "Y", "Z"][axis])
-                        .changed();
-                }
+                ui.add_enabled_ui(flow.mask_velocity, |ui| {
+                    for axis in 0..3 {
+                        changed |= ui
+                            .checkbox(&mut flow.mask.velocity[axis], ["X", "Y", "Z"][axis])
+                            .changed();
+                    }
+                });
             });
             changed |= ui
                 .checkbox(&mut flow.mask.temperature, "Temperature")
                 .changed();
             changed |= ui.checkbox(&mut flow.mask.density, "Smoke mask").changed();
             ui.label(
-                RichText::new("Density and Temperature gate what a mesh emitter injects.")
+                RichText::new("Smoke, Temperature and Velocity gate what a mesh emitter injects.")
                     .size(theme::FONT_SMALL)
                     .color(theme::faint()),
             );

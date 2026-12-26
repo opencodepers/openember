@@ -94,9 +94,13 @@ fn read_temperature(point: vec3<f32>) -> f32 {
 // blur spreads it over a few cells, and the remap cuts the thin end away.
 fn sample_density(position: vec3<f32>) -> f32 {
     let point = look_volume_point(position);
+    var value = look_remap(density_at(point));
+    value = vp_post_density(point, value);
+    value = vp_modulate(point, 1.0, value);
+    value = value * vp_slice(position);
     // The Scene view's Simulation switch scales the whole field, so zero hides
     // it from every pass at once.
-    return look_remap(density_at(point)) * camera.sky.z;
+    return value * camera.sky.z;
 }
 
 // A cheap 4D detail noise built from two scrolling 2D value slices. The
@@ -138,7 +142,10 @@ fn detail_erosion(point: vec3<f32>, time: f32) -> f32 {
 
 fn sample_temperature(position: vec3<f32>) -> f32 {
     let point = look_volume_point(position);
-    return blurred_temperature(point);
+    var value = blurred_temperature(point);
+    value = vp_post_temperature(point, value);
+    value = vp_modulate(point, 2.0, value);
+    return value * vp_slice(position);
 }
 
 // One pass of a star blur over six neighbours, widened by each pass.
@@ -196,6 +203,251 @@ fn blurred_temperature(point: vec3<f32>) -> f32 {
     return total / weight;
 }
 
+// ---- 0.32.0: EmberGen-style split Volume Processing ----
+// The block is neutral when the new nodes are absent, so the golden look and
+// every older scene take the exact old path.
+
+fn vp_hash(p: vec3<f32>, seed: u32) -> f32 {
+    let i = vec3<i32>(floor(p));
+    var h = u32(i.x) * 374761393u ^ u32(i.y) * 668265263u ^ u32(i.z) * 1274126177u;
+    h = h ^ (seed * 2246822519u);
+    h = (h ^ (h >> 13u)) * 1274126177u;
+    h = h ^ (h >> 16u);
+    return f32(h & 16777215u) / 16777215.0;
+}
+
+fn vp_value_noise(p: vec3<f32>, seed: u32) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = vp_hash(vec3<f32>(i.x, i.y, i.z), seed);
+    let b = vp_hash(vec3<f32>(i.x + 1.0, i.y, i.z + 1.0), seed);
+    let c = vp_hash(vec3<f32>(i.x, i.y + 1.0, i.z), seed);
+    let d = vp_hash(vec3<f32>(i.x + 1.0, i.y + 1.0, i.z + 1.0), seed);
+    return mix(mix(a, b, u.x), mix(c, d, u.y), u.z);
+}
+
+fn vp_noise(point: vec3<f32>) -> f32 {
+    let offset = vec3<f32>(look.vp_mod_curve_b.w, look.vp_noise_a.x, look.vp_noise_a.y);
+    let seed = u32(max(look.vp_noise_b.y, 0.0));
+    let octaves = i32(clamp(look.vp_noise_b.z, 1.0, 8.0));
+    let lacunarity = max(look.vp_noise_a.z, 1.0e-4);
+    let gain = max(look.vp_noise_a.w, 0.0);
+    var q = (point - offset) / max(look.vp_mod_curve_b.y, 1.0e-4);
+    q.z = q.z + camera.jitter.w * look.vp_mod_curve_b.z;
+    var amplitude = 1.0;
+    var frequency = 1.0;
+    var sum = 0.0;
+    var norm = 0.0;
+    for (var i = 0; i < octaves; i = i + 1) {
+        sum = sum + amplitude * vp_value_noise(q * frequency + vec3<f32>(f32(i) * 13.1), seed + u32(i));
+        norm = norm + amplitude;
+        amplitude = amplitude * gain;
+        frequency = frequency * lacunarity;
+    }
+    return sum / max(norm, 1.0e-4);
+}
+
+fn vp_source(point: vec3<f32>, code: i32, own: f32) -> f32 {
+    var value = own;
+    if (code == 1 || code == 8 || code == 9) {
+        value = read_density(point);
+    } else if (code == 2 || code == 4) {
+        value = read_temperature(point);
+    } else if (code == 3) {
+        value = textureLoad(fuel_volume, aux_cell(point, textureDimensions(fuel_volume)), 0).r;
+    } else if (code == 5) {
+        value = length(textureLoad(velocity_volume, aux_cell(point, textureDimensions(velocity_volume)), 0).rgb);
+    } else if (code == 6) {
+        value = abs(textureLoad(pressure_volume, aux_cell(point, textureDimensions(pressure_volume)), 0).r);
+    } else if (code == 7) {
+        let span = max(camera.bounds_max.y - camera.bounds_min.y, 1.0e-4);
+        value = clamp((point.y - camera.bounds_min.y) / span, 0.0, 1.0);
+    } else if (code == 10) {
+        let uvw = clamp(volume_uvw(point), vec3<f32>(0.0), vec3<f32>(1.0));
+        value = clamp(1.0 - length(uvw * 2.0 - vec3<f32>(1.0)), 0.0, 1.0);
+    } else if (code == 11) {
+        value = vp_noise(point);
+    } else if (code == 12) {
+        value = look.vp_noise_b.x;
+    }
+    return value;
+}
+
+fn vp_curve(t: f32) -> f32 {
+    let c0 = look.vp_mod_b.w;
+    let c1 = look.vp_mod_curve.x;
+    let c2 = look.vp_mod_curve.y;
+    let c3 = look.vp_mod_curve.z;
+    let scale = clamp(t, 0.0, 1.0) * 3.0;
+    let index = i32(floor(scale));
+    let f = scale - f32(index);
+    var a = c0;
+    var b = c1;
+    if (index == 1) {
+        a = c1;
+        b = c2;
+    } else if (index >= 2) {
+        a = c2;
+        b = c3;
+    }
+    let mode = i32(look.vp_mod_a.y + 0.5);
+    if (mode == 2) {
+        return a;
+    }
+    var s = f;
+    if (mode == 1) {
+        s = f * f * (3.0 - 2.0 * f);
+    }
+    return a + (b - a) * s;
+}
+
+fn vp_remap_range(value: f32, low: f32, high: f32) -> f32 {
+    return clamp((value - low) / max(high - low, 1.0e-4), 0.0, 1.0);
+}
+
+fn vp_modulate(point: vec3<f32>, channel: f32, value: f32) -> f32 {
+    if (look.vp_dilate_b.y < 0.5) {
+        return value;
+    }
+    let target_channel = look.vp_dilate_b.w;
+    if (target_channel < 4.5 && abs(target_channel - channel) > 0.5) {
+        if (!(target_channel == 4.0 && channel == 2.0)) {
+            return value;
+        }
+    }
+    let src_value = vp_source(point, i32(look.vp_dilate_b.z + 0.5), value);
+    let curved = vp_curve(vp_remap_range(src_value, look.vp_mod_a.w, look.vp_mod_b.x));
+    let mapped = look.vp_mod_b.y + (look.vp_mod_b.z - look.vp_mod_b.y) * curved;
+    let op_code = i32(look.vp_mod_a.x + 0.5);
+    var changed = value * mapped;
+    if (op_code == 0) {
+        changed = mapped;
+    } else if (op_code == 1) {
+        changed = value + mapped;
+    } else if (op_code == 2) {
+        changed = min(value, mapped);
+    } else if (op_code == 3) {
+        changed = max(value, mapped);
+    }
+    let masking = i32(look.vp_mod_a.z + 0.5);
+    if (masking > 0) {
+        let mask_source = vp_source(point, masking, value);
+        let mask = vp_remap_range(mask_source, look.vp_mod_curve.w, look.vp_mod_curve_b.x);
+        changed = mix(value, changed, mask);
+    }
+    return max(changed, 0.0);
+}
+
+fn vp_ring_density(point: vec3<f32>, reach: f32) -> f32 {
+    return 0.5 * (read_density(point + vec3<f32>(reach, 0.0, 0.0)) + read_density(point - vec3<f32>(reach, 0.0, 0.0)));
+}
+
+fn vp_ring_temperature(point: vec3<f32>, reach: f32) -> f32 {
+    return 0.5 * (read_temperature(point + vec3<f32>(reach, 0.0, 0.0)) + read_temperature(point - vec3<f32>(reach, 0.0, 0.0)));
+}
+
+fn vp_motion_density(point: vec3<f32>, style: i32) -> f32 {
+    if (style <= 0) {
+        return read_density(point);
+    }
+    let reach = look.vp_blur_a.y * max(camera.grid_size.w, 1.0e-4);
+    let flow = textureLoad(velocity_volume, aux_cell(point, textureDimensions(velocity_volume)), 0).rgb;
+    let back = read_density(point - flow * reach);
+    let ahead = read_density(point + flow * reach);
+    var value = 0.25 * back + 0.5 * read_density(point) + 0.25 * ahead;
+    if (style == 1) {
+        value = 0.5 * (back + ahead);
+    }
+    return value;
+}
+
+fn vp_motion_temperature(point: vec3<f32>, style: i32) -> f32 {
+    if (style <= 0) {
+        return read_temperature(point);
+    }
+    let reach = look.vp_blur_a.y * max(camera.grid_size.w, 1.0e-4);
+    let flow = textureLoad(velocity_volume, aux_cell(point, textureDimensions(velocity_volume)), 0).rgb;
+    let back = read_temperature(point - flow * reach);
+    let ahead = read_temperature(point + flow * reach);
+    var value = 0.25 * back + 0.5 * read_temperature(point) + 0.25 * ahead;
+    if (style == 1) {
+        value = 0.5 * (back + ahead);
+    }
+    return value;
+}
+
+fn vp_post_density(point: vec3<f32>, value: f32) -> f32 {
+    let mode = i32(look.vp_blur_a.x + 0.5);
+    if (mode == 1) {
+        return vp_motion_density(point, i32(look.vp_blur_a.z + 0.5));
+    }
+    if (mode == 2) {
+        let reach = max(camera.grid_size.w, 1.0e-4);
+        return max(value + (look.vp_blur_b.z + look.vp_sharpen.z) * (value - vp_ring_density(point, reach)), 0.0);
+    }
+    if (mode == 3) {
+        let reach = (look.vp_sharpen.w + look.vp_dilate_a.w) * max(camera.grid_size.w, 1.0e-4);
+        let grown = max(value, vp_ring_density(point, max(reach, 1.0e-5)));
+        return mix(value, grown, clamp(1.0 - look.vp_dilate_b.x, 0.0, 1.0));
+    }
+    return value;
+}
+
+fn vp_post_temperature(point: vec3<f32>, value: f32) -> f32 {
+    let mode = i32(look.vp_blur_a.x + 0.5);
+    if (mode == 1) {
+        return vp_motion_temperature(point, i32(look.vp_blur_a.w + 0.5));
+    }
+    if (mode == 2) {
+        let reach = max(camera.grid_size.w, 1.0e-4);
+        return max(value + (look.vp_blur_b.w + look.vp_sharpen.x) * (value - vp_ring_temperature(point, reach)), 0.0);
+    }
+    if (mode == 3) {
+        let reach = (look.vp_dilate_a.x + look.vp_dilate_a.y) * max(camera.grid_size.w, 1.0e-4);
+        let grown = max(value, vp_ring_temperature(point, max(reach, 1.0e-5)));
+        return mix(value, grown, clamp(1.0 - look.vp_dilate_b.x, 0.0, 1.0));
+    }
+    return value;
+}
+
+fn vp_post_fuel(point: vec3<f32>, value: f32) -> f32 {
+    let mode = i32(look.vp_blur_a.x + 0.5);
+    if (mode <= 0) {
+        return value;
+    }
+    let dims = textureDimensions(fuel_volume);
+    let reach = max(look.vp_blur_a.y * look.vp_blur_b.x * max(camera.grid_size.w, 1.0e-4), 1.0e-5);
+    let left = textureLoad(fuel_volume, aux_cell(point - vec3<f32>(reach, 0.0, 0.0), dims), 0).r;
+    let right = textureLoad(fuel_volume, aux_cell(point + vec3<f32>(reach, 0.0, 0.0), dims), 0).r;
+    if (mode == 1) {
+        if (look.vp_blur_b.x < 0.5) {
+            return value;
+        }
+        return 0.25 * left + 0.5 * value + 0.25 * right;
+    }
+    if (mode == 2) {
+        return max(value + look.vp_sharpen.y * (value - 0.5 * (left + right)), 0.0);
+    }
+    return mix(value, max(value, max(left, right)), clamp(1.0 - look.vp_dilate_b.x, 0.0, 1.0));
+}
+
+fn vp_slice(position: vec3<f32>) -> f32 {
+    if (look.vp_noise_b.w < 0.5) {
+        return 1.0;
+    }
+    let uvw = clamp(volume_uvw(position), vec3<f32>(0.0), vec3<f32>(1.0));
+    let axis = i32(look.vp_slice.w + 0.5);
+    var u = uvw.x;
+    if (axis == 1) {
+        u = uvw.y;
+    } else if (axis == 2) {
+        u = uvw.z;
+    }
+    let t = clamp((u - look.vp_slice.x) / max(look.vp_slice.y, 1.0e-4), 0.0, 1.0);
+    return pow(t, max(look.vp_slice.z, 0.05));
+}
+
 // Nearest cell of an auxiliary texture, loaded without a sampler.
 fn aux_cell(position: vec3<f32>, size: vec3<u32>) -> vec3<i32> {
     let dimensions = vec3<f32>(size);
@@ -208,9 +460,9 @@ fn aux_cell(position: vec3<f32>, size: vec3<u32>) -> vec3<i32> {
 // in seconds, and a few seconds of travel covers the whole ramp. A temperature ramp keeps its kelvin
 // control points; every other channel is a 0 to 1 value scaled to the ramp.
 fn look_colour_at(temperature: f32, density: f32, point: vec3<f32>) -> vec3<f32> {
-    let source = u32(look.pass_extra.z + 0.5);
+    let pass_source = u32(look.pass_extra.z + 0.5);
     let blackbody = look.look_extra.x > 0.5;
-    if (source == 0u) {
+    if (pass_source == 0u) {
         // The blackbody fire stays in the golden-orange band: the hottest gas
         // tops out near 1950 K instead of climbing to blue-white, so the core
         // keeps its colour instead of clipping to white.
@@ -222,12 +474,12 @@ fn look_colour_at(temperature: f32, density: f32, point: vec3<f32>) -> vec3<f32>
         return look_ramp(kelvin);
     }
     var t = density;
-    if (source == 2u) {
+    if (pass_source == 2u) {
         let span = max(camera.bounds_max.y - camera.bounds_min.y, 1.0e-4);
         t = (point.y - camera.bounds_min.y) / span;
-    } else if (source == 3u) {
+    } else if (pass_source == 3u) {
         t = length(sample_velocity(point)) * 0.25;
-    } else if (source == 4u) {
+    } else if (pass_source == 4u) {
         t = sample_age_field(point) / 4.0;
     }
     let place = clamp(t, 0.0, 1.0);
@@ -257,7 +509,10 @@ fn sample_pressure(position: vec3<f32>) -> f32 {
 fn sample_fuel_field(position: vec3<f32>) -> f32 {
     let point = look_volume_point(position);
     let cell = aux_cell(point, textureDimensions(fuel_volume));
-    return textureLoad(fuel_volume, cell, 0).r * camera.sky.z;
+    var value = textureLoad(fuel_volume, cell, 0).r;
+    value = vp_post_fuel(point, value);
+    value = vp_modulate(point, 3.0, value);
+    return value * vp_slice(position) * camera.sky.z;
 }
 
 // Velocity blurred in the data pass by the MV Outer Blur and MV Inner Blur

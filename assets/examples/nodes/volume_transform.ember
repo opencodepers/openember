@@ -1,0 +1,541 @@
+{
+  "format": "ember-project",
+  "version": 4,
+  "saved_by": "0.32.0",
+  "document": {
+    "version": 3,
+    "name": "volume_transform",
+    "graph": {
+      "nodes": [
+        {
+          "id": 1,
+          "name": "Simulation",
+          "canvas": [
+            500.0,
+            0.0
+          ],
+          "type": "simulation",
+          "gravity": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "buoyancy": 1.6,
+          "vorticity_confinement": 0.4,
+          "smoke_dissipation": 0.0,
+          "temperature_dissipation": 0.7,
+          "pressure_iterations": 14,
+          "substeps": 2,
+          "grid_resolution": 48,
+          "frame_rate": 60.0,
+          "turbulence": 0.5,
+          "turbulence_seed": 2654435769,
+          "confinement": 0.0,
+          "wind": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "velocity_damping": 0.0,
+          "ambient_temperature": 0.0,
+          "ignition_temperature": 1.0,
+          "mac_cormack": false,
+          "adaptive_substeps": true,
+          "burner_holes": 1,
+          "burner_spacing": 0.22,
+          "grids": {
+            "density": 1,
+            "velocity": 1,
+            "temperature": 1,
+            "fuel": 1,
+            "custom_a": 0,
+            "custom_b": 0,
+            "shown": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true
+            ]
+          },
+          "projection_relax": 1.0,
+          "subgrid_strength": 0.0,
+          "subgrid_scale": 4.0
+        },
+        {
+          "id": 2,
+          "name": "Shape",
+          "canvas": [
+            0.0,
+            0.0
+          ],
+          "type": "shape",
+          "kind": "sphere",
+          "size": [
+            0.4,
+            0.4,
+            0.4
+          ],
+          "radius": 0.07,
+          "shell": 0.0,
+          "height": 0.4,
+          "capped": true,
+          "major_radius": 0.3,
+          "minor_radius": 0.1,
+          "position": [
+            0.0,
+            -0.9,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "scale": 1.0,
+          "density": 1.0,
+          "temperature": 1.0,
+          "emit_velocity": 1.0,
+          "falloff": {
+            "mode": "none",
+            "distance": 0.0
+          },
+          "holes": [],
+          "mesh": {
+            "mode": "emit",
+            "path": "",
+            "samples": 2000,
+            "offset": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "scale": 1.0,
+            "density": 0.6,
+            "temperature": 0.0,
+            "seed": 1
+          },
+          "inflate": 0.0,
+          "falloff_power": 1.0,
+          "blend": {
+            "mode": "union",
+            "weight": 1.0,
+            "other": null
+          },
+          "noise": {
+            "amplitude": 0.0,
+            "frequency": 12.0,
+            "seed": 1
+          },
+          "clip": null
+        },
+        {
+          "id": 3,
+          "name": "Emitter",
+          "canvas": [
+            250.0,
+            0.0
+          ],
+          "type": "emitter",
+          "fuel": 0.325,
+          "rate": 1.0,
+          "temperature": 0.5,
+          "start_time": 0.0,
+          "duration": null,
+          "velocity": [
+            0.0,
+            1.0,
+            0.0
+          ],
+          "velocity_rate": 1.6,
+          "shape": {
+            "kind": "sphere",
+            "size": [
+              0.4,
+              0.4,
+              0.4
+            ],
+            "radius": 0.07,
+            "shell": 0.0,
+            "height": 0.4,
+            "capped": true,
+            "major_radius": 0.3,
+            "minor_radius": 0.1,
+            "position": [
+              0.0,
+              -0.9,
+              0.0
+            ],
+            "rotation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "scale": 1.0,
+            "density": 1.0,
+            "temperature": 1.0,
+            "emit_velocity": 1.0,
+            "falloff": {
+              "mode": "none",
+              "distance": 0.0
+            },
+            "holes": [],
+            "mesh": {
+              "mode": "emit",
+              "path": "",
+              "samples": 2000,
+              "offset": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "scale": 1.0,
+              "density": 0.6,
+              "temperature": 0.0,
+              "seed": 1
+            },
+            "inflate": 0.0,
+            "falloff_power": 1.0,
+            "blend": {
+              "mode": "union",
+              "weight": 1.0,
+              "other": null
+            },
+            "noise": {
+              "amplitude": 0.0,
+              "frequency": 12.0,
+              "seed": 1
+            },
+            "clip": null
+          },
+          "mask": {
+            "kind": "all",
+            "size": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          }
+        },
+        {
+          "id": 4,
+          "name": "Render",
+          "canvas": [
+            1000.0,
+            0.0
+          ],
+          "type": "render",
+          "blackbody_ramp_position": 1.6,
+          "emission_strength": 1.2,
+          "ambient_light": 0.12,
+          "exposure": 2.4,
+          "ramp": "fire",
+          "tonemap": "aces",
+          "gamma": 2.2,
+          "bloom_strength": 0.06,
+          "bloom_threshold": 1.0,
+          "dof_focus": 1.0,
+          "dof_strength": 0.0,
+          "background": "flat",
+          "background_top": [
+            0.02,
+            0.03,
+            0.05
+          ],
+          "background_bottom": [
+            0.05,
+            0.05,
+            0.06
+          ],
+          "lights": [],
+          "grade": "look",
+          "pass": "beauty",
+          "iso_threshold": 0.35,
+          "export_all_passes": false,
+          "shadows": true,
+          "shadow_strength": 1.0,
+          "self_shadow": true,
+          "self_shadow_strength": 1.0,
+          "smoke_absorption": 0.0,
+          "scattering": true,
+          "scatter_amount": 1.0,
+          "shadow_steps": 0,
+          "emission_ramp_on": false,
+          "emission_source": "temperature",
+          "emission_ramp": [
+            [
+              0.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            [
+              1.0,
+              0.28,
+              0.05,
+              0.35
+            ],
+            [
+              1.0,
+              0.62,
+              0.18,
+              0.7
+            ],
+            [
+              1.0,
+              0.95,
+              0.85,
+              1.0
+            ]
+          ],
+          "light_azimuth": -52.0,
+          "light_elevation": 55.0,
+          "vibrance": 0.0,
+          "brightness": 1.0,
+          "saturation": 1.0,
+          "swizzle": 0,
+          "vignette_width": 0.4,
+          "vignette_offset": 0.0,
+          "vignette_roundness": 1.0,
+          "vignette_intensity": 0.0,
+          "dithering": 0.0,
+          "style": 0,
+          "pixel_size": 8.0,
+          "quantize_levels": 8.0,
+          "bloom_radius": 1.0,
+          "alpha_blend": 0,
+          "emissive_alpha": 0,
+          "invert_alpha": 0,
+          "shapes_rendering": 1,
+          "shapes_masking": 1.0,
+          "invert_shapes_alpha": 0,
+          "volume_occlude_particles": 0,
+          "particles_occlude_volume": 0,
+          "render_volume": 1,
+          "render_particles": 1,
+          "smoke_range_min": 0.0,
+          "smoke_range_max": 1.0,
+          "flames_range_min": 0.0,
+          "flames_range_max": 1.0,
+          "temperature_range_min": 0.0,
+          "temperature_range_max": 1.0,
+          "depth_min": 0.0,
+          "depth_max": 100.0,
+          "mv_outer_blur": 0.0,
+          "mv_inner_blur": 0.0,
+          "render_fuel": 0,
+          "fuel_min_limit": 0.0,
+          "fuel_density_scale": 1.0,
+          "fuel_range_min": 0.0,
+          "fuel_range_max": 1.0,
+          "fuel_color": [
+            1.0,
+            0.55,
+            0.15
+          ],
+          "motion_blur": 0.0,
+          "volumetric_shadow_intensity": 1.0,
+          "shapes_shadow_intensity": 1.0,
+          "shadow_density_clamp": 0.0,
+          "smoke_shadow_density": 1.0,
+          "smoke_shadow_intensity": 1.0,
+          "flames_contribution": 0.0,
+          "scattering_radius": 0.0,
+          "scattering_occlusion": 0.0,
+          "shadow_softness": 0.0,
+          "cloud_powder": 0.0,
+          "ao_active": 0,
+          "ao_intensity": 0.0,
+          "ao_radius": 1.5,
+          "ao_direct_scale": 1.0,
+          "ao_direct_max": 0.0,
+          "ao_emissive_scale": 1.0,
+          "ao_emissive_max": 0.0,
+          "ao_tint": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "render_flames": 1,
+          "flames_remap_min": 0.0,
+          "flames_remap_max": 1.0,
+          "flames_remap_ramp": 1.0,
+          "flames_remap_clamp": 0,
+          "shaping_flames": 1.0,
+          "shaping_density": 1.0,
+          "flames_coloring": 0,
+          "flames_colour": [
+            1.0,
+            0.5,
+            0.1
+          ],
+          "flames_translucent": 0,
+          "flames_translucent_level": 1.0,
+          "flames_translucent_width": 0.5,
+          "flames_min_limit": 0.0,
+          "flames_density_scale": 1.0,
+          "flames_opacity": 1.0,
+          "render_smoke": 1,
+          "smoke_remap_temperature": 0,
+          "smoke_remap_min": 0.0,
+          "smoke_remap_max": 1.0,
+          "smoke_remap_ramp": 1.0,
+          "smoke_coloring": 0,
+          "smoke_colour": [
+            0.66,
+            0.68,
+            0.72
+          ],
+          "smoke_min_limit": 0.0,
+          "smoke_density_clamp": 0.0,
+          "smoke_density_scale": 1.0
+        },
+        {
+          "id": 5,
+          "name": "Transform",
+          "canvas": [
+            750.0,
+            0.0
+          ],
+          "type": "volume_transform"
+        }
+      ],
+      "links": [
+        {
+          "from": {
+            "node": 2,
+            "pin": {
+              "kind": "shape",
+              "direction": "output"
+            }
+          },
+          "to": {
+            "node": 3,
+            "pin": {
+              "kind": "shape",
+              "direction": "input"
+            }
+          }
+        },
+        {
+          "from": {
+            "node": 3,
+            "pin": {
+              "kind": "emitter",
+              "direction": "output"
+            }
+          },
+          "to": {
+            "node": 1,
+            "pin": {
+              "kind": "emitter",
+              "direction": "input"
+            }
+          }
+        },
+        {
+          "from": {
+            "node": 1,
+            "pin": {
+              "kind": "simulation",
+              "direction": "output"
+            }
+          },
+          "to": {
+            "node": 5,
+            "pin": {
+              "kind": "simulation",
+              "direction": "input"
+            }
+          }
+        },
+        {
+          "from": {
+            "node": 5,
+            "pin": {
+              "kind": "volume",
+              "direction": "output"
+            }
+          },
+          "to": {
+            "node": 4,
+            "pin": {
+              "kind": "volume",
+              "direction": "input"
+            }
+          }
+        }
+      ],
+      "next_id": 6
+    },
+    "timeline": {
+      "start": 0,
+      "end": 119,
+      "fps": 60,
+      "looping": false,
+      "keys": []
+    },
+    "description": "Post-process between the solver and the render",
+    "tags": [],
+    "camera": {
+      "yaw": 0.0,
+      "pitch": 0.0,
+      "zoom": 1.0,
+      "focal_length": 50.0,
+      "aperture": 0.0,
+      "orthographic": false,
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "target": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "variations": []
+  },
+  "render": {
+    "pass": "beauty",
+    "pass_kinds": {},
+    "yaw": 0.7,
+    "pitch": 0.35,
+    "zoom": 1.0
+  },
+  "export": {
+    "name": "plume",
+    "folder": "assets/exports",
+    "start": 0,
+    "end": 7,
+    "step": 1,
+    "width": 512,
+    "height": 288,
+    "pass": "beauty",
+    "quality": "high",
+    "fps": 60,
+    "format": "png",
+    "pattern": "{name}_{frame:04}.{ext}",
+    "columns": 4,
+    "rows": 4,
+    "fit_subject": false,
+    "bit_depth": 32
+  },
+  "keymap": {},
+  "preferences": {
+    "timeline_unit": "frames",
+    "frame_rate": 60,
+    "autosave_interval": 5,
+    "autosave_folder": "autosave",
+    "default_project_folder": "projects",
+    "undo_depth": 100,
+    "ui_scale": 1.0
+  }
+}
