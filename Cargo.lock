@@ -1784,6 +1784,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
+name = "opencodepers-ui"
+version = "0.1.0"
+source = "git+https://github.com/opencodepers/opencodepers-ui?rev=7e8cac6fc7a433adb739ce981c0d655e93c001e4#7e8cac6fc7a433adb739ce981c0d655e93c001e4"
+dependencies = [
+ "egui",
+]
+
+[[package]]
 name = "openember-app"
 version = "0.41.0"
 dependencies = [
@@ -1930,6 +1938,7 @@ name = "openember-ui"
 version = "0.41.0"
 dependencies = [
  "egui",
+ "opencodepers-ui",
  "openember-core",
  "openember-io",
  "openember-render",

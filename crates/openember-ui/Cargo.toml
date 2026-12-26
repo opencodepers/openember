@@ -12,6 +12,9 @@ workspace = true
 
 [dependencies]
 egui.workspace = true
+# Pinned design-system dependency: tag v0.1.0, commit 7e8cac6fc7a433adb739ce981c0d655e93c001e4.
+# default-features = false keeps OpenEmber's own fonts (see adopt.rs).
+opencodepers-ui = { git = "https://github.com/opencodepers/opencodepers-ui", rev = "7e8cac6fc7a433adb739ce981c0d655e93c001e4", default-features = false }
 openember-core = { path = "../openember-core" }
 openember-render = { path = "../openember-render" }
 
