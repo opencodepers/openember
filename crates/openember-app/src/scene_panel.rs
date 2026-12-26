@@ -1051,21 +1051,7 @@ fn mesh_import(ui: &mut Ui, id: NodeId, params: &mut MeshImportParams, tab: usiz
             }
         }
         _ => {
-            let name = match tab {
-                1 => "Animations",
-                3 => "Playback",
-                5 => "Rendering",
-                6 => "Control",
-                _ => "Mask",
-            };
-            section(ui, name, "imported mesh ");
-            ui.label(
-                RichText::new(format!(
-                    "No {name} controls are wired for this mesh in this build."
-                ))
-                .size(theme::FONT_SMALL)
-                .color(theme::faint()),
-            );
+            changed |= crate::import_panel::flow_panel(ui, &mut params.flow, tab);
         }
     }
     let extent = params.extent();

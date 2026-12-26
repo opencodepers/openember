@@ -360,6 +360,18 @@ pub(crate) enum ShotView {
     EmitterPressure,
     /// The 0.30.0 Emitter node on its Visuals tab, with the rows set.
     EmitterVisuals,
+    /// The 0.31.0 Mesh Import node on its Playback tab with an animated mesh.
+    MeshAnimation,
+    /// The 0.31.0 Mesh Import node on its Rendering tab, shaded in the viewport.
+    MeshRendering,
+    /// The 0.31.0 Wind force on its General tab with the arrow in the viewport.
+    ForceWind,
+    /// The 0.31.0 Vortex force on its General tab with the ring in the viewport.
+    ForceVortex,
+    /// The 0.31.0 Drag force on its General tab with its box in the viewport.
+    ForceDrag,
+    /// The 0.31.0 Collider Physics tab with the remaining rows.
+    ColliderRows,
 }
 
 /// What one drawn frame asked the app to do.

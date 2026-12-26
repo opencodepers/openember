@@ -182,7 +182,7 @@ fn to_local(shape: &ShapeParams, point: [f32; 3]) -> [f32; 3] {
 }
 
 /// Rotation matrix for Euler angles in degrees, about x, then y, then z.
-pub(crate) fn rotation_matrix(degrees: [f32; 3]) -> [[f32; 3]; 3] {
+pub fn rotation_matrix(degrees: [f32; 3]) -> [[f32; 3]; 3] {
     let [rx, ry, rz] = degrees.map(f32::to_radians);
     let (sx, cx) = rx.sin_cos();
     let (sy, cy) = ry.sin_cos();

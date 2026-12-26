@@ -10,6 +10,7 @@
 use std::path::{Path, PathBuf};
 
 use openember_graph::camera::{BASE_EYE, ZOOM_MAX, ZOOM_MIN};
+use openember_graph::params::{MeshFlowParams, MeshShape};
 use openember_graph::{Document, NodeId, NodeKind, aim};
 
 /// Magic at the start of a VDB-lite volume file.
@@ -341,6 +342,52 @@ fn bounds(triangles: &[[[f32; 3]; 3]]) -> ([f32; 3], [f32; 3]) {
     (low, high)
 }
 
+/// One mesh file or animation frame read from disk.
+struct LoadedFlow {
+    triangles: u32,
+    low: [f32; 3],
+    high: [f32; 3],
+    frames: u32,
+    current: u32,
+}
+
+/// Reads the static mesh or every frame of the animation at the current time.
+///
+/// A missing frame stops the load with the path that failed, so the panel can
+/// show one plain line naming the exact file.
+fn load_flow(
+    root: &Path,
+    flow: &MeshFlowParams,
+    base: &MeshShape,
+) -> Result<LoadedFlow, (String, openember_mesh::MeshError)> {
+    let total = flow.animation_frames.max(1);
+    let current = flow.frame_index().min(total - 1);
+    let mut loaded = LoadedFlow {
+        triangles: 0,
+        low: [0.0; 3],
+        high: [0.0; 3],
+        frames: 0,
+        current,
+    };
+    for index in 0..total {
+        let shown = flow.frame_path(&base.path, index);
+        let path = resolve(root, &shown);
+        match openember_mesh::load(&path) {
+            Ok(triangles) => {
+                loaded.frames += 1;
+                if index == current {
+                    let (low, high) = bounds(&triangles);
+                    loaded.triangles = triangles.len() as u32;
+                    loaded.low = low;
+                    loaded.high = high;
+                }
+            }
+            Err(error) => return Err((shown, error)),
+        }
+    }
+    Ok(loaded)
+}
+
 /// Reads every import file a document points at and fills the node.
 pub(crate) fn load_all(document: &mut Document, root: &Path) {
     let ids: Vec<NodeId> = document.graph.nodes().iter().map(|node| node.id).collect();
@@ -351,19 +398,23 @@ pub(crate) fn load_all(document: &mut Document, root: &Path) {
         };
         match &mut node.kind {
             NodeKind::MeshImport(params) => {
+                params.flow.clear_loaded();
                 if !params.mesh.path.trim().is_empty() {
-                    let path = resolve(root, &params.mesh.path);
-                    match openember_mesh::load(&path) {
-                        Ok(triangles) => {
-                            let (low, high) = bounds(&triangles);
-                            params.triangles = triangles.len() as u32;
-                            params.bounds_min = low;
-                            params.bounds_max = high;
+                    let flow = params.flow.clone();
+                    match load_flow(root, &flow, &params.mesh) {
+                        Ok(loaded) => {
+                            params.triangles = loaded.triangles;
+                            params.bounds_min = loaded.low;
+                            params.bounds_max = loaded.high;
+                            params.flow.frames_loaded = loaded.frames;
+                            params.flow.current_frame = loaded.current;
                             params.error = None;
                         }
-                        Err(error) => {
-                            params.clear_loaded();
-                            params.error = Some(format!("mesh {}: {error}", params.mesh.path));
+                        Err((path, error)) => {
+                            params.triangles = 0;
+                            params.bounds_min = [0.0; 3];
+                            params.bounds_max = [0.0; 3];
+                            params.error = Some(format!("mesh {path}: {error}"));
                         }
                     }
                 } else {
@@ -397,28 +448,30 @@ pub(crate) fn load_all(document: &mut Document, root: &Path) {
             // clears it back to this pass.
             NodeKind::Import(params) => {
                 params.reload = false;
+                params.flow.clear_loaded();
                 if params.mesh_active() {
-                    let path = resolve(root, &params.mesh.path);
-                    match openember_mesh::load(&path) {
-                        Ok(triangles) => {
-                            let (low, high) = bounds(&triangles);
-                            params.triangles = triangles.len() as u32;
-                            params.bounds_min = low;
-                            params.bounds_max = high;
-                            params.mesh_error = openember_mesh::load_surface(&path)
-                                .err()
-                                .map(|error| format!("mesh {}: {}", params.mesh.path, error));
+                    let flow = params.flow.clone();
+                    match load_flow(root, &flow, &params.mesh) {
+                        Ok(loaded) => {
+                            params.triangles = loaded.triangles;
+                            params.bounds_min = loaded.low;
+                            params.bounds_max = loaded.high;
+                            params.flow.frames_loaded = loaded.frames;
+                            params.flow.current_frame = loaded.current;
+                            params.mesh_error = None;
                         }
-                        Err(error) => {
-                            params.clear_loaded();
+                        Err((path, error)) => {
+                            params.triangles = 0;
+                            params.bounds_min = [0.0; 3];
+                            params.bounds_max = [0.0; 3];
                             // One plain line, the same wording the compiler
                             // uses: a file that cannot be read is missing, and
                             // a file that reads but does not parse is not an OBJ.
                             params.mesh_error =
                                 Some(if error.reason.starts_with("cannot read the file") {
-                                    format!("mesh not found: {}", params.mesh.path)
+                                    format!("mesh not found: {path}")
                                 } else {
-                                    format!("mesh is not a valid OBJ: {}", params.mesh.path)
+                                    format!("mesh is not a valid OBJ: {path}")
                                 });
                         }
                     }
@@ -625,6 +678,49 @@ mod tests {
         assert_eq!(params.volume.size, [0, 0, 0]);
         // The mesh still loaded, so one bad file does not stop the other.
         assert_eq!(params.triangles, 4);
+    }
+
+    #[test]
+    fn a_mesh_import_reads_its_animation_frames_and_names_a_missing_one() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let build = |frames: u32| {
+            let mut graph = Graph::default();
+            graph
+                .add_node(NodeKind::Simulation(Default::default()))
+                .expect("sim");
+            graph
+                .add_node(NodeKind::MeshImport(openember_graph::MeshImportParams {
+                    mesh: MeshShape::collide("assets/meshes/anim/pulse.obj", [0.0; 3], 1.0),
+                    flow: openember_graph::params::MeshFlowParams {
+                        animation_frames: frames,
+                        frame_padding: 4,
+                        animation_fps: 24.0,
+                        preview_time: 2.0 / 24.0,
+                        ..openember_graph::params::MeshFlowParams::default()
+                    },
+                    ..openember_graph::MeshImportParams::default()
+                }))
+                .expect("import");
+            Document::new("anim", graph)
+        };
+        let mut document = build(4);
+        load_all(&mut document, &root);
+        let NodeKind::MeshImport(params) = &document.graph.nodes()[1].kind else {
+            panic!("import node");
+        };
+        assert!(params.error.is_none(), "{:?}", params.error);
+        assert_eq!(params.flow.frames_loaded, 4);
+        assert_eq!(params.flow.current_frame, 2);
+        assert!(params.triangles > 0);
+
+        let mut missing = build(6);
+        load_all(&mut missing, &root);
+        let NodeKind::MeshImport(params) = &missing.graph.nodes()[1].kind else {
+            panic!("import node");
+        };
+        assert_eq!(params.flow.frames_loaded, 0);
+        let error = params.error.clone().expect("missing frame is reported");
+        assert!(error.contains("pulse_0004.obj"), "{error}");
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! button and one plain line for a file that cannot be read.
 
 use egui::{DragValue, RichText, TextEdit, Ui};
-use openember_graph::params::MeshMode;
+use openember_graph::params::{MeshFlowParams, MeshMode, MeshPlayback};
 use openember_graph::{Graph, NodeId, NodeKind};
 use openember_ui::theme;
 
@@ -171,22 +171,12 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
                 changed |= ui.checkbox(&mut params.use_mesh, "Mesh").changed();
                 changed |= ui.checkbox(&mut params.use_volume, "Volume").changed();
             });
+            if params.use_mesh {
+                changed |= flow_preview(ui, &mut params.flow);
+            }
         }
         _ => {
-            let name = match tab {
-                1 => "Animations",
-                3 => "Playback",
-                5 => "Rendering",
-                _ => "Mask",
-            };
-            section(ui, name, "import tab");
-            ui.label(
-                RichText::new(format!(
-                    "No {name} controls are wired for the Import node in this build."
-                ))
-                .size(theme::FONT_SMALL)
-                .color(theme::faint()),
-            );
+            changed |= flow_panel(ui, &mut params.flow, tab);
         }
     }
 
@@ -209,6 +199,180 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
         changed = true;
     }
     changed
+}
+
+/// The shared Animations, Playback, Rendering and Mask tabs of a mesh import.
+///
+/// Also used by the Mesh Import node, so both nodes show the same rows and
+/// save the same fields.
+pub(crate) fn flow_panel(ui: &mut Ui, flow: &mut MeshFlowParams, tab: usize) -> bool {
+    let mut changed = false;
+    match tab {
+        1 => {
+            section(ui, "Animations", "OBJ frame sequence read from disk");
+            let mut frames = flow.animation_frames as f32;
+            if row(ui, "Frame count", &mut frames, 1.0, 0.0..=240.0) {
+                flow.animation_frames = frames.max(0.0).round() as u32;
+                changed = true;
+            }
+            let mut first = flow.first_frame as f32;
+            if row(ui, "First frame", &mut first, 1.0, 0.0..=9999.0) {
+                flow.first_frame = first.max(0.0).round() as u32;
+                changed = true;
+            }
+            let mut padding = flow.frame_padding as f32;
+            if row(ui, "Frame padding", &mut padding, 1.0, 1.0..=8.0) {
+                flow.frame_padding = padding.round().clamp(1.0, 8.0) as u32;
+                changed = true;
+            }
+            changed |= row(ui, "Frame rate", &mut flow.animation_fps, 0.5, 1.0..=120.0);
+            if flow.animated() {
+                ui.label(
+                    RichText::new(format!(
+                        "Reads {}_0000 style files, {} in the set; put {{frame}} in the path to place the number yourself.",
+                        path_stem_hint(),
+                        flow.animation_frames
+                    ))
+                    .size(theme::FONT_SMALL)
+                    .color(theme::faint()),
+                );
+            } else {
+                ui.label(
+                    RichText::new("Set Frame count above 1 to read an OBJ sequence.")
+                        .size(theme::FONT_SMALL)
+                        .color(theme::faint()),
+                );
+            }
+            if flow.frames_loaded > 0 {
+                ui.label(
+                    RichText::new(format!("{} frames read", flow.frames_loaded))
+                        .size(theme::FONT_SMALL)
+                        .color(theme::muted()),
+                );
+            }
+        }
+        3 => {
+            section(ui, "Playback", "how the sequence advances with scene time");
+            changed |= ui
+                .checkbox(&mut flow.playback_enabled, "Playback")
+                .changed();
+            changed |= row(
+                ui,
+                "Playback rate",
+                &mut flow.playback_rate,
+                0.05,
+                -8.0..=8.0,
+            );
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Mode")
+                        .size(theme::FONT_LABEL)
+                        .color(theme::muted()),
+                );
+                for mode in MeshPlayback::ALL {
+                    if ui
+                        .selectable_label(flow.playback_mode == mode, mode.label())
+                        .clicked()
+                        && flow.playback_mode != mode
+                    {
+                        flow.playback_mode = mode;
+                        changed = true;
+                    }
+                }
+            });
+            changed |= row(
+                ui,
+                "Playback offset",
+                &mut flow.playback_offset,
+                0.05,
+                -60.0..=60.0,
+            );
+            changed |= row(ui, "Preview time", &mut flow.preview_time, 0.02, 0.0..=60.0);
+            ui.label(
+                RichText::new(flow.frame_summary())
+                    .size(theme::FONT_SMALL)
+                    .color(theme::muted()),
+            );
+        }
+        5 => {
+            section(ui, "Rendering", "how the mesh is drawn in the viewport");
+            changed |= ui
+                .checkbox(&mut flow.show_in_viewport, "Show in viewport")
+                .changed();
+            changed |= ui.checkbox(&mut flow.shaded, "Shaded fill").changed();
+            changed |= ui.checkbox(&mut flow.wireframe, "Wireframe").changed();
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Mesh color")
+                        .size(theme::FONT_LABEL)
+                        .color(theme::muted()),
+                );
+                changed |= ui.color_edit_button_rgb(&mut flow.mesh_color).changed();
+            });
+            changed |= row(ui, "Opacity", &mut flow.opacity, 0.01, 0.0..=1.0);
+        }
+        6 => {
+            section(ui, "Control", "preview scrub while the timeline is paused");
+            changed |= flow_preview(ui, flow);
+        }
+        7 => {
+            section(ui, "Mask", "channels the mesh may write");
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Velocity")
+                        .size(theme::FONT_LABEL)
+                        .color(theme::muted()),
+                );
+                for axis in 0..3 {
+                    changed |= ui
+                        .checkbox(&mut flow.mask.velocity[axis], ["X", "Y", "Z"][axis])
+                        .changed();
+                }
+            });
+            changed |= ui
+                .checkbox(&mut flow.mask.temperature, "Temperature")
+                .changed();
+            changed |= ui.checkbox(&mut flow.mask.density, "Smoke mask").changed();
+            ui.label(
+                RichText::new("Density and Temperature gate what a mesh emitter injects.")
+                    .size(theme::FONT_SMALL)
+                    .color(theme::faint()),
+            );
+        }
+        _ => {}
+    }
+    changed
+}
+
+/// Playback scrub rows shared by both import nodes' Control tab.
+fn flow_preview(ui: &mut Ui, flow: &mut MeshFlowParams) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        if ui.button("Previous frame").clicked() && flow.animated() {
+            let step = 1.0 / flow.animation_fps.max(1.0);
+            flow.preview_time = (flow.preview_time - step).max(0.0);
+            changed = true;
+        }
+        if ui.button("Next frame").clicked() && flow.animated() {
+            let step = 1.0 / flow.animation_fps.max(1.0);
+            flow.preview_time += step;
+            changed = true;
+        }
+        if ui.button("Reset").clicked() {
+            flow.preview_time = 0.0;
+            changed = true;
+        }
+    });
+    ui.label(
+        RichText::new(flow.frame_summary())
+            .size(theme::FONT_SMALL)
+            .color(theme::muted()),
+    );
+    changed
+}
+
+fn path_stem_hint() -> &'static str {
+    "name"
 }
 
 fn section(ui: &mut Ui, title: &str, hint: &str) {

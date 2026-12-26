@@ -149,6 +149,12 @@ impl State {
             ShotView::CameraBackplate => app.shot_camera_backplate(),
             ShotView::EmitterPressure => app.shot_emitter_tab(3),
             ShotView::EmitterVisuals => app.shot_emitter_tab(5),
+            ShotView::MeshAnimation => app.shot_mesh_import(3),
+            ShotView::MeshRendering => app.shot_mesh_import(5),
+            ShotView::ForceWind => app.shot_force(openember_graph::ForceKind::Wind),
+            ShotView::ForceVortex => app.shot_force(openember_graph::ForceKind::Vortex),
+            ShotView::ForceDrag => app.shot_force(openember_graph::ForceKind::Drag),
+            ShotView::ColliderRows => app.shot_collider_rows(),
             ShotView::Oscillator => {
                 app.shot_node("oscillator_breath", "oscillator", |kind| {
                     matches!(
@@ -670,6 +676,131 @@ impl State {
 
     /// Picks the Emitter node of dusk_plume and opens its Pressure or Visuals
     /// tab with the 0.30.0 rows set, for a shot.
+    /// Opens the Mesh Import example, points it at the animated pulse sequence
+    /// and picks a tab, for a 0.31.0 shot.
+    fn shot_mesh_import(&mut self, tab: usize) {
+        self.shot_example("assets/examples/nodes/mesh_import.ember", |kind| {
+            matches!(kind, openember_graph::NodeKind::MeshImport(_))
+        });
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::MeshImport(params) = &mut node.kind
+        {
+            params.mesh.path = "assets/meshes/anim/pulse.obj".to_string();
+            params.mesh.mode = openember_graph::MeshMode::Collide;
+            params.mesh.scale = 2.0;
+            params.flow.animation_frames = 4;
+            params.flow.frame_padding = 4;
+            params.flow.animation_fps = 24.0;
+            params.flow.preview_time = 0.125;
+            params.flow.playback_rate = 1.5;
+            params.flow.mesh_color = [0.36, 0.68, 0.98];
+            params.flow.opacity = 0.42;
+        }
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.ui.node_tab = tab;
+        self.ui.details_scroll = 0.0;
+    }
+
+    /// Opens the Force example, sets one of the OpenEmber-only kinds and picks
+    /// its General tab, so the rows and the viewport hint are both shown.
+    fn shot_force(&mut self, kind: openember_graph::ForceKind) {
+        self.shot_example("assets/examples/nodes/force.ember", |node| {
+            matches!(node, openember_graph::NodeKind::Force(_))
+        });
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Force(params) = &mut node.kind
+        {
+            params.kind = kind;
+            params.mode = openember_graph::ForceMode::Both;
+            params.strength = 2.4;
+            params.size = [2.2, 2.2, 2.2];
+            params.falloff = 0.65;
+            params.position = [0.0, 0.1, 0.0];
+            match kind {
+                openember_graph::ForceKind::Wind => {
+                    params.direction = [1.0, 0.2, 0.0];
+                    params.rotation = [0.0, 0.0, 10.0];
+                }
+                openember_graph::ForceKind::Vortex => {
+                    params.axis = [0.0, 1.0, 0.0];
+                    params.radius = 0.9;
+                    params.pull = 0.35;
+                }
+                _ => {
+                    params.strength = 3.2;
+                    params.mask = openember_graph::ChannelMask::velocity_only();
+                }
+            }
+        }
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.ui.node_tab = 0;
+        self.ui.details_scroll = 0.0;
+    }
+
+    /// Opens the Collider example on its Physics tab with the remaining rows.
+    fn shot_collider_rows(&mut self) {
+        self.shot_example("assets/examples/nodes/collider.ember", |kind| {
+            matches!(kind, openember_graph::NodeKind::Collider(_))
+        });
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Collider(params) = &mut node.kind
+        {
+            params.bounce = 0.35;
+            params.friction = 0.45;
+            params.gravity = 0.6;
+            params.thickness = 0.06;
+            params.one_way = true;
+            params.normal = [0.0, 1.0, 0.0];
+            params.preview = true;
+        }
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.ui.node_tab = 2;
+        self.ui.details_scroll = 0.0;
+    }
+
+    /// Opens one example file and selects its first matching node.
+    fn shot_example(&mut self, path: &str, pick: impl Fn(&openember_graph::NodeKind) -> bool) {
+        if std::env::var("OPENEMBER_PRESET").is_err() {
+            // The node examples are project files (`format: ember-project`),
+            // so open the wrapped document rather than a bare scene.
+            let result = openember_graph::Project::load(std::path::Path::new(path))
+                .map_err(|error| error.to_string())
+                .and_then(|project| {
+                    self.document_path = Some(std::path::PathBuf::from(path));
+                    self.open_document(project.document)
+                });
+            if let Err(error) = result {
+                self.menu.message = Some(error);
+            }
+        }
+        if let Some(node) = self
+            .document
+            .graph
+            .nodes()
+            .iter()
+            .find(|node| pick(&node.kind))
+        {
+            let id = node.id;
+            self.canvas.selection = vec![id];
+            self.selected_node = Some(id);
+        }
+        self.details_search = String::new();
+        self.library.settings.splits.graph = 0.34;
+        self.library.settings.splits.top = 0.30;
+        self.library.settings.splits.timeline = 150.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.canvas_needs_fit = true;
+    }
+
     fn shot_emitter_tab(&mut self, tab: usize) {
         self.shot_node("dusk_plume", "", |kind| {
             matches!(kind, openember_graph::NodeKind::Emitter(_))

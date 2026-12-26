@@ -2,6 +2,49 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.31.0] — 2026-12-26
+
+OpenEmber 0.31.0 closes the remaining Mesh Import and Import parity rows, gives
+the OpenEmber-only Wind, Vortex and Drag forces their full parameter sets with
+viewport hints, fills the remaining Collider rows, and closes the Simulation
+subset rows with tests. Golden look hash (`0x48a7b2e9b41e16c4`) and the 32³ sums
+(`2392.1367 / -44307.55`) are unchanged. No speed change is claimed.
+
+### Added
+
+- **Mesh Import and Import animation, playback, rendering and mask rows** via
+  shared `MeshFlowParams`: OBJ frame sequences (`pulse_0000.obj` or `{frame}`),
+  Loop/Once/PingPong playback at animation fps, rate and offset, current-frame
+  compilation into emitters and colliders, runtime-only playback time, shaded
+  viewport triangles with wireframe, colour and opacity, and mask rows gating
+  emission density and temperature. Sample sequence:
+  `assets/meshes/anim/pulse_000{0..3}.obj`.
+- **Wind, Vortex and Drag forces**: full General and Transform rows, mapped to
+  GPU solver kinds 1/2/3 and particle flight, viewport hints (arrow, ring and
+  axis, drag box) in `force_gizmo.rs`, saved in `.ember`.
+- **Collider remaining rows**: Open face/Open side, Normal X/Y/Z, Thickness,
+  Gravity, Mesh file/Mesh scale/Solid inside beside the existing Physics and
+  Visuals rows.
+- **Fresh 1440x900 Primer dark/light captures**: Mesh Import Playback and
+  Rendering tabs, Wind/Vortex/Drag force panels with viewport hints and
+  Collider Physics rows; listed in `docs/SCREENSHOTS.md`.
+- **Simulation subset closure**: tests cover Turbulence seed, Adaptive
+  substeps, Burner holes and Burner spacing reaching `SimParams`; the node table
+  records label renames and OpenEmber-only additions as Known differences.
+
+### Fixed
+
+- Mesh animation frames are read and compiled per playback time, so a sequence
+  drives the solver and colliders as well as the viewport.
+
+### Checks
+
+- Full workspace tests on `uw5bp8rgty`: 1029 passed, 0 failed, 3 ignored
+  (`OPENEMBER_GPU_TESTS=0`); `cargo fmt --all -- --check` and
+  `cargo clippy --workspace --all-targets -- -D warnings` clean.
+- Fresh solver benchmark on `uw5bp8rgty` (lavapipe 25.2.8): 32³ 10.021 ms/step,
+  64³ 93.610 ms/step, 128³ 879.009 ms/step; solver unchanged, no speed claim.
+
 ## [0.30.0-web.2] — 2026-12-26
 
 **OpenEmber Web: CPU particle emitters drawn as WebGL 2 sprites** at

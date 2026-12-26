@@ -274,4 +274,77 @@ mod tests {
             .collect();
         assert_eq!(seen, vec![ForceMode::Volume, ForceMode::Both]);
     }
+
+    #[test]
+    fn wind_vortex_and_drag_reach_the_solver_spec() {
+        let build = |params: ForceParams| {
+            let mut graph = Graph::default();
+            let sim = graph
+                .add_node(NodeKind::Simulation(Default::default()))
+                .expect("sim");
+            let force = graph.add_node(NodeKind::Force(params)).expect("force");
+            graph
+                .add_link(
+                    PinRef::new(force, Pin::output(PinKind::Force)),
+                    PinRef::new(sim, Pin::input(PinKind::Force)),
+                )
+                .expect("link");
+            Document::new("spec", graph)
+                .compile()
+                .expect("compiles")
+                .forces
+                .remove(0)
+        };
+        let wind = spec(
+            &build(ForceParams {
+                kind: ForceKind::Wind,
+                strength: 2.0,
+                direction: [0.0, 1.0, 0.0],
+                size: [2.0, 2.0, 2.0],
+                falloff: 0.6,
+                ..ForceParams::default()
+            }),
+            0.5,
+            2.0,
+        );
+        assert_eq!(wind.kind, 1);
+        assert_eq!(wind.axis[..3], [0.0, 1.0, 0.0]);
+        assert_eq!(wind.strength, 4.0, "strength times the force scale");
+        assert_eq!(wind.size, [2.0, 2.0, 2.0, 0.6]);
+        let vortex = spec(
+            &build(ForceParams {
+                kind: ForceKind::Vortex,
+                radius: 1.25,
+                pull: -0.5,
+                ..ForceParams::default()
+            }),
+            0.0,
+            1.0,
+        );
+        assert_eq!(vortex.kind, 2);
+        assert_eq!(vortex.radius, 1.25);
+        assert_eq!(vortex.pull, -0.5);
+        let drag = spec(
+            &build(ForceParams {
+                kind: ForceKind::Drag,
+                strength: 3.0,
+                mask: openember_graph::ChannelMask::velocity_only(),
+                ..ForceParams::default()
+            }),
+            0.0,
+            1.0,
+        );
+        assert_eq!(drag.kind, 3);
+        assert_eq!(drag.strength, 3.0);
+        assert_eq!(drag.mask, 28, "velocity channels only");
+        assert_eq!(args_kinds(), [1, 2, 3]);
+    }
+
+    fn args_kinds() -> [u32; 3] {
+        [
+            kind_code(ForceKind::Wind),
+            kind_code(ForceKind::Vortex),
+            kind_code(ForceKind::Drag),
+        ]
+    }
 }

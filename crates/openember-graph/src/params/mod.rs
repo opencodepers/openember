@@ -39,8 +39,8 @@ pub use force::{ForceFalloff, ForceKind, ForceMode, ForceParams};
 pub use grids::{GridRow, GridSettings, role_index};
 pub use hole::{Hole, HoleKind};
 pub use import::{
-    CameraImportParams, ChannelRoute, ImportParams, MeshImportParams, MidiImportParams, MidiTarget,
-    VdbImportParams,
+    CameraImportParams, ChannelRoute, ImportParams, MeshFlowParams, MeshImportParams, MeshPlayback,
+    MidiImportParams, MidiTarget, VdbImportParams,
 };
 pub use mask_node::{MaskChannel, MaskShape, VolumeMaskParams};
 pub use modulator::{

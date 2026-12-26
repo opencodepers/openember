@@ -366,7 +366,7 @@ fn resolve_shape(graph: &Graph, id: NodeId, depth: u8) -> Option<ShapeParams> {
         // An import node's mesh stands in as a shape, the same way a mesh
         // import does.
         NodeKind::Import(params) if params.mesh_active() => Some(crate::params::ShapeParams {
-            mesh: params.mesh.clone(),
+            mesh: params.masked_mesh(),
             ..crate::params::ShapeParams::default()
         }),
         // A mesh file is a shape: an emitter linked to the import samples its
@@ -376,7 +376,7 @@ fn resolve_shape(graph: &Graph, id: NodeId, depth: u8) -> Option<ShapeParams> {
                 return None;
             }
             Some(crate::params::ShapeParams {
-                mesh: params.mesh.clone(),
+                mesh: params.masked_mesh(),
                 ..crate::params::ShapeParams::default()
             })
         }
@@ -544,12 +544,16 @@ fn mesh_solids_in(
                 shape.position,
                 shape.mesh.scale * shape_scale(shape),
             ),
-            NodeKind::MeshImport(params) => {
-                (params.mesh.clone(), [0.0; 3], params.mesh.scale.max(0.01))
-            }
-            NodeKind::Import(params) if params.mesh_active() => {
-                (params.mesh.clone(), [0.0; 3], params.mesh.scale.max(0.01))
-            }
+            NodeKind::MeshImport(params) => (
+                params.effective_mesh(),
+                [0.0; 3],
+                params.mesh.scale.max(0.01),
+            ),
+            NodeKind::Import(params) if params.mesh_active() => (
+                params.effective_mesh(),
+                [0.0; 3],
+                params.mesh.scale.max(0.01),
+            ),
             _ => continue,
         };
         if !mesh.active() || mesh.mode != MeshMode::Collide {

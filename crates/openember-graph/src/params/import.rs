@@ -2,7 +2,209 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::shape::MeshShape;
+use super::{ChannelMask, shape::MeshShape};
+
+/// How an imported OBJ frame sequence advances during playback.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MeshPlayback {
+    /// Wrap back to frame 0 after the last frame.
+    #[default]
+    Loop,
+    /// Hold the last frame when the sequence ends.
+    Once,
+    /// Run forwards, then backwards, over and over.
+    PingPong,
+}
+
+impl MeshPlayback {
+    /// Word used in the panel.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Loop => "loop",
+            Self::Once => "once",
+            Self::PingPong => "ping-pong",
+        }
+    }
+
+    /// Every choice, in menu order.
+    pub const ALL: [Self; 3] = [Self::Loop, Self::Once, Self::PingPong];
+}
+
+/// Animation, playback, rendering and mask rows shared by the two mesh
+/// import nodes. They are flattened into the node JSON, so every key sits at
+/// the top level (`animation_frames`, `playback_rate`, ...).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MeshFlowParams {
+    /// Number of OBJ frames in the sequence; 0 or 1 is a static mesh.
+    pub animation_frames: u32,
+    /// Index of the first file in the sequence.
+    pub first_frame: u32,
+    /// Digits in the frame number (`pulse_0000.obj` uses 4).
+    pub frame_padding: u32,
+    /// Frames per second of the sequence before `playback_rate`.
+    pub animation_fps: f32,
+    /// True advances the sequence with the scene time.
+    pub playback_enabled: bool,
+    /// Speed of the sequence; 2 plays twice as fast, negative plays backwards.
+    pub playback_rate: f32,
+    /// What happens at the last frame.
+    pub playback_mode: MeshPlayback,
+    /// Seconds before playback starts.
+    pub playback_offset: f32,
+    /// Scene time used while the timeline is paused, in seconds.
+    pub preview_time: f32,
+    /// Channels the mesh may write; on an emitter, density and temperature
+    /// gate the injected fuel and heat.
+    pub mask: ChannelMask,
+    /// Draw the mesh in the viewport.
+    pub show_in_viewport: bool,
+    /// Fill the triangles with lambert shading.
+    pub shaded: bool,
+    /// Draw the triangle edges over the fill.
+    pub wireframe: bool,
+    /// Fill colour of the mesh, 0 to 1 per channel.
+    pub mesh_color: [f32; 3],
+    /// Fill opacity, 0 to 1.
+    pub opacity: f32,
+    /// Scene time supplied by playback; not saved.
+    #[serde(skip)]
+    pub runtime_time: Option<f32>,
+    /// Frames read on the last load, 0 until then. Not saved.
+    #[serde(skip)]
+    pub frames_loaded: u32,
+    /// Sequence index shown on the last load. Not saved.
+    #[serde(skip)]
+    pub current_frame: u32,
+}
+
+impl Default for MeshFlowParams {
+    fn default() -> Self {
+        Self {
+            animation_frames: 0,
+            first_frame: 0,
+            frame_padding: 4,
+            animation_fps: 24.0,
+            playback_enabled: true,
+            playback_rate: 1.0,
+            playback_mode: MeshPlayback::Loop,
+            playback_offset: 0.0,
+            preview_time: 0.0,
+            mask: ChannelMask::all(),
+            show_in_viewport: true,
+            shaded: true,
+            wireframe: true,
+            mesh_color: [0.95, 0.47, 0.16],
+            opacity: 0.32,
+            runtime_time: None,
+            frames_loaded: 0,
+            current_frame: 0,
+        }
+    }
+}
+
+impl MeshFlowParams {
+    /// Scene time for the mesh frame: playback when running, else preview.
+    pub fn time(&self) -> f32 {
+        self.runtime_time.unwrap_or(self.preview_time)
+    }
+
+    /// True when the node reads a frame sequence.
+    pub fn animated(&self) -> bool {
+        self.animation_frames > 1
+    }
+
+    /// Sequence index at scene time `time`.
+    pub fn frame_at(&self, time: f32) -> u32 {
+        let frames = self.animation_frames;
+        if frames <= 1 || !self.playback_enabled {
+            return 0;
+        }
+        let fps = if self.animation_fps.is_finite() && self.animation_fps > 0.0 {
+            self.animation_fps
+        } else {
+            24.0
+        };
+        let rate = if self.playback_rate.is_finite() {
+            self.playback_rate
+        } else {
+            1.0
+        };
+        let seconds = (time - self.playback_offset).max(0.0);
+        let step = (seconds * fps * rate.abs()).floor();
+        let raw = if step < 0.0 { 0 } else { step as u32 };
+        match self.playback_mode {
+            MeshPlayback::Loop => raw % frames,
+            MeshPlayback::Once => raw.min(frames - 1),
+            MeshPlayback::PingPong => {
+                let period = (frames - 1) * 2;
+                let phase = raw % period;
+                if phase < frames {
+                    phase
+                } else {
+                    period - phase
+                }
+            }
+        }
+    }
+
+    /// Sequence index at the current scene time.
+    pub fn frame_index(&self) -> u32 {
+        self.frame_at(self.time())
+    }
+
+    /// File path of one sequence index.
+    ///
+    /// A `{frame}` token in the path is replaced with the padded frame number.
+    /// Without it, `_0000` is inserted before the extension.
+    pub fn frame_path(&self, base: &str, index: u32) -> String {
+        if !self.animated() || base.trim().is_empty() {
+            return base.to_string();
+        }
+        let number = self.first_frame.saturating_add(index);
+        let width = self.frame_padding.clamp(1, 8) as usize;
+        let padded = format!("{number:0width$}");
+        if base.contains("{frame}") {
+            return base.replace("{frame}", &padded);
+        }
+        let (folder, name) = match base.rfind('/') {
+            Some(at) => (&base[..=at], &base[at + 1..]),
+            None => ("", base),
+        };
+        match name.rfind('.') {
+            Some(dot) => format!("{folder}{}_{padded}{}", &name[..dot], &name[dot..]),
+            None => format!("{folder}{name}_{padded}"),
+        }
+    }
+
+    /// The mesh block with its path set to the current frame.
+    pub fn effective_mesh(&self, base: &MeshShape) -> MeshShape {
+        let mut mesh = base.clone();
+        mesh.path = self.frame_path(&base.path, self.frame_index());
+        mesh
+    }
+
+    /// One line about the frame and playback.
+    pub fn frame_summary(&self) -> String {
+        if self.animated() {
+            format!(
+                "frame {} of {} at {:.2} s",
+                self.frame_index() + 1,
+                self.animation_frames,
+                self.time()
+            )
+        } else {
+            "static mesh".to_string()
+        }
+    }
+
+    /// Clears the load counters before a file is read again.
+    pub fn clear_loaded(&mut self) {
+        self.frames_loaded = 0;
+        self.current_frame = 0;
+    }
+}
 
 /// A mesh file used as a solid or as an emitter surface.
 ///
@@ -13,6 +215,9 @@ use super::shape::MeshShape;
 pub struct MeshImportParams {
     /// The mesh and its placement, the same block the Shape node uses.
     pub mesh: MeshShape,
+    /// Animation, playback, rendering and mask rows.
+    #[serde(flatten)]
+    pub flow: MeshFlowParams,
     /// Triangle count of the file, 0 until it loads. Not saved.
     #[serde(skip)]
     pub triangles: u32,
@@ -31,6 +236,7 @@ impl Default for MeshImportParams {
     fn default() -> Self {
         Self {
             mesh: MeshShape::collide("assets/meshes/chalice.obj", [0.0; 3], 1.0),
+            flow: MeshFlowParams::default(),
             triangles: 0,
             bounds_min: [0.0; 3],
             bounds_max: [0.0; 3],
@@ -44,14 +250,46 @@ impl MeshImportParams {
     pub fn summary(&self) -> String {
         let role = self.mesh.mode.label();
         if !self.mesh.path.trim().is_empty() {
-            if self.triangles > 0 {
+            let mut text = if self.triangles > 0 {
                 format!("{role} · {} triangles", self.triangles)
             } else {
                 format!("{role} · {}", self.mesh.path)
+            };
+            if self.flow.animated() {
+                text.push_str(&format!(
+                    " · frame {}/{}",
+                    self.flow.frame_index() + 1,
+                    self.flow.animation_frames
+                ));
             }
+            text
         } else {
             "no file yet".to_string()
         }
+    }
+
+    /// The mesh block with the path of the current animation frame.
+    pub fn effective_mesh(&self) -> MeshShape {
+        self.flow.effective_mesh(&self.mesh)
+    }
+
+    /// The mesh block with the path of sequence `index`.
+    pub fn mesh_at_frame(&self, index: u32) -> MeshShape {
+        let mut mesh = self.mesh.clone();
+        mesh.path = self.flow.frame_path(&self.mesh.path, index);
+        mesh
+    }
+
+    /// Channels the mesh may write, applied to its emission values.
+    pub fn masked_mesh(&self) -> MeshShape {
+        let mut mesh = self.effective_mesh();
+        if !self.flow.mask.density {
+            mesh.density = 0.0;
+        }
+        if !self.flow.mask.temperature {
+            mesh.temperature = 0.0;
+        }
+        mesh
     }
 
     /// Size of the file's bounds along each axis.
@@ -72,6 +310,7 @@ impl MeshImportParams {
         self.triangles = 0;
         self.bounds_min = [0.0; 3];
         self.bounds_max = [0.0; 3];
+        self.flow.clear_loaded();
     }
 }
 
@@ -86,6 +325,9 @@ impl MeshImportParams {
 pub struct ImportParams {
     /// The mesh file and its placement.
     pub mesh: MeshShape,
+    /// Animation, playback, rendering and mask rows for the mesh.
+    #[serde(flatten)]
+    pub flow: MeshFlowParams,
     /// The volume file and how much of it goes into the box.
     pub volume: VdbImportParams,
     /// True when the mesh is used.
@@ -113,6 +355,7 @@ impl Default for ImportParams {
     fn default() -> Self {
         Self {
             mesh: MeshShape::emit("assets/meshes/sphere.obj", 2000, [0.0; 3], 1.0),
+            flow: MeshFlowParams::default(),
             volume: VdbImportParams::default(),
             use_mesh: true,
             use_volume: false,
@@ -159,6 +402,31 @@ impl ImportParams {
         self.triangles = 0;
         self.bounds_min = [0.0; 3];
         self.bounds_max = [0.0; 3];
+        self.flow.clear_loaded();
+    }
+
+    /// The mesh block with the path of the current animation frame.
+    pub fn effective_mesh(&self) -> MeshShape {
+        self.flow.effective_mesh(&self.mesh)
+    }
+
+    /// The mesh block with the path of sequence `index`.
+    pub fn mesh_at_frame(&self, index: u32) -> MeshShape {
+        let mut mesh = self.mesh.clone();
+        mesh.path = self.flow.frame_path(&self.mesh.path, index);
+        mesh
+    }
+
+    /// Channels the mesh may write, applied to its emission values.
+    pub fn masked_mesh(&self) -> MeshShape {
+        let mut mesh = self.effective_mesh();
+        if !self.flow.mask.density {
+            mesh.density = 0.0;
+        }
+        if !self.flow.mask.temperature {
+            mesh.temperature = 0.0;
+        }
+        mesh
     }
 
     /// One line for the node chip.

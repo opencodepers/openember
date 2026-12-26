@@ -55,6 +55,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
         changed |= row(ui, "Repulsion", &mut params.bounce, 0.01, 0.0..=1.0);
         changed |= row(ui, "Friction", &mut params.friction, 0.01, 0.0..=1.0);
         changed |= row(ui, "Gravity", &mut params.gravity, 0.01, 0.0..=4.0);
+        changed |= row(ui, "Thickness", &mut params.thickness, 0.005, 0.0..=2.0);
         if ui
             .checkbox(&mut params.kill_on_contact, "Kill smoke on contact")
             .changed()
@@ -66,6 +67,20 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
             .changed()
         {
             changed = true;
+        }
+        ui.label(
+            RichText::new("Blocking direction (one-way and plane)")
+                .size(theme::FONT_SMALL)
+                .color(theme::muted()),
+        );
+        for axis in 0..3 {
+            changed |= row(
+                ui,
+                &format!("Normal {}", ["X", "Y", "Z"][axis]),
+                &mut params.normal[axis],
+                0.05,
+                -1.0..=1.0,
+            );
         }
         return changed;
     }
@@ -129,6 +144,34 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
                         0.01..=10.0,
                     );
                 }
+                if ui.checkbox(&mut params.open, "Open face").changed() {
+                    changed = true;
+                }
+                if params.open {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new("Open side")
+                                .size(theme::FONT_LABEL)
+                                .color(theme::muted()),
+                        );
+                        egui::ComboBox::from_id_salt(("collider_open_side", id.to_string()))
+                            .selected_text(open_side_label(params.side))
+                            .show_ui(ui, |ui| {
+                                for side in 0..6u32 {
+                                    if ui
+                                        .selectable_label(
+                                            params.side == side,
+                                            open_side_label(side),
+                                        )
+                                        .clicked()
+                                    {
+                                        params.side = side;
+                                        changed = true;
+                                    }
+                                }
+                            });
+                    });
+                }
             }
             ColliderKind::Sphere => {
                 changed |= row(ui, "Radius", &mut params.radius, 0.01, 0.01..=5.0);
@@ -141,12 +184,42 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
                 changed |= row(ui, "Height", &mut params.size[1], 0.01, 0.01..=10.0);
             }
             ColliderKind::Mesh => {
+                let path = params.mesh.get_or_insert_with(String::new);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Mesh file")
+                            .size(theme::FONT_LABEL)
+                            .color(theme::muted()),
+                    );
+                    if ui
+                        .add(egui::TextEdit::singleline(path).desired_width(170.0))
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                });
+                changed |= row(ui, "Mesh scale", &mut params.mesh_scale, 0.01, 0.01..=10.0);
+                if ui.checkbox(&mut params.inside, "Solid inside").changed() {
+                    changed = true;
+                }
                 changed |= primitive_row(ui, id, params);
             }
         }
     }
     changed |= row(ui, "Thickness", &mut params.thickness, 0.005, 0.0..=2.0);
     changed
+}
+
+/// Name of the box face an open collider removes.
+fn open_side_label(side: u32) -> &'static str {
+    match side {
+        0 => "+X",
+        1 => "-X",
+        2 => "+Y",
+        3 => "-Y",
+        4 => "+Z",
+        _ => "-Z",
+    }
 }
 
 /// The collider kind, as a dropdown.

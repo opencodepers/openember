@@ -100,6 +100,7 @@ fn an_import_saves_its_file_and_not_its_loaded_numbers() {
     let import = graph
         .add_node(NodeKind::MeshImport(MeshImportParams {
             mesh: MeshShape::collide("assets/meshes/sphere.obj", [0.1, 0.0, 0.0], 0.8),
+            flow: Default::default(),
             triangles: 768,
             bounds_min: [-0.5, -0.5, -0.5],
             bounds_max: [0.5, 0.5, 0.5],

@@ -151,8 +151,56 @@ impl State {
         Ok(())
     }
 
+    /// Gives every mesh import the scene time of the current frame and
+    /// recompiles when a sequence is animated, so playback drives the solver
+    /// and the colliders as well as the viewport. Returns true when rebuilt.
+    pub(crate) fn sync_mesh_playback(&mut self) -> bool {
+        let fps = self.document.timeline.fps;
+        let time = self.ui.frame as f32 / if fps > 0 { fps as f32 } else { 24.0 };
+        let ids: Vec<openember_graph::NodeId> = self
+            .document
+            .graph
+            .nodes()
+            .iter()
+            .map(|node| node.id)
+            .collect();
+        let mut animated = false;
+        for id in ids {
+            let Some(node) = self.document.graph.node_mut(id) else {
+                continue;
+            };
+            let flow = match &mut node.kind {
+                openember_graph::NodeKind::MeshImport(params) => Some(&mut params.flow),
+                openember_graph::NodeKind::Import(params) => Some(&mut params.flow),
+                _ => None,
+            };
+            if let Some(flow) = flow {
+                flow.runtime_time = Some(time);
+                animated |= flow.animated();
+            }
+        }
+        if !animated {
+            return false;
+        }
+        if let Ok(compiled) =
+            crate::mesh_root::compile(&mut self.document, self.document_path.as_deref())
+        {
+            self.graph_emitters = compiled.emitters;
+            self.graph_forces = compiled.forces;
+            if let Ok(fields) =
+                crate::graph_scene::load_colliders(self.grid, &compiled.colliders, None)
+            {
+                self.graph_colliders = fields;
+            }
+            self.refresh_second_physics();
+            return true;
+        }
+        false
+    }
+
     /// Writes every keyed value into the live values for the current frame.
     pub(crate) fn apply_keys(&mut self) {
+        self.sync_mesh_playback();
         let timeline = self.document.timeline.clone();
         // The override state of a row decides what the timeline may write.
         self.tracker.set_states(&self.row_overrides);
@@ -373,6 +421,7 @@ impl State {
 
     /// Rebuilds the scene from the document, so a backwards scrub starts at 0.
     pub(crate) fn reset_scene(&mut self) -> Result<(), AppError> {
+        self.sync_mesh_playback();
         self.apply_graph().map_err(AppError::Simulation)?;
         let steps = self.seed()?;
         self.ui.frame = steps;

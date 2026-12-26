@@ -1,5 +1,21 @@
 # Screenshots from a real window
 
+`assets/screenshots/ui_primer_mesh_animation_{dark,light}_1440x900.png`,
+`ui_primer_mesh_rendering_{dark,light}_1440x900.png`,
+`ui_primer_force_wind_{dark,light}_1440x900.png`,
+`ui_primer_force_vortex_{dark,light}_1440x900.png`,
+`ui_primer_force_drag_{dark,light}_1440x900.png` and
+`ui_primer_collider_physics_{dark,light}_1440x900.png` (v0.31.0) are fresh
+headless UI captures at **1440x900** on Mesa lavapipe 25.2.8 software Vulkan on
+cloud VM `uw5bp8rgty` (no hardware GPU), taken with
+`--ui-shot --size 1440x900` and the `mesh-animation`, `mesh-rendering`,
+`force-wind`, `force-vortex`, `force-drag` and `collider-rows` views. They show
+the Mesh Import Playback tab with the 4-frame pulse sequence and shaded mesh in
+the viewport, the Rendering tab with colour/opacity/wireframe rows, the Wind,
+Vortex and Drag force General tabs with their arrow, ring/axis and box hints in
+the viewport, and the Collider Physics tab with Thickness, Gravity, Normal rows
+and Ignore collisions.
+
 `assets/screenshots/ui_primer_shade_{dark,light}_1440x900.png`,
 `ui_primer_camera_backplate_{dark,light}_1440x900.png`,
 `ui_primer_emitter_pressure_{dark,light}_1440x900.png`,
@@ -38,6 +54,12 @@ taken on a Linux cloud VM with no hardware GPU.
 
 ## What the pictures show
 
+- **v0.31.0 captures:** Mesh Import Playback (frame 2 of 4, rate 1.5, preview
+  time 0.125 s, shaded blue mesh in the viewport) and Rendering (Show in
+  viewport, Shaded fill, Wireframe, Mesh color, Opacity); Wind, Vortex and Drag
+  force panels with Direction/Strength, Axis/Radius/Pull and Strength/Mask rows
+  plus viewport hints; Collider Physics with Repulsion, Friction, Gravity,
+  Thickness, Kill smoke on contact, Ignore collisions and Normal X/Y/Z.
 - **v0.30.0 captures:** Volume Shade AO (adv) tab (Enabled, AO intensity, AO
   radius, AO direct scale, AO direct max, AO emissive scale, AO emissive max,
   AO tint); Camera Backplate tab (Backplate, Backplate top, Backplate bottom,
@@ -73,6 +95,17 @@ taken on a Linux cloud VM with no hardware GPU.
   Blend weight row and remain in `assets/screenshots/`.
 
 ## How they were captured
+
+v0.31.0 captures (headless, no display server, release build):
+
+```sh
+export VK_ICD_FILENAMES=/tmp/vkroot/root/usr/share/vulkan/icd.d/lvp_icd.json
+export LD_LIBRARY_PATH=/tmp/vkroot/root/usr/lib/x86_64-linux-gnu
+for view in mesh-animation mesh-rendering force-wind force-vortex force-drag collider-rows; do
+  ./target/release/openember --ui-shot assets/screenshots/ui_primer_${view//-/_}_dark_1440x900.png --size 1440x900 --view "$view"
+  OPENEMBER_LIGHT=1 ./target/release/openember --ui-shot assets/screenshots/ui_primer_${view//-/_}_light_1440x900.png --size 1440x900 --view "$view"
+done
+```
 
 v0.30.0 captures (headless, no display server, release build):
 

@@ -1,14 +1,16 @@
-//! Thin wireframes of the Shape node's mesh, drawn over the viewport.
+//! The imported mesh in the viewport: a shaded triangle fill and its wireframe.
 //!
-//! The volume is drawn by the renderer's own pass, so the wireframe is built as
-//! egui lines in the same camera the renderer uses, with the same placement as
+//! The volume is drawn by the renderer's own pass, so the mesh is built as
+//! egui shapes in the same camera the renderer uses, with the same placement as
 //! the emitter (centred on the mesh bounds, then offset and scale). Nothing here
-//! changes the volume look.
+//! changes the volume look. Mesh Import and Import nodes carry the Rendering
+//! rows (Show in viewport, Shaded fill, Wireframe, Mesh color, Opacity); other
+//! meshes keep the old accent wireframe.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use egui::{ClippedPrimitive, Rect, Shape, Stroke};
+use egui::{ClippedPrimitive, Color32, Rect, Shape, Stroke};
 use glam::Vec3;
 use openember_core::Grid;
 use openember_graph::{Graph, NodeKind};
@@ -18,6 +20,8 @@ use crate::collider_gizmo::{frame_camera, project};
 
 /// Edges drawn at most, so a dense file cannot slow the viewport down.
 const MAX_SEGMENTS: usize = 4_000;
+/// Filled triangles drawn at most.
+const MAX_FILLED: usize = 6_000;
 
 /// Triangles of one mesh, or `None` when the file did not load.
 type Cached = Option<Vec<[[f32; 3]; 3]>>;
@@ -27,22 +31,77 @@ thread_local! {
     static CACHE: RefCell<HashMap<String, Cached>> = RefCell::new(HashMap::new());
 }
 
+/// How one mesh should be drawn.
+#[derive(Clone, Copy)]
+struct Look {
+    colour: Color32,
+    shaded: bool,
+    wireframe: bool,
+    opacity: f32,
+}
+
 /// One mesh that should be drawn: its triangles and its placement.
 pub(crate) struct Placed {
     pub triangles: Vec<[[f32; 3]; 3]>,
     pub offset: [f32; 3],
     pub scale: f32,
+    look: Look,
 }
 
-/// Every Shape in the graph that has a mesh path that loads.
+impl Look {
+    fn accent() -> Self {
+        Self {
+            colour: theme::accent(),
+            shaded: false,
+            wireframe: true,
+            opacity: 1.0,
+        }
+    }
+}
+
+fn flow_look(flow: &openember_graph::params::MeshFlowParams) -> Look {
+    let lift = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Look {
+        colour: Color32::from_rgb(
+            lift(flow.mesh_color[0]),
+            lift(flow.mesh_color[1]),
+            lift(flow.mesh_color[2]),
+        ),
+        shaded: flow.shaded,
+        wireframe: flow.wireframe,
+        opacity: flow.opacity.clamp(0.0, 1.0),
+    }
+}
+
+fn with_alpha(colour: Color32, alpha: f32) -> Color32 {
+    Color32::from_rgba_unmultiplied(
+        colour.r(),
+        colour.g(),
+        colour.b(),
+        (colour.a() as f32 * alpha.clamp(0.0, 1.0)).round() as u8,
+    )
+}
+
+/// Every Shape in the graph that has a mesh path that loads, plus every Mesh
+/// Import and Import node whose Rendering rows show it.
 pub(crate) fn placed(graph: &Graph) -> Vec<Placed> {
     let mut out = Vec::new();
     for node in graph.nodes() {
         // A Shape node's mesh, a Mesh Import node and an Import node all draw.
-        let mesh = match &node.kind {
-            NodeKind::Shape(shape) => shape.mesh.clone(),
-            NodeKind::MeshImport(params) => params.mesh.clone(),
-            NodeKind::Import(params) if params.mesh_active() => params.mesh.clone(),
+        let (mesh, look) = match &node.kind {
+            NodeKind::Shape(shape) => (shape.mesh.clone(), Look::accent()),
+            NodeKind::MeshImport(params) => {
+                if !params.flow.show_in_viewport {
+                    continue;
+                }
+                (params.effective_mesh(), flow_look(&params.flow))
+            }
+            NodeKind::Import(params) if params.mesh_active() => {
+                if !params.flow.show_in_viewport {
+                    continue;
+                }
+                (params.effective_mesh(), flow_look(&params.flow))
+            }
             _ => continue,
         };
         if mesh.path.is_empty() {
@@ -61,6 +120,7 @@ pub(crate) fn placed(graph: &Graph) -> Vec<Placed> {
                 triangles,
                 offset: mesh.offset,
                 scale: mesh.scale,
+                look,
             });
         }
     }
@@ -84,7 +144,45 @@ fn centre_of(triangles: &[[[f32; 3]; 3]]) -> Vec3 {
     (low + high) * 0.5
 }
 
-/// Tessellated wireframes for the frame's paint jobs.
+/// One filled triangle, or nothing when it falls outside the viewport.
+fn filled_triangle(
+    a: Vec3,
+    b: Vec3,
+    c: Vec3,
+    view: glam::Mat4,
+    rect: Rect,
+    look: Look,
+) -> Option<Shape> {
+    let normal = (b - a).cross(c - a).normalize_or_zero();
+    let (Some(a), Some(b), Some(c)) = (
+        project(a, view, rect),
+        project(b, view, rect),
+        project(c, view, rect),
+    ) else {
+        return None;
+    };
+    if !rect.contains(a) || !rect.contains(b) || !rect.contains(c) {
+        return None;
+    }
+    let light = Vec3::new(0.3, 0.8, 0.5).normalize();
+    let lambert = 0.45 + 0.55 * normal.dot(light).abs();
+    let colour = with_alpha(
+        Color32::from_rgb(
+            (look.colour.r() as f32 * lambert).round() as u8,
+            (look.colour.g() as f32 * lambert).round() as u8,
+            (look.colour.b() as f32 * lambert).round() as u8,
+        ),
+        look.opacity,
+    );
+    let mut mesh = egui::Mesh::default();
+    for pos in [a, b, c] {
+        mesh.colored_vertex(pos, colour);
+    }
+    mesh.add_triangle(0, 1, 2);
+    Some(Shape::mesh(mesh))
+}
+
+/// Tessellated meshes and wireframes for the frame's paint jobs.
 pub(crate) fn jobs(
     ctx: &egui::Context,
     graph: &Graph,
@@ -99,37 +197,58 @@ pub(crate) fn jobs(
         return Vec::new();
     }
     let (_eye, view) = frame_camera(grid, yaw, pitch, zoom);
-    let stroke = Stroke::new(1.0, theme::accent());
-    let mut lines = Vec::new();
-    let mut drawn = 0;
+    let mut shapes: Vec<Shape> = Vec::new();
+    let mut drawn = 0usize;
+    let mut filled = 0usize;
     for mesh in &meshes {
         let centre = centre_of(&mesh.triangles);
-        for triangle in &mesh.triangles {
-            for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+        if mesh.look.wireframe {
+            let stroke = Stroke::new(
+                1.0,
+                with_alpha(mesh.look.colour, 0.9 * mesh.look.opacity.max(0.35)),
+            );
+            for triangle in &mesh.triangles {
+                for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+                    if drawn >= MAX_SEGMENTS {
+                        break;
+                    }
+                    let from = place(triangle[a], mesh.offset, mesh.scale, centre);
+                    let to = place(triangle[b], mesh.offset, mesh.scale, centre);
+                    let (Some(from), Some(to)) =
+                        (project(from, view, rect), project(to, view, rect))
+                    else {
+                        continue;
+                    };
+                    if !rect.contains(from) || !rect.contains(to) {
+                        continue;
+                    }
+                    shapes.push(Shape::line_segment([from, to], stroke));
+                    drawn += 1;
+                }
                 if drawn >= MAX_SEGMENTS {
                     break;
                 }
-                let from = place(triangle[a], mesh.offset, mesh.scale, centre);
-                let to = place(triangle[b], mesh.offset, mesh.scale, centre);
-                let (Some(from), Some(to)) = (project(from, view, rect), project(to, view, rect))
-                else {
-                    continue;
-                };
-                if !rect.contains(from) || !rect.contains(to) {
-                    continue;
-                }
-                lines.push(Shape::line_segment([from, to], stroke));
-                drawn += 1;
             }
-            if drawn >= MAX_SEGMENTS {
-                break;
+        }
+        if mesh.look.shaded && mesh.look.opacity > 0.0 {
+            for triangle in &mesh.triangles {
+                if filled >= MAX_FILLED {
+                    break;
+                }
+                let a = place(triangle[0], mesh.offset, mesh.scale, centre);
+                let b = place(triangle[1], mesh.offset, mesh.scale, centre);
+                let c = place(triangle[2], mesh.offset, mesh.scale, centre);
+                if let Some(shape) = filled_triangle(a, b, c, view, rect, mesh.look) {
+                    shapes.push(shape);
+                    filled += 1;
+                }
             }
         }
     }
-    if lines.is_empty() {
+    if shapes.is_empty() {
         return Vec::new();
     }
-    let clipped: Vec<egui::epaint::ClippedShape> = lines
+    let clipped: Vec<egui::epaint::ClippedShape> = shapes
         .into_iter()
         .map(|shape| egui::epaint::ClippedShape {
             shape,

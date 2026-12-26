@@ -18,6 +18,7 @@ mod export_panel;
 mod export_run;
 mod export_source;
 mod export_util;
+mod force_gizmo;
 mod force_panel;
 mod frame;
 mod graph_canvas;

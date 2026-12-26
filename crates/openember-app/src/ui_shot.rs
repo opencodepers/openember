@@ -95,6 +95,12 @@ pub fn parse(args: &[String]) -> Option<Options> {
                     "camera-backplate" => ShotView::CameraBackplate,
                     "emitter-pressure" => ShotView::EmitterPressure,
                     "emitter-visuals" => ShotView::EmitterVisuals,
+                    "mesh-animation" => ShotView::MeshAnimation,
+                    "mesh-rendering" => ShotView::MeshRendering,
+                    "force-wind" => ShotView::ForceWind,
+                    "force-vortex" => ShotView::ForceVortex,
+                    "force-drag" => ShotView::ForceDrag,
+                    "collider-rows" => ShotView::ColliderRows,
                     other => {
                         eprintln!(
                             "openember: unknown view {other}, use viewport, graph, library, \

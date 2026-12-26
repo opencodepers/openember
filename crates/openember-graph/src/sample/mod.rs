@@ -10,6 +10,6 @@ pub mod subframe;
 pub use field::emitter_field;
 pub use flight::{SpritePuff, sprite_puffs, sprite_puffs_with_env, sprite_puffs_with_scene};
 pub use inject::{EmitterFields, emitter_fields};
-pub(crate) use shape::rotation_matrix;
+pub use shape::rotation_matrix;
 pub use shape::{bounds, weight};
 pub use subframe::emitter_fields_over;
