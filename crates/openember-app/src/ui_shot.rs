@@ -80,6 +80,7 @@ pub fn parse(args: &[String]) -> Option<Options> {
                     "cast-shadows" => ShotView::CastShadows,
                     "preview" => ShotView::Preview,
                     "variations" => ShotView::Variations,
+                    "solver" => ShotView::Solver,
                     "manager" => ShotView::Manager,
                     "preset-card" => ShotView::PresetCard,
                     "key-list" | "curve-editor" => ShotView::KeyList,

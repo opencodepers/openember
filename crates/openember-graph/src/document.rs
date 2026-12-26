@@ -70,6 +70,8 @@ pub struct Document {
     /// The export variations of the scene, each with its seed and its four
     /// values. Missing in older files, then an empty list.
     pub variations: Vec<crate::variations::Variation>,
+    /// The export variations plan: seed, count and the axes that vary.
+    pub variation_plan: crate::variations::VariationPlan,
     /// The override state of every Node Details row, by row label. Empty in
     /// older files and in scenes that never touched a row.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -90,6 +92,7 @@ impl Default for Document {
             description: String::new(),
             tags: Vec::new(),
             variations: Vec::new(),
+            variation_plan: crate::variations::VariationPlan::default(),
             overrides: BTreeMap::new(),
             pinned_values: BTreeMap::new(),
         }
@@ -113,6 +116,7 @@ impl Document {
             tags: Vec::new(),
             camera: CameraParams::default(),
             variations: Vec::new(),
+            variation_plan: crate::variations::VariationPlan::default(),
             overrides: BTreeMap::new(),
             pinned_values: BTreeMap::new(),
         }

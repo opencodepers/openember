@@ -1,62 +1,31 @@
-//! The export variations window: a list of seeded rows and a Run all button.
+//! The export variations window: a seeded plan, its full preview list and one
+//! batch job through the render queue.
 //!
-//! Each row is a [`openember_graph::Variation`]: a name, a seed and the four
-//! values the seed picks. A run writes one folder per variation beside the main
-//! export, and the rows live in the document, so a saved scene opens with the
-//! same list.
-
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, channel};
-use std::time::Instant;
+//! The window edits [`VariationPlan`] inside the document, so a saved scene
+//! opens with the same seed, count and axes. Every row can be copied into the
+//! running scene as one undo step, and Run batch adds one job to the shared
+//! render queue.
 
 use egui::{RichText, Ui};
-use openember_graph::Document;
-use openember_io::export::{ExportSettings, Progress, export};
+use openember_graph::{Document, VARIATION_PARAMS, VariationMode, VariationPlan, VariationRow};
+use openember_io::export::ExportSettings;
 use openember_ui::theme;
 
-use crate::export_source::SceneSource;
+use crate::queue_panel::QueueUi;
 
-/// One line of the progress row.
-pub fn progress_line(index: usize, total: usize, frame: u32, frames: u32, name: &str) -> String {
-    format!(
-        "variation {} of {total} · frame {frame} of {frames} · writing {name}",
-        index + 1
-    )
+/// What the window asked the frame to do after it closed.
+#[derive(Default)]
+pub struct VariationOutcome {
+    /// True when the plan changed and the document needs saving.
+    pub changed: bool,
+    /// A row the artist asked to copy into the running scene.
+    pub apply: Option<VariationRow>,
 }
 
-enum Message {
-    Progress {
-        index: usize,
-        total: usize,
-        frame: u32,
-        frames: u32,
-        name: String,
-        fraction: f32,
-    },
-    Done {
-        folders: usize,
-        failed: Vec<String>,
-        seconds: f32,
-    },
-}
-
-enum State {
-    Idle,
-    Running {
-        receiver: Receiver<Message>,
-        cancel: Arc<AtomicBool>,
-        line: String,
-        fraction: f32,
-        started: Instant,
-    },
-}
-
-/// The window and the state of the last run.
+/// The window state.
 pub struct VariationsPanel {
     /// True while the window is open.
     pub open: bool,
-    state: State,
     note: String,
 }
 
@@ -64,328 +33,377 @@ impl Default for VariationsPanel {
     fn default() -> Self {
         Self {
             open: false,
-            state: State::Idle,
-            note: "Each variation writes its own folder beside the main export.".to_string(),
+            note: "Run batch adds one render queue job: one subfolder per variation plus variations.json."
+                .to_string(),
         }
     }
 }
 
+fn axis_icon(key: &str) -> &'static str {
+    match key {
+        "pressure_iterations" => "hash",
+        "subgrid_strength" | "subgrid_scale" | "turbulence" => "graph",
+        "resolution" => "apps",
+        "projection_relax" => "sliders",
+        "mac_cormack" => "workflow",
+        "frames" => "clock",
+        "fuel" | "colour" => "flame",
+        "rate" => "rocket",
+        "buoyancy" => "arrow-up",
+        "vorticity" => "sync",
+        _ => "gear",
+    }
+}
+
 impl VariationsPanel {
-    /// Draws the window. True when the rows changed, so the scene needs saving.
-    pub fn show(&mut self, ui: &Ui, document: &mut Document, base: &ExportSettings) -> bool {
-        self.poll();
+    /// Draws the window. The caller applies the returned row or marks the
+    /// document dirty.
+    pub fn show(
+        &mut self,
+        ui: &Ui,
+        document: &mut Document,
+        base: &ExportSettings,
+        queue: &mut QueueUi,
+    ) -> VariationOutcome {
+        let mut outcome = VariationOutcome::default();
         if !self.open {
-            return false;
+            return outcome;
         }
         let mut open = self.open;
-        let mut changed = false;
+        let frame = egui::Frame::window(&ui.ctx().style_of(egui::Theme::Dark))
+            .fill(theme::surface())
+            .stroke(egui::Stroke::new(1.0, theme::line()));
         egui::Window::new("Export variations")
             .open(&mut open)
             .collapsible(false)
-            .default_pos(egui::pos2(180.0, 60.0))
-            .default_width(680.0)
+            .frame(frame)
+            .default_pos(egui::pos2(170.0, 62.0))
+            .default_size([850.0, 760.0])
+            .min_width(760.0)
+            .resizable(false)
             .show(ui.ctx(), |ui| {
-                changed |= self.rows(ui, document);
+                outcome.changed |= self.settings(ui, &mut document.variation_plan);
+                ui.add_space(8.0);
+                theme::section_header(ui, "Varied parameters");
+                self.axes(ui, &mut document.variation_plan, &mut outcome.changed);
+                ui.add_space(8.0);
+                theme::section_header(ui, "Preview list");
+                let rows = document.variation_plan.rows();
+                self.preview(ui, &rows, &mut outcome);
+                ui.add_space(8.0);
                 ui.separator();
-                self.buttons(ui, document, base);
-                self.progress_row(ui);
-                ui.label(RichText::new(&self.note).small().color(theme::muted()));
+                self.buttons(ui, document, base, queue, &rows);
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(&self.note)
+                        .size(theme::FONT_SMALL)
+                        .color(theme::muted()),
+                );
             });
         self.open = open;
+        outcome
+    }
+
+    /// Seed, count and a short summary line.
+    fn settings(&mut self, ui: &mut Ui, plan: &mut VariationPlan) -> bool {
+        let mut changed = false;
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            openember_ui::icons::icon(ui, "workflow", 16.0, theme::accent());
+            ui.label(
+                RichText::new("Export variations")
+                    .size(theme::FONT_TITLE)
+                    .strong()
+                    .color(theme::text()),
+            );
+            ui.label(
+                RichText::new("Seeded plan, full preview, one batch job")
+                    .size(theme::FONT_SMALL)
+                    .color(theme::muted()),
+            );
+        });
+        ui.add_space(6.0);
+        egui::Frame::new()
+            .fill(theme::surface_2())
+            .stroke(egui::Stroke::new(1.0, theme::line()))
+            .corner_radius(theme::RADIUS_PANEL)
+            .inner_margin(egui::Margin::same(10))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    openember_ui::icons::icon(ui, "tag", 14.0, theme::muted());
+                    ui.label(
+                        RichText::new("Seed")
+                            .size(theme::FONT_LABEL)
+                            .color(theme::muted()),
+                    );
+                    changed |= ui
+                        .add(
+                            egui::DragValue::new(&mut plan.seed)
+                                .speed(1.0)
+                                .range(0..=u32::MAX),
+                        )
+                        .on_hover_text("The same seed gives the same list and the same output")
+                        .changed();
+                    ui.add_space(14.0);
+                    openember_ui::icons::icon(ui, "list-unordered", 14.0, theme::muted());
+                    ui.label(
+                        RichText::new("Variations")
+                            .size(theme::FONT_LABEL)
+                            .color(theme::muted()),
+                    );
+                    changed |= ui
+                        .add(
+                            egui::DragValue::new(&mut plan.count)
+                                .speed(1.0)
+                                .range(1..=64),
+                        )
+                        .on_hover_text("How many rows the plan makes, 1 to 64")
+                        .changed();
+                    ui.add_space(14.0);
+                    let enabled = plan.axes.iter().filter(|axis| axis.enabled).count();
+                    ui.label(
+                        RichText::new(format!(
+                            "{enabled} parameter(s) vary · {} row(s)",
+                            plan.count
+                        ))
+                        .size(theme::FONT_SMALL)
+                        .color(theme::muted()),
+                    );
+                });
+            });
         changed
     }
 
-    /// The list of variations, one row each.
-    fn rows(&mut self, ui: &mut Ui, document: &mut Document) -> bool {
-        let mut changed = false;
-        let running = matches!(self.state, State::Running { .. });
-        egui::ScrollArea::vertical()
-            .max_height(220.0)
-            .show(ui, |ui| {
-                egui::Grid::new("variation_rows")
-                    .num_columns(7)
-                    .min_col_width(56.0)
-                    .spacing([6.0, 4.0])
-                    .show(ui, |ui| {
-                        for title in ["Name", "Seed", "Size", "Frames", "Rate", "Colour", ""] {
-                            ui.label(
-                                RichText::new(title)
-                                    .size(theme::FONT_SMALL)
-                                    .color(theme::muted()),
-                            );
-                        }
-                        ui.end_row();
-                        let mut remove = None;
-                        for (index, row) in document.variations.iter_mut().enumerate() {
-                            let name = ui.add_enabled_ui(!running, |ui| {
-                                ui.add_sized(
-                                    [150.0, 20.0],
-                                    egui::TextEdit::singleline(&mut row.name),
-                                )
-                            });
-                            let name = name.inner;
-                            changed |= name.changed();
-                            let seed = ui.add_enabled(
-                                !running,
-                                egui::DragValue::new(&mut row.seed).speed(1.0),
-                            );
-                            if seed.changed() {
-                                row.reroll();
-                                changed = true;
-                            }
-                            changed |= ui
-                                .add_enabled(
-                                    !running,
-                                    egui::DragValue::new(&mut row.resolution)
-                                        .range(32..=512)
-                                        .speed(1.0),
-                                )
-                                .changed();
-                            changed |= ui
-                                .add_enabled(
-                                    !running,
-                                    egui::DragValue::new(&mut row.frames)
-                                        .range(1..=240)
-                                        .speed(1.0),
-                                )
-                                .changed();
-                            changed |= ui
-                                .add_enabled(
-                                    !running,
-                                    egui::DragValue::new(&mut row.rate)
-                                        .range(0.1..=4.0)
-                                        .speed(0.01),
-                                )
-                                .changed();
-                            changed |= ui
-                                .add_enabled(
-                                    !running,
-                                    egui::DragValue::new(&mut row.colour)
-                                        .range(0.0..=1.0)
-                                        .speed(0.01),
-                                )
-                                .changed();
-                            if openember_ui::icons::small_icon_button(
-                                ui,
-                                "trash",
-                                12.0,
-                                if running {
-                                    theme::faint()
-                                } else {
-                                    theme::muted()
-                                },
-                                "remove this variation",
+    /// One row per parameter: on/off, mode and the bounds or step.
+    fn axes(&mut self, ui: &mut Ui, plan: &mut VariationPlan, changed: &mut bool) {
+        for axis in &mut plan.axes {
+            let Some(param) = openember_graph::variation_param(&axis.key) else {
+                continue;
+            };
+            let whole = param.whole;
+            ui.horizontal(|ui| {
+                openember_ui::icons::icon(ui, axis_icon(&axis.key), 14.0, theme::muted());
+                *changed |= ui.checkbox(&mut axis.enabled, "").changed();
+                ui.add_sized(
+                    [175.0, 20.0],
+                    egui::Label::new(RichText::new(param.label).size(theme::FONT_LABEL).color(
+                        if axis.enabled {
+                            theme::text()
+                        } else {
+                            theme::faint()
+                        },
+                    ))
+                    .truncate(),
+                )
+                .on_hover_text(format!("{} · plan key {}", param.label, param.key));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let speed = if whole { 1.0 } else { 0.01 };
+                    ui.add_enabled_ui(axis.enabled, |ui| {
+                        ui.label(RichText::new("Step").small().color(theme::muted()));
+                        *changed |= ui
+                            .add(
+                                egui::DragValue::new(&mut axis.step)
+                                    .speed(speed)
+                                    .range(0.0..=1000.0),
                             )
-                            .clicked()
-                                && !running
-                            {
-                                remove = Some(index);
+                            .on_hover_text("Step; zero means free seeded values in the range")
+                            .changed();
+                        ui.label(RichText::new("Max").small().color(theme::muted()));
+                        *changed |= ui
+                            .add(
+                                egui::DragValue::new(&mut axis.max)
+                                    .speed(speed)
+                                    .range(-1000.0..=1000.0),
+                            )
+                            .changed();
+                        ui.label(RichText::new("Min").small().color(theme::muted()));
+                        *changed |= ui
+                            .add(
+                                egui::DragValue::new(&mut axis.min)
+                                    .speed(speed)
+                                    .range(-1000.0..=1000.0),
+                            )
+                            .changed();
+                        // Right-to-left layout: add Step first so the pair
+                        // reads Min/max · Step from left to right.
+                        for mode in [VariationMode::Step, VariationMode::Range] {
+                            let selected = axis.mode == mode;
+                            if ui.selectable_label(selected, mode.label()).clicked() {
+                                axis.mode = mode;
+                                *changed = true;
                             }
-                            ui.end_row();
-                        }
-                        if let Some(index) = remove {
-                            document.remove_variation(index);
-                            changed = true;
                         }
                     });
+                });
             });
-        let count = document.variations.len();
-        ui.label(
-            RichText::new(format!(
-                "{count} variation{}",
-                if count == 1 { "" } else { "s" }
-            ))
-            .small()
-            .color(theme::muted()),
-        );
-        if ui
-            .add_enabled(!running, egui::Button::new("＋ Add variation").small())
-            .on_hover_text("one more row, seeded from the last one")
-            .clicked()
-        {
-            let seed = document
-                .variations
-                .last()
-                .map(|row| row.seed.wrapping_add(1))
-                .unwrap_or(1);
-            document.add_variation(seed);
-            changed = true;
         }
-        changed
+        // A saved document may predate a new axis; the normalization adds it
+        // and the row appears on the next frame.
+        let before = plan.axes.len();
+        *plan = plan.normalized();
+        if plan.axes.len() != before {
+            // Only add missing rows without changing the artist's values.
+            let mut existing = std::mem::take(&mut plan.axes);
+            for param in VARIATION_PARAMS {
+                if !existing.iter().any(|axis| axis.key == param.key) {
+                    existing.push(openember_graph::VariationAxis::for_param(param));
+                }
+            }
+            plan.axes = existing;
+            *changed = true;
+        }
     }
 
-    /// Run all, Cancel and the count of the run.
-    fn buttons(&mut self, ui: &mut Ui, document: &Document, base: &ExportSettings) {
-        let running = matches!(self.state, State::Running { .. });
+    /// The full list of rows to preview before render.
+    fn preview(&mut self, ui: &mut Ui, rows: &[VariationRow], outcome: &mut VariationOutcome) {
+        let enabled: Vec<&str> = rows
+            .first()
+            .map(|row| row.values.keys().map(String::as_str).collect())
+            .unwrap_or_default();
+        egui::Frame::new()
+            .fill(theme::surface_2())
+            .stroke(egui::Stroke::new(1.0, theme::line()))
+            .corner_radius(theme::RADIUS_PANEL)
+            .inner_margin(egui::Margin::same(8))
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("variation_plan_preview")
+                    .max_height(300.0)
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        egui::Grid::new("variation_plan_rows")
+                            .num_columns(enabled.len() + 4)
+                            .min_col_width(48.0)
+                            .spacing([10.0, 5.0])
+                            .striped(true)
+                            .show(ui, |ui| {
+                                ui.label(RichText::new("Variation").size(theme::FONT_SMALL).color(theme::muted()));
+                                ui.label(RichText::new("Seed").size(theme::FONT_SMALL).color(theme::muted()));
+                                for key in &enabled {
+                                    let label = openember_graph::variation_param(key)
+                                        .map(|param| param.label)
+                                        .unwrap_or(key);
+                                    ui.label(
+                                        RichText::new(label)
+                                            .size(theme::FONT_SMALL)
+                                            .color(theme::muted()),
+                                    );
+                                }
+                                ui.label(RichText::new("Folder").size(theme::FONT_SMALL).color(theme::muted()));
+                                ui.label("");
+                                ui.end_row();
+                                for row in rows {
+                                    ui.label(
+                                        RichText::new(&row.name)
+                                            .size(theme::FONT_LABEL)
+                                            .strong()
+                                            .color(theme::text()),
+                                    );
+                                    ui.label(
+                                        RichText::new(row.seed.to_string())
+                                            .size(theme::FONT_SMALL)
+                                            .color(theme::muted()),
+                                    );
+                                    for key in &enabled {
+                                        let value = row.values.get(*key).copied().unwrap_or(0.0);
+                                        let whole = openember_graph::variation_param(key)
+                                            .is_some_and(|param| param.whole);
+                                        let text = if whole {
+                                            format!("{value:.0}")
+                                        } else {
+                                            format!("{value:.2}")
+                                        };
+                                        ui.label(
+                                            RichText::new(text)
+                                                .size(theme::FONT_LABEL)
+                                                .color(theme::text()),
+                                        );
+                                    }
+                                    ui.label(
+                                        RichText::new(&row.folder)
+                                            .size(theme::FONT_SMALL)
+                                            .color(theme::muted()),
+                                    );
+                                    if openember_ui::icons::icon_text_button(
+                                        ui,
+                                        "copy",
+                                        12.0,
+                                        "Use",
+                                        theme::FONT_SMALL,
+                                        theme::accent(),
+                                        "Copy this variation into the running scene as one undo step",
+                                    )
+                                    .clicked()
+                                    {
+                                        outcome.apply = Some(row.clone());
+                                    }
+                                    ui.end_row();
+                                }
+                            });
+                    });
+            });
+        ui.label(
+            RichText::new(format!(
+                "{} variation(s) · each writes <out>/<name>/<folder>/ and the batch writes variations.json with seed, values, paths and hashes",
+                rows.len()
+            ))
+            .size(theme::FONT_SMALL)
+            .color(theme::muted()),
+        );
+    }
+
+    /// Run batch and Open queue.
+    fn buttons(
+        &mut self,
+        ui: &mut Ui,
+        document: &Document,
+        base: &ExportSettings,
+        queue: &mut QueueUi,
+        rows: &[VariationRow],
+    ) {
         ui.horizontal(|ui| {
             let run = ui
                 .add_enabled(
-                    !running && !document.variations.is_empty(),
-                    egui::Button::new("Run all"),
+                    !rows.is_empty(),
+                    egui::Button::new(RichText::new("Run batch").strong()),
                 )
-                .on_hover_text("one folder per variation, beside the main export");
+                .on_hover_text("Add one batch job to the render queue and start it");
             if run.clicked() {
-                self.start(document, base);
+                match queue.enqueue_variation_batch(document, base, &document.variation_plan) {
+                    Ok(id) => {
+                        self.note = format!(
+                            "Queued batch job #{id}: {} variation(s), one job. Open the render queue to watch it.",
+                            rows.len()
+                        );
+                    }
+                    Err(error) => self.note = error,
+                }
             }
-            if ui
-                .add_enabled(running, egui::Button::new("Cancel"))
-                .clicked()
-                && let State::Running { cancel, .. } = &self.state
+            if openember_ui::icons::icon_text_button(
+                ui,
+                "list-unordered",
+                14.0,
+                "Open render queue",
+                theme::FONT_LABEL,
+                theme::text(),
+                "Show the render queue with the batch job",
+            )
+            .clicked()
             {
-                cancel.store(true, Ordering::Relaxed);
+                queue.open = true;
             }
             ui.label(
                 RichText::new(format!(
-                    "{:?} · {} frame(s) each at the longest run",
+                    "{} · {}x{} · {} frame(s) at the batch default",
                     base.format.label(),
-                    document
-                        .variations
-                        .iter()
-                        .map(|row| row.frames)
-                        .max()
-                        .unwrap_or(0)
+                    base.width,
+                    base.height,
+                    base.frames().max(1)
                 ))
-                .small()
+                .size(theme::FONT_SMALL)
                 .color(theme::muted()),
             );
         });
-    }
-
-    /// Starts every variation on one thread, in list order.
-    fn start(&mut self, document: &Document, base: &ExportSettings) {
-        let variations = document.variations.clone();
-        if variations.is_empty() {
-            self.note = "Add a variation first.".to_string();
-            return;
-        }
-        let document = document.clone();
-        let base = base.clone();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let flag = Arc::clone(&cancel);
-        let (sender, receiver) = channel();
-        std::thread::spawn(move || {
-            let started = Instant::now();
-            let total = variations.len();
-            let mut folders = 0usize;
-            let mut failed = Vec::new();
-            for (index, variation) in variations.iter().enumerate() {
-                if flag.load(Ordering::Relaxed) {
-                    break;
-                }
-                let folder = variation.folder_name();
-                let mut settings = base.clone();
-                settings.start = 0;
-                settings.end = variation.frames.saturating_sub(1);
-                settings.name = folder.clone();
-                let patched = variation.apply(&document);
-                let outcome = SceneSource::new(&patched, &settings).and_then(|mut source| {
-                    let report = sender.clone();
-                    export(&settings, &mut source, &flag, &mut |progress: Progress| {
-                        let fraction = (index as f32 + progress.fraction()) / total.max(1) as f32;
-                        let _ = report.send(Message::Progress {
-                            index,
-                            total,
-                            frame: progress.current,
-                            frames: variation.frames,
-                            name: folder.clone(),
-                            fraction,
-                        });
-                    })
-                    .map_err(|error| error.to_string())
-                });
-                match outcome {
-                    Ok(_) => folders += 1,
-                    Err(error) => failed.push(format!("{folder}: {error}")),
-                }
-            }
-            let _ = sender.send(Message::Done {
-                folders,
-                failed,
-                seconds: started.elapsed().as_secs_f32(),
-            });
-        });
-        self.note = "Running every variation…".to_string();
-        self.state = State::Running {
-            receiver,
-            cancel,
-            line: "starting".to_string(),
-            fraction: 0.0,
-            started: Instant::now(),
-        };
-    }
-
-    fn poll(&mut self) {
-        let State::Running {
-            receiver,
-            line,
-            fraction,
-            started,
-            ..
-        } = &mut self.state
-        else {
-            return;
-        };
-        let mut done = None;
-        loop {
-            match receiver.try_recv() {
-                Ok(Message::Progress {
-                    index,
-                    total,
-                    frame,
-                    frames,
-                    name,
-                    fraction: at,
-                }) => {
-                    *line = progress_line(index, total, frame, frames, &name);
-                    *fraction = at.clamp(0.0, 1.0);
-                }
-                Ok(Message::Done {
-                    folders,
-                    failed,
-                    seconds,
-                }) => {
-                    done = Some((folders, failed, seconds));
-                    break;
-                }
-                Err(_) => break,
-            }
-        }
-        let elapsed = started.elapsed().as_secs_f32();
-        if let Some((folders, failed, seconds)) = done {
-            self.note = if failed.is_empty() {
-                format!("Wrote {folders} folder(s) in {seconds:.1}s")
-            } else {
-                format!(
-                    "Wrote {folders} folder(s) in {seconds:.1}s, {} failed: {}",
-                    failed.len(),
-                    failed.join("; ")
-                )
-            };
-            self.state = State::Idle;
-        } else {
-            self.note = format!("Running… {elapsed:.0}s");
-        }
-    }
-
-    fn progress_row(&mut self, ui: &mut Ui) {
-        let State::Running {
-            line,
-            fraction,
-            started,
-            ..
-        } = &self.state
-        else {
-            return;
-        };
-        ui.add(egui::ProgressBar::new(*fraction).text(format!("{:.0}%", fraction * 100.0)));
-        ui.label(
-            RichText::new(format!(
-                "{line} · {:.0}s elapsed",
-                started.elapsed().as_secs_f32()
-            ))
-            .small()
-            .color(theme::muted()),
-        );
     }
 }
 
@@ -394,17 +412,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_progress_line_names_the_variation_and_the_frame() {
-        assert_eq!(
-            progress_line(1, 4, 3, 10, "seed-7"),
-            "variation 2 of 4 · frame 3 of 10 · writing seed-7"
-        );
+    fn the_axis_icons_are_real_octicons() {
+        for param in VARIATION_PARAMS {
+            let icon = axis_icon(param.key);
+            assert!(
+                openember_ui::icons::has(icon),
+                "{icon} for {} is not an Octicon",
+                param.key
+            );
+        }
     }
 
     #[test]
     fn the_window_starts_closed() {
         let panel = VariationsPanel::default();
         assert!(!panel.open);
-        assert!(matches!(panel.state, State::Idle));
+        assert!(panel.note.contains("variations.json"));
     }
 }

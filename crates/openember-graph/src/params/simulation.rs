@@ -172,6 +172,11 @@ impl SimulationParams {
         self.projection_relax = preset.relax();
     }
 
+    /// Writes a preset's iteration count and relaxation onto this node.
+    pub fn apply_node(&mut self, preset: openember_core::ProjectionPreset) {
+        self.set_projection_preset(preset);
+    }
+
     /// Sets the relaxation alone, held to 0.1 through 1.
     pub fn set_projection_relax(&mut self, relax: f32) {
         self.projection_relax = if relax.is_finite() {

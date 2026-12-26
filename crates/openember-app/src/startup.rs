@@ -344,11 +344,14 @@ impl State {
             ShotView::NodeTabs => app.shot_node_tabs(),
             ShotView::Fuel => app.shot_fuel(),
             ShotView::Variations => {
-                app.variations.open = true;
-                // Four rows with the varied values the seed gives them.
-                for seed in [7u32, 19, 31, 53] {
-                    app.document.add_variation(seed);
+                if std::env::var("OPENEMBER_PRESET").is_err() {
+                    let _ = app.open_library_preset("vortex_plume");
                 }
+                app.document.variation_plan = openember_graph::VariationPlan::default();
+                app.variations.open = true;
+            }
+            ShotView::Solver => {
+                app.shot_solver();
             }
             ShotView::Tip => {
                 // The pointer sits on the Play button of the timeline, whose
@@ -473,6 +476,33 @@ impl State {
 
     /// Picks the Simulation node and gives it a half and a quarter grid, so the
     /// details tab shows the grid list with its memory, for a shot.
+    /// The Simulation node Solver tab: projection presets, iterations,
+    /// MacCormack advection and sub-grid turbulence strength.
+    fn shot_solver(&mut self) {
+        self.shot_node("vortex_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Simulation(_))
+        });
+        let Some(id) = self.selected_node else {
+            return;
+        };
+        if let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Simulation(params) = &mut node.kind
+        {
+            params.set_projection_preset(openember_core::ProjectionPreset::Normal);
+            params.mac_cormack = true;
+            params.subgrid_strength = 0.35;
+        }
+        self.ui.node_tab = 3;
+        self.details_search.clear();
+        self.details_keys_only = false;
+        // The Solver tab is the subject: maximize Node Info, like the
+        // overrides shot, so the full panel reads at 1440x900.
+        self.mode = ViewMode::Graph;
+        self.graph_tree_open = false;
+        self.layout = crate::layout::Layout::default();
+        self.layout.maximized = Some(crate::layout::Pane::NodeInfo);
+    }
+
     fn shot_grids(&mut self) {
         self.shot_node("vortex_plume", "", |kind| {
             matches!(kind, openember_graph::NodeKind::Simulation(_))

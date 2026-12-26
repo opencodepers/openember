@@ -19,6 +19,7 @@ mod render_farm;
 mod render_settings;
 mod sim_cmds;
 mod timeline;
+mod variations;
 mod vdb;
 
 use std::path::PathBuf;
@@ -50,6 +51,8 @@ pub fn dispatch(parsed: &Parsed) -> Result<Output, CliError> {
         "recent list" => project::recent_list(parsed),
         "preset load" => project::preset_load(parsed),
         "run" => sim_cmds::run(parsed),
+        "variations plan" => variations::plan(parsed),
+        "variations run" => variations::run(parsed),
         "step" => sim_cmds::step(parsed),
         "set" => sim_cmds::set(parsed),
         "export vdb" => export::export_vdb(parsed),
@@ -148,4 +151,74 @@ fn backend_text(backend: &Backend, res: u32) -> String {
         text.push_str(note);
     }
     text
+}
+
+/// Applies the solver tuning flags shared by `run` and `benchmark` to a
+/// mutable set of simulation fields, described by closures.
+pub(crate) fn apply_solver_flags(
+    parsed: &Parsed,
+    iterations: &mut u32,
+    relax: &mut f32,
+    mac_cormack: &mut bool,
+    subgrid_strength: &mut f32,
+) -> Result<(), CliError> {
+    if let Some(text) = parsed.flag("--projection") {
+        let preset = openember_core::ProjectionPreset::parse(text).ok_or_else(|| {
+            CliError::usage(format!(
+                "--projection must be fast, balanced or accurate, got {text:?}"
+            ))
+        })?;
+        *iterations = preset.iterations();
+        *relax = preset.relax();
+    }
+    if let Some(text) = parsed.flag("--pressure-iterations") {
+        let value: u32 = text.parse().map_err(|_| {
+            CliError::usage("--pressure-iterations needs a whole number from 1 to 128")
+        })?;
+        if !(1..=128).contains(&value) {
+            return Err(CliError::usage(
+                "--pressure-iterations must be from 1 to 128",
+            ));
+        }
+        *iterations = value;
+    }
+    if let Some(text) = parsed.flag("--projection-relax") {
+        let value = parse_tuning_f32("--projection-relax", text)?;
+        if !(0.1..=1.0).contains(&value) {
+            return Err(CliError::usage(
+                "--projection-relax must be from 0.1 to 1.0",
+            ));
+        }
+        *relax = value;
+    }
+    if parsed.switch("--mac-cormack") && parsed.switch("--no-mac-cormack") {
+        return Err(CliError::usage(
+            "--mac-cormack and --no-mac-cormack cannot be used together",
+        ));
+    }
+    if parsed.switch("--mac-cormack") {
+        *mac_cormack = true;
+    }
+    if parsed.switch("--no-mac-cormack") {
+        *mac_cormack = false;
+    }
+    if let Some(text) = parsed.flag("--subgrid-strength") {
+        let value = parse_tuning_f32("--subgrid-strength", text)?;
+        if !(0.0..=2.0).contains(&value) {
+            return Err(CliError::usage("--subgrid-strength must be from 0 to 2"));
+        }
+        *subgrid_strength = value;
+    }
+    Ok(())
+}
+
+/// Parses a finite tuning number.
+pub(crate) fn parse_tuning_f32(flag: &str, text: &str) -> Result<f32, CliError> {
+    let value: f32 = text
+        .parse()
+        .map_err(|_| CliError::usage(format!("{flag} needs a number, got {text:?}")))?;
+    if !value.is_finite() {
+        return Err(CliError::usage(format!("{flag} must be finite")));
+    }
+    Ok(value)
 }

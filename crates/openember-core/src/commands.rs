@@ -104,6 +104,43 @@ const ALLOW_LARGE: FlagSpec = FlagSpec {
     help: "Accept a voxel count above the default limit.",
 };
 
+const PROJECTION: FlagSpec = FlagSpec {
+    name: "--projection",
+    kind: Some(ArgKind::Text),
+    default: None,
+    help: "Projection quality preset: fast, balanced or accurate. Writes its pressure iterations and smooth weight.",
+};
+const PRESSURE_ITERATIONS: FlagSpec = FlagSpec {
+    name: "--pressure-iterations",
+    kind: Some(ArgKind::UInt),
+    default: None,
+    help: "Pressure solve iteration count, 1 to 128.",
+};
+const MAC_CORMACK: FlagSpec = FlagSpec {
+    name: "--mac-cormack",
+    kind: None,
+    default: None,
+    help: "Turn MacCormack second-order advection on.",
+};
+const NO_MAC_CORMACK: FlagSpec = FlagSpec {
+    name: "--no-mac-cormack",
+    kind: None,
+    default: None,
+    help: "Turn MacCormack second-order advection off.",
+};
+const SUBGRID_STRENGTH: FlagSpec = FlagSpec {
+    name: "--subgrid-strength",
+    kind: Some(ArgKind::Text),
+    default: None,
+    help: "Sub-grid turbulence strength in metres per second squared, 0 to 2.",
+};
+const PROJECTION_RELAX: FlagSpec = FlagSpec {
+    name: "--projection-relax",
+    kind: Some(ArgKind::Text),
+    default: None,
+    help: "Projection smooth weight, 0.1 to 1.0.",
+};
+
 /// Every command the CLI accepts, in help order.
 pub const COMMANDS: &[CommandSpec] = &[
     CommandSpec {
@@ -166,6 +203,12 @@ pub const COMMANDS: &[CommandSpec] = &[
             },
             RES,
             ALLOW_LARGE,
+            PROJECTION,
+            PRESSURE_ITERATIONS,
+            MAC_CORMACK,
+            NO_MAC_CORMACK,
+            SUBGRID_STRENGTH,
+            PROJECTION_RELAX,
         ],
     },
     CommandSpec {
@@ -1199,6 +1242,120 @@ pub const COMMANDS: &[CommandSpec] = &[
                 kind: Some(ArgKind::Path),
                 default: None,
                 help: "Write the benchmark JSON result to this file as well.",
+            },
+            PROJECTION,
+            PRESSURE_ITERATIONS,
+            MAC_CORMACK,
+            NO_MAC_CORMACK,
+            SUBGRID_STRENGTH,
+            PROJECTION_RELAX,
+        ],
+    },
+    CommandSpec {
+        name: "variations plan",
+        summary: "Print the full seeded list of export variations without rendering.",
+        args: &[ArgSpec {
+            name: "scene",
+            kind: ArgKind::Path,
+            required: true,
+            variadic: false,
+            default: None,
+            help: "Project or scene file whose variation plan to read.",
+        }],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--seed",
+                kind: Some(ArgKind::UInt),
+                default: None,
+                help: "Plan seed; the same seed gives the same list.",
+            },
+            FlagSpec {
+                name: "--count",
+                kind: Some(ArgKind::UInt),
+                default: None,
+                help: "Number of variations, 1 to 64.",
+            },
+            FlagSpec {
+                name: "--params",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Enabled axes as key=min:max:step[:range|step], comma separated; replaces the scene plan axes.",
+            },
+            FlagSpec {
+                name: "--out",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: "Write the variation list JSON to this file.",
+            },
+        ],
+    },
+    CommandSpec {
+        name: "variations run",
+        summary: "Run a variation plan as one batch queue job with one subfolder per variation and a JSON manifest.",
+        args: &[ArgSpec {
+            name: "scene",
+            kind: ArgKind::Path,
+            required: true,
+            variadic: false,
+            default: None,
+            help: "Project or scene file to render for every variation.",
+        }],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--out",
+                kind: Some(ArgKind::Path),
+                default: Some("variations"),
+                help: "Parent output folder; the batch writes <out>/<name>/variations.json.",
+            },
+            FlagSpec {
+                name: "--name",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Batch folder and file stem; default from the scene file.",
+            },
+            FlagSpec {
+                name: "--format",
+                kind: Some(ArgKind::Text),
+                default: Some("png"),
+                help: "Output format: png, flipbook, mp4 or animation.",
+            },
+            FlagSpec {
+                name: "--resolution",
+                kind: Some(ArgKind::Size),
+                default: Some("320x180"),
+                help: "Frame size WIDTHxHEIGHT.",
+            },
+            FlagSpec {
+                name: "--frames",
+                kind: Some(ArgKind::UInt),
+                default: Some("8"),
+                help: "Frames per variation unless the plan varies frames.",
+            },
+            FlagSpec {
+                name: "--seed",
+                kind: Some(ArgKind::UInt),
+                default: None,
+                help: "Plan seed; the same seed gives the same list and output.",
+            },
+            FlagSpec {
+                name: "--count",
+                kind: Some(ArgKind::UInt),
+                default: None,
+                help: "Number of variations, 1 to 64.",
+            },
+            FlagSpec {
+                name: "--params",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Enabled axes as key=min:max:step[:range|step], comma separated; replaces the scene plan axes.",
+            },
+            FlagSpec {
+                name: "--queue",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: "Queue file to add the batch job to; a temporary queue is used when omitted.",
             },
         ],
     },

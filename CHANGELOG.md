@@ -2,6 +2,72 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.41.0] — 2026-12-26
+
+OpenEmber 0.41.0 is the export variations and solver tuning parity release. A
+seeded **Export variations** window in the Primer light and dark themes shows
+the full variation list before render and runs it through the render queue as
+one batch job with a JSON manifest; any variation can be copied into the
+running scene as one undo step. Solver tuning parity lands in the Node Details
+Solver tab, scene JSON, the CLI and the MCP server: projection presets,
+pressure iterations, projection smooth weight, MacCormack advection and
+sub-grid turbulence. The golden look hash `0x48a7b2e9b41e16c4` and full hash
+`0xef27bc9c0005b1fe` are unchanged at default tuning.
+
+### Added
+
+- **Export variations plan**: `VariationPlan` (seed, count, axes),
+  `VariationMode::{Range, Step}`, `VariationAxis`, `VariationRow` and the
+  13-entry `VARIATION_PARAMS` catalog in `openember-graph`; document field
+  `variation_plan` with serde default. Seed `plan.seed + i` per row; the same
+  plan serializes to byte-identical rows.
+- **Export variations window** (`variations_panel.rs`): Primer window with
+  seed and count, enable checkbox and `Min/max` or `Step` mode per parameter,
+  `Min`, `Max`, `Step` fields, and the full preview list with name, seed,
+  values, folder and **Use** per row. **Use** applies the row to the running
+  document as one undo step. **Run batch** adds one render-queue job; the
+  queue worker writes one subfolder per variation plus `variations.json` with
+  seed, parameter values, output paths, byte sizes and FNV-1a 64 hashes. The
+  batch job shows its variation count and reports progress across all frames.
+- **Batch queue support** (`openember-io`): `QueueVariation`,
+  `QueueJob::{variation_seed, variations, is_variation_batch,
+  variation_folder, variation_fallback_frames}`, batch-aware frame counts and
+  `write_variation_manifest`.
+- **Solver tuning parity**: Simulation tab **Solver** with **Fast**,
+  **Balanced** and **Accurate** projection presets (aliases draft/normal/high;
+  6/20/64 iterations, 1.0/1.0/0.9 smooth weight, 1/2/4 sweeps per level),
+  pressure iterations, projection smooth weight, MacCormack advection on/off,
+  sub-grid turbulence strength and scale. Primer controls, Octicon badges
+  (`rocket`, `sliders`, `beaker`, `check`, `hash`, `workflow`, `graph`,
+  `diamond`) and shared details chips; no typed glyphs. Node Details rows,
+  keyed params and `set` support the same fields; scene JSON round-trips them.
+- **CLI and MCP**: `openember variations plan <scene>` and
+  `openember variations run <scene>` with `--seed`, `--count`, `--params`,
+  `--out`, `--name`, `--format`, `--resolution`, `--frames`, `--queue` and
+  `--json`; tuning flags `--projection`, `--pressure-iterations`,
+  `--projection-relax`, `--mac-cormack`, `--no-mac-cormack` and
+  `--subgrid-strength` on `run` and `benchmark`, with a `solver` object in both
+  JSON results. MCP exposes the same commands and flags from the shared table.
+- **Tests**: seeded row byte determinism, step mode, row apply; CLI plan
+  determinism, batch manifest fields and byte-identical repeated batch render,
+  and solver flags on run and benchmark; queue batch and app panel tests; MCP
+  tool-list parity.
+- **Docs and captures**: `docs/VARIATIONS.md`, `docs/SOLVER.md`,
+  `docs/releases/v0.41.0.md`, v0.41.0 sections in `docs/PERFORMANCE.md`,
+  `docs/SCREENSHOTS.md`, `README.md` and `docs/ROADMAP.md`; four 1440×900
+  software Vulkan captures `ui_primer_variations_{dark,light}_1440x900.png` and
+  `ui_primer_solver_{dark,light}_1440x900.png`.
+
+### Notes
+
+- Default tuning (Balanced, 20 iterations, smooth weight 1.0, MacCormack off,
+  sub-grid strength 0) keeps the exact v0.40.0 solver path and golden hashes.
+- Measured before/after on `uw5bp8rgty` (AMD Ryzen 7 3800X, 4 vCPU, 15 GiB,
+  Ubuntu 24.04, no hardware GPU): CPU 64³ median 18.26 → 18.17 ms; CPU 128³
+  median 123.72 → 126.70 ms (inside the shared VM spread, no speedup claim);
+  **software Vulkan** (llvmpipe, lavapipe 25.2.8, device type Cpu) 32³ median
+  16.01 → 13.10 ms, also inside the spread; no hardware-GPU number claimed.
+
 ## [0.40.0-web.1] — 2026-12-26
 
 Web release on the 0.40.0 core (upstream `v0.40.0` / `41b4846`, merged to

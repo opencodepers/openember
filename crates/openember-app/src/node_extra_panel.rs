@@ -45,9 +45,8 @@ pub fn panel(
                     changed |= int_row(ui, "Voxel count", &mut params.grid_resolution, 16..=512);
                 }
                 1 => {
-                    section(ui, "Simulation", "advection and substeps");
+                    section(ui, "Simulation", "substeps and time step control");
                     changed |= int_row(ui, "Substeps", &mut params.substeps, 1..=16);
-                    changed |= bool_row(ui, "Voxel Advection method", &mut params.mac_cormack);
                     changed |= bool_row(ui, "Adaptive substeps", &mut params.adaptive_substeps);
                 }
                 2 => {
@@ -59,34 +58,7 @@ pub fn panel(
                     }
                 }
                 3 => {
-                    section(ui, "Projection", "pressure solve");
-                    changed |= int_row(
-                        ui,
-                        "Projection Iterations",
-                        &mut params.pressure_iterations,
-                        1..=128,
-                    );
-                    changed |= num_row(
-                        ui,
-                        "Smooth weight",
-                        &mut params.projection_relax,
-                        0.01,
-                        0.0..=2.0,
-                    );
-                    changed |= num_row(
-                        ui,
-                        "Hourglass Filter Strength",
-                        &mut params.subgrid_strength,
-                        0.01,
-                        0.0..=2.0,
-                    );
-                    changed |= num_row(
-                        ui,
-                        "Subgrid scale",
-                        &mut params.subgrid_scale,
-                        0.01,
-                        0.1..=4.0,
-                    );
+                    changed |= solver_tab(ui, params);
                 }
                 4 => {
                     section(ui, "Combustion", "ignition and ambient temperature");
@@ -439,6 +411,184 @@ pub fn panel(
         }
         _ => false,
     }
+}
+
+/// The Solver tab: projection quality presets, pressure iteration count,
+/// MacCormack advection and sub-grid turbulence strength, with Octicon badges
+/// and the shared row chips.
+pub(crate) fn solver_tab(ui: &mut Ui, params: &mut openember_graph::SimulationParams) -> bool {
+    use openember_core::ProjectionPreset;
+    let mut changed = false;
+    section(
+        ui,
+        "Solver tuning",
+        "projection quality, advection and sub-grid turbulence",
+    );
+    ui.horizontal_wrapped(|ui| {
+        for (preset, icon, tip) in [
+            (
+                ProjectionPreset::Draft,
+                "rocket",
+                "Fast: 6 iterations, 1 sweep per level",
+            ),
+            (
+                ProjectionPreset::Normal,
+                "sliders",
+                "Balanced: 20 iterations, 2 sweeps per level",
+            ),
+            (
+                ProjectionPreset::High,
+                "beaker",
+                "Accurate: 64 iterations, 0.9 relaxation, 4 sweeps per level",
+            ),
+        ] {
+            let selected = params.projection_preset() == Some(preset);
+            let colour = if selected {
+                theme::accent()
+            } else {
+                theme::text()
+            };
+            let response = openember_ui::icons::icon_text_button(
+                ui,
+                icon,
+                14.0,
+                preset.label(),
+                theme::FONT_LABEL,
+                colour,
+                &format!("{} ({})", tip, preset.summary()),
+            );
+            if selected {
+                openember_ui::icons::icon(ui, "check", 11.0, theme::accent());
+            }
+            if response.clicked() {
+                params.set_projection_preset(preset);
+                changed = true;
+            }
+        }
+    });
+    let summary = match params.projection_preset() {
+        Some(preset) => format!("{} · {}", preset.label(), preset.summary()),
+        None => format!(
+            "Custom · {} iterations, relaxation {:.2}",
+            params.pressure_iterations, params.projection_relax
+        ),
+    };
+    ui.label(
+        RichText::new(summary)
+            .size(theme::FONT_SMALL)
+            .color(theme::muted()),
+    );
+    changed |= icon_int_row(
+        ui,
+        "hash",
+        "Pressure iterations",
+        &mut params.pressure_iterations,
+        1..=128,
+    );
+    changed |= icon_num_row(
+        ui,
+        "sliders",
+        "Projection smooth weight",
+        &mut params.projection_relax,
+        0.01,
+        0.1..=1.0,
+    );
+    changed |= icon_bool_row(
+        ui,
+        "workflow",
+        "MacCormack advection",
+        &mut params.mac_cormack,
+    );
+    changed |= icon_num_row(
+        ui,
+        "graph",
+        "Sub-grid turbulence strength",
+        &mut params.subgrid_strength,
+        0.01,
+        0.0..=2.0,
+    );
+    changed |= icon_num_row(
+        ui,
+        "diamond",
+        "Sub-grid turbulence scale",
+        &mut params.subgrid_scale,
+        0.01,
+        0.1..=4.0,
+    );
+    ui.label(
+        RichText::new("MacCormack and sub-grid turbulence default to off and zero; the golden solver hashes hold at those defaults.")
+            .size(theme::FONT_SMALL)
+            .color(theme::faint()),
+    );
+    changed
+}
+
+fn icon_num_row(
+    ui: &mut Ui,
+    icon: &str,
+    label: &str,
+    value: &mut f32,
+    speed: f32,
+    range: std::ops::RangeInclusive<f32>,
+) -> bool {
+    if !openember_ui::details::row_visible(ui, label) {
+        return false;
+    }
+    ui.horizontal(|ui| {
+        openember_ui::icons::icon(ui, icon, 14.0, theme::muted());
+        ui.label(
+            RichText::new(label)
+                .size(theme::FONT_LABEL)
+                .color(theme::text()),
+        );
+        ui.add_space(theme::SPACE_8);
+        let changed = ui
+            .add(egui::DragValue::new(value).speed(speed).range(range))
+            .changed();
+        openember_ui::details::chip(ui, label);
+        changed
+    })
+    .inner
+}
+
+fn icon_int_row(
+    ui: &mut Ui,
+    icon: &str,
+    label: &str,
+    value: &mut u32,
+    range: std::ops::RangeInclusive<u32>,
+) -> bool {
+    if !openember_ui::details::row_visible(ui, label) {
+        return false;
+    }
+    ui.horizontal(|ui| {
+        openember_ui::icons::icon(ui, icon, 14.0, theme::muted());
+        ui.label(
+            RichText::new(label)
+                .size(theme::FONT_LABEL)
+                .color(theme::text()),
+        );
+        ui.add_space(theme::SPACE_8);
+        let changed = ui
+            .add(egui::DragValue::new(value).speed(1.0).range(range))
+            .changed();
+        openember_ui::details::chip(ui, label);
+        changed
+    })
+    .inner
+}
+
+fn icon_bool_row(ui: &mut Ui, icon: &str, label: &str, value: &mut bool) -> bool {
+    if !openember_ui::details::row_visible(ui, label) {
+        return false;
+    }
+    ui.horizontal(|ui| {
+        openember_ui::icons::icon(ui, icon, 14.0, theme::muted());
+        let changed = ui.checkbox(value, label).changed();
+        openember_ui::details::chip(ui, label);
+        changed
+    })
+    .inner
 }
 
 fn section(ui: &mut Ui, title: &str, hint: &str) {

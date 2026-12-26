@@ -337,8 +337,10 @@ pub(crate) enum ShotView {
     RenderSettings,
     /// The same lit smoke scene with the panel closed.
     LitRender,
-    /// The export variations window with four rows.
+    /// The export variations window with the seeded plan and preview list.
     Variations,
+    /// The Simulation node Solver tab with presets and tuning rows.
+    Solver,
     /// The Project manager window with recent projects and presets.
     Manager,
     /// The library with a saved preset, whose card names its folder.

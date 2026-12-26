@@ -4,6 +4,85 @@ Release benchmark data for 0.30.0 (solver benchmark on `uw5bp8rgty`, real
 ffmpeg exports, chunked VDB 300³ round-trip): [docs/benchmarks/v0.30.0.md](benchmarks/v0.30.0.md)
 and [docs/benchmarks/v0.30.0.json](benchmarks/v0.30.0.json).
 
+## Export variations and solver tuning, v0.41.0 (host `uw5bp8rgty`)
+
+Machine: cloud VM host `uw5bp8rgty`, AMD Ryzen 7 3800X 8-Core Processor
+(4 vCPU), 15 GiB RAM, Ubuntu 24.04, **no hardware GPU**. Release builds of the
+v0.40.0 tag and v0.41.0 working tree. Interleaved runs on the same host while
+nothing else was running. This shared VM varies by up to about 1.5 times
+between runs of the same binary, so the ranges are shown next to the medians
+and no speedup is claimed.
+
+### Default solver before and after: CPU
+
+Fixed one substep, 4 worker threads, `--backend cpu --json`. Command shape:
+
+```sh
+OPENEMBER_CPU=1 openember-cli benchmark --backend cpu --threads 4 \
+  --res 64 --steps 20 --substeps 1 --json
+```
+
+64³, 20 steps, 8 runs each (ABBA order, 4 pairs):
+
+| Build | min ms | median ms | mean ms | max ms |
+| --- | ---: | ---: | ---: | ---: |
+| v0.40.0 before | 16.29 | 18.26 | 18.47 | 20.22 |
+| v0.41.0 after | 14.73 | 18.17 | 18.18 | 20.68 |
+
+128³, 10 steps, 6 runs each (ABBA order, 3 pairs):
+
+| Build | min ms | median ms | mean ms | max ms |
+| --- | ---: | ---: | ---: | ---: |
+| v0.40.0 before | 104.07 | 123.72 | 122.94 | 135.65 |
+| v0.41.0 after | 113.43 | 126.70 | 132.34 | 154.40 |
+
+The 64³ median moved -0.09 ms (-0.5%). The 128³ median moved +2.98 ms
+(+2.4%), inside the run-to-run spread and in the slower direction. The solver
+path at default tuning is the same code as v0.40.0 (MacCormack off, sub-grid
+strength zero); these numbers show no speedup and no meaningful regression.
+
+### Default solver before and after: software Vulkan
+
+The adapter is **software Vulkan**: llvmpipe (LLVM 20.1.2, 256 bits), Vulkan,
+device type Cpu, driver Mesa 25.2.8-0ubuntu0.24.04.5 through lavapipe. It is
+not a hardware GPU and no hardware-GPU number is claimed.
+
+```sh
+openember-cli benchmark --backend gpu --device --res 32 \
+  --steps 8 --substeps 1 --json
+```
+
+32³, 8 device-only steps, 8 runs each (ABBA order, 4 pairs):
+
+| Build | min ms | median ms | mean ms | max ms |
+| --- | ---: | ---: | ---: | ---: |
+| v0.40.0 before | 8.78 | 16.01 | 14.94 | 22.15 |
+| v0.41.0 after | 8.62 | 13.10 | 13.87 | 20.06 |
+
+The median moved -18.2% and the mean -7.2%, both inside the spread (the same
+binary ranged 8.8 to 22.2 ms). No speedup is claimed. The captures in this
+release are also software Vulkan, not hardware GPU.
+
+### Tuning after: CPU
+
+128³, 10 steps, fixed one substep, 4 threads, 3 runs per tuning, v0.41.0:
+
+| Tuning | min ms | median ms | max ms |
+| --- | ---: | ---: | ---: |
+| Fast (`--projection fast`: 6 iterations, 1 sweep) | 117.0 | 147.1 | 149.4 |
+| Balanced (`--projection balanced`: 20 iterations, 2 sweeps) | 129.6 | 140.5 | 143.2 |
+| Accurate (`--projection accurate`: 64 iterations, 0.9 relax, 4 sweeps) | 133.9 | 143.2 | 191.7 |
+| Balanced + MacCormack (`--mac-cormack`) | 207.7 | 209.8 | 212.7 |
+| Balanced + sub-grid 0.4 (`--subgrid-strength 0.4`) | 140.9 | 143.9 | 148.1 |
+
+MacCormack advection consistently costs about 1.5 times the balanced step at
+this size (207.7-212.7 ms versus 129.6-143.2 ms). The three projection presets
+overlap in this sample (host spread is wider than the pressure-solve
+difference at 128³ one substep); these are observed numbers, not a ranking.
+At 64³ 20 steps the same tunings ranged 14.5-18.4 ms balanced, 19.1-23.7 ms
+fast, 20.2-27.2 ms accurate, 36.9-48.8 ms MacCormack and 26.9-42.5 ms
+sub-grid 0.4, with no stable ordering between the presets on this shared host.
+
 ## Modulators off and on, v0.40.0 (host `uw5bp8rgty`)
 
 Machine: cloud VM host `uw5bp8rgty`, AMD Ryzen 7 3800X 8-Core Processor

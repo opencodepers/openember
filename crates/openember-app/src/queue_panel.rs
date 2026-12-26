@@ -12,11 +12,13 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Instant;
 
 use egui::{RichText, Ui};
+use openember_graph::{Document, VariationPlan};
 use openember_io::export::{
     ExportFailure, ExportSettings, Format, Frame, FrameSource, Outcome, Progress, export,
 };
 use openember_io::queue::{
-    JobStatus, QueueFile, QueueFormat, QueueJob, default_queue_path, load_queue, save_queue,
+    JobStatus, QueueFile, QueueFormat, QueueJob, QueueVariation, default_queue_path, load_queue,
+    save_queue, write_variation_manifest,
 };
 use openember_ui::{icons, theme};
 
@@ -131,6 +133,72 @@ impl QueueUi {
         if let Ok(queue) = load_queue(&self.path) {
             self.queue = queue;
         }
+    }
+
+    /// Adds one variation batch job to the queue and asks the worker to start
+    /// it. The running document is saved as `source.ember` inside the batch
+    /// folder, so the job is self-contained.
+    pub fn enqueue_variation_batch(
+        &mut self,
+        document: &Document,
+        base: &ExportSettings,
+        plan: &VariationPlan,
+    ) -> Result<u64, String> {
+        let out = base.folder.clone();
+        let name = if base.name.trim().is_empty() {
+            "variations".to_string()
+        } else {
+            base.name.clone()
+        };
+        let folder = out.join(&name);
+        std::fs::create_dir_all(&folder)
+            .map_err(|error| format!("{}: {error}", folder.display()))?;
+        let source = folder.join("source.ember");
+        openember_graph::Project::new(document.clone())
+            .save(&source)
+            .map_err(|error| error.to_string())?;
+        let format = match base.format {
+            Format::Png => QueueFormat::Png,
+            Format::Flipbook => QueueFormat::Flipbook,
+            Format::Mp4 => QueueFormat::Mp4,
+            Format::Animation => QueueFormat::Animation,
+            _ => QueueFormat::Png,
+        };
+        let rows = plan.rows();
+        let variations: Vec<QueueVariation> = rows
+            .iter()
+            .map(|row| QueueVariation {
+                index: row.index,
+                name: row.name.clone(),
+                folder: row.folder.clone(),
+                seed: row.seed,
+                values: row.values.clone(),
+            })
+            .collect();
+        let fallback = base.frames().max(1);
+        let job = QueueJob {
+            scene: source,
+            format,
+            out,
+            name,
+            start: 0,
+            end: fallback - 1,
+            width: base.width.max(1),
+            height: base.height.max(1),
+            fps: base.fps.max(1),
+            grid_resolution: 0,
+            status: JobStatus::Queued,
+            variation_seed: Some(plan.seed),
+            variations,
+            ..QueueJob::default()
+        };
+        job.validate()?;
+        let id = self.queue.add(job)?;
+        self.save();
+        self.open = true;
+        self.auto_run = true;
+        self.message = format!("Batch job #{id} queued: {} variation(s)", rows.len());
+        Ok(id)
     }
 
     /// Uses a chosen queue file, for tests and headless captures.
@@ -732,12 +800,10 @@ impl QueueUi {
                     job.remaining_ms = Some(0);
                     job.error = None;
                     job.failed_frame = None;
-                    job.output_files = outcome
-                        .files
-                        .iter()
-                        .cloned()
-                        .chain(std::iter::once(outcome.manifest.clone()))
-                        .collect();
+                    job.output_files = outcome.files.clone();
+                    if !job.output_files.contains(&outcome.manifest) {
+                        job.output_files.push(outcome.manifest.clone());
+                    }
                     let skipped = outcome.mp4_skipped
                         || (job.format == QueueFormat::Animation
                             && !outcome
@@ -906,10 +972,15 @@ fn job_card(ui: &mut Ui, job: &QueueJob, active_id: Option<u64>) -> Option<Actio
                 );
                 ui.label(
                     RichText::new(format!(
-                        "#{} · {} · {:.0}s",
+                        "#{} · {} · {:.0}s{}",
                         job.id,
                         job.format.label(),
-                        job.elapsed_ms as f64 / 1000.0
+                        job.elapsed_ms as f64 / 1000.0,
+                        if job.is_variation_batch() {
+                            format!(" · {} variations (batch)", job.variations.len())
+                        } else {
+                            String::new()
+                        }
                     ))
                     .size(theme::FONT_SMALL)
                     .color(theme::muted()),
@@ -1140,6 +1211,16 @@ fn run_job(
     let current = Arc::new(AtomicU32::new(job.start));
     let id = job.id;
     let result = (|| -> Result<Outcome, ExportFailure> {
+        if job.is_variation_batch() {
+            return run_variation_batch(
+                &job,
+                &settings,
+                sender.clone(),
+                cancel.clone(),
+                pause.clone(),
+                started,
+            );
+        }
         let project = openember_graph::Project::load(&job.scene).map_err(|error| {
             ExportFailure::Frames(format!(
                 "cannot open project {}: {error}",
@@ -1184,6 +1265,118 @@ fn run_job(
         },
     };
     let _ = sender.send(done);
+}
+
+/// Runs every variation of a batch job into its own subfolder and writes the
+/// batch manifest with seed, values, output paths and hashes.
+fn run_variation_batch(
+    job: &QueueJob,
+    base: &ExportSettings,
+    sender: std::sync::mpsc::Sender<Event>,
+    cancel: Arc<AtomicBool>,
+    pause: Arc<AtomicBool>,
+    started: Instant,
+) -> Result<Outcome, ExportFailure> {
+    let batch_folder = job.run_folder();
+    std::fs::create_dir_all(&batch_folder).map_err(|source| ExportFailure::Write {
+        path: batch_folder.clone(),
+        source,
+    })?;
+    let project = openember_graph::Project::load(&job.scene).map_err(|error| {
+        ExportFailure::Frames(format!(
+            "cannot open project {}: {error}",
+            job.scene.display()
+        ))
+    })?;
+    let fallback = job.variation_fallback_frames();
+    let total: u32 = job
+        .variations
+        .iter()
+        .map(|row| openember_io::queue::variation_frames(row, fallback))
+        .sum();
+    let mut done_total = 0u32;
+    let mut all_files: Vec<PathBuf> = Vec::new();
+    let mut written: Vec<Vec<PathBuf>> = Vec::new();
+    let mut cancelled = false;
+    for row in &job.variations {
+        if cancel.load(Ordering::Relaxed) {
+            cancelled = true;
+            break;
+        }
+        let frames = openember_io::queue::variation_frames(row, fallback);
+        let graph_row = openember_graph::VariationRow {
+            index: row.index,
+            name: row.name.clone(),
+            folder: row.folder.clone(),
+            seed: row.seed,
+            values: row.values.clone(),
+        };
+        let mut document = graph_row.apply(&project.document);
+        if let Some(cells) = row.values.get("resolution") {
+            let cells = cells.round() as u32;
+            if let Some(patched) = crate::export_util::with_grid_resolution(&document, cells) {
+                document = patched;
+            }
+        }
+        let mut row_settings = base.clone();
+        row_settings.folder = batch_folder.clone();
+        row_settings.name = row.folder.clone();
+        row_settings.start = 0;
+        row_settings.end = frames - 1;
+        let mut source =
+            SceneSource::new(&document, &row_settings).map_err(ExportFailure::Frames)?;
+        let current = Arc::new(AtomicU32::new(row.index));
+        let mut pausable = PausableSource {
+            inner: &mut source,
+            pause: Arc::clone(&pause),
+            cancel: Arc::clone(&cancel),
+            current: Arc::clone(&current),
+        };
+        let offset = done_total;
+        let report = sender.clone();
+        let id = job.id;
+        let outcome = export(&row_settings, &mut pausable, &cancel, &mut |progress| {
+            let done = (offset + progress.done).min(total);
+            let _ = report.send(Event::Progress {
+                id,
+                progress: Progress {
+                    total,
+                    done,
+                    current: row.index,
+                    elapsed: started.elapsed(),
+                    remaining: None,
+                },
+            });
+        })?;
+        done_total += frames;
+        let mut files = outcome.files;
+        files.push(outcome.manifest);
+        all_files.extend(files.iter().cloned());
+        written.push(files);
+        if outcome.cancelled {
+            cancelled = true;
+            break;
+        }
+    }
+    let seed = job.variation_seed.unwrap_or(0);
+    let (manifest_path, _manifest) =
+        write_variation_manifest(&batch_folder, seed, &job.variations, &written)
+            .map_err(ExportFailure::Frames)?;
+    all_files.push(manifest_path.clone());
+    let bytes = all_files
+        .iter()
+        .filter_map(|path| std::fs::metadata(path).ok())
+        .map(|meta| meta.len())
+        .sum();
+    Ok(Outcome {
+        folder: batch_folder,
+        files: all_files,
+        manifest: manifest_path,
+        cancelled,
+        elapsed: started.elapsed(),
+        bytes,
+        mp4_skipped: false,
+    })
 }
 
 #[cfg(test)]

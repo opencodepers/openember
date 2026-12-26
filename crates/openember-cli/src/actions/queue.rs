@@ -11,10 +11,11 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Instant;
 
 use openember_core::SimParams;
-use openember_io::export::{ExportFailure, Frame, FrameSource, Progress, export};
+use openember_io::export::{ExportFailure, ExportSettings, Frame, FrameSource, Progress, export};
 use openember_io::queue::{
     JobStatus, QueueFile, QueueFormat, QueueJob, cancel_requested, clear_cancel_marker,
-    default_queue_path, load_queue, request_cancel, save_queue,
+    default_queue_path, load_queue, request_cancel, save_queue, variation_frames,
+    write_variation_manifest,
 };
 use serde_json::{Value, json};
 
@@ -544,7 +545,7 @@ pub fn start(parsed: &Parsed) -> Result<Output, CliError> {
 }
 
 /// Runs one job synchronously and fills in its final status and progress.
-fn run_job(queue_path: &Path, job: &mut QueueJob) -> Result<(), CliError> {
+pub(crate) fn run_job(queue_path: &Path, job: &mut QueueJob) -> Result<(), CliError> {
     clear_cancel_marker(queue_path, job.id);
     let started = Instant::now();
     let cancel = Arc::new(AtomicBool::new(false));
@@ -583,7 +584,16 @@ fn run_job(queue_path: &Path, job: &mut QueueJob) -> Result<(), CliError> {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("ember"));
     let progress_frame = Arc::clone(&current_frame);
 
-    let outcome = if is_ember {
+    let outcome = if job.is_variation_batch() {
+        run_variation_batch(
+            queue_path,
+            job,
+            &progress_frame,
+            &cancel,
+            &settings,
+            started,
+        )
+    } else if is_ember {
         let mut source = match EmberFrames::prepare(job, &progress_frame) {
             Ok(source) => source,
             Err(message) => {
@@ -618,12 +628,10 @@ fn run_job(queue_path: &Path, job: &mut QueueJob) -> Result<(), CliError> {
         Ok(outcome) => {
             job.elapsed_ms = elapsed_ms;
             job.remaining_ms = Some(0);
-            job.output_files = outcome
-                .files
-                .iter()
-                .cloned()
-                .chain(std::iter::once(outcome.manifest.clone()))
-                .collect();
+            job.output_files = outcome.files.clone();
+            if !job.output_files.contains(&outcome.manifest) {
+                job.output_files.push(outcome.manifest.clone());
+            }
             if outcome.cancelled {
                 job.status = JobStatus::Cancelled;
                 job.error = Some("cancelled".to_string());
@@ -639,6 +647,187 @@ fn run_job(queue_path: &Path, job: &mut QueueJob) -> Result<(), CliError> {
             let frame = current_frame.load(Ordering::Relaxed);
             finish_failure_with_frame(queue_path, job, started, frame, error.to_string())
         }
+    }
+}
+
+/// Applies the varied solver and look values to one Scene JSON.
+fn apply_scene_values(
+    scene: &mut openember_io::Scene,
+    values: &std::collections::BTreeMap<String, f32>,
+) {
+    for (key, value) in values {
+        if !value.is_finite() {
+            continue;
+        }
+        match key.as_str() {
+            "pressure_iterations" => {
+                scene.sim.pressure_iterations = value.round().clamp(1.0, 128.0) as u32
+            }
+            "projection_relax" => scene.sim.projection_relax = value.clamp(0.1, 1.0),
+            "mac_cormack" => scene.sim.mac_cormack = *value >= 0.5,
+            "subgrid_strength" => scene.sim.subgrid_strength = value.clamp(0.0, 2.0),
+            "subgrid_scale" => scene.sim.subgrid_scale = value.clamp(0.1, 16.0),
+            "buoyancy" => scene.sim.buoyancy = *value,
+            "vorticity" => scene.sim.vorticity = *value,
+            "turbulence" => scene.sim.turbulence = *value,
+            "fuel" => scene.sim.buoyancy *= *value,
+            "colour" => scene.render.fire_threshold = 0.4 + value.clamp(0.0, 1.0) * 2.0,
+            _ => {}
+        }
+    }
+}
+
+/// Runs every row of a variation batch into its own subfolder and writes the
+/// batch manifest.
+fn run_variation_batch(
+    queue_path: &Path,
+    job: &QueueJob,
+    current: &Arc<AtomicU32>,
+    cancel: &Arc<AtomicBool>,
+    _settings: &ExportSettings,
+    started: Instant,
+) -> Result<openember_io::export::Outcome, ExportFailure> {
+    let batch_folder = job.run_folder();
+    std::fs::create_dir_all(&batch_folder).map_err(|source| ExportFailure::Write {
+        path: batch_folder.clone(),
+        source,
+    })?;
+    let is_ember = job
+        .scene
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("ember"));
+    let fallback = job.variation_fallback_frames();
+    let total: u32 = job
+        .variations
+        .iter()
+        .map(|row| variation_frames(row, fallback))
+        .sum();
+    let mut done_total = 0u32;
+    let mut all_files: Vec<PathBuf> = Vec::new();
+    let mut written: Vec<Vec<PathBuf>> = Vec::new();
+    for row in &job.variations {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let frames = variation_frames(row, fallback);
+        let mut subjob = job.clone();
+        subjob.start = 0;
+        subjob.end = frames - 1;
+        subjob.name = row.folder.clone();
+        subjob.variation_seed = None;
+        subjob.variations.clear();
+        if let Some(cells) = row.values.get("resolution") {
+            let cells = cells.round() as u32;
+            if matches!(cells, 32 | 48 | 64 | 96 | 128 | 256) {
+                subjob.grid_resolution = cells;
+            }
+        }
+        let mut row_settings = subjob.export_settings();
+        row_settings.folder = batch_folder.clone();
+        row_settings.name = row.folder.clone();
+        current.store(row.index, Ordering::Relaxed);
+        let offset = done_total;
+        let mut progress_cb = |progress: Progress| {
+            let done = (offset + progress.done).min(total);
+            update_batch_progress(
+                queue_path,
+                job.id,
+                done,
+                total,
+                row.index,
+                started.elapsed(),
+            );
+        };
+        let outcome = if is_ember {
+            let project = openember_graph::Project::load(&job.scene)
+                .map_err(|error| ExportFailure::Frames(format!("cannot open project: {error}")))?;
+            let graph_row = openember_graph::VariationRow {
+                index: row.index,
+                name: row.name.clone(),
+                folder: row.folder.clone(),
+                seed: row.seed,
+                values: row.values.clone(),
+            };
+            let mut patched = project;
+            patched.document = graph_row.apply(&patched.document);
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0);
+            let temp = std::env::temp_dir().join(format!(
+                "openember-batch-{}-{}-{stamp}.ember",
+                std::process::id(),
+                row.index
+            ));
+            patched.save(&temp).map_err(|error| {
+                ExportFailure::Frames(format!("cannot write temp project: {error}"))
+            })?;
+            subjob.scene = temp.clone();
+            let result = (|| {
+                let mut source =
+                    EmberFrames::prepare(&subjob, current).map_err(ExportFailure::Frames)?;
+                export(&row_settings, &mut source, cancel, &mut progress_cb)
+            })();
+            let _ = std::fs::remove_file(&temp);
+            result
+        } else {
+            let mut scene = openember_io::load_scene(&job.scene)
+                .map_err(|error| ExportFailure::Frames(format!("cannot read scene: {error}")))?;
+            apply_scene_values(&mut scene, &row.values);
+            let mut source =
+                SceneFrames::from_scene(scene, &subjob, current).map_err(ExportFailure::Frames)?;
+            export(&row_settings, &mut source, cancel, &mut progress_cb)
+        }?;
+        if outcome.cancelled || cancel.load(Ordering::Relaxed) {
+            let mut files = outcome.files;
+            files.push(outcome.manifest);
+            written.push(files);
+            break;
+        }
+        done_total += frames;
+        let mut files = outcome.files;
+        files.push(outcome.manifest);
+        all_files.extend(files.iter().cloned());
+        written.push(files);
+    }
+    let seed = job.variation_seed.unwrap_or(0);
+    let (manifest_path, manifest) =
+        write_variation_manifest(&batch_folder, seed, &job.variations, &written)
+            .map_err(ExportFailure::Frames)?;
+    all_files.push(manifest_path.clone());
+    let bytes = all_files
+        .iter()
+        .filter_map(|path| std::fs::metadata(path).ok())
+        .map(|meta| meta.len())
+        .sum();
+    let _ = manifest;
+    Ok(openember_io::export::Outcome {
+        folder: batch_folder,
+        files: all_files,
+        manifest: manifest_path,
+        cancelled: cancel.load(Ordering::Relaxed),
+        elapsed: started.elapsed(),
+        bytes,
+        mp4_skipped: false,
+    })
+}
+
+fn update_batch_progress(
+    queue_path: &Path,
+    id: u64,
+    done: u32,
+    total: u32,
+    current: u32,
+    elapsed: std::time::Duration,
+) {
+    if let Ok(mut latest) = load_queue(queue_path)
+        && let Some(slot) = latest.find_mut(id)
+    {
+        slot.frames_done = done;
+        slot.frames_total = total;
+        slot.current_frame = Some(current);
+        slot.elapsed_ms = elapsed.as_millis() as u64;
+        let _ = save_queue(queue_path, &latest);
     }
 }
 
@@ -713,6 +902,14 @@ impl SceneFrames {
     fn new(job: &QueueJob, current: &Arc<AtomicU32>) -> Result<Self, String> {
         let scene = openember_io::load_scene(&job.scene)
             .map_err(|error| format!("cannot read scene {}: {error}", job.scene.display()))?;
+        Self::from_scene(scene, job, current)
+    }
+
+    fn from_scene(
+        scene: openember_io::Scene,
+        job: &QueueJob,
+        current: &Arc<AtomicU32>,
+    ) -> Result<Self, String> {
         let res = if job.grid_resolution == 0 {
             64
         } else {

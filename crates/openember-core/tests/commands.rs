@@ -41,6 +41,8 @@ fn the_table_has_every_required_verb_once() {
         "timeline show",
         "timeline edit",
         "render animation",
+        "variations plan",
+        "variations run",
     ];
     assert_eq!(names.len(), expected.len());
     for name in expected {

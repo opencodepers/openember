@@ -16,7 +16,14 @@ use super::{Output, backend_text, backend_value, export_error, read_scene};
 
 /// Runs a scene and writes a PNG per frame plus a contact sheet.
 pub fn run(parsed: &Parsed) -> Result<Output, CliError> {
-    let (scene, scene_path) = read_scene(parsed.arg(0))?;
+    let (mut scene, scene_path) = read_scene(parsed.arg(0))?;
+    super::apply_solver_flags(
+        parsed,
+        &mut scene.sim.pressure_iterations,
+        &mut scene.sim.projection_relax,
+        &mut scene.sim.mac_cormack,
+        &mut scene.sim.subgrid_strength,
+    )?;
     let frames = parsed.number("--frames");
     let size = parsed.number("--size");
     if frames == 0 {
@@ -67,6 +74,16 @@ pub fn run(parsed: &Parsed) -> Result<Output, CliError> {
     fields.insert("sheet".to_owned(), json!(sheet));
     fields.insert("sheet_bytes".to_owned(), json!(sheet_bytes));
     fields.insert("elapsed_ms".to_owned(), json!(elapsed));
+    fields.insert(
+        "solver".to_owned(),
+        json!({
+            "projection": openember_core::ProjectionPreset::from_settings(scene.sim.pressure_iterations, scene.sim.projection_relax).map(|preset| preset.key()),
+            "pressure_iterations": scene.sim.pressure_iterations,
+            "projection_relax": scene.sim.projection_relax,
+            "mac_cormack": scene.sim.mac_cormack,
+            "subgrid_strength": scene.sim.subgrid_strength,
+        }),
+    );
     Ok(Output { text, value })
 }
 
@@ -163,6 +180,15 @@ fn apply(scene: &mut Scene, key: &str, value: &str) -> Result<(), CliError> {
         "velocity_damping" => scene.sim.velocity_damping = parse_f32(key, value)?,
         "pressure_iterations" => scene.sim.pressure_iterations = parse_u32(key, value)?,
         "mac_cormack" => scene.sim.mac_cormack = parse_bool(key, value)?,
+        "projection" | "projection_preset" => {
+            let preset = openember_core::ProjectionPreset::parse(value).ok_or_else(|| {
+                CliError::usage(format!(
+                    "{key} needs fast, balanced or accurate, got {value:?}"
+                ))
+            })?;
+            scene.sim.pressure_iterations = preset.iterations();
+            scene.sim.projection_relax = preset.relax();
+        }
         "turbulence_seed" => scene.sim.turbulence_seed = parse_u32(key, value)?,
         "projection_relax" => scene.sim.projection_relax = parse_f32(key, value)?,
         "subgrid_strength" => scene.sim.subgrid_strength = parse_f32(key, value)?,

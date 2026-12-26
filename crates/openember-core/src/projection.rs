@@ -26,9 +26,29 @@ impl ProjectionPreset {
     /// The word the panel shows.
     pub fn label(self) -> &'static str {
         match self {
-            Self::Draft => "Draft",
-            Self::Normal => "Normal",
-            Self::High => "High",
+            Self::Draft => "Fast",
+            Self::Normal => "Balanced",
+            Self::High => "Accurate",
+        }
+    }
+
+    /// Parses the fast/balanced/accurate names and their older draft/normal/high
+    /// aliases.
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "fast" | "draft" => Some(Self::Draft),
+            "balanced" | "normal" => Some(Self::Normal),
+            "accurate" | "high" => Some(Self::High),
+            _ => None,
+        }
+    }
+
+    /// Lowercase name used in JSON, the CLI and the docs.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Draft => "fast",
+            Self::Normal => "balanced",
+            Self::High => "accurate",
         }
     }
 

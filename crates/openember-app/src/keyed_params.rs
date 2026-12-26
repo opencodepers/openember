@@ -9,7 +9,7 @@ use openember_ui::details::{Override, States};
 use openember_ui::theme;
 
 /// Simulation paths the inspector can key.
-pub const SIM: [(&str, &str); 8] = [
+pub const SIM: [(&str, &str); 13] = [
     ("sim.buoyancy", "Buoyancy"),
     ("sim.vorticity", "Vorticity"),
     ("sim.gravity[0]", "Gravity x"),
@@ -18,6 +18,11 @@ pub const SIM: [(&str, &str); 8] = [
     ("sim.dt", "dt (s)"),
     ("sim.cooling", "Cooling"),
     ("sim.turbulence", "Turbulence"),
+    ("sim.pressure_iterations", "Pressure iterations"),
+    ("sim.projection_relax", "Projection smooth weight"),
+    ("sim.mac_cormack", "MacCormack advection"),
+    ("sim.subgrid_strength", "Sub-grid turbulence strength"),
+    ("sim.subgrid_scale", "Sub-grid turbulence scale"),
 ];
 
 /// Emitter paths the inspector can key.
@@ -63,6 +68,9 @@ pub fn sim_field<'a>(sim: &'a mut SimParams, path: &str) -> Option<&'a mut f32> 
         "sim.dt" => &mut sim.dt,
         "sim.cooling" => &mut sim.cooling,
         "sim.turbulence" => &mut sim.turbulence,
+        "sim.projection_relax" => &mut sim.projection_relax,
+        "sim.subgrid_strength" => &mut sim.subgrid_strength,
+        "sim.subgrid_scale" => &mut sim.subgrid_scale,
         _ => return None,
     })
 }
@@ -131,6 +139,12 @@ pub fn apply(
         {
             *field = value;
         }
+    }
+    if let Some(value) = timeline.value("sim.pressure_iterations", at) {
+        sim.pressure_iterations = value.round().clamp(1.0, 128.0) as u32;
+    }
+    if let Some(value) = timeline.value("sim.mac_cormack", at) {
+        sim.mac_cormack = value >= 0.5;
     }
     for (path, _) in RENDER {
         if let Some(value) = timeline.value(path, at)
@@ -538,6 +552,11 @@ pub fn paths_for(kind: &NodeKind) -> &'static [&'static str] {
             "sim.dt",
             "sim.cooling",
             "sim.turbulence",
+            "sim.pressure_iterations",
+            "sim.projection_relax",
+            "sim.mac_cormack",
+            "sim.subgrid_strength",
+            "sim.subgrid_scale",
         ],
         NodeKind::Render(_) => &[
             "render.exposure",

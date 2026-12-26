@@ -66,6 +66,7 @@ impl State {
         let pass = &mut self.pass;
         let export = &mut self.export;
         let variations = &mut self.variations;
+        let queue_ui = &mut self.queue_ui;
         let project_manager = &mut self.project_manager;
         let recents = &mut self.recents;
         let start_state = &mut self.start_state;
@@ -108,7 +109,7 @@ impl State {
         let profiler_panel_open = &mut self.profiler_panel_open;
         let profiler_note = &mut self.profiler_note;
         let mut render_settings_open = self.render_settings_open;
-        let mut queue_open = self.queue_ui.open;
+        let mut queue_open = queue_ui.open;
         let mut layout_changed = false;
         let mut ui_output = openember_ui::UiOutput::default();
         let graph_rect = &mut self.graph_rect;
@@ -614,7 +615,17 @@ impl State {
         export.sync_pass_kinds(&library.settings.view);
         let base_settings = export.settings().clone();
         let export_changed = export.show(ui, document);
-        let variations_changed = variations.show(ui, document, &base_settings);
+        let variation_outcome = variations.show(ui, document, &base_settings, queue_ui);
+        let variations_changed = variation_outcome.changed;
+        if let Some(row) = variation_outcome.apply {
+            let before = document.clone();
+            let mut after = row.apply(document);
+            after.variation_plan = before.variation_plan.clone();
+            *document = after;
+            if canvas.push_document(before, document) {
+                graph_changed = true;
+            }
+        }
         // The Project manager: recent .ember projects and .json scenes.
         library.prepare(ui.ctx());
         manager_action = manager_action.or(project_manager.show(ui, recents));
@@ -639,9 +650,9 @@ impl State {
             document,
             &mut ui_state.look,
         );
-        self.queue_ui.open |= queue_open;
+        queue_ui.open |= queue_open;
         let current_project = self.document_path.clone();
-        self.queue_ui.show(ui.ctx(), current_project.as_deref());
+        queue_ui.show(ui.ctx(), current_project.as_deref());
         menu_dialog(ui.ctx(), menu);
         // The palettes sit over everything else.
         self.tracker.set_states(row_overrides);

@@ -100,7 +100,10 @@ pub use shape_keys::SHAPE as SHAPE_KEYS;
 pub mod shape_keys;
 pub use timeline::{Interpolation, Key, Timeline};
 pub use turbulence::{TURBULENCE_PRESETS, TurbulencePreset};
-pub use variations::Variation;
+pub use variations::{
+    VARIATION_PARAMS, Variation, VariationAxis, VariationMode, VariationParam, VariationPlan,
+    VariationRow, variation_param,
+};
 
 /// A graph rule that a link or a document breaks.
 #[derive(Debug, Error)]

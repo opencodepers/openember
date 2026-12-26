@@ -433,3 +433,43 @@ Fresh 1440×900 headless captures on `uw5bp8rgty` under software Vulkan
   and next key buttons and Maximize.
 - `assets/screenshots/ui_primer_curve_editor_light_1440x900.png`: the same
   curve editor and timeline in the Primer light theme.
+
+## v0.41.0 export variations and solver captures
+
+Fresh 1440×900 headless captures on `uw5bp8rgty` under **software Vulkan**
+(lavapipe 25.2.8, llvmpipe, device type Cpu; no hardware GPU), from the
+release build with `--ui-shot <path> --size 1440x900 --view <name>` and
+`OPENEMBER_LIGHT=1` for the light theme. All four were viewed before release.
+
+- `assets/screenshots/ui_primer_variations_dark_1440x900.png`: the Export
+  variations window in the dark theme over the graph. The plan card shows the
+  seed (7), count (6) and the summary "3 parameter(s) vary · 6 row(s)". Every
+  row of the 13-parameter catalog has an enable checkbox, an Octicon, the
+  `Min/max` and `Step` mode buttons, and `Min`, `Max`, `Step` fields; the three
+  enabled rows are Projection iterations, Sub-grid turbulence and Grid
+  resolution. The preview list shows all six rows with variation name, row
+  seed, the varied values, the output folder and a Use button.
+- `assets/screenshots/ui_primer_variations_light_1440x900.png`: the same
+  window in the Primer light theme.
+- `assets/screenshots/ui_primer_solver_dark_1440x900.png`: Node Info
+  maximized on the Simulation node's Solver tab in the dark theme, showing the
+  Fast / Balanced / Accurate preset buttons with a check on Balanced, and the
+  Octicon rows for Pressure iterations (20), Projection smooth weight (1.000),
+  MacCormack advection (on), Sub-grid turbulence strength (0.350) and
+  Sub-grid turbulence scale (4.000), with the shared override chips.
+- `assets/screenshots/ui_primer_solver_light_1440x900.png`: the same Solver
+  panel in the Primer light theme.
+
+Capture commands:
+
+```sh
+LD_LIBRARY_PATH=/tmp/vkroot/usr/lib/x86_64-linux-gnu \
+VK_ICD_FILENAMES=/tmp/vkroot/usr/share/vulkan/icd.d/lvp_icd.json \
+XDG_DATA_HOME=/tmp/openember-capture-v041 \
+  /tmp/openember-target/release/openember --ui-shot \
+  assets/screenshots/ui_primer_variations_dark_1440x900.png \
+  --size 1440x900 --view variations
+```
+
+Use `--view solver` for the Solver panel and prefix
+`OPENEMBER_LIGHT=1` for the light captures.

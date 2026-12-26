@@ -5,6 +5,7 @@
 //! folder, a frame range, an image size and a simulation grid. Progress and
 //! the last failure are stored in the same file, so jobs survive a restart.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -15,6 +16,16 @@ use crate::export::{ExportSettings, Format};
 
 /// Version written into the queue file.
 pub const QUEUE_VERSION: u32 = 1;
+
+/// Frames one variation writes: its `frames` value when present, else the
+/// batch fallback.
+pub fn variation_frames(row: &QueueVariation, fallback: u32) -> u32 {
+    row.values
+        .get("frames")
+        .map(|value| value.round().clamp(1.0, 240.0) as u32)
+        .unwrap_or(fallback)
+        .max(1)
+}
 
 /// Environment variable that overrides the queue file path.
 pub const QUEUE_FILE_ENV: &str = "OPENEMBER_QUEUE_FILE";
@@ -134,6 +145,34 @@ impl JobStatus {
     }
 }
 
+/// One concrete variation inside a batch queue job.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct QueueVariation {
+    /// Zero based position in the batch.
+    pub index: u32,
+    /// Label in the queue and the manifest.
+    pub name: String,
+    /// Subfolder under the batch folder.
+    pub folder: String,
+    /// Seed of this variation.
+    pub seed: u32,
+    /// Parameter values by key.
+    pub values: BTreeMap<String, f32>,
+}
+
+impl Default for QueueVariation {
+    fn default() -> Self {
+        Self {
+            index: 0,
+            name: "Variation 01".to_string(),
+            folder: "variation-01".to_string(),
+            seed: 0,
+            values: BTreeMap::new(),
+        }
+    }
+}
+
 /// One render job.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -180,6 +219,29 @@ pub struct QueueJob {
     pub output_files: Vec<PathBuf>,
     /// Creation order, seconds since the Unix epoch in milliseconds.
     pub created_ms: u64,
+    /// Plan seed of a variation batch. `Some` turns the job into one batch
+    /// job: every row runs into its own subfolder with a shared manifest.
+    pub variation_seed: Option<u32>,
+    /// Concrete variation rows of a batch, in list order.
+    pub variations: Vec<QueueVariation>,
+}
+
+impl QueueJob {
+    /// True when the job is a variation batch.
+    pub fn is_variation_batch(&self) -> bool {
+        self.variation_seed.is_some() && !self.variations.is_empty()
+    }
+
+    /// The fallback frame count of one variation when its `frames` value is
+    /// not set.
+    pub fn variation_fallback_frames(&self) -> u32 {
+        self.end.saturating_sub(self.start) + 1
+    }
+
+    /// Folder and file stem of one variation inside the batch.
+    pub fn variation_folder(&self, variation: &QueueVariation) -> PathBuf {
+        self.run_folder().join(&variation.folder)
+    }
 }
 
 impl Default for QueueJob {
@@ -206,13 +268,23 @@ impl Default for QueueJob {
             remaining_ms: None,
             output_files: Vec::new(),
             created_ms: 0,
+            variation_seed: None,
+            variations: Vec::new(),
         }
     }
 }
 
 impl QueueJob {
-    /// Number of frames this job writes.
+    /// Number of frames this job writes. A variation batch counts every row.
     pub fn frame_count(&self) -> u32 {
+        if self.is_variation_batch() {
+            let fallback = self.end.saturating_sub(self.start) + 1;
+            return self
+                .variations
+                .iter()
+                .map(|row| variation_frames(row, fallback))
+                .sum();
+        }
         if self.end < self.start {
             0
         } else {
@@ -375,6 +447,91 @@ impl QueueFile {
         }
         counts
     }
+}
+
+/// One output file of one variation in the batch manifest.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VariationManifestFile {
+    /// Path relative to the batch folder.
+    pub path: String,
+    /// Size in bytes.
+    pub bytes: u64,
+    /// FNV-1a 64 of the file bytes, as 16 hex characters.
+    pub hash: String,
+}
+
+/// One variation of the batch manifest.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VariationManifestEntry {
+    /// Label of the variation.
+    pub name: String,
+    /// Subfolder under the batch folder.
+    pub folder: String,
+    /// Seed of this variation.
+    pub seed: u32,
+    /// Parameter values by key.
+    pub parameter_values: BTreeMap<String, f32>,
+    /// Output files with their paths relative to the batch folder and hashes.
+    pub outputs: Vec<VariationManifestFile>,
+}
+
+/// The JSON manifest of one variation batch job.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VariationManifest {
+    /// Manifest format version.
+    pub version: u32,
+    /// Seed of the whole plan.
+    pub seed: u32,
+    /// Number of variations.
+    pub count: usize,
+    /// Every variation in list order.
+    pub variations: Vec<VariationManifestEntry>,
+}
+
+/// Writes `<batch folder>/variations.json` from the files each variation wrote.
+/// The bytes are deterministic: no timestamps and sorted keys.
+pub fn write_variation_manifest(
+    batch_folder: &Path,
+    seed: u32,
+    rows: &[QueueVariation],
+    written: &[Vec<PathBuf>],
+) -> Result<(PathBuf, VariationManifest), String> {
+    let mut variations = Vec::new();
+    for (row, files) in rows.iter().zip(written.iter()) {
+        let mut outputs = Vec::new();
+        for path in files {
+            let bytes = fs::read(path).map_err(|error| format!("{}: {error}", path.display()))?;
+            let relative = path
+                .strip_prefix(batch_folder)
+                .unwrap_or(path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            outputs.push(VariationManifestFile {
+                path: relative,
+                bytes: bytes.len() as u64,
+                hash: crate::export::manifest::checksum(&bytes),
+            });
+        }
+        variations.push(VariationManifestEntry {
+            name: row.name.clone(),
+            folder: row.folder.clone(),
+            seed: row.seed,
+            parameter_values: row.values.clone(),
+            outputs,
+        });
+    }
+    let manifest = VariationManifest {
+        version: 1,
+        seed,
+        count: variations.len(),
+        variations,
+    };
+    let path = batch_folder.join("variations.json");
+    let text = serde_json::to_string_pretty(&manifest)
+        .map_err(|error| format!("variations manifest: {error}"))?;
+    fs::write(&path, format!("{text}\n"))
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok((path, manifest))
 }
 
 /// Reads the queue file. A missing file is an empty queue; a running job is

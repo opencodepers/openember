@@ -6,6 +6,8 @@
 //! document with those four values in place; the artist's document is not
 //! touched.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::document::Document;
@@ -145,6 +147,420 @@ pub fn apply_all(document: &Document, variations: &[Variation]) -> Vec<(String, 
         .iter()
         .map(|variation| (variation.folder_name(), variation.apply(document)))
         .collect()
+}
+
+/// One parameter the variation plan can vary.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VariationParam {
+    /// Key in the plan, the scene and the manifest.
+    pub key: &'static str,
+    /// Label in the window and the docs.
+    pub label: &'static str,
+    /// Default low end.
+    pub min: f32,
+    /// Default high end.
+    pub max: f32,
+    /// Default step.
+    pub step: f32,
+    /// True when values are whole numbers.
+    pub whole: bool,
+    /// True when the default plan varies this parameter.
+    pub enabled: bool,
+}
+
+/// Every parameter a variation plan knows, in window order.
+pub const VARIATION_PARAMS: &[VariationParam] = &[
+    VariationParam {
+        key: "pressure_iterations",
+        label: "Projection iterations",
+        min: 8.0,
+        max: 36.0,
+        step: 4.0,
+        whole: true,
+        enabled: true,
+    },
+    VariationParam {
+        key: "subgrid_strength",
+        label: "Sub-grid turbulence",
+        min: 0.0,
+        max: 0.8,
+        step: 0.1,
+        whole: false,
+        enabled: true,
+    },
+    VariationParam {
+        key: "resolution",
+        label: "Grid resolution",
+        min: 48.0,
+        max: 64.0,
+        step: 16.0,
+        whole: true,
+        enabled: true,
+    },
+    VariationParam {
+        key: "projection_relax",
+        label: "Projection smooth weight",
+        min: 0.8,
+        max: 1.0,
+        step: 0.05,
+        whole: false,
+        enabled: false,
+    },
+    VariationParam {
+        key: "mac_cormack",
+        label: "MacCormack advection",
+        min: 0.0,
+        max: 1.0,
+        step: 1.0,
+        whole: true,
+        enabled: false,
+    },
+    VariationParam {
+        key: "subgrid_scale",
+        label: "Sub-grid scale",
+        min: 2.0,
+        max: 6.0,
+        step: 0.5,
+        whole: false,
+        enabled: false,
+    },
+    VariationParam {
+        key: "frames",
+        label: "Frames per run",
+        min: 6.0,
+        max: 14.0,
+        step: 2.0,
+        whole: true,
+        enabled: false,
+    },
+    VariationParam {
+        key: "fuel",
+        label: "Emitter fuel",
+        min: 0.6,
+        max: 1.6,
+        step: 0.1,
+        whole: false,
+        enabled: false,
+    },
+    VariationParam {
+        key: "rate",
+        label: "Particle rate",
+        min: 0.6,
+        max: 1.6,
+        step: 0.1,
+        whole: false,
+        enabled: false,
+    },
+    VariationParam {
+        key: "buoyancy",
+        label: "Buoyancy",
+        min: 0.4,
+        max: 1.4,
+        step: 0.1,
+        whole: false,
+        enabled: false,
+    },
+    VariationParam {
+        key: "vorticity",
+        label: "Vorticity",
+        min: 0.1,
+        max: 1.0,
+        step: 0.1,
+        whole: false,
+        enabled: false,
+    },
+    VariationParam {
+        key: "turbulence",
+        label: "Turbulence",
+        min: 0.0,
+        max: 1.2,
+        step: 0.1,
+        whole: false,
+        enabled: false,
+    },
+    VariationParam {
+        key: "colour",
+        label: "Fire ramp position",
+        min: 0.0,
+        max: 1.0,
+        step: 0.1,
+        whole: false,
+        enabled: false,
+    },
+];
+
+/// Looks up one parameter descriptor.
+pub fn variation_param(key: &str) -> Option<&'static VariationParam> {
+    VARIATION_PARAMS.iter().find(|param| param.key == key)
+}
+
+/// How one axis picks its values.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VariationMode {
+    /// A seeded value between the low and the high end.
+    #[default]
+    Range,
+    /// Values stepping up from the low end by the step.
+    Step,
+}
+
+impl VariationMode {
+    /// Label in the window.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Range => "Min/max",
+            Self::Step => "Step",
+        }
+    }
+
+    /// Parses `range`/`minmax` or `step`.
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "range" | "min/max" | "minmax" => Some(Self::Range),
+            "step" | "steps" => Some(Self::Step),
+            _ => None,
+        }
+    }
+}
+
+/// One parameter row of the variation plan.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VariationAxis {
+    /// Parameter key, see [`VARIATION_PARAMS`].
+    pub key: String,
+    /// True when the plan varies this parameter.
+    pub enabled: bool,
+    /// Seeded range or stepped sweep.
+    pub mode: VariationMode,
+    /// Low end.
+    pub min: f32,
+    /// High end.
+    pub max: f32,
+    /// Step, also used to snap range values when above zero.
+    pub step: f32,
+}
+
+impl Default for VariationAxis {
+    fn default() -> Self {
+        Self::for_param(&VARIATION_PARAMS[0])
+    }
+}
+
+impl VariationAxis {
+    /// Default row for one parameter.
+    pub fn for_param(param: &VariationParam) -> Self {
+        Self {
+            key: param.key.to_string(),
+            enabled: param.enabled,
+            mode: VariationMode::Range,
+            min: param.min,
+            max: param.max,
+            step: param.step,
+        }
+    }
+}
+
+/// The plan of the export variations window, saved with the document.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VariationPlan {
+    /// Seed of the whole plan.
+    pub seed: u32,
+    /// Number of variations to make.
+    pub count: u32,
+    /// One row per known parameter.
+    pub axes: Vec<VariationAxis>,
+}
+
+impl Default for VariationPlan {
+    fn default() -> Self {
+        Self {
+            seed: 7,
+            count: 6,
+            axes: VARIATION_PARAMS
+                .iter()
+                .map(VariationAxis::for_param)
+                .collect(),
+        }
+    }
+}
+
+impl VariationPlan {
+    /// Adds any missing known axes and clamps the count.
+    pub fn normalized(&self) -> Self {
+        let mut out = self.clone();
+        out.count = out.count.clamp(1, 64);
+        for param in VARIATION_PARAMS {
+            if !out.axes.iter().any(|axis| axis.key == param.key) {
+                out.axes.push(VariationAxis::for_param(param));
+            }
+        }
+        out.axes.retain(|axis| variation_param(&axis.key).is_some());
+        for axis in &mut out.axes {
+            if !axis.min.is_finite() {
+                axis.min = 0.0;
+            }
+            if !axis.max.is_finite() {
+                axis.max = axis.min;
+            }
+            if axis.max < axis.min {
+                std::mem::swap(&mut axis.min, &mut axis.max);
+            }
+            if !axis.step.is_finite() || axis.step < 0.0 {
+                axis.step = 0.0;
+            }
+        }
+        out
+    }
+
+    /// Makes every variation row. The same plan always gives byte-identical
+    /// rows and the same seed gives the same values everywhere.
+    pub fn rows(&self) -> Vec<VariationRow> {
+        let plan = self.normalized();
+        (0..plan.count)
+            .map(|index| {
+                let row_seed = plan.seed.wrapping_add(index);
+                let mut rng = Rng::new(plan.seed ^ 0x9e37_79b9 ^ index.wrapping_mul(0x85eb_ca6b));
+                let mut values = BTreeMap::new();
+                for axis in &plan.axes {
+                    let param = variation_param(&axis.key).expect("normalized axis");
+                    let value = match axis.mode {
+                        VariationMode::Range => {
+                            let raw = axis.min + rng.unit() * (axis.max - axis.min);
+                            let snapped = if axis.step > 0.0 {
+                                axis.min + ((raw - axis.min) / axis.step).round() * axis.step
+                            } else {
+                                raw
+                            };
+                            round_value(snapped, param.whole)
+                        }
+                        VariationMode::Step => {
+                            let stepped = axis.min + index as f32 * axis.step;
+                            let capped = if axis.max > axis.min {
+                                stepped.min(axis.max)
+                            } else {
+                                stepped
+                            };
+                            round_value(capped, param.whole)
+                        }
+                    };
+                    if axis.enabled {
+                        values.insert(axis.key.clone(), value);
+                    }
+                }
+                let folder = format!("variation-{:02}", index + 1);
+                VariationRow {
+                    index,
+                    name: format!("Variation {:02}", index + 1),
+                    folder,
+                    seed: row_seed,
+                    values,
+                }
+            })
+            .collect()
+    }
+}
+
+/// One variation the plan made: a name, a seed and the values of the axes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct VariationRow {
+    /// Zero based position in the list.
+    pub index: u32,
+    /// Label in the list.
+    pub name: String,
+    /// Subfolder and file stem of this variation.
+    pub folder: String,
+    /// Seed of this row.
+    pub seed: u32,
+    /// Parameter values by key.
+    pub values: BTreeMap<String, f32>,
+}
+
+impl VariationRow {
+    /// The document with this row applied. The artist's document stays whole.
+    pub fn apply(&self, document: &Document) -> Document {
+        let mut out = document.clone();
+        for (key, value) in &self.values {
+            let value = if value.is_finite() { *value } else { 0.0 };
+            match key.as_str() {
+                "resolution" => {
+                    let cells = round_value(value, true).clamp(16.0, 512.0) as u32;
+                    out.graph.set_resolution(cells.max(2));
+                }
+                "fuel" | "rate" | "colour" => {
+                    let ids: Vec<crate::NodeId> =
+                        out.graph.nodes().iter().map(|node| node.id).collect();
+                    for id in ids {
+                        let Some(node) = out.graph.node_mut(id) else {
+                            continue;
+                        };
+                        match &mut node.kind {
+                            NodeKind::Emitter(params) if key == "fuel" => {
+                                params.fuel = (params.fuel * value).max(0.0);
+                            }
+                            NodeKind::ParticleEmitter(params) if key == "rate" => {
+                                params.rate = (params.rate * value).max(0.0);
+                            }
+                            NodeKind::Render(params) if key == "colour" => {
+                                params.blackbody_ramp_position = ramp_position(value);
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {
+                    let ids: Vec<crate::NodeId> =
+                        out.graph.nodes().iter().map(|node| node.id).collect();
+                    for id in ids {
+                        let Some(node) = out.graph.node_mut(id) else {
+                            continue;
+                        };
+                        let NodeKind::Simulation(params) = &mut node.kind else {
+                            continue;
+                        };
+                        match key.as_str() {
+                            "pressure_iterations" => {
+                                params.pressure_iterations =
+                                    round_value(value, true).clamp(1.0, 128.0) as u32;
+                            }
+                            "projection_relax" => {
+                                params.set_projection_relax(value);
+                            }
+                            "mac_cormack" => params.mac_cormack = value >= 0.5,
+                            "subgrid_strength" => params.subgrid_strength = value.clamp(0.0, 2.0),
+                            "subgrid_scale" => params.subgrid_scale = value.clamp(0.1, 16.0),
+                            "buoyancy" => params.buoyancy = value,
+                            "vorticity" => params.vorticity_confinement = value,
+                            "turbulence" => params.turbulence = value,
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Frames this row writes: the `frames` value when the plan varies it,
+    /// otherwise `fallback`.
+    pub fn frames(&self, fallback: u32) -> u32 {
+        self.values
+            .get("frames")
+            .map(|value| round_value(*value, true).clamp(1.0, 240.0) as u32)
+            .unwrap_or(fallback)
+            .max(1)
+    }
+}
+
+/// Rounds a value the way the window shows it.
+fn round_value(value: f32, whole: bool) -> f32 {
+    if whole {
+        value.round()
+    } else {
+        (value * 10000.0).round() / 10000.0
+    }
 }
 
 /// A small xorshift generator: the same seed gives the same rows everywhere.
@@ -318,6 +734,90 @@ mod tests {
         assert_eq!(row.folder_name(), "variation-5");
         row.name = "MixedCase".to_string();
         assert_eq!(row.folder_name(), "mixedcase");
+    }
+
+    #[test]
+    fn the_same_plan_gives_byte_identical_rows_and_values() {
+        let plan = VariationPlan::default();
+        let a = plan.rows();
+        let b = VariationPlan {
+            seed: 7,
+            ..VariationPlan::default()
+        }
+        .rows();
+        assert_eq!(a.len(), 6);
+        assert_eq!(a, b);
+        assert_eq!(
+            serde_json::to_string_pretty(&a).expect("rows json"),
+            serde_json::to_string_pretty(&b).expect("rows json"),
+            "the same seed must give byte-identical variation rows"
+        );
+        let other = VariationPlan {
+            seed: 8,
+            ..VariationPlan::default()
+        }
+        .rows();
+        assert_ne!(
+            serde_json::to_string(&a).unwrap(),
+            serde_json::to_string(&other).unwrap()
+        );
+        for row in &a {
+            assert!(row.values.contains_key("pressure_iterations"));
+            assert!(row.values.contains_key("subgrid_strength"));
+            assert!(row.values.contains_key("resolution"));
+            assert!(row.values["pressure_iterations"] >= 8.0);
+            assert!(row.values["pressure_iterations"] <= 36.0);
+        }
+    }
+
+    #[test]
+    fn step_mode_and_a_disabled_axis_are_respected() {
+        let mut plan = VariationPlan {
+            count: 4,
+            ..VariationPlan::default()
+        };
+        for axis in &mut plan.axes {
+            axis.enabled = false;
+        }
+        plan.axes[0].enabled = true;
+        plan.axes[0].mode = VariationMode::Step;
+        plan.axes[0].min = 10.0;
+        plan.axes[0].step = 5.0;
+        plan.axes[0].max = 30.0;
+        let rows = plan.rows();
+        let values: Vec<f32> = rows
+            .iter()
+            .map(|row| row.values["pressure_iterations"])
+            .collect();
+        assert_eq!(values, vec![10.0, 15.0, 20.0, 25.0]);
+        assert!(rows.iter().all(|row| row.values.len() == 1));
+    }
+
+    #[test]
+    fn a_row_writes_solver_tuning_and_the_document_stays_whole() {
+        let document = presets::plume_document();
+        let mut row = VariationPlan::default().rows().remove(0);
+        row.values.insert("mac_cormack".to_string(), 1.0);
+        row.values.insert("pressure_iterations".to_string(), 12.0);
+        row.values.insert("subgrid_strength".to_string(), 0.3);
+        row.values.insert("resolution".to_string(), 48.0);
+        row.values.insert("frames".to_string(), 9.0);
+        let applied = row.apply(&document);
+        let applied_sim = applied.graph.simulation().expect("simulation");
+        let NodeKind::Simulation(params) = &applied_sim.kind else {
+            panic!("simulation")
+        };
+        assert_eq!(params.pressure_iterations, 12);
+        assert!(params.mac_cormack);
+        assert!((params.subgrid_strength - 0.3).abs() < 1.0e-5);
+        assert_eq!(applied.compile().expect("compile").resolution, 48);
+        assert_eq!(row.frames(24), 9);
+        let original_sim = document.graph.simulation().expect("simulation");
+        let NodeKind::Simulation(original) = &original_sim.kind else {
+            panic!("simulation")
+        };
+        assert_ne!(original.pressure_iterations, 12);
+        assert!(!original.mac_cormack);
     }
 
     #[test]

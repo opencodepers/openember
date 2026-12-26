@@ -51,6 +51,13 @@ pub fn benchmark(parsed: &Parsed) -> Result<Output, CliError> {
         turbulence: 1.2,
         ..SimParams::default()
     };
+    super::apply_solver_flags(
+        parsed,
+        &mut params.pressure_iterations,
+        &mut params.projection_relax,
+        &mut params.mac_cormack,
+        &mut params.subgrid_strength,
+    )?;
     // A fixed substep count gives a repeatable timing without the adaptive CFL
     // reduction choosing a different count for each run.
     if let Some(substeps) = parsed
@@ -96,6 +103,16 @@ pub fn benchmark(parsed: &Parsed) -> Result<Output, CliError> {
     fields.insert(
         "adaptive_substeps".to_owned(),
         json!(params.adaptive_substeps),
+    );
+    fields.insert(
+        "solver".to_owned(),
+        json!({
+            "projection": openember_core::ProjectionPreset::from_settings(params.pressure_iterations, params.projection_relax).map(|preset| preset.key()),
+            "pressure_iterations": params.pressure_iterations,
+            "projection_relax": params.projection_relax,
+            "mac_cormack": params.mac_cormack,
+            "subgrid_strength": params.subgrid_strength,
+        }),
     );
     fields.insert("device_only".to_owned(), json!(device_only));
     fields.insert("threads".to_owned(), json!(engine.threads()));

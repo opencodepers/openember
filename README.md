@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.40.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.40.0)
+[![Release](https://img.shields.io/badge/release-v0.41.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.41.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.40.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.41.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -59,8 +59,9 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > key stepping, a fullscreen timeline and `key edit`, `key remove`,
 > `timeline show` and `timeline edit` in the CLI and MCP), the v0.39.0 profiler
 > and solver performance release, the v0.40.0 oscillators, modulators and
-> parameter overrides release, and the browser build (0.40.0-web.1) that runs
-> the CPU reference solver in WebAssembly in a Web Worker with a WebGL 2 volume
+> parameter overrides release, the v0.41.0 export variations and solver tuning
+> parity release, and the browser build (0.40.0-web.1) that runs the CPU
+> reference solver in WebAssembly in a Web Worker with a WebGL 2 volume
 > viewport, a timeline with keyframes, curve keys with copy/paste and a
 > right-click menu, Particle Emitter and Burst keys, and grids up to 64³.
 > Expect things to move. See [Roadmap](#roadmap).
@@ -144,10 +145,10 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-v0.40.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.40.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
-| `openember-v0.40.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-0.40.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.40.0` tag |
+| `openember-v0.41.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.41.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
+| `openember-v0.41.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-0.41.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.41.0` tag |
 
 Windows, macOS and Linux builds are attached to the release, each with a
 `.sha256` file, next to the source archive and a `SHA256SUMS` file that lists
@@ -284,6 +285,43 @@ captures:
 
 ![The same lit render in the light theme](assets/screenshots/ui_primer_lit_render_light_1440x900.png)
 
+## Export variations and solver tuning parity (0.41.0)
+
+Version 0.41.0 adds a seeded **Export variations** window, Primer styled in
+light and dark: choose the number of variations, which parameters vary, min/max
+or step per parameter, and a seed. The full preview list shows every variation
+before anything renders, and any row can be copied into the running scene as
+one undo step. **Run batch** sends the plan through the existing render queue
+as one batch job with one subfolder per variation and a `variations.json`
+manifest that records the seed, the varied parameter values, each output path,
+its byte size and FNV-1a 64 hash. The same seed gives byte-identical rows,
+frames and manifests; a CLI test proves it by rendering the same plan twice
+and comparing every byte.
+
+Solver tuning now has parity everywhere. The Simulation node's **Solver** tab
+has **Fast**, **Balanced** and **Accurate** projection quality presets, the
+pressure iteration count, projection smooth weight, **MacCormack advection**
+on/off and sub-grid turbulence strength and scale, using Primer controls and
+Octicon badges only. The same fields round-trip in scene JSON, the `set`
+command and the CLI and MCP `run` and `benchmark` flags (`--projection`,
+`--pressure-iterations`, `--projection-relax`, `--mac-cormack`,
+`--no-mac-cormack`, `--subgrid-strength`). CLI and MCP add
+`openember variations plan` and `openember variations run`. Golden look hash
+`0x48a7b2e9b41e16c4` and full hash `0xef27bc9c0005b1fe` are unchanged at
+default tuning. Measured before/after numbers on `uw5bp8rgty` (no hardware
+GPU; software Vulkan labeled as software) are in
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md). See
+[docs/VARIATIONS.md](docs/VARIATIONS.md), [docs/SOLVER.md](docs/SOLVER.md) and
+[docs/releases/v0.41.0.md](docs/releases/v0.41.0.md).
+
+![The Export variations window in the dark theme with seed, count, varied parameter axes and the full preview list](assets/screenshots/ui_primer_variations_dark_1440x900.png)
+
+![The Export variations window in the light theme](assets/screenshots/ui_primer_variations_light_1440x900.png)
+
+![The Simulation node Solver tab in the dark theme with projection presets, iterations, MacCormack and sub-grid turbulence rows](assets/screenshots/ui_primer_solver_dark_1440x900.png)
+
+![The Simulation node Solver tab in the light theme](assets/screenshots/ui_primer_solver_light_1440x900.png)
+
 ## Oscillators, modulators and parameter overrides (0.40.0)
 
 Version 0.40.0 adds an **Oscillator** node with six shapes (`sine`, `triangle`,
@@ -393,6 +431,7 @@ and an animated render stays byte-identical on a second run. The guide is
 
 ## Features
 
+- **Export variations and solver tuning parity, 0.41.0.** Seeded Export variations window (count, varying parameters, min/max or step per axis, full preview list, copy one variation to the scene as one undo step), one render-queue batch job with one subfolder per variation and a JSON manifest (seed, parameter values, output paths, hashes), byte-identical output for the same seed proven by test, projection presets Fast/Balanced/Accurate, pressure iterations, MacCormack advection and sub-grid turbulence in the Simulation Solver tab and Node Details with Octicon badges, scene JSON round trip, and `variations plan`, `variations run` plus solver flags on `run` and `benchmark` in the CLI and MCP. See [docs/VARIATIONS.md](docs/VARIATIONS.md), [docs/SOLVER.md](docs/SOLVER.md) and [docs/releases/v0.41.0.md](docs/releases/v0.41.0.md).
 - **Oscillators, modulators and parameter overrides, 0.40.0.** Six-shape Oscillator driving any numeric node parameter, Modulator reading a parameter and remapping it with range, response curve and clamp every solve step, four Node Details override states with Octicon badges and per-row pinned values, scene JSON round-trip and old-file compatibility, the Ctrl+Shift+K pin hotkey, measured modulators-off/on numbers, and fresh light/dark 1440×900 captures. See [docs/MODULATORS.md](docs/MODULATORS.md) and [docs/releases/v0.40.0.md](docs/releases/v0.40.0.md).
 - **Animation curves and timeline polish, 0.38.0.** A Primer curve editor under the timeline with one row per animated channel, draggable keys on X and Y, Bezier interpolation with draggable handles, a right-click menu (add, delete, interpolation, fit view) and undo grouping; an editable per-node key list with jump to key; snap on by default with a step, fit keys, reset zoom, zoom and pan, loop area in/out, previous/next key and fullscreen timeline; Space, R, Z, Left, Right, L and Shift+F hotkeys. CLI and MCP add `key edit`, `key remove`, `timeline show` and `timeline edit`, Bezier handles on `key set`, and full `--json` output. No render or simulation change: the golden look hash `0x48a7b2e9b41e16c4` and full hash `0xef27bc9c0005b1fe` are unchanged. See [docs/TIMELINE.md](docs/TIMELINE.md) and [docs/releases/v0.38.0.md](docs/releases/v0.38.0.md).
 - **Render quality: volumetric light, self-shadow, motion blur, bloom and tone mapping, 0.37.0.** A Volumetric Light node (point or directional) shines through the smoke with named fields for intensity, colour, falloff or angle, position or direction and shadow density; up to four wired lights. Density self-shadow with a cheap `self_shadow_steps` count darkens thick smoke from the inside. Motion blur uses shutter angle and sample count in both the viewport and the animated queue PNG/MP4 export, with evenly spaced taps so a second run is byte-identical. Linear, filmic and ACES-style tone mapping with exposure, gamma and bloom. One Primer Render Settings panel (light and dark, Octicons only) edits everything and is wired to undo/redo. CLI and MCP add `render settings` with `--json` read and write of every field, used by `render` and `render animation`; existing commands are unchanged. The golden look hash `0x48a7b2e9b41e16c4` is unchanged and the full look hash moved deliberately to `0xef27bc9c0005b1fe`. See [docs/RENDER.md](docs/RENDER.md) and [docs/releases/v0.37.0.md](docs/releases/v0.37.0.md).

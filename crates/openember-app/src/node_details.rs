@@ -110,6 +110,12 @@ pub fn spec(label: &str) -> Option<Spec> {
         "dt (s)" => Spec::new(0.016, 0.001, 0.1),
         "Cooling" => Spec::new(0.1, 0.0, 4.0),
         "Turbulence" => Spec::new(0.0, 0.0, 4.0),
+        // Solver tuning
+        "Pressure iterations" => Spec::new(20.0, 1.0, 128.0),
+        "Projection smooth weight" => Spec::new(1.0, 0.1, 1.0),
+        "MacCormack advection" => Spec::new(0.0, 0.0, 1.0),
+        "Sub-grid turbulence strength" => Spec::new(0.0, 0.0, 2.0),
+        "Sub-grid turbulence scale" => Spec::new(4.0, 0.1, 4.0),
         // Render
         "Exposure" => Spec::new(1.0, 0.0, 4.0),
         "Bloom" => Spec::new(0.1, 0.0, 0.6),
@@ -264,6 +270,29 @@ pub fn write(
             continue;
         };
         match &mut node.kind {
+            NodeKind::Simulation(params) => match label {
+                "Pressure iterations" => {
+                    params.pressure_iterations = value.round().clamp(1.0, 128.0) as u32;
+                    written = true;
+                }
+                "Projection smooth weight" => {
+                    params.set_projection_relax(value);
+                    written = true;
+                }
+                "MacCormack advection" => {
+                    params.mac_cormack = value >= 0.5;
+                    written = true;
+                }
+                "Sub-grid turbulence strength" => {
+                    params.subgrid_strength = value.clamp(0.0, 2.0);
+                    written = true;
+                }
+                "Sub-grid turbulence scale" => {
+                    params.subgrid_scale = value.clamp(0.1, 4.0);
+                    written = true;
+                }
+                _ => {}
+            },
             NodeKind::Emitter(params) => {
                 for (path, name) in keyed_params::EMITTER {
                     if name == label
