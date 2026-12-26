@@ -2,6 +2,63 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.37.0] — 2026-12-26
+
+OpenEmber 0.37.0 is the render quality release: a Volumetric Light node shines
+through the smoke, density self-shadow darkens thick smoke from the inside,
+animated renders get deterministic motion blur with a shutter angle and sample
+count, bloom and linear/filmic/ACES tone mapping share one look, one Primer
+Render Settings panel edits it all with undo/redo, and the CLI and MCP add
+`render settings` for every new field. The golden look hash
+`0x48a7b2e9b41e16c4` is unchanged. The full 488-float look hash moved
+deliberately from `0x61cbcf2222d9989c` to `0xef27bc9c0005b1fe` because the new
+fields are appended after the frozen 420-float block; projects saved before
+0.37.0 pack the defaults and draw the same frame.
+
+### Added
+
+- **Volumetric Light node** (kind `volume_light`, labelled Volumetric Light,
+  Scene → Scene) in the node library, the Add menu and the node panel, with
+  named fields `enabled`, `kind` (point or directional), `color`, `intensity`,
+  `position`, `direction`, `falloff`, `angle` and `shadow_density`. Up to four
+  wired lights are packed into the look. Shipped example
+  `assets/examples/nodes/volume_light.ember`; node example count is now 50.
+- **Density self-shadow**: the raymarcher marches the smoke's own density
+  toward the light with the cheap `self_shadow_steps` count and a
+  density-weighted optical depth, so thick smoke darkens its interior and a
+  dense plume gets a dark core and a bright rim.
+- **Motion blur** on animated renders: `motion_blur` mix, `motion_shutter`
+  (shutter angle in degrees, default 180) and `motion_samples` (taps, default
+  4). The viewport and the animated queue PNG/MP4 export read the same look
+  block; taps are evenly spaced with no random term, so a second run writes
+  byte-identical PNGs.
+- **Tone mapping presets** `linear`, `filmic` and `aces` (default) with
+  `exposure`, `gamma`, `bloom_strength`, `bloom_threshold` and `bloom_radius`
+  from one shared setting.
+- **Primer Render Settings panel** (Edit → Render settings…), light and dark,
+  Octicons only, holding the new fields and the first Volumetric Light node,
+  adding and wiring a light when asked, wired to document undo/redo.
+- **CLI and MCP**: `render settings <project> [field=value ...] [--json]
+  [--out path]` reads or sets every new field. The first `volume_light.*`
+  assignment adds and wires a Volumetric Light node. `render` and
+  `render animation` use the saved fields; existing commands are unchanged.
+- **Tests**: look pack length and hashes (`render_settings.rs`), panel undo and
+  redo and volumetric light JSON round-trip, look mapping of the new fields and
+  the Volumetric Light node, motion-blur byte-identical animated export
+  (`export_source_tests.rs`), and a CLI JSON read/write/reload test
+  (`crates/openember-cli/tests/render_settings.rs`).
+- **Docs**: [docs/RENDER.md](docs/RENDER.md), README render quality section,
+  `docs/AI.md` command entry, `docs/NODES.md` row, roadmap tick,
+  `docs/releases/v0.37.0.md` with the measured proof on `uw5bp8rgty`
+  (software Vulkan, lavapipe), `docs/SCREENSHOTS.md` and fresh 1440×900 dark
+  and light captures of the panel and a lit render.
+
+### Changed
+
+- Full look block is 488 floats (frozen 372 and 420 blocks untouched). Full
+  look hash `0x61cbcf2222d9989c` → `0xef27bc9c0005b1fe` (deliberate).
+- Node kinds: 49 → 50. No new keyboard shortcut.
+
 ## [0.36.0-web.3] — 2026-12-26
 
 **OpenEmber Web: the force-cost guard proof is on the page** at

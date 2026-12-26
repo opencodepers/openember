@@ -3,7 +3,7 @@
 use openember_graph::{
     AmbientParams, CameraLookAtParams, CameraNodeParams, Direction, DirectionalLightParams, Graph,
     GroundParams, NodeKind, PinKind, PointLightParams, ShadeParams, SkyboxParams, SpotLightParams,
-    ToneCurveParams, TonePreset,
+    ToneCurveParams, TonePreset, VolumeLightParams,
 };
 use openember_render::{LookLight, LookSettings};
 
@@ -30,6 +30,8 @@ pub struct Scene {
     pub ground: Option<GroundParams>,
     /// The shading of the smoke, if one is wired.
     pub shade: Option<ShadeParams>,
+    /// Volumetric lights that shine through the smoke, in wiring order.
+    pub volume_lights: Vec<VolumeLightParams>,
 }
 
 impl Scene {
@@ -45,6 +47,7 @@ impl Scene {
             && self.sky.is_none()
             && self.ground.is_none()
             && self.shade.is_none()
+            && self.volume_lights.is_empty()
     }
 }
 
@@ -78,6 +81,7 @@ pub fn scene_of(graph: &Graph) -> Scene {
             NodeKind::Skybox(params) => scene.sky = Some(params.clone()),
             NodeKind::Ground(params) => scene.ground = Some(params.clone()),
             NodeKind::VolumeShade(params) => scene.shade = Some(params.clone()),
+            NodeKind::VolumeLight(params) => scene.volume_lights.push(params.clone()),
             _ => {}
         }
     }
@@ -131,6 +135,28 @@ pub fn apply(graph: &Graph, look: &mut LookSettings) -> bool {
     let scene = scene_of(graph);
     if scene.is_empty() {
         return changed;
+    }
+    if !scene.volume_lights.is_empty() {
+        for slot in look.volume_lights.iter_mut() {
+            *slot = openember_render::LookVolumeLight::OFF;
+        }
+        for (slot, light) in look
+            .volume_lights
+            .iter_mut()
+            .zip(scene.volume_lights.iter().filter(|light| light.enabled))
+        {
+            *slot = openember_render::LookVolumeLight {
+                enabled: true,
+                directional: light.directional(),
+                position: light.position,
+                direction: light.unit_direction(),
+                intensity: light.intensity.max(0.0),
+                color: light.color,
+                falloff: light.falloff.max(1.0e-3),
+                angle: light.angle.clamp(0.0, 89.0),
+                shadow_density: light.shadow_density.clamp(0.0, 4.0),
+            };
+        }
     }
     if !scene.points.is_empty() {
         for slot in look.lights.iter_mut() {
@@ -642,5 +668,50 @@ mod tests {
         // A long lens sees a narrower angle than the default 50 mm.
         assert!(lens.fov_degrees() < CameraNodeParams::default().fov_degrees());
         assert!(lens.distance_scale() > 1.0);
+    }
+
+    #[test]
+    fn a_volume_light_node_lands_in_the_look() {
+        let (mut graph, render) = render_graph();
+        let light = graph
+            .add_node(NodeKind::VolumeLight(VolumeLightParams {
+                color: [0.2, 0.4, 1.0],
+                intensity: 5.5,
+                kind: "directional".to_string(),
+                direction: [0.0, -1.0, 0.25],
+                falloff: 3.0,
+                angle: 18.0,
+                shadow_density: 1.6,
+                ..VolumeLightParams::default()
+            }))
+            .expect("a volumetric light");
+        wire(&mut graph, light, render);
+        let mut look = LookSettings::fire();
+        assert!(apply(&graph, &mut look));
+        let packed = look.pack();
+        // The block lives after the frozen 420 floats: [423] count, [424]
+        // position xyz plus the directional flag, [428] direction xyz plus
+        // intensity, [432] colour rgb plus falloff, [436] angle and shadow
+        // density.
+        assert_eq!(packed[423], 1.0);
+        assert_eq!(packed[424 + 3], 1.0, "directional flag");
+        assert!(
+            (packed[424 + 5] + 1.0 / (1.0_f32 + 0.25 * 0.25).sqrt()).abs() < 1e-5,
+            "direction y is the normalised -1"
+        );
+        assert!((packed[424 + 7] - 5.5).abs() < 1e-6, "intensity");
+        assert_eq!(&packed[424 + 8..424 + 11], &[0.2, 0.4, 1.0]);
+        assert!((packed[424 + 11] - 3.0).abs() < 1e-6, "falloff");
+        assert!((packed[424 + 12] - 18.0).abs() < 1e-6, "angle");
+        assert!((packed[424 + 13] - 1.6).abs() < 1e-6, "shadow density");
+        // Disabling the node removes it from the look again.
+        if let Some(node) = graph.node_mut(light) {
+            node.kind = NodeKind::VolumeLight(VolumeLightParams {
+                enabled: false,
+                ..VolumeLightParams::default()
+            });
+        }
+        apply(&graph, &mut look);
+        assert_eq!(look.pack()[423], 0.0);
     }
 }

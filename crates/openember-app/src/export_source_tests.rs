@@ -66,6 +66,17 @@ fn animated_frames_are_byte_identical_on_a_second_run() {
     }
     let mut document = crate::export_util::with_grid_resolution(&presets::plume_document(), 32)
         .expect("resolution patch");
+    // 0.37.0: the same run with motion blur on, through the shutter angle and
+    // the multi-tap sample count, must still write byte-identical PNGs.
+    if let Some(id) = crate::render_sync::render_node(&document)
+        && let Some(node) = document.graph.node_mut(id)
+        && let openember_graph::NodeKind::Render(params) = &mut node.kind
+    {
+        params.motion_blur = 1.4;
+        params.motion_shutter = 180.0;
+        params.motion_samples = 4;
+        params.self_shadow_steps = 8;
+    }
     document.timeline.start = 0;
     document.timeline.end = 3;
     document.timeline.fps = 24;

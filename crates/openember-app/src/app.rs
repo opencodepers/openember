@@ -131,6 +131,7 @@ pub(crate) struct State {
     pub(crate) show_stats: bool,
     /// True while the Statistics window is open.
     pub(crate) statistics_open: bool,
+    pub(crate) render_settings_open: bool,
     /// The render queue window and its job file.
     pub(crate) queue_ui: crate::queue_panel::QueueUi,
     /// One key map for the whole app, with the EmberGen bindings.
@@ -316,6 +317,10 @@ pub(crate) enum ShotView {
     Oscillator,
     /// The Render tab with its per-pass dropdowns.
     Render,
+    /// The 0.37.0 Render Settings panel over a lit smoke preset.
+    RenderSettings,
+    /// The same lit smoke scene with the panel closed.
+    LitRender,
     /// The export variations window with four rows.
     Variations,
     /// The Project manager window with recent projects and presets.

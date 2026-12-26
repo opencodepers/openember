@@ -6,7 +6,7 @@ Simulation node, a Render node, the example node, and only the supporting
 nodes it needs. Open a file with **File > Open project** and press **Space**
 to play it. Paths inside the import examples are relative to the repository
 root, the same folder the app uses for built-in assets. The test
-`crates/openember-graph/tests/node_examples.rs` checks that all 49 files
+`crates/openember-graph/tests/node_examples.rs` checks that all 50 files
 exist, parse and compile.
 
 The examples use a small 48³ grid and one plume so they load fast. The
@@ -41,6 +41,7 @@ viewport column says what the node adds on top of that base plume.
 | `colour_selector.ember` | Color: Selector | Picks one colour at a position along a linked gradient or the built-in ember ramp. | Colour, Gradient | Colour | The plume takes the warm colour at position 0.60 of the three-stop ramp. |
 | `point_light.ember` | Point Light | A small light inside the volume with radius, falloff, colour and intensity. | Scene | Scene | A warm bright patch appears near the light position; smoke close to it is lit more. |
 | `spot_light.ember` | Spot Light | A cone of light from one point toward a target or angle. | Scene | Scene | A cone of light brightens the smoke where it points, with darker smoke outside the cone. |
+| `volume_light.ember` | Volumetric Light | A point or directional light that shines through the smoke: colour, intensity, position or direction, falloff or angle, and shadow density. | Scene | Scene | A warm point light inside the plume lights the smoke around it and casts a soft shadow behind dense regions. |
 | `directional_light.ember` | Directional Light | A key light from one direction, like the sun. | Scene | Scene | The plume has a lit side and a shadow side from the key direction. |
 | `ambient.ember` | Ambient | Adds light from every side to lift the shadows. | Scene | Scene | The dark side of the plume is brighter and more even; shadows are softer. |
 | `camera.ember` | Camera | The lens the viewport and export look through: position, target, field of view and the Backplate rows (plate, top/bottom colours, gradient). | Scene | Scene | The framing, lens and background plate follow the camera node; the camera gizmo marks its position. |

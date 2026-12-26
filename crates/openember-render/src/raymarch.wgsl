@@ -594,6 +594,116 @@ fn shadow_transmittance(position: vec3<f32>, jitter: f32) -> f32 {
     return near * far;
 }
 
+// 0.37.0: a cheap, density-weighted self-shadow march toward the key light.
+// Thick smoke darkens its own interior much more than thin smoke, so the lit
+// side stays bright while the core goes deep and the shape reads as a volume.
+fn density_self_shadow(position: vec3<f32>, jitter: f32) -> f32 {
+    if (!look_self_shadow_on() || !look_shadows_on() || look_self_shadow_steps() <= 0) {
+        return 1.0;
+    }
+    let light = normalize(camera.light_direction.xyz);
+    let extent = length(camera.bounds_max.xyz - camera.bounds_min.xyz);
+    let steps = look_self_shadow_steps();
+    let step = extent * 0.65 / f32(steps);
+    var point = position + light * step * (0.15 + 0.5 * jitter);
+    var optical = 0.0;
+    for (var i = 0; i < steps; i = i + 1) {
+        if (any(point < camera.bounds_min.xyz) || any(point > camera.bounds_max.xyz)) {
+            break;
+        }
+        let d = look_march_density(sample_density(point));
+        optical = optical + d * (1.0 + 0.8 * d) * (1.0 + 0.5 * look_absorption());
+        point = point + light * step;
+    }
+    let term = exp(-optical * step * camera.settings.y * 1.60);
+    return look_towards_one(term, look_self_shadow_strength());
+}
+
+// 0.37.0: the light a volumetric light puts into a smoke sample. The light
+// node shines through the smoke: a point light falls off with distance, a
+// directional light crosses the whole box, an optional cone shapes the beam,
+// and the smoke between the light and the sample shadows it by shadow_density.
+fn volume_light_at(
+    point: vec3<f32>,
+    center: vec3<f32>,
+    extent: f32,
+    view: vec3<f32>,
+    jitter: f32,
+) -> vec3<f32> {
+    let count = look_volume_light_count();
+    if (count <= 0) {
+        return vec3<f32>(0.0);
+    }
+    var sum = vec3<f32>(0.0);
+    let steps = max(look_self_shadow_steps(), 2);
+    for (var i = 0; i < count; i = i + 1) {
+        let place = look_volume_light_position(i);
+        let travel = look_volume_light_direction(i);
+        let tint = look_volume_light_colour(i);
+        let shape = look_volume_light_shape(i);
+        let directional = place.w > 0.5;
+        let dir = normalize(travel.xyz + vec3<f32>(0.0, -1.0e-6, 0.0));
+        var to_light = vec3<f32>(0.0, 1.0, 0.0);
+        var reach = 1.0;
+        var march = extent / f32(steps);
+        if (directional) {
+            to_light = -dir;
+        } else {
+            let origin = center + place.xyz;
+            let delta = origin - point;
+            let distance = length(delta);
+            if (distance < 1.0e-4) {
+                continue;
+            }
+            to_light = delta / distance;
+            let scaled = distance / max(tint.w, 1.0e-3);
+            reach = 1.0 / (1.0 + scaled * scaled);
+            march = min(distance, extent) / f32(steps);
+        }
+        var cone = 1.0;
+        if (shape.x > 0.01) {
+            let angle = radians(clamp(shape.x, 0.0, 89.0));
+            if (directional) {
+                // A directional light with an angle is a soft beam around the
+                // box centre: its apex sits behind the volume and the cone
+                // widens along the travel direction.
+                let apex = center - to_light * extent * 0.65;
+                let off = point - apex;
+                let along = max(dot(off, to_light), 0.0);
+                let perp = length(off - to_light * dot(off, to_light));
+                let radius = along * tan(angle) + extent * 0.035;
+                cone = (1.0 - smoothstep(radius * 0.55, radius, perp))
+                    * smoothstep(0.0, extent * 0.08, along);
+            } else {
+                let cos_cone = cos(angle);
+                let facing = dot(to_light, -dir);
+                cone = smoothstep(cos_cone, cos_cone + (1.0 - cos_cone) * 0.35, facing);
+            }
+            if (cone <= 0.0) {
+                continue;
+            }
+        }
+        var shadow = 1.0;
+        let density_scale = clamp(shape.y, 0.0, 4.0);
+        if (density_scale > 0.0 && look_self_shadow_steps() > 0) {
+            var p = point + to_light * march * (0.25 + 0.5 * jitter);
+            var optical = 0.0;
+            for (var s = 0; s < steps; s = s + 1) {
+                if (any(p < camera.bounds_min.xyz) || any(p > camera.bounds_max.xyz)) {
+                    break;
+                }
+                optical = optical
+                    + look_march_density(sample_density(p)) * (1.0 + look_absorption() * 0.35);
+                p = p + to_light * march;
+            }
+            shadow = exp(-optical * march * camera.settings.y * density_scale * 1.35);
+        }
+        let phase = 0.55 + 0.45 * max(dot(view, to_light), 0.0);
+        sum = sum + tint.rgb * (travel.w * reach * cone * shadow * phase);
+    }
+    return sum;
+}
+
 // A short march from a sample toward the cool rim light, so the edge of the
 // smoke that faces the rim lights up while the rest stays in shadow.
 fn rim_transmittance(position: vec3<f32>, jitter: f32) -> f32 {
@@ -1177,11 +1287,18 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             let blur = look_motion_blur();
             var density = 0.0;
             if (blur > 0.0) {
+                // 0.37.0: shutter angle scales the smear and the sample count
+                // sets how many fixed, evenly spaced taps cover it. No random
+                // term is used, so a second run gives the same bytes.
                 let flow = sample_velocity(point);
-                let spread = flow * blur * 0.02;
-                density = look_smoke_density(
-                    0.5 * (sample_density(point - spread) + sample_density(point + spread))
-                );
+                let spread = flow * blur * 0.02 * look_motion_shutter();
+                let taps = look_motion_samples();
+                var gathered = 0.0;
+                for (var tap = 0; tap < taps; tap = tap + 1) {
+                    let place = (f32(tap) + 0.5) / f32(taps) - 0.5;
+                    gathered = gathered + sample_density(point + spread * 2.0 * place);
+                }
+                density = look_smoke_density(gathered / f32(taps));
                 point = point + spread * 0.25;
             } else {
                 density = look_smoke_density(sample_density(point));
@@ -1273,7 +1390,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         let cool = look_rim() * vec3<f32>(0.40, 0.66, 1.32);
                         lit = lit + cool * (29.0 * rim_vis * rim_vis * rim_vis * rim_phase * rim_skin);
                     }
-                    let smoke = look_smoke_albedo(temperature, density) * lit * phase * gain * look_scatter() * look_scatter_gain();
+                    let smoke = look_smoke_albedo(temperature, density) * lit * phase * gain * look_scatter() * look_scatter_gain()
+                        * density_self_shadow(point, jitter);
                     var emission = vec3<f32>(0.0);
                     if (look_on()) {
                         emission = look_colour_at(temperature, density, point)
@@ -1289,8 +1407,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     // falloff at this sample, so a light inside a cloud lights
                     // the cloud around it and not the front face.
                     let ramp = look_colour_at(temperature, density, point);
+                    let box_center = (camera.bounds_min.xyz + camera.bounds_max.xyz) * 0.5;
+                    let box_extent = length(camera.bounds_max.xyz - camera.bounds_min.xyz);
                     var lit = look_ambient()
-                        + look_light_at(point, (camera.bounds_min.xyz + camera.bounds_max.xyz) * 0.5, length(camera.bounds_max.xyz - camera.bounds_min.xyz))
+                        + look_light_at(point, box_center, box_extent)
+                        + volume_light_at(point, box_center, box_extent, direction, jitter)
                         + look_key() * 0.9 * shadow
                         + look_environment(direction);
                     let rim_dir = look_rim_direction();
@@ -1313,7 +1434,8 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         * look_scatter_gain()
                         * look_scatter_power(1.0, density, point, extent)
                         * look_powder(density, shadow)
-                        * select(0.0, 1.0, look_render_smoke());
+                        * select(0.0, 1.0, look_render_smoke())
+                        * density_self_shadow(point, jitter);
                     // The AO rows: strength, then the tint it leaves behind.
                     if (look.ao_a.x > 0.5) {
                         let occ = look_occlusion(point, density, extent);

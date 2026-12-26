@@ -429,6 +429,37 @@ pub const COMMANDS: &[CommandSpec] = &[
         ],
     },
     CommandSpec {
+        name: "render settings",
+        summary: "Read or set the render quality fields of an .ember project: volumetric light, self-shadow, motion blur, tone mapping and bloom.",
+        args: &[
+            ArgSpec {
+                name: "project",
+                kind: ArgKind::Path,
+                required: true,
+                variadic: false,
+                default: None,
+                help: ".ember project file to read or edit.",
+            },
+            ArgSpec {
+                name: "assignments",
+                kind: ArgKind::Text,
+                required: false,
+                variadic: true,
+                default: None,
+                help: "Zero or more field=value pairs, for example tonemap=linear or motion_shutter=180.",
+            },
+        ],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--out",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: "Save edited settings here instead of in place.",
+            },
+        ],
+    },
+    CommandSpec {
         name: "render still",
         summary: "Simulate to one frame and render a PNG still at a chosen size.",
         args: &[ArgSpec {

@@ -14,6 +14,7 @@ pub(crate) fn menu_bar(
     shortcuts_open: &mut bool,
     preferences_open: &mut bool,
     statistics_open: &mut bool,
+    render_settings_open: &mut bool,
     queue_open: &mut bool,
     variations_open: &mut bool,
     keys: &crate::shortcuts::KeyMap,
@@ -132,6 +133,10 @@ pub(crate) fn menu_bar(
             ui.separator();
             if ui.button("Statistics…").clicked() {
                 *statistics_open = true;
+                ui.close();
+            }
+            if ui.button("Render settings…").clicked() {
+                *render_settings_open = true;
                 ui.close();
             }
             if ui.button("Render queue…").clicked() {

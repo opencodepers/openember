@@ -186,6 +186,8 @@ impl State {
                 app.viewport_tab = crate::app::ViewportTab::Preview;
                 app.ui.playing = false;
             }
+            ShotView::RenderSettings => app.shot_render_settings(true),
+            ShotView::LitRender => app.shot_render_settings(false),
             ShotView::Render => {
                 app.viewport_tab = crate::app::ViewportTab::Render;
                 let view = &mut app.library.settings.view;
@@ -1098,6 +1100,84 @@ impl State {
     /// Opens a preset and picks the first node of a kind, for a headless shot.
     /// A filter is typed into the node details, so its rows sit at the top of
     /// the panel instead of under the scene groups.
+    /// The 0.37.0 render quality shot: a smoke preset with a Volumetric
+    /// Light wired in, and the Render Settings panel open or closed.
+    fn shot_render_settings(&mut self, panel: bool) {
+        // The panel view uses a smoke preset with no particle dots, so no
+        // viewport overlay lands on the panel; the lit view uses the dense
+        // dusk plume.
+        let preset = if panel { "thin_haze" } else { "dusk_plume" };
+        self.shot_node(preset, "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Render(_))
+        });
+        let render_id = self
+            .document
+            .graph
+            .nodes()
+            .iter()
+            .find(|node| matches!(node.kind, openember_graph::NodeKind::Render(_)))
+            .map(|node| node.id);
+        if let Some(render_id) = render_id {
+            if !self
+                .document
+                .graph
+                .nodes()
+                .iter()
+                .any(|node| matches!(node.kind, openember_graph::NodeKind::VolumeLight(_)))
+            {
+                let params = openember_graph::VolumeLightParams {
+                    enabled: true,
+                    kind: "directional".to_string(),
+                    color: [1.0, 0.58, 0.24],
+                    intensity: 10.0,
+                    position: [-0.55, 0.35, 0.85],
+                    direction: [1.0, -0.4, 0.25],
+                    falloff: 2.6,
+                    angle: 14.0,
+                    shadow_density: 2.4,
+                };
+                if let Ok(id) = self
+                    .document
+                    .graph
+                    .add_node(openember_graph::NodeKind::VolumeLight(params))
+                {
+                    let _ = self.document.graph.add_link(
+                        openember_graph::PinRef::new(
+                            id,
+                            openember_graph::Pin::output(openember_graph::PinKind::Scene),
+                        ),
+                        openember_graph::PinRef::new(
+                            render_id,
+                            openember_graph::Pin::input(openember_graph::PinKind::Scene),
+                        ),
+                    );
+                    let render_pos = self
+                        .document
+                        .graph
+                        .node(render_id)
+                        .and_then(|node| node.position);
+                    if let Some([x, y]) = render_pos {
+                        self.document.graph.set_position(id, [x - 250.0, y + 80.0]);
+                    }
+                }
+            }
+            if let Some(openember_graph::NodeKind::Render(params)) =
+                self.document.graph.node(render_id).map(|node| &node.kind)
+            {
+                let mut look = crate::look_map::look_from(params);
+                crate::scene_map::apply(&self.document.graph, &mut look);
+                self.ui.look = look;
+            }
+        }
+        self.render_settings_open = panel;
+        self.library.settings.splits.graph = 0.31;
+        self.library.settings.splits.top = 0.24;
+        self.library.settings.splits.timeline = 150.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
+    }
+
     fn shot_node(
         &mut self,
         preset: &str,
@@ -1265,6 +1345,7 @@ impl State {
             adaptive: crate::stats::Adaptive::default(),
             show_stats: std::env::var("OPENEMBER_STATS").is_ok(),
             statistics_open: false,
+            render_settings_open: false,
             queue_ui: crate::queue_panel::QueueUi::new(),
             picked_resolution,
             particle_count: 0,

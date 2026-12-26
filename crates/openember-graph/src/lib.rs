@@ -57,7 +57,7 @@ pub use params::modulator::{
 };
 pub use params::{
     AmbientParams, CameraLookAtParams, CameraNodeParams, DirectionalLightParams, PointLightParams,
-    SpotLightParams, ToneCurveParams, TonePreset,
+    SpotLightParams, ToneCurveParams, TonePreset, VolumeLightParams,
 };
 pub use params::{
     BlendParams, BlurParams, GroundParams, RemapParams, ShadeParams, SkyboxParams, TransformParams,

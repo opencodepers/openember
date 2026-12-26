@@ -19,14 +19,16 @@ use std::time::Instant;
 use openember_core::{CpuSolver, Grid, SimParams, Solver, Volume};
 use openember_gpu::{ColliderField, FieldSource, ForceSpec, GpuSolver, HeadlessGpu, MaskField};
 use openember_graph::{
-    ColliderParams, CompiledForce, CompiledGraph, EmitterSource, ForceKind, MaskGrid, Project,
-    RenderParams, Timeline, apply_masks, emitter_fields_over, force_scale, mask_fields,
+    ColliderParams, CompiledForce, CompiledGraph, Direction, EmitterSource, ForceKind, Graph,
+    MaskGrid, NodeKind, PinKind, Project, RenderParams, Timeline, apply_masks, emitter_fields_over,
+    force_scale, mask_fields,
 };
 use openember_io::export::exr::write_exr_rgba_with_depth;
 use openember_io::{density_front, write_rgba_png, write_vdb};
 use openember_render::{
-    LookLight, LookSettings, Pass, RenderSettings, VolumeRenderer, direction_from_angles,
-    kelvin_color, ramp_by_name, ramp_is_blackbody, render_frame_to_buffer,
+    LookLight, LookSettings, LookVolumeLight, MAX_VOLUME_LIGHTS, Pass, RenderSettings,
+    VolumeRenderer, direction_from_angles, kelvin_color, ramp_by_name, ramp_is_blackbody,
+    render_frame_to_buffer,
 };
 use serde_json::{Value, json};
 
@@ -1018,6 +1020,7 @@ impl GpuRunner {
         let compiled = &config.compiled;
         let pass = Pass::from_name(compiled.render.pass_name()).unwrap_or_default();
         let mut look = look_from(&compiled.render);
+        apply_volume_lights(&config.project.document.graph, &mut look);
         look.pass = pass.id();
         look.quality = 1;
         // Camera keys of a sequence or job drive the camera, so the saved
@@ -1330,13 +1333,62 @@ fn force_spec(force: &CompiledForce, time: f32, scale: f32) -> ForceSpec {
     }
 }
 
+/// Wires the Volumetric Light nodes into the look, in the same order the app's
+/// scene map uses. Other lights keep the look the Render node gives, so
+/// existing CLI renders do not change.
+fn apply_volume_lights(graph: &Graph, look: &mut LookSettings) {
+    let Some(render) = graph
+        .nodes()
+        .iter()
+        .find(|node| matches!(node.kind, NodeKind::Render(_)))
+        .map(|node| node.id)
+    else {
+        return;
+    };
+    let mut count = 0usize;
+    for link in graph.links() {
+        if link.to.node != render
+            || link.to.pin.kind != PinKind::Scene
+            || link.to.pin.direction != Direction::Input
+            || count >= MAX_VOLUME_LIGHTS
+        {
+            continue;
+        }
+        let Some(node) = graph.node(link.from.node) else {
+            continue;
+        };
+        let NodeKind::VolumeLight(light) = &node.kind else {
+            continue;
+        };
+        if !light.enabled {
+            continue;
+        }
+        look.volume_lights[count] = LookVolumeLight {
+            enabled: true,
+            directional: light.directional(),
+            position: light.position,
+            direction: light.unit_direction(),
+            intensity: light.intensity.max(0.0),
+            color: light.color,
+            falloff: light.falloff.max(1.0e-3),
+            angle: light.angle.clamp(0.0, 89.0),
+            shadow_density: light.shadow_density.clamp(0.0, 4.0),
+        };
+        count += 1;
+    }
+}
+
 /// The look the renderer uses for one Render node, copied from the app map.
 fn look_from(params: &RenderParams) -> LookSettings {
     let mut look = LookSettings::fire();
     look.enabled = !params.legacy();
     look.ramp = ramp_by_name(&params.ramp);
     look.ramp_blackbody = u32::from(ramp_is_blackbody(&params.ramp));
-    look.tonemap = u32::from(params.tonemap == "filmic");
+    look.tonemap = match params.tonemap.as_str() {
+        "filmic" => 1,
+        "linear" => 2,
+        _ => 0,
+    };
     look.exposure = params.exposure;
     look.gamma = params.gamma;
     look.bloom = params.bloom_strength;
@@ -1430,6 +1482,9 @@ fn look_from(params: &RenderParams) -> LookSettings {
     look.fuel_range_max = params.fuel_range_max;
     look.fuel_color = params.fuel_color;
     look.motion_blur = params.motion_blur;
+    look.motion_shutter = params.motion_shutter;
+    look.motion_samples = params.motion_samples;
+    look.self_shadow_steps = params.self_shadow_steps;
     look.volumetric_shadow_intensity = params.volumetric_shadow_intensity;
     look.shapes_shadow_intensity = params.shapes_shadow_intensity;
     look.shadow_density_clamp = params.shadow_density_clamp;

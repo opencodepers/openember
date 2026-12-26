@@ -6,7 +6,7 @@
 @group(0) @binding(3) var hdr_sampler: sampler;
 
 struct Params {
-    // exposure stops, white point, bloom strength, curve (0 aces, 1 filmic)
+    // exposure stops, white point, bloom strength, curve (0 aces, 1 filmic, 2 linear)
     value: vec4<f32>,
     // gamma, focus distance, blur amount, quality (0 low, 1 high)
     extra: vec4<f32>,
@@ -244,7 +244,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     color = color / params.value.y;
 
     var mapped = aces_fitted(color) / aces_fitted(vec3<f32>(1.0));
-    if (params.value.w > 0.5) {
+    if (params.value.w > 1.5) {
+        mapped = clamp(color, vec3<f32>(0.0), vec3<f32>(1.0));
+    } else if (params.value.w > 0.5) {
         mapped = filmic(color);
     }
     // Contrast around the middle grey, then the four point curve.

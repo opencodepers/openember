@@ -15,6 +15,7 @@ mod project;
 mod queue;
 mod render;
 mod render_farm;
+mod render_settings;
 mod sim_cmds;
 mod vdb;
 
@@ -55,6 +56,7 @@ pub fn dispatch(parsed: &Parsed) -> Result<Output, CliError> {
         "key set" => keys::set(parsed),
         "key list" => keys::list(parsed),
         "render still" => render::render_still(parsed),
+        "render settings" => render_settings::render_settings(parsed),
         "render animation" => queue::render_animation(parsed),
         "render" => render_farm::render_farm(parsed),
         "queue add" => queue::add(parsed),

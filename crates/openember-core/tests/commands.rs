@@ -16,6 +16,7 @@ fn the_table_has_every_required_verb_once() {
         "export flipbook",
         "render",
         "render still",
+        "render settings",
         "blender",
         "emitters",
         "node",

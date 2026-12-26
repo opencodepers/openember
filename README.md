@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.36.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.36.0)
+[![Release](https://img.shields.io/badge/release-v0.37.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.37.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.36.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.37.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -49,7 +49,11 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > CLI and MCP), the v0.36.0 animation and capture release (keyframed scalar and
 > vector parameters, camera position/target/FOV keys with a one-click turntable,
 > one Primer timeline panel, a PNG + MP4 animated render queue job, and
-> `key set`, `key list` and `render animation` in the CLI and MCP) and the
+> `key set`, `key list` and `render animation` in the CLI and MCP), the
+> v0.37.0 render quality release (a Volumetric Light node, density
+> self-shadow with a cheap step count, deterministic motion blur on animated
+> renders, bloom and linear/filmic/ACES tone mapping, one Primer render-settings
+> panel with undo/redo, and `render settings` in the CLI and MCP) and the
 > browser build (0.35.0-web.1) that runs the CPU reference
 > solver in WebAssembly with a WebGL 2 volume viewport.
 > Expect things to move. See [Roadmap](#roadmap).
@@ -111,10 +115,10 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-v0.36.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.36.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
-| `openember-v0.36.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-0.36.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.36.0` tag |
+| `openember-v0.37.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.37.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
+| `openember-v0.37.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-0.37.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.37.0` tag |
 
 Windows, macOS and Linux builds are attached to the release, each with a
 `.sha256` file, next to the source archive and a `SHA256SUMS` file that lists
@@ -200,8 +204,60 @@ command table. The full guide is [docs/TIMELINE.md](docs/TIMELINE.md). Fresh
 
 ![The timeline panel in the light theme](assets/screenshots/ui_primer_timeline_light_1440x900.png)
 
+## Render quality (0.37.0)
+
+Version 0.37.0 turns the smoke into a lit volume and the look into one shared
+recipe for the viewport and the exporter.
+
+The **Volumetric Light** node (node library, Add menu, kind `volume_light`,
+Scene → Scene) is a point or directional light that shines through the smoke:
+`intensity`, `color`, `falloff`, `angle`, `position` or `direction`, and
+`shadow_density`. Smoke between the light and a point casts shafts and shadows
+through the plume. Up to four wired lights burn at once.
+
+**Density self-shadow** marches the smoke's own density toward the light with
+a cheap `self_shadow_steps` count (default 8). A dense plume gets a dark core
+and a bright rim; thin edges stay light. The built-in presets read as a volume
+instead of a flat cut-out.
+
+**Motion blur** on animated renders uses `motion_blur` (mix), `motion_shutter`
+(shutter angle, default 180°) and `motion_samples` (taps, default 4). The
+viewport and the animated queue PNG/MP4 export read the same look block, and
+the taps are evenly spaced with no random term, so a second run of the same
+animation writes byte-identical PNGs, motion blur included.
+
+**Tone mapping and bloom** offer `linear`, `filmic` and `aces` curves with
+`exposure`, `gamma`, `bloom_strength`, `bloom_threshold` and `bloom_radius`,
+applied by the viewport and the exporter from the same setting.
+
+**Edit → Render settings…** opens one Primer panel, light and dark, with
+Octicons only. It holds every field above, adds and wires a Volumetric Light
+node, and every edit is one undo step (Ctrl+Z / Ctrl+Y).
+
+```sh
+openember-cli render settings project.ember --json
+openember-cli render settings project.ember tonemap=filmic exposure=1.4 \
+  self_shadow_steps=12 motion_blur=1.0 motion_shutter=180 motion_samples=4 \
+  volume_light.kind=point volume_light.intensity=8 --json
+openember-cli render animation clip.json --json
+```
+
+The first `volume_light.*` assignment adds and wires the node. `render settings`
+is also an MCP tool from the same command table; existing commands are
+unchanged. The full guide is [docs/RENDER.md](docs/RENDER.md). Fresh 1440×900
+captures:
+
+![The Primer Render Settings panel in the dark theme over a lit Campfire Ring render](assets/screenshots/ui_primer_render_settings_dark_1440x900.png)
+
+![The Render Settings panel in the light theme](assets/screenshots/ui_primer_render_settings_light_1440x900.png)
+
+![A lit render of the Campfire Ring preset with a Volumetric Light shining through the smoke, dark theme](assets/screenshots/ui_primer_lit_render_dark_1440x900.png)
+
+![The same lit render in the light theme](assets/screenshots/ui_primer_lit_render_light_1440x900.png)
+
 ## Features
 
+- **Render quality: volumetric light, self-shadow, motion blur, bloom and tone mapping, 0.37.0.** A Volumetric Light node (point or directional) shines through the smoke with named fields for intensity, colour, falloff or angle, position or direction and shadow density; up to four wired lights. Density self-shadow with a cheap `self_shadow_steps` count darkens thick smoke from the inside. Motion blur uses shutter angle and sample count in both the viewport and the animated queue PNG/MP4 export, with evenly spaced taps so a second run is byte-identical. Linear, filmic and ACES-style tone mapping with exposure, gamma and bloom. One Primer Render Settings panel (light and dark, Octicons only) edits everything and is wired to undo/redo. CLI and MCP add `render settings` with `--json` read and write of every field, used by `render` and `render animation`; existing commands are unchanged. The golden look hash `0x48a7b2e9b41e16c4` is unchanged and the full look hash moved deliberately to `0xef27bc9c0005b1fe`. See [docs/RENDER.md](docs/RENDER.md) and [docs/releases/v0.37.0.md](docs/releases/v0.37.0.md).
 - **Animation and capture: keyframes, camera turntable and PNG + MP4 queue job, 0.36.0.** Scalar and vector keys on any numeric or vector parameter with linear, smooth and step interpolation; one Primer timeline panel (dark and light) with tracks, diamond keys, an add/remove key button per row, a frame/seconds ruler, current time, duration, fps and a playhead; play, pause, scrub and loop drive the live viewport. Camera position, target and field of view keys plus a one-click Turntable that adds a full 360° orbit over the timeline range. The render queue adds a PNG + MP4 animated job (one PNG per frame plus an H.264 MP4 through ffmpeg, skipped cleanly when ffmpeg is missing) with progress, pause/resume/cancel/retry and `<out>/<name>/<name>_0000.png` naming. CLI and MCP add `key set`, `key list` and `render animation`, all with `--json`. Tests prove keyed values match samples at every key time and animated frames are byte-identical on a second run. See [docs/TIMELINE.md](docs/TIMELINE.md) and [docs/releases/v0.36.0.md](docs/releases/v0.36.0.md).
 - **Workbench: Project Manager, preset library and EmberGen hotkeys, 0.35.0.** The Project Manager window (File → Project Manager…, Ctrl+Shift+O) lists recent `.ember` projects and `.json` scenes with a rendered thumbnail, name, size, kind and modified date, plus New, Open, Save, Save As, Rename, Duplicate, Delete with confirm and search; the list persists between runs. The preset library window shows every built-in preset and every shipped example in one searchable, source-filtered list, each card with a thumbnail rendered from the preset, its name and a one-line description, and loads it into the current document in one action. Ctrl+S save, Ctrl+Shift+S save as, Ctrl+O open, Ctrl+N new, Ctrl+Shift+O open recent, Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo, with whole-document undo covering parameter edits, node add/remove/connect and preset loads and one slider drag as one step; Ctrl+/ opens a small Octicon help dialog built from the single hotkey table. CLI and MCP add `open`, `save`, `recent list` and `preset load <name>`. See [docs/PROJECTS.md](docs/PROJECTS.md), [docs/HOTKEYS.md](docs/HOTKEYS.md) and [docs/releases/v0.35.0.md](docs/releases/v0.35.0.md).
 - **Render queue, 0.34.0.** A persistent render queue shared by the app, the CLI and MCP. Jobs hold a project or scene, an inclusive frame range, an output folder, a name, a pixel size and fps, and write PNG sequence, PNG flipbook or MP4 under `<out>/<name>/` with a manifest. Edit → Render queue… opens a Primer window with Octicons, light and dark, an empty state, progress bars, per-job Pause/Resume/Cancel/Retry and a clear failed-frame message; jobs survive a restart in a small job file. CLI and MCP share the same names: `queue add`, `queue list`, `queue start`, `queue status`, `queue cancel`, all with `--json`. The node-parity ledger closes all 13 remaining known differences (0 remain). See [docs/releases/v0.34.0.md](docs/releases/v0.34.0.md).
@@ -672,7 +728,7 @@ GPU pending). The follow-up pieces:
 
 - [docs/ROADMAP.md](docs/ROADMAP.md): the plan to EmberGen parity, one checkbox an item.
 - [docs/PARTICLES.md](docs/PARTICLES.md): the Particle Emitter controls, units and pictures.
-- [docs/NODES.md](docs/NODES.md): one example and one row for each of the 49 node kinds.
+- [docs/NODES.md](docs/NODES.md): one example and one row for each of the 50 node kinds.
 - [docs/RENDER-FARM.md](docs/RENDER-FARM.md): headless render jobs, frame shards and determinism.
 - [docs/REPO-MAP.md](docs/REPO-MAP.md): where each file and crate lives in the repository.
 - [docs/guide.md](docs/guide.md): the full guide, every feature and flag.
@@ -683,6 +739,7 @@ GPU pending). The follow-up pieces:
 - [docs/AI.md](docs/AI.md): CLI command table and MCP setup.
 - [docs/PROJECTS.md](docs/PROJECTS.md): the Project Manager window, `.ember` and `.json` projects, the preset library, recents and the headless project commands.
 - [docs/TIMELINE.md](docs/TIMELINE.md): keyframes on scalar and vector parameters, camera animation and turntable, the PNG + MP4 animated queue job, and the `key set`, `key list` and `render animation` commands.
+- [docs/RENDER.md](docs/RENDER.md): the Volumetric Light node, density self-shadow, motion blur, bloom and tone mapping, the Render Settings panel and the `render settings` command.
 - [docs/HOTKEYS.md](docs/HOTKEYS.md): the full default hotkey table and how undo grouping works.
 - [docs/BLENDER-BRIDGE.md](docs/BLENDER-BRIDGE.md): the Blender package command, generated script and manifest.
 - [docs/EMITTERS.md](docs/EMITTERS.md): emitter blend weights, the mix rule and the `emitters` command.

@@ -98,6 +98,7 @@ pub(crate) fn inspector(
                         | Some(openember_graph::NodeKind::SpotLight(_))
                         | Some(openember_graph::NodeKind::DirectionalLight(_))
                         | Some(openember_graph::NodeKind::Ambient(_))
+                        | Some(openember_graph::NodeKind::VolumeLight(_))
                         | Some(openember_graph::NodeKind::Camera(_))
                         | Some(openember_graph::NodeKind::CameraLookAt(_))
                         | Some(openember_graph::NodeKind::ToneCurve(_))
@@ -391,7 +392,8 @@ pub(crate) fn node_tabs(kind: &openember_graph::NodeKind) -> &'static [&'static 
         NodeKind::PointLight(_)
         | NodeKind::SpotLight(_)
         | NodeKind::DirectionalLight(_)
-        | NodeKind::Ambient(_) => &[],
+        | NodeKind::Ambient(_)
+        | NodeKind::VolumeLight(_) => &[],
         NodeKind::Camera(_) => &["General", "Transform", "Display", "Preview", "Backplate"],
         NodeKind::CameraLookAt(_) => &[],
         NodeKind::ToneCurve(_) => &[],
@@ -727,6 +729,7 @@ mod tests {
             ("Spot Light", &[]),
             ("Directional Light", &[]),
             ("Ambient", &[]),
+            ("Volumetric Light", &[]),
             (
                 "Camera",
                 &["General", "Transform", "Display", "Preview", "Backplate"],
@@ -778,8 +781,8 @@ mod tests {
             ("Render", &["Render Passes", "Export", "Render Settings"]),
         ];
         let catalogue = NodeKind::catalogue();
-        assert_eq!(expected.len(), 49);
-        assert_eq!(catalogue.len(), 49);
+        assert_eq!(expected.len(), 50);
+        assert_eq!(catalogue.len(), 50);
         for kind in catalogue {
             let tabs = node_tabs(&kind);
             let (_, want) = expected

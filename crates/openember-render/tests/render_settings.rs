@@ -382,6 +382,11 @@ fn the_new_rows_start_at_the_values_of_0_12_0() {
 /// 0.48/2.4/0.70/0.70 so wisps read at full size, moving the full-block hash
 /// from `0x47f39f3bb92fda42` to `0x48a7b2e9b41e16c4`; the prefix hash stays
 /// `0xc7b59c44563a0490`.
+///
+/// v0.37.0 appends the 68-float render quality block after the frozen
+/// 420-float frame, so the 372-float golden hash stays
+/// `0x48a7b2e9b41e16c4` and the full 488-float block moves to
+/// `0xef27bc9c0005b1fe`.
 #[test]
 fn the_default_look_pack_matches_0_13_0() {
     let pack = LookSettings::default().pack();
@@ -395,9 +400,10 @@ fn the_default_look_pack_matches_0_13_0() {
         }
         hash
     };
-    // 0.32.0 appends the 48-float split Volume Processing block after the
-    // frozen 372-float frame. The old golden hash still covers those 372
-    // floats exactly; the full 420-float block has its own hash below.
+    // 0.32.0 appends the 48-float split Volume Processing block and 0.37.0
+    // appends the 68-float render quality block after the frozen 372-float
+    // frame. The old golden hash still covers those 372 floats exactly; the
+    // full 488-float block has its own hash below.
     let hash = hash_pack(&pack[..372]);
     assert_eq!(
         hash, 0x48a7b2e9b41e16c4,
@@ -405,8 +411,8 @@ fn the_default_look_pack_matches_0_13_0() {
     );
     let full = hash_pack(&pack);
     assert_eq!(
-        full, 0x61cbcf2222d9989c,
-        "the full 420-float block moved (hash {full:#018x})"
+        full, 0xef27bc9c0005b1fe,
+        "the full 488-float block moved (hash {full:#018x})"
     );
     assert_eq!(
         hash_pack(&pack[..292]),
@@ -494,9 +500,9 @@ fn the_fire_look_ships_with_the_studio_stage_and_light_rig() {
     );
     assert!(look.background_top.iter().sum::<f32>() < 0.6, "dark studio");
     // The stage and rig rows still sit in the frozen 372-float frame; 0.32.0
-    // appends 48 floats for the split Volume Processing nodes after it.
+    // appends 48 floats and 0.37.0 appends 68 floats after it.
     let pack = look.pack();
-    assert_eq!(pack.len(), 420);
+    assert_eq!(pack.len(), 488);
     assert_eq!(&pack[352..356], &[1.0, 1.0, 0.84, 0.85]);
     assert_eq!(&pack[356..360], &[0.12, 0.135, 0.16, 0.75]);
     assert_eq!(pack[363], 1.0, "rim on");

@@ -246,6 +246,84 @@ impl AmbientParams {
     }
 }
 
+/// A volumetric light that shines through the smoke.
+///
+/// A point light sits at `position` and reaches `falloff` metres; a
+/// directional light travels along `direction` and reaches across the box.
+/// `angle` is an optional cone half angle in degrees, zero for a full sphere
+/// (point) or a full sky (directional). `shadow_density` scales how strongly
+/// the smoke between the light and a sample blocks it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VolumeLightParams {
+    /// Off keeps the node wired but dark.
+    pub enabled: bool,
+    /// `point` or `directional`.
+    pub kind: String,
+    /// Colour, 0 to 1 per channel.
+    pub color: [f32; 3],
+    /// Brightness multiplier.
+    pub intensity: f32,
+    /// Centre of a point light, in metres from the box centre.
+    pub position: [f32; 3],
+    /// Direction a directional light travels, toward the smoke.
+    pub direction: [f32; 3],
+    /// Reach of a point light in metres.
+    pub falloff: f32,
+    /// Cone half angle in degrees; zero is no cone.
+    pub angle: f32,
+    /// How strongly smoke shadows this light, zero for none, one for full.
+    pub shadow_density: f32,
+}
+
+impl Default for VolumeLightParams {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            kind: "point".to_string(),
+            color: [1.0, 0.72, 0.42],
+            intensity: 2.5,
+            position: [0.0, 0.1, 0.0],
+            direction: [0.35, -1.0, 0.2],
+            falloff: 2.0,
+            angle: 0.0,
+            shadow_density: 1.0,
+        }
+    }
+}
+
+impl VolumeLightParams {
+    /// True when the light travels in one direction.
+    pub fn directional(&self) -> bool {
+        self.kind.eq_ignore_ascii_case("directional")
+    }
+
+    /// The travel direction, normalised; the default is straight down.
+    pub fn unit_direction(&self) -> [f32; 3] {
+        let [x, y, z] = self.direction;
+        let length = (x * x + y * y + z * z).sqrt();
+        if length < 1.0e-5 {
+            [0.0, -1.0, 0.0]
+        } else {
+            [x / length, y / length, z / length]
+        }
+    }
+
+    /// One line for the read-only panel.
+    pub fn summary(&self) -> String {
+        format!(
+            "{} volumetric light {:.2}, shadow {:.2}",
+            if self.directional() {
+                "directional"
+            } else {
+                "point"
+            },
+            self.intensity,
+            self.shadow_density
+        )
+    }
+}
+
 /// The lens the viewport and the export look through.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

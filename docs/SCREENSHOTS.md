@@ -351,3 +351,37 @@ and the XWD image is converted to PNG. The `OPENEMBER_WINDOW`,
 `OPENEMBER_EXPORT` variables are capture hooks in `crates/openember-app/src/startup.rs`; the app itself needs
 no test-only rendering path. `--ui-shot out.png --size 1600x1200 --view
 interactive` draws the same Preferences section headlessly.
+
+## v0.37.0 render quality captures
+
+Fresh 1440×900 headless captures on `uw5bp8rgty` under software Vulkan
+(lavapipe), from the release build with `--ui-shot <path> --size 1440x900
+--view <view>`:
+
+- `assets/screenshots/ui_primer_render_settings_dark_1440x900.png`: the one
+  Primer Render Settings panel (Edit → Render settings…) in the dark theme,
+  open over the Thin Haze preset. It shows the Volumetric light section (type
+  Point/Directional, Light on, colour, intensity, shadow density, angle,
+  direction), Density self-shadow (switch, strength, self-shadow steps, light
+  march steps), Motion blur (mix, shutter angle, samples), and Tone mapping and
+  bloom (Linear/Filmic/ACES preset, exposure, gamma, bloom strength, threshold
+  and radius). Octicon section icons only; a light gizmo is visible in the
+  viewport behind.
+- `assets/screenshots/ui_primer_render_settings_light_1440x900.png`: the same
+  panel in the Primer light theme.
+- `assets/screenshots/ui_primer_lit_render_dark_1440x900.png`: the Dusk Plume
+  preset with one directional Volumetric Light (warm colour, intensity 10,
+  angle 14°, shadow density 2.4) and density self-shadow on, in the dark
+  theme. The plume has a bright lit crown and a dark self-shadowed core with
+  a warm lit underside.
+- `assets/screenshots/ui_primer_lit_render_light_1440x900.png`: the same lit
+  render in the light theme.
+
+Capture command (dark; add `OPENEMBER_LIGHT=1` for light):
+
+```sh
+XDG_DATA_HOME=/tmp/openember-capture ./target/release/openember \
+  --ui-shot render_settings_dark.png --size 1440x900 --view render-settings
+XDG_DATA_HOME=/tmp/openember-capture ./target/release/openember \
+  --ui-shot lit_render_dark.png --size 1440x900 --view lit-render
+```

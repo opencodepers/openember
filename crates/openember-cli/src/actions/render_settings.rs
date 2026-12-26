@@ -1,0 +1,356 @@
+//! `render settings`: read or set the 0.37.0 render quality fields of an
+//! `.ember` project. Every field is printed with `--json`; assignments use
+//! `field=value` pairs. `volume_light.*` edits the first Volumetric Light node.
+
+use std::path::PathBuf;
+
+use openember_graph::params::RenderParams;
+use openember_graph::{NodeKind, Pin, PinKind, PinRef, Project, VolumeLightParams};
+use serde_json::{Value, json};
+
+use crate::CliError;
+use crate::parse::Parsed;
+
+use super::Output;
+
+/// Runs the `render settings` command.
+pub fn render_settings(parsed: &Parsed) -> Result<Output, CliError> {
+    let path = PathBuf::from(
+        parsed
+            .arg(0)
+            .ok_or_else(|| CliError::usage("render settings needs <project>"))?,
+    );
+    let mut project = Project::load(&path).map_err(|error| {
+        CliError::new(
+            "project",
+            format!("cannot read project {}: {error}", path.display()),
+        )
+    })?;
+    let assignments: Vec<String> = parsed.args.iter().skip(1).cloned().collect();
+    let render_id = project
+        .document
+        .graph
+        .nodes()
+        .iter()
+        .find(|node| matches!(node.kind, NodeKind::Render(_)))
+        .map(|node| node.id)
+        .ok_or_else(|| CliError::new("param", "this project has no Render node"))?;
+    let Some(NodeKind::Render(mut render)) = project
+        .document
+        .graph
+        .node(render_id)
+        .map(|node| node.kind.clone())
+    else {
+        return Err(CliError::new("param", "this project has no Render node"));
+    };
+    let mut volume_id = project
+        .document
+        .graph
+        .nodes()
+        .iter()
+        .find(|node| matches!(node.kind, NodeKind::VolumeLight(_)))
+        .map(|node| node.id);
+    let mut volume: Option<VolumeLightParams> = volume_id.and_then(|id| {
+        project
+            .document
+            .graph
+            .node(id)
+            .and_then(|node| match &node.kind {
+                NodeKind::VolumeLight(params) => Some(params.clone()),
+                _ => None,
+            })
+    });
+
+    let mut applied: Vec<String> = Vec::new();
+    for assignment in &assignments {
+        let Some((key, value)) = assignment.split_once('=') else {
+            return Err(CliError::usage(format!(
+                "assignment {assignment:?} needs the form field=value"
+            )));
+        };
+        let key = key.trim();
+        let value = value.trim();
+        if let Some(field) = key.strip_prefix("volume_light.") {
+            if volume.is_none() {
+                // The first volume_light.* assignment adds a Volumetric Light
+                // node wired into the Render, so an agent can build a lit
+                // render from a plain project without a graph editor.
+                let id = project
+                    .document
+                    .graph
+                    .add_node(NodeKind::VolumeLight(VolumeLightParams::default()))
+                    .map_err(|error| CliError::new("param", error.to_string()))?;
+                let link = project.document.graph.add_link(
+                    PinRef::new(id, Pin::output(PinKind::Scene)),
+                    PinRef::new(render_id, Pin::input(PinKind::Scene)),
+                );
+                if let Err(error) = link {
+                    let _ = project.document.graph.remove_node(id);
+                    return Err(CliError::new("param", error.to_string()));
+                }
+                volume_id = Some(id);
+                volume = Some(VolumeLightParams::default());
+            }
+            let Some(params) = volume.as_mut() else {
+                unreachable!("a volume light was just created");
+            };
+            apply_volume_light(params, field, value)?;
+        } else {
+            apply_render(&mut render, key, value)?;
+        }
+        applied.push(key.to_string());
+    }
+
+    if !applied.is_empty() || parsed.flag("--out").is_some() {
+        if let Some(node) = project.document.graph.node_mut(render_id)
+            && let NodeKind::Render(params) = &mut node.kind
+        {
+            *params = render.clone();
+        }
+        if let (Some(id), Some(params)) = (volume_id, volume.as_ref())
+            && let Some(node) = project.document.graph.node_mut(id)
+        {
+            node.kind = NodeKind::VolumeLight(params.clone());
+        }
+        let out = parsed
+            .flag("--out")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| path.clone());
+        project.save(&out).map_err(|error| {
+            CliError::new("io", format!("cannot save {}: {error}", out.display()))
+        })?;
+    }
+
+    let render_value = render_json(&render);
+    let volume_value = volume.as_ref().map(volume_json).unwrap_or(Value::Null);
+    let text = render_text(&path, &render, volume.as_ref());
+    Ok(Output {
+        text,
+        value: json!({
+            "project": path.to_string_lossy(),
+            "render": render_value,
+            "volume_light": volume_value,
+            "set": applied,
+        }),
+    })
+}
+
+fn apply_render(params: &mut RenderParams, key: &str, value: &str) -> Result<(), CliError> {
+    match key {
+        "exposure" => params.exposure = number(key, value)?,
+        "gamma" => params.gamma = number(key, value)?,
+        "tonemap" => {
+            let preset = value.to_ascii_lowercase();
+            if !matches!(preset.as_str(), "linear" | "filmic" | "aces") {
+                return Err(CliError::usage("tonemap needs linear, filmic or aces"));
+            }
+            params.tonemap = preset;
+        }
+        "bloom_strength" => params.bloom_strength = number(key, value)?,
+        "bloom_threshold" => params.bloom_threshold = number(key, value)?,
+        "bloom_radius" => params.bloom_radius = number(key, value)?,
+        "shadows" => params.shadows = boolean(key, value)?,
+        "shadow_strength" => params.shadow_strength = number(key, value)?,
+        "self_shadow" => params.self_shadow = boolean(key, value)?,
+        "self_shadow_strength" => params.self_shadow_strength = number(key, value)?,
+        "shadow_steps" => params.shadow_steps = whole(key, value)?,
+        "self_shadow_steps" => params.self_shadow_steps = whole(key, value)?,
+        "scattering" => params.scattering = boolean(key, value)?,
+        "scatter_amount" => params.scatter_amount = number(key, value)?,
+        "motion_blur" => params.motion_blur = number(key, value)?,
+        "motion_shutter" => params.motion_shutter = number(key, value)?,
+        "motion_samples" => params.motion_samples = whole(key, value)?,
+        _ => {
+            return Err(CliError::usage(format!(
+                "unknown render settings field {key:?}; use exposure, gamma, tonemap, bloom_strength, bloom_threshold, bloom_radius, shadows, shadow_strength, self_shadow, self_shadow_strength, shadow_steps, self_shadow_steps, scattering, scatter_amount, motion_blur, motion_shutter, motion_samples or a volume_light.* field"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn apply_volume_light(
+    params: &mut VolumeLightParams,
+    key: &str,
+    value: &str,
+) -> Result<(), CliError> {
+    match key {
+        "enabled" => params.enabled = boolean(key, value)?,
+        "kind" => {
+            let kind = value.to_ascii_lowercase();
+            if !matches!(kind.as_str(), "point" | "directional") {
+                return Err(CliError::usage(
+                    "volume_light.kind needs point or directional",
+                ));
+            }
+            params.kind = kind;
+        }
+        "color" => params.color = colour(key, value)?,
+        "intensity" => params.intensity = number(key, value)?,
+        "position" => params.position = vector(key, value)?,
+        "direction" => params.direction = vector(key, value)?,
+        "falloff" => params.falloff = number(key, value)?,
+        "angle" => params.angle = number(key, value)?,
+        "shadow_density" => params.shadow_density = number(key, value)?,
+        _ => {
+            return Err(CliError::usage(format!(
+                "unknown volume light field {key:?}; use enabled, kind, color, intensity, position, direction, falloff, angle or shadow_density"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn number(key: &str, value: &str) -> Result<f32, CliError> {
+    let parsed: f32 = value
+        .parse()
+        .map_err(|_| CliError::usage(format!("{key} needs a number, got {value:?}")))?;
+    if !parsed.is_finite() {
+        return Err(CliError::usage(format!("{key} must be finite")));
+    }
+    Ok(parsed)
+}
+
+fn whole(key: &str, value: &str) -> Result<u32, CliError> {
+    value
+        .parse()
+        .map_err(|_| CliError::usage(format!("{key} needs a whole number, got {value:?}")))
+}
+
+fn boolean(key: &str, value: &str) -> Result<bool, CliError> {
+    match value {
+        "true" | "1" | "yes" => Ok(true),
+        "false" | "0" | "no" => Ok(false),
+        _ => Err(CliError::usage(format!(
+            "{key} needs true or false, got {value:?}"
+        ))),
+    }
+}
+
+fn vector(key: &str, value: &str) -> Result<[f32; 3], CliError> {
+    let trimmed = value.trim();
+    let body = trimmed
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'))
+        .unwrap_or(trimmed);
+    let parts: Vec<&str> = body.split(',').collect();
+    if parts.len() != 3 {
+        return Err(CliError::usage(format!("{key} needs x,y,z, got {value:?}")));
+    }
+    Ok([
+        number(key, parts[0].trim())?,
+        number(key, parts[1].trim())?,
+        number(key, parts[2].trim())?,
+    ])
+}
+
+fn colour(key: &str, value: &str) -> Result<[f32; 3], CliError> {
+    let colour = vector(key, value)?;
+    for channel in colour {
+        if !(0.0..=1.0).contains(&channel) {
+            return Err(CliError::usage(format!("{key} channels run from 0 to 1")));
+        }
+    }
+    Ok(colour)
+}
+
+fn render_json(params: &RenderParams) -> Value {
+    json!({
+        "exposure": params.exposure,
+        "gamma": params.gamma,
+        "tonemap": params.tonemap,
+        "bloom_strength": params.bloom_strength,
+        "bloom_threshold": params.bloom_threshold,
+        "bloom_radius": params.bloom_radius,
+        "shadows": params.shadows,
+        "shadow_strength": params.shadow_strength,
+        "self_shadow": params.self_shadow,
+        "self_shadow_strength": params.self_shadow_strength,
+        "shadow_steps": params.shadow_steps,
+        "self_shadow_steps": params.self_shadow_steps,
+        "scattering": params.scattering,
+        "scatter_amount": params.scatter_amount,
+        "motion_blur": params.motion_blur,
+        "motion_shutter": params.motion_shutter,
+        "motion_samples": params.motion_samples,
+    })
+}
+
+fn volume_json(params: &VolumeLightParams) -> Value {
+    json!({
+        "enabled": params.enabled,
+        "kind": if params.directional() { "directional" } else { "point" },
+        "color": params.color,
+        "intensity": params.intensity,
+        "position": params.position,
+        "direction": params.direction,
+        "falloff": params.falloff,
+        "angle": params.angle,
+        "shadow_density": params.shadow_density,
+    })
+}
+
+fn render_text(
+    path: &std::path::Path,
+    params: &RenderParams,
+    volume: Option<&VolumeLightParams>,
+) -> String {
+    let mut lines = vec![format!("{}", path.display())];
+    for (key, value) in [
+        ("exposure", params.exposure.to_string()),
+        ("gamma", params.gamma.to_string()),
+        ("tonemap", params.tonemap.clone()),
+        ("bloom_strength", params.bloom_strength.to_string()),
+        ("bloom_threshold", params.bloom_threshold.to_string()),
+        ("bloom_radius", params.bloom_radius.to_string()),
+        ("shadows", params.shadows.to_string()),
+        ("shadow_strength", params.shadow_strength.to_string()),
+        ("self_shadow", params.self_shadow.to_string()),
+        (
+            "self_shadow_strength",
+            params.self_shadow_strength.to_string(),
+        ),
+        ("shadow_steps", params.shadow_steps.to_string()),
+        ("self_shadow_steps", params.self_shadow_steps.to_string()),
+        ("scattering", params.scattering.to_string()),
+        ("scatter_amount", params.scatter_amount.to_string()),
+        ("motion_blur", params.motion_blur.to_string()),
+        ("motion_shutter", params.motion_shutter.to_string()),
+        ("motion_samples", params.motion_samples.to_string()),
+    ] {
+        lines.push(format!("{key} = {value}"));
+    }
+    if let Some(light) = volume {
+        lines.push(format!(
+            "volume_light.kind = {}",
+            if light.directional() {
+                "directional"
+            } else {
+                "point"
+            }
+        ));
+        lines.push(format!("volume_light.enabled = {}", light.enabled));
+        lines.push(format!(
+            "volume_light.color = {}, {}, {}",
+            light.color[0], light.color[1], light.color[2]
+        ));
+        lines.push(format!("volume_light.intensity = {}", light.intensity));
+        lines.push(format!(
+            "volume_light.position = {}, {}, {}",
+            light.position[0], light.position[1], light.position[2]
+        ));
+        lines.push(format!(
+            "volume_light.direction = {}, {}, {}",
+            light.direction[0], light.direction[1], light.direction[2]
+        ));
+        lines.push(format!("volume_light.falloff = {}", light.falloff));
+        lines.push(format!("volume_light.angle = {}", light.angle));
+        lines.push(format!(
+            "volume_light.shadow_density = {}",
+            light.shadow_density
+        ));
+    } else {
+        lines.push("volume_light = none".to_string());
+    }
+    lines.join("\n")
+}

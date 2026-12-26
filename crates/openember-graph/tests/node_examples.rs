@@ -1,5 +1,5 @@
 //! Every node kind has a small example project under assets/examples/nodes.
-//! This test checks that all 49 exist, load through `Project::parse_json`,
+//! This test checks that all 50 exist, load through `Project::parse_json`,
 //! contain the node kind named by the file, and compile for the solver.
 
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ fn project_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-const NAMES: [&str; 49] = [
+const NAMES: [&str; 50] = [
     "simulation",
     "emitter",
     "particle_emitter",
@@ -45,6 +45,7 @@ const NAMES: [&str; 49] = [
     "spot_light",
     "directional_light",
     "ambient",
+    "volume_light",
     "camera",
     "camera_look_at",
     "tone_curve",
@@ -89,7 +90,7 @@ fn every_node_kind_has_an_example_that_loads_and_compiles() {
 
     // Every node in the add menu is covered by the list above.
     let catalogue = openember_graph::NodeKind::catalogue();
-    assert_eq!(catalogue.len(), 49, "49 node kinds");
+    assert_eq!(catalogue.len(), 50, "50 node kinds");
     for kind in &catalogue {
         let value = serde_json::to_value(kind).expect("serialize a node kind");
         let type_name = value["type"].as_str().expect("a type tag");

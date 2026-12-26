@@ -104,6 +104,7 @@ impl State {
         let viewport_tab = &mut self.viewport_tab;
         let preview = &mut self.preview;
         let statistics_open = &mut self.statistics_open;
+        let mut render_settings_open = self.render_settings_open;
         let mut queue_open = self.queue_ui.open;
         let mut layout_changed = false;
         let mut ui_output = openember_ui::UiOutput::default();
@@ -123,6 +124,7 @@ impl State {
                     &mut shortcuts_open,
                     &mut preferences_open,
                     statistics_open,
+                    &mut render_settings_open,
                     &mut queue_open,
                     &mut variations.open,
                     keys,
@@ -610,6 +612,14 @@ impl State {
         let preferences_changed =
             crate::preferences::window(ui.ctx(), preferences_ui, &mut library.settings.preferences);
         crate::statistics::window(ui.ctx(), statistics_open, &statistics_live);
+        self.render_settings_open |= render_settings_open;
+        let render_settings_open = &mut self.render_settings_open;
+        crate::render_settings_panel::window(
+            ui.ctx(),
+            render_settings_open,
+            document,
+            &mut ui_state.look,
+        );
         self.queue_ui.open |= queue_open;
         let current_project = self.document_path.clone();
         self.queue_ui.show(ui.ctx(), current_project.as_deref());

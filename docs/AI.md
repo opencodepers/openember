@@ -56,6 +56,16 @@ project: `key set <project> <path> <frame> <value> [--interp linear|smooth|step]
 [--json]` runs an animated queue job (PNG frames plus MP4 or a clean skip) from
 a job file. See [TIMELINE.md](TIMELINE.md).
 
+The `render settings` command (0.37.0) reads or sets the render quality fields
+of an `.ember` project: `render settings <project> [field=value ...] [--json]
+[--out path]`. It covers `exposure`, `gamma`, `tonemap`, `bloom_strength`,
+`bloom_threshold`, `bloom_radius`, `shadows`, `shadow_strength`, `self_shadow`,
+`self_shadow_strength`, `shadow_steps`, `self_shadow_steps`, `scattering`,
+`scatter_amount`, `motion_blur`, `motion_shutter`, `motion_samples`, and
+`volume_light.enabled|kind|color|intensity|position|direction|falloff|angle|shadow_density`.
+The first `volume_light.*` assignment adds and wires a Volumetric Light node.
+`render` and `render animation` use the saved fields. See [RENDER.md](RENDER.md).
+
 The `render` command is the headless farm path. It takes `--project`,
 `--frame 0..120`, `--sequence`, `--job`, `--out`, `--format png|exr|vdb`,
 `--resolution`, `--bit-depth` and `--samples`. It prints one progress line per
@@ -283,7 +293,7 @@ The server supports `initialize`, `tools/list`, `tools/call`,
 
 - Tools: one per `COMMANDS` entry, with the same names (including spaces), the
   `summary` as the description, and the input schema built from the typed args
-  and flags. The project tools are `open`, `save`, `recent list` and `preset load`, the animation tools are `key set`, `key list` and `render animation`, the same names as the CLI. The queue tools are `queue list` (list jobs), `queue add` (add a
+  and flags. The project tools are `open`, `save`, `recent list` and `preset load`, the animation tools are `key set`, `key list`, `render animation` and `render settings`, the same names as the CLI. The queue tools are `queue list` (list jobs), `queue add` (add a
   job), `queue start` (run queued jobs), `queue cancel` (cancel a job) and
   `queue status` (read progress), the same names as the CLI. A call is converted to table-order tokens and run through
   `openember_cli::execute`, the same parser and actions as the CLI. Results

@@ -60,7 +60,7 @@ pub struct RenderParams {
     /// Colour ramp preset: `blackbody` (default) or the artist ramps `fire`,
     /// `smoke` or `ember`.
     pub ramp: String,
-    /// Tone curve: `aces` or `filmic`.
+    /// Tone curve preset: `aces`, `filmic` or `linear`.
     pub tonemap: String,
     /// Gamma applied after the tone curve.
     pub gamma: f32,
@@ -107,6 +107,8 @@ pub struct RenderParams {
     pub scatter_amount: f32,
     /// Steps of the short light march, 0 picks them from the quality setting.
     pub shadow_steps: u32,
+    /// Cheap steps of the density self-shadow march; 0 turns it off.
+    pub self_shadow_steps: u32,
     /// Multiple scattering fill, 0 keeps the single-scattered shadow.
     pub multiple_scattering: f32,
     /// True colours the emission with [`Self::emission_ramp`].
@@ -164,6 +166,10 @@ pub struct RenderParams {
     pub fuel_range_max: f32,
     pub fuel_color: [f32; 3],
     pub motion_blur: f32,
+    /// Shutter angle of the motion blur in degrees, 180 is a half-frame.
+    pub motion_shutter: f32,
+    /// Taps along the velocity per ray sample, 1 to 16.
+    pub motion_samples: u32,
     /// Shading node, Lighting advanced.
     pub volumetric_shadow_intensity: f32,
     pub shapes_shadow_intensity: f32,
@@ -283,6 +289,7 @@ impl Default for RenderParams {
             scattering: true,
             scatter_amount: 1.0,
             shadow_steps: 40,
+            self_shadow_steps: 8,
             emission_ramp_on: false,
             emission_source: "temperature".to_string(),
             emission_ramp: [
@@ -333,6 +340,8 @@ impl Default for RenderParams {
             fuel_range_max: 1.0,
             fuel_color: [1.0, 0.55, 0.15],
             motion_blur: 0.0,
+            motion_shutter: 180.0,
+            motion_samples: 4,
             volumetric_shadow_intensity: 1.0,
             shapes_shadow_intensity: 1.0,
             shadow_density_clamp: 0.8,

@@ -58,7 +58,7 @@ pub use render::{LightParams, MAX_LIGHTS, RenderParams};
 pub use scene::curve_value;
 pub use scene::{
     AmbientParams, CameraLookAtParams, CameraNodeParams, DirectionalLightParams, PointLightParams,
-    SpotLightParams, ToneCurveParams, TonePreset,
+    SpotLightParams, ToneCurveParams, TonePreset, VolumeLightParams,
 };
 pub use shade::ShadeParams;
 pub use shape::{MeshMode, MeshShape, ShapeKind, ShapeParams, ShapeSource};

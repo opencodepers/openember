@@ -403,7 +403,27 @@ pub fn panel(
                         &mut params.ramp,
                         &["blackbody", "fire", "smoke", "ember"],
                     );
-                    changed |= choice_row(ui, "Tone map", &mut params.tonemap, &["aces", "filmic"]);
+                    changed |= choice_row(
+                        ui,
+                        "Tone map",
+                        &mut params.tonemap,
+                        &["linear", "filmic", "aces"],
+                    );
+                    changed |= int_row(
+                        ui,
+                        "Self-shadow steps",
+                        &mut params.self_shadow_steps,
+                        0..=32,
+                    );
+                    changed |= num_row(ui, "Motion blur", &mut params.motion_blur, 0.01, 0.0..=4.0);
+                    changed |= num_row(
+                        ui,
+                        "Shutter angle",
+                        &mut params.motion_shutter,
+                        1.0,
+                        0.0..=360.0,
+                    );
+                    changed |= int_row(ui, "Motion samples", &mut params.motion_samples, 1..=16);
                     changed |= choice_row(
                         ui,
                         "Background",

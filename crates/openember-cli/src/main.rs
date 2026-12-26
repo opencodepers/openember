@@ -46,12 +46,22 @@ fn main() {
 
 fn command_name(argv: &[String]) -> String {
     let mut words = Vec::new();
-    for word in argv {
+    for (index, word) in argv.iter().enumerate() {
         if word.starts_with("--") {
             break;
         }
         words.push(word.as_str());
-        if openember_core::command(&words.join(" ")).is_some() {
+        let joined = words.join(" ");
+        if openember_core::command(&joined).is_some() {
+            // A one-word command can be the start of a longer one, for
+            // example `render` and `render settings`.
+            if words.len() == 1
+                && let Some(next) = argv.get(index + 1)
+                && !next.starts_with("--")
+                && openember_core::command(&format!("{joined} {next}")).is_some()
+            {
+                continue;
+            }
             break;
         }
     }

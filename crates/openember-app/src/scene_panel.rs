@@ -8,7 +8,7 @@ use openember_graph::{
     MeshImportParams, ModOperator, ModSource, ModTarget, NodeId, NodeKind, PointLightParams,
     PostProcessMode, RemapParams, ShadeParams, SkyboxParams, SliceAxis, SpotLightParams,
     ToneCurveParams, TransformParams, VdbImportParams, VolumeBlend, VolumeBlendParams,
-    VolumeBlurParams, VolumeRemapParams, VolumeTransformParams,
+    VolumeBlurParams, VolumeLightParams, VolumeRemapParams, VolumeTransformParams,
 };
 use openember_ui::theme;
 
@@ -34,6 +34,9 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
         }
         NodeKind::Ambient(params) => {
             changed |= ambient(ui, id, params, tab);
+        }
+        NodeKind::VolumeLight(params) => {
+            changed |= volume_light(ui, params);
         }
         NodeKind::Camera(params) => {
             changed |= camera(ui, id, params, tab);
@@ -100,6 +103,50 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
                 .size(theme::FONT_SMALL)
                 .color(theme::faint()),
         );
+    }
+    changed
+}
+
+/// The volumetric light: point or directional, with colour, intensity,
+/// falloff or angle, position or direction and shadow density.
+fn volume_light(ui: &mut Ui, params: &mut VolumeLightParams) -> bool {
+    section(ui, "Volumetric Light", "shines through the smoke");
+    let mut changed = false;
+    changed |= ui
+        .horizontal(|ui| {
+            ui.label(RichText::new("Light type").color(theme::muted()));
+            let mut toggled = false;
+            for (label, kind) in [("Point", "point"), ("Directional", "directional")] {
+                let active = if kind == "directional" {
+                    params.directional()
+                } else {
+                    !params.directional()
+                };
+                if ui.selectable_label(active, label).clicked() && !active {
+                    params.kind = kind.to_string();
+                    toggled = true;
+                }
+            }
+            toggled
+        })
+        .inner;
+    changed |= ui.checkbox(&mut params.enabled, "On").changed();
+    changed |= colour_row_named(ui, "Color", &mut params.color);
+    changed |= row(ui, "Intensity", &mut params.intensity, 0.01, 0.0..=50.0);
+    changed |= row(
+        ui,
+        "Shadow density",
+        &mut params.shadow_density,
+        0.01,
+        0.0..=4.0,
+    );
+    if params.directional() {
+        changed |= xyz_rows(ui, "Direction", &mut params.direction, 0.02);
+        changed |= row(ui, "Angle (deg)", &mut params.angle, 0.1, 0.0..=89.0);
+    } else {
+        changed |= row(ui, "Falloff (m)", &mut params.falloff, 0.01, 0.05..=20.0);
+        changed |= xyz_rows(ui, "Position", &mut params.position, 0.02);
+        changed |= row(ui, "Angle (deg)", &mut params.angle, 0.1, 0.0..=89.0);
     }
     changed
 }

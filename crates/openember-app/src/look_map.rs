@@ -20,7 +20,11 @@ pub fn look_from(params: &RenderParams) -> LookSettings {
     look.enabled = !params.legacy();
     look.ramp = ramp_by_name(&params.ramp);
     look.ramp_blackbody = u32::from(ramp_is_blackbody(&params.ramp));
-    look.tonemap = u32::from(params.tonemap == "filmic");
+    look.tonemap = match params.tonemap.as_str() {
+        "filmic" => 1,
+        "linear" => 2,
+        _ => 0,
+    };
     look.exposure = params.exposure;
     look.gamma = params.gamma;
     look.bloom = params.bloom_strength;
@@ -122,6 +126,9 @@ pub fn look_from(params: &RenderParams) -> LookSettings {
     look.fuel_range_max = params.fuel_range_max;
     look.fuel_color = params.fuel_color;
     look.motion_blur = params.motion_blur;
+    look.motion_shutter = params.motion_shutter;
+    look.motion_samples = params.motion_samples;
+    look.self_shadow_steps = params.self_shadow_steps;
     // Shading node, Lighting advanced. The defaults are the values the look already had, so a
     // default Render node draws the same frame.
     look.volumetric_shadow_intensity = params.volumetric_shadow_intensity;
@@ -250,7 +257,7 @@ mod tests {
                 assert_eq!(a[index], b[index], "index {index}");
             }
         }
-        assert_eq!(a.len(), 420);
+        assert_eq!(a.len(), openember_render::LOOK_FLOATS);
         for index in 292..420 {
             if (312..=325).contains(&index) {
                 continue;
@@ -435,5 +442,32 @@ mod tests {
         assert_eq!(packed[23], 0.7, "radius of the first light");
         assert_eq!(packed[55], 3.0, "strength of the first light");
         assert_eq!(look.lights.len(), 8);
+    }
+
+    #[test]
+    fn render_quality_fields_reach_the_look_block() {
+        let params = RenderParams {
+            tonemap: "linear".to_string(),
+            self_shadow_steps: 14,
+            motion_shutter: 90.0,
+            motion_samples: 6,
+            motion_blur: 1.5,
+            ..RenderParams::default()
+        };
+        let look = look_from(&params);
+        assert_eq!(look.tonemap, 2, "linear is curve 2 in the shader");
+        assert_eq!(look.self_shadow_steps, 14);
+        assert!((look.motion_shutter - 90.0).abs() < 1e-6);
+        assert_eq!(look.motion_samples, 6);
+        assert!((look.motion_blur - 1.5).abs() < 1e-6);
+        let packed = look.pack();
+        assert_eq!(packed.len(), openember_render::LOOK_FLOATS);
+        assert_eq!(packed[420], 14.0);
+        assert_eq!(packed[421], 90.0);
+        assert_eq!(packed[422], 6.0);
+        // Tonemap is written by the GPU layer as the curve index.
+        let defaults = look_from(&RenderParams::default());
+        assert_eq!(defaults.tonemap, 0);
+        assert_eq!(defaults.self_shadow_steps, 8);
     }
 }

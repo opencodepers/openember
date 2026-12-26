@@ -10,8 +10,8 @@ use crate::params::{
     ModulatorParams, OscillatorParams, ParticleParams, PointLightParams, RemapParams, RenderParams,
     ShadeParams, ShapeBlendParams, ShapeModifierParams, ShapeNoiseParams, ShapeParams,
     ShapeTransformParams, SimulationParams, SkyboxParams, SpotLightParams, ToneCurveParams,
-    TransformParams, VdbImportParams, VolumeBlendParams, VolumeBlurParams, VolumeMaskParams,
-    VolumeRemapParams, VolumeTransformParams,
+    TransformParams, VdbImportParams, VolumeBlendParams, VolumeBlurParams, VolumeLightParams,
+    VolumeMaskParams, VolumeRemapParams, VolumeTransformParams,
 };
 use crate::pin::PinKind;
 use serde::{Deserialize, Serialize};
@@ -96,6 +96,8 @@ pub enum NodeKind {
     DirectionalLight(DirectionalLightParams),
     /// Light from every side.
     Ambient(AmbientParams),
+    /// A point or directional light that shines through the smoke.
+    VolumeLight(VolumeLightParams),
     /// The lens the viewport and the export look through.
     Camera(CameraNodeParams),
     /// The point the camera looks at.
@@ -173,6 +175,7 @@ impl NodeKind {
             Self::SpotLight(_) => "Spot Light",
             Self::DirectionalLight(_) => "Directional Light",
             Self::Ambient(_) => "Ambient",
+            Self::VolumeLight(_) => "Volumetric Light",
             Self::Camera(_) => "Camera",
             Self::CameraLookAt(_) => "Camera: Look At",
             Self::ToneCurve(_) => "Tone Curve",
@@ -234,6 +237,7 @@ impl NodeKind {
             | Self::SpotLight(_)
             | Self::DirectionalLight(_)
             | Self::Ambient(_)
+            | Self::VolumeLight(_)
             | Self::Camera(_)
             | Self::CameraLookAt(_)
             | Self::ToneCurve(_)
@@ -287,6 +291,7 @@ impl NodeKind {
             | Self::SpotLight(_)
             | Self::DirectionalLight(_)
             | Self::Ambient(_)
+            | Self::VolumeLight(_)
             | Self::Camera(_)
             | Self::CameraLookAt(_)
             | Self::ToneCurve(_)
@@ -357,6 +362,7 @@ impl NodeKind {
             Self::SpotLight(SpotLightParams::default()),
             Self::DirectionalLight(DirectionalLightParams::default()),
             Self::Ambient(AmbientParams::default()),
+            Self::VolumeLight(VolumeLightParams::default()),
             Self::Camera(CameraNodeParams::default()),
             Self::CameraLookAt(CameraLookAtParams::default()),
             Self::Modulator(ModulatorParams::default()),
@@ -457,6 +463,7 @@ impl NodeKind {
             Self::SpotLight(params) => params.summary(),
             Self::DirectionalLight(params) => params.summary(),
             Self::Ambient(params) => params.summary(),
+            Self::VolumeLight(params) => params.summary(),
             Self::Camera(params) => params.summary(),
             Self::CameraLookAt(params) => params.summary(),
             Self::ToneCurve(params) => params.summary(),

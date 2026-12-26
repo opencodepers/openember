@@ -37,6 +37,10 @@ pub fn look_to_params(params: &mut RenderParams, look: &LookSettings) -> bool {
     params.scattering = look.scatter_on > 0;
     params.scatter_amount = look.scatter_amount;
     params.shadow_steps = look.light_steps;
+    params.self_shadow_steps = look.self_shadow_steps;
+    params.motion_blur = look.motion_blur;
+    params.motion_shutter = look.motion_shutter;
+    params.motion_samples = look.motion_samples;
     params.emission_ramp_on = look.emission_ramp_on > 0;
     params.emission_source = if look.emission_source == 1 {
         "density".to_string()
@@ -44,7 +48,12 @@ pub fn look_to_params(params: &mut RenderParams, look: &LookSettings) -> bool {
         "temperature".to_string()
     };
     params.emission_ramp = look.emission_ramp;
-    params.tonemap = if look.tonemap == 1 { "filmic" } else { "aces" }.to_string();
+    params.tonemap = match look.tonemap {
+        1 => "filmic",
+        2 => "linear",
+        _ => "aces",
+    }
+    .to_string();
     params.gamma = look.gamma;
     params.exposure = look.exposure;
     let (azimuth, elevation) = angles_of(look.key_direction);

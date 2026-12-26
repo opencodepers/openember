@@ -171,6 +171,11 @@ struct Look {
     vp_noise_b: vec4<f32>,
     // slice offset, slice width, slice ramp, slice axis
     vp_slice: vec4<f32>,
+    // 0.37.0: self shadow steps, shutter angle, motion samples, volume light count
+    vol_meta: vec4<f32>,
+    // four volumetric lights, four vec4s each: position+type, direction+intensity,
+    // colour+falloff, angle+shadow density
+    vol_light: array<vec4<f32>, 16>,
 };
 
 // True runs the light march, so the smoke casts shadows on itself.
@@ -302,6 +307,56 @@ fn look_fuel_density(fuel: f32) -> f32 {
 // The motion blur multiplier on a ray sample, zero keeps the frame sharp.
 fn look_motion_blur() -> f32 {
     return max(look.fuel_a.w, 0.0);
+}
+
+// Cheap steps of the density self-shadow march.
+fn look_self_shadow_steps() -> i32 {
+    return clamp(i32(look.vol_meta.x), 0, 32);
+}
+
+// Shutter angle as a fraction of the 180 degree reference.
+fn look_motion_shutter() -> f32 {
+    return clamp(look.vol_meta.y, 0.0, 360.0) / 180.0;
+}
+
+// Taps along the velocity per ray sample.
+fn look_motion_samples() -> i32 {
+    return clamp(i32(look.vol_meta.z), 1, 16);
+}
+
+// How many volumetric lights are on.
+fn look_volume_light_count() -> i32 {
+    return clamp(i32(look.vol_meta.w), 0, 4);
+}
+
+// Constant indices only: a dynamic index into a uniform array is not
+// reliable on every backend, so each accessor selects one of the four slots.
+fn look_volume_light_position(index: i32) -> vec4<f32> {
+    if (index == 0) { return look.vol_light[0]; }
+    if (index == 1) { return look.vol_light[4]; }
+    if (index == 2) { return look.vol_light[8]; }
+    return look.vol_light[12];
+}
+
+fn look_volume_light_direction(index: i32) -> vec4<f32> {
+    if (index == 0) { return look.vol_light[1]; }
+    if (index == 1) { return look.vol_light[5]; }
+    if (index == 2) { return look.vol_light[9]; }
+    return look.vol_light[13];
+}
+
+fn look_volume_light_colour(index: i32) -> vec4<f32> {
+    if (index == 0) { return look.vol_light[2]; }
+    if (index == 1) { return look.vol_light[6]; }
+    if (index == 2) { return look.vol_light[10]; }
+    return look.vol_light[14];
+}
+
+fn look_volume_light_shape(index: i32) -> vec4<f32> {
+    if (index == 0) { return look.vol_light[3]; }
+    if (index == 1) { return look.vol_light[7]; }
+    if (index == 2) { return look.vol_light[11]; }
+    return look.vol_light[15];
 }
 
 // The Flames Range Min/Max rows, applied to the flame heat.

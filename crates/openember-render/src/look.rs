@@ -14,7 +14,48 @@ pub const DEFAULT_KEY: [f32; 3] = [-0.386_087, 0.858_123, 0.300_289];
 pub const RAMP_POINTS: usize = 4;
 
 /// How many floats the packed uniform block holds.
-pub const LOOK_FLOATS: usize = 420;
+pub const LOOK_FLOATS: usize = 488;
+
+/// How many volumetric lights the look carries.
+pub const MAX_VOLUME_LIGHTS: usize = 4;
+
+/// One volumetric light that shines through the smoke.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LookVolumeLight {
+    /// Off keeps the light dark.
+    pub enabled: bool,
+    /// True for a directional light, false for a point light.
+    pub directional: bool,
+    /// Centre of a point light in metres from the box centre.
+    pub position: [f32; 3],
+    /// Travel direction of a directional light, normalised by the packer.
+    pub direction: [f32; 3],
+    /// Brightness multiplier.
+    pub intensity: f32,
+    /// Colour, 0 to 1 per channel.
+    pub color: [f32; 3],
+    /// Reach of a point light in metres.
+    pub falloff: f32,
+    /// Cone half angle in degrees, zero for no cone.
+    pub angle: f32,
+    /// How strongly smoke shadows this light.
+    pub shadow_density: f32,
+}
+
+impl LookVolumeLight {
+    /// A light that is off.
+    pub const OFF: Self = Self {
+        enabled: false,
+        directional: false,
+        position: [0.0; 3],
+        direction: [0.0, -1.0, 0.0],
+        intensity: 0.0,
+        color: [1.0; 3],
+        falloff: 1.0,
+        angle: 0.0,
+        shadow_density: 0.0,
+    };
+}
 
 /// The added state of the four EmberGen-style split Volume Processing nodes.
 ///
@@ -166,7 +207,7 @@ pub struct LookSettings {
     /// True selects the blackbody temperature ramp of the LOOK SPEC; false
     /// uses the packed artist `ramp` points.
     pub ramp_blackbody: u32,
-    /// 0 is the ACES fit, 1 is the filmic curve.
+    /// 0 is the ACES fit, 1 is the filmic curve, 2 is linear.
     pub tonemap: u32,
     /// Exposure in stops before the tone curve.
     pub exposure: f32,
@@ -294,6 +335,8 @@ pub struct LookSettings {
     pub self_shadow: u32,
     /// How dark the self shadow goes, 1 keeps the full shadow.
     pub self_shadow_strength: f32,
+    /// Cheap steps of the density self-shadow march; 0 turns it off.
+    pub self_shadow_steps: u32,
     /// Extra absorption per metre, on top of the density term.
     pub smoke_absorption: f32,
     /// True lets the smoke scatter the key light.
@@ -527,6 +570,12 @@ pub struct LookSettings {
     pub fuel_color: [f32; 3],
     /// Blurs the volume along its velocity, 0 keeps it sharp.
     pub motion_blur: f32,
+    /// Shutter angle in degrees, 180 is a half frame.
+    pub motion_shutter: f32,
+    /// Taps along the velocity per ray sample, 1 to 16.
+    pub motion_samples: u32,
+    /// Volumetric lights that shine through the smoke.
+    pub volume_lights: [LookVolumeLight; MAX_VOLUME_LIGHTS],
     // ---- 0.22.0 phase 3: soot and clean smoke ----
     /// Colour of the soot the smoke carries near the flame.
     pub soot_albedo: [f32; 3],
@@ -737,6 +786,7 @@ impl LookSettings {
             shadow_strength: 1.0,
             self_shadow: 1,
             self_shadow_strength: 1.0,
+            self_shadow_steps: 8,
             smoke_absorption: 0.0,
             scatter_on: 1,
             scatter_amount: 1.0,
@@ -848,6 +898,9 @@ impl LookSettings {
             fuel_range_max: 1.0,
             fuel_color: [1.0, 0.55, 0.15],
             motion_blur: 0.0,
+            motion_shutter: 180.0,
+            motion_samples: 4,
+            volume_lights: [LookVolumeLight::OFF; MAX_VOLUME_LIGHTS],
             soot_albedo: [0.27, 0.23, 0.21],
             soot_strength: 1.0,
             multiple_scattering: 0.0,
@@ -942,6 +995,7 @@ impl LookSettings {
             shadow_strength: 1.0,
             self_shadow: 1,
             self_shadow_strength: 1.0,
+            self_shadow_steps: 8,
             smoke_absorption: 2.0,
             scatter_on: 1,
             scatter_amount: 1.0,
@@ -1053,6 +1107,9 @@ impl LookSettings {
             fuel_range_max: 1.0,
             fuel_color: [1.0, 0.55, 0.15],
             motion_blur: 0.0,
+            motion_shutter: 180.0,
+            motion_samples: 4,
+            volume_lights: [LookVolumeLight::OFF; MAX_VOLUME_LIGHTS],
             soot_albedo: [0.27, 0.23, 0.21],
             soot_strength: 1.0,
             multiple_scattering: 0.45,
@@ -1468,6 +1525,51 @@ impl LookSettings {
             vp.slice_ramp.max(0.05),
             vp.slice_axis as f32,
         ]);
+        // 0.37.0: render quality block, 17 vec4s after the 420-float frame.
+        out[420] = self.self_shadow_steps.min(32) as f32;
+        out[421] = self.motion_shutter.clamp(0.0, 360.0);
+        out[422] = self.motion_samples.clamp(1, 16) as f32;
+        let active = self
+            .volume_lights
+            .iter()
+            .filter(|light| light.enabled && light.intensity > 0.0)
+            .count()
+            .min(MAX_VOLUME_LIGHTS);
+        out[423] = active as f32;
+        for (index, light) in self.volume_lights.iter().enumerate() {
+            let base = 424 + index * 16;
+            let [dx, dy, dz] = light.direction;
+            let length = (dx * dx + dy * dy + dz * dz).sqrt();
+            let direction = if length > 1.0e-5 {
+                [dx / length, dy / length, dz / length]
+            } else {
+                [0.0, -1.0, 0.0]
+            };
+            out[base..base + 4].copy_from_slice(&[
+                light.position[0],
+                light.position[1],
+                light.position[2],
+                f32::from(u8::from(light.directional)),
+            ]);
+            out[base + 4..base + 8].copy_from_slice(&[
+                direction[0],
+                direction[1],
+                direction[2],
+                light.intensity.max(0.0),
+            ]);
+            out[base + 8..base + 12].copy_from_slice(&[
+                light.color[0],
+                light.color[1],
+                light.color[2],
+                light.falloff.max(1.0e-3),
+            ]);
+            out[base + 12..base + 16].copy_from_slice(&[
+                light.angle.clamp(0.0, 89.0),
+                light.shadow_density.clamp(0.0, 4.0),
+                0.0,
+                0.0,
+            ]);
+        }
         out
     }
 }
