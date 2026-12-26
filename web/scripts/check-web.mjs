@@ -578,7 +578,7 @@ try {
   const FORCE_BUDGET_RULE = "load guard (8 calm timer gaps) then measure; if over budget wait 1.5 s and re-measure once; pass when the chosen attempt is inside budget; if both attempts are over budget, record slow/loaded VM (not a failure) only when the no-force base frame is inflated by at least the same factor as the worst excess; a force-only excess with a normal base frame fails";
   const refBase32 = { 1: 7.7, 2: 16.5 };
   const refBase48 = { 1: 19.3, 2: 46.7 };
-  const loadGuard = async (label) => {
+  const loadGuard = async (label, log = console.log) => {
     const g = await page.evaluate(() => new Promise((resolve) => {
       const start = performance.now();
       let calm = 0, last = performance.now(), maxGap = 0;
@@ -595,7 +595,7 @@ try {
       };
       setTimeout(tick, 0);
     }));
-    console.log(`  load guard (${label}): waited ${g.waitedMs} ms, max gap ${g.maxGapMs} ms, calm ${g.calm}`);
+    log(`  load guard (${label}): waited ${g.waitedMs} ms, max gap ${g.maxGapMs} ms, calm ${g.calm}`);
     return g;
   };
   const verdictForceTable = (table, budget, refBase) => {
@@ -627,22 +627,25 @@ try {
     return table;
   };
   const runGuardedForceTable = async (label, measure, budget, refBase) => {
+    const logs = [];
+    const log = (m) => { logs.push(m); console.log(m); };
     const attempts = [];
-    const g1 = await loadGuard(`${label} attempt 1`);
+    const g1 = await loadGuard(`${label} attempt 1`, log);
     const first = await measure();
     attempts.push({ attempt: 1, table: first, verdict: verdictForceTable(first, budget, refBase), guard: g1 });
     let chosen = 0;
     if (!attempts[0].verdict.inside) {
+      log(`  force cost ${label}: attempt 1 over budget (worst over factor ${attempts[0].verdict.worstOverFactor}), waiting 1500 ms then re-measuring once`);
       await page.waitForTimeout(1500);
-      const g2 = await loadGuard(`${label} attempt 2`);
+      const g2 = await loadGuard(`${label} attempt 2`, log);
       const second = await measure();
       attempts.push({ attempt: 2, table: second, verdict: verdictForceTable(second, budget, refBase), guard: g2 });
       chosen = attempts[1].verdict.worstOverFactor < attempts[0].verdict.worstOverFactor ? 1 : 0;
     }
     const best = attempts[chosen];
     const outcome = best.verdict.inside ? (attempts.length > 1 ? "retry-inside" : "inside") : (best.verdict.loadEvidence ? "slow-vm" : "over-budget");
-    console.log(`  force cost ${label}: ${outcome} after ${attempts.length} attempt(s), chosen attempt ${chosen + 1}`);
-    return { table: best.table, chosen, attempts, outcome, pass: outcome !== "over-budget" };
+    log(`  force cost ${label}: ${outcome} after ${attempts.length} attempt(s), chosen attempt ${chosen + 1}`);
+    return { table: best.table, chosen, attempts, outcome, pass: outcome !== "over-budget", logs };
   };
   const openAtRes = async (name, project, res) => {
     const p = JSON.parse(JSON.stringify(project));
@@ -747,6 +750,106 @@ try {
     `48³ added per force per frame: wind +${d48.windDeltaMs} (1 substep), +${d48b.windDeltaMs} (2 substeps); turbulence +${d48.turbulenceDeltaMs} (1 substep), +${d48b.turbulenceDeltaMs} (2 substeps); scaled budget ${budget48} ms (32³ budget 50 ms × (48/32)³)`);
   ok("force cost budget checks use the load guard and at most one retry", g32.pass && g48.pass && [g32, g48].every((g) => g.attempts.length >= 1 && g.attempts.length <= 2 && g.attempts.every((a) => a.guard && a.guard.calm >= 0 && a.verdict && a.verdict.budgetMs > 0) && (g.outcome === "inside" || g.outcome === "retry-inside" || g.outcome === "slow-vm")),
     `rule: ${FORCE_BUDGET_RULE}; 32³: ${g32.outcome} after ${g32.attempts.length} attempt(s), worst over factor ${g32.attempts[g32.chosen].verdict.worstOverFactor}; 48³: ${g48.outcome} after ${g48.attempts.length} attempt(s), worst over factor ${g48.attempts[g48.chosen].verdict.worstOverFactor}; load guard waits recorded for each attempt`);
+
+  // ---- forced proof of the retry, slow-VM and force-only branches ----
+  // The normal tables above usually pass on attempt 1. These tests force the
+  // other branches through the same runGuardedForceTable code path without
+  // touching the measured 32³/48³ tables the docs quote:
+  //   1. Retry: attempt 1 uses the slow-VM seam (the real clean proof table
+  //      scaled x4 in every frame, like a VM 4x slower) with the budget
+  //      lowered to 1.5x the clean proof worst force delta, so it is over
+  //      budget; the 1.5 s wait and guard run, then attempt 2 is the real
+  //      clean table and is inside -> retry-inside.
+  //   2. Slow VM: both attempts use the x4 slow-VM seam, so both are over
+  //      budget and the no-force base frame is inflated at least as much as
+  //      the excess -> slow-vm (the check does not fail).
+  //   3. Force-only excess: a seam multiplies only the force-added frame times
+  //      of the real clean proof table (base frame untouched) with the same
+  //      lowered budget; both attempts are over budget without load evidence
+  //      -> over-budget, pass false (a real regression would still fail).
+  section("Force cost guard proof");
+  const scaleForceTable = (table, forceScale) => {
+    const out = {};
+    for (const n of [1, 2]) {
+      const c = table[`substeps${n}`];
+      const baseMs = c.baseMs;
+      const windMs = +(baseMs + (c.windMs - baseMs) * forceScale).toFixed(2);
+      const turbulenceMs = +(baseMs + (c.turbulenceMs - baseMs) * forceScale).toFixed(2);
+      out[`substeps${n}`] = {
+        ...c, windMs, turbulenceMs,
+        windDeltaMs: +(windMs - baseMs).toFixed(2), turbulenceDeltaMs: +(turbulenceMs - baseMs).toFixed(2),
+      };
+    }
+    return out;
+  };
+  const scaleSlowTable = (table, slow) => {
+    const out = {};
+    for (const n of [1, 2]) {
+      const c = table[`substeps${n}`];
+      const baseMs = +(c.baseMs * slow).toFixed(2);
+      const windMs = +(c.windMs * slow).toFixed(2);
+      const turbulenceMs = +(c.turbulenceMs * slow).toFixed(2);
+      out[`substeps${n}`] = {
+        ...c, baseMs, windMs, turbulenceMs,
+        windDeltaMs: +(windMs - baseMs).toFixed(2), turbulenceDeltaMs: +(turbulenceMs - baseMs).toFixed(2),
+      };
+    }
+    return out;
+  };
+  const measureProof = async () => {
+    const raw = {};
+    for (const n of [1, 2]) {
+      await openAtRes(`proof${n}-base`, withSubsteps(campProject(), n), 32);
+      raw[`base${n}`] = await measureSteps(5, 3);
+      await openAtRes(`proof${n}-wind`, withSubsteps(forceProject(`proof${n}-wind`, { mode: "volume", kind: "wind", strength: 5.0 }), n), 32);
+      raw[`wind${n}`] = await measureSteps(5, 3);
+      await openAtRes(`proof${n}-turbulence`, withSubsteps(forceProject(`proof${n}-turbulence`, { mode: "both", kind: "turbulence", strength: 3.0 }), n), 32);
+      raw[`turb${n}`] = await measureSteps(5, 3);
+    }
+    return buildForceTable(raw, 5, 3);
+  };
+  const proofWorstDelta = (table) => Math.max(table.substeps1.windDeltaMs, table.substeps1.turbulenceDeltaMs, table.substeps2.windDeltaMs, table.substeps2.turbulenceDeltaMs);
+  const PROOF_SLOW = 4;
+  const proofClean = await measureProof();
+  const proofWorst = proofWorstDelta(proofClean);
+  const proofBudget = +(proofWorst * 1.5).toFixed(2);
+  console.log(`  forced proof: real clean proof worst force delta ${proofWorst} ms, lowered budget ${proofBudget} ms (1.5 x worst); slow-VM seam scales every frame of that table x${PROOF_SLOW}`);
+  // 1. Attempt 1 is the x4 slow-VM table (over budget), attempt 2 is clean (inside).
+  let retryCall = 0;
+  const gRetry = await runGuardedForceTable("forced retry 32³", async () => {
+    retryCall++;
+    return retryCall === 1 ? scaleSlowTable(proofClean, PROOF_SLOW) : proofClean;
+  }, proofBudget, refBase32);
+  // 2. Both attempts are the x4 slow-VM table.
+  const gSlow = await runGuardedForceTable("forced slow-vm 32³", async () => scaleSlowTable(proofClean, PROOF_SLOW), proofBudget, refBase32);
+  // 3. Force-only excess seam (base frame untouched), same lowered budget.
+  const gOver = await runGuardedForceTable("forced force-only 32³", async () => scaleForceTable(proofClean, 4), proofBudget, refBase32);
+  const proofSummary = (g) => ({ outcome: g.outcome, pass: g.pass, chosen: g.chosen, attempts: g.attempts, logs: g.logs });
+  numbers.forces.guardProof = {
+    forcedBy: {
+      load: `slow-VM seam: the real clean proof table with base and force frame times scaled uniformly x${PROOF_SLOW}, the same state as a VM ${PROOF_SLOW}x slower`,
+      budget: `real clean proof table worst force delta ${proofWorst} ms; lowered budget ${proofBudget} ms (1.5 x worst)`,
+      retry: `attempt 1 uses the x${PROOF_SLOW} slow-VM seam (over budget); then the 1.5 s wait and guard run; attempt 2 is the real clean table (inside)`,
+      slowVm: `both attempts use the x${PROOF_SLOW} slow-VM seam`,
+      forceOnly: "seam: real clean proof table with force-added frame times multiplied x4, base frame unchanged, same lowered budget",
+    },
+    cleanProof: proofClean,
+    cleanWorstDeltaMs: proofWorst,
+    budgetMs: proofBudget,
+    slowVmFactor: PROOF_SLOW,
+    retryInside: proofSummary(gRetry),
+    slowVm: proofSummary(gSlow),
+    overBudget: proofSummary(gOver),
+  };
+  ok("retry branch: attempt 1 over budget with the slow-VM seam, 1.5 s wait, guard and clean retry inside budget",
+    gRetry.outcome === "retry-inside" && gRetry.pass === true && gRetry.attempts.length === 2 && gRetry.attempts[0].verdict.inside === false && gRetry.attempts[1].verdict.inside === true && gRetry.attempts[1].verdict.worstOverFactor < 1,
+    `logs: ${gRetry.logs.join(" | ")}`);
+  ok("slow-VM branch: both attempts over budget with the slow-VM seam, base frame inflated at least as much, classified slow-vm (not a failure)",
+    gSlow.outcome === "slow-vm" && gSlow.pass === true && gSlow.attempts.length === 2 && gSlow.attempts.every((a) => a.verdict.inside === false) && gSlow.attempts[gSlow.chosen].verdict.loadEvidence === true,
+    `logs: ${gSlow.logs.join(" | ")}`);
+  ok("force-only excess with a normal base frame classifies over-budget and would fail",
+    gOver.outcome === "over-budget" && gOver.pass === false && gOver.attempts.length === 2 && gOver.attempts.every((a) => a.verdict.inside === false && a.verdict.loadEvidence === false),
+    `logs: ${gOver.logs.join(" | ")}`);
   await page.selectOption("#preset-select", "campfire-night");
   await page.waitForFunction(() => window.__openember.status().preset === "campfire-night", null, { timeout: 30000 });
   await pause(page);

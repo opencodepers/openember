@@ -2,6 +2,61 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.36.0-web.2] — 2026-12-26
+
+**OpenEmber Web: forced proof of the retry, slow-VM and force-only guard branches** at
+<https://opencodepers.github.io/openember/> (tag `web-v0.36.0-web.2`). Built
+on the 0.36.0 core. The CPU reference solver still runs in WebAssembly; no GPU
+solver is claimed. Rebased onto the 0.36.0 core; the wasm is rebuilt for it. The release is
+browser check work.
+
+### Changed
+
+- **Guard branches proven:** new `Force cost guard proof` section in
+  `web/scripts/check-web.mjs` (3 checks, 93/93 total) drives
+  `runGuardedForceTable` through all three branches using seams over a real
+  measured 32³ table (5-frame × 3-run setups; clean worst force delta
+  26.00 ms, clean base 16.10 ms at 1 substep and 34.00 ms at 2). The budget
+  for the proof is lowered to 39 ms (1.5× that worst delta):
+  - **Retry (`retry-inside`, pass):** attempt 1 is that table scaled
+    uniformly ×4 in every frame (slow-VM seam; worst over factor 2.67, base
+    frames 64.4 / 136.0 ms = 8.36× / 8.24× reference). The 1.5 s wait and
+    guard run, then attempt 2 is the real clean table and is inside (worst
+    over factor 0.67, base 16.1 / 34.0 ms). Log: "attempt 1 over budget
+    (worst over factor 2.67), waiting 1500 ms then re-measuring once" then
+    "retry-inside after 2 attempt(s), chosen attempt 2".
+  - **Slow VM (`slow-vm`, pass, not a failure):** both attempts use the ×4
+    seam; both are over budget (worst over factor 2.67) with the base frame
+    inflated at least as much (base factor 8.36 at 1 substep, 8.24 at 2), so
+    load evidence holds. Log: "slow-vm after 2 attempt(s), chosen attempt 1".
+  - **Force-only excess (`over-budget`, pass false):** force-added frame times
+    are multiplied ×4 with the base frame unchanged. Both attempts are over
+    budget (1 substep row over 0.80, 2 substep row over 2.67); the 2-substep
+    row has base factor 2.06, so the run is not slow-vm and would fail. Log:
+    "over-budget after 2 attempt(s), chosen attempt 1". The check records
+    this as passing because the classifier did the right thing; a real
+    regression with this shape still fails the budget check.
+  The guard (8 calm `setTimeout(0)` gaps, 4 s cap) ran on every attempt
+  (waits 9–14 ms on the idle VM); the retry waited 1500 ms. All three logs
+  and attempt/verdict numbers are stored in `web/checks/report.json` under
+  `numbers.forces.guardProof`.
+- **Normal tables:** the VM was under parallel load, and both tables passed
+  on attempt 1 (32³ worst over factor 0.79, guard waited 9 ms / max gap
+  4.2 ms; 48³ worst over factor 0.92, guard waited 9 ms / max gap 4.3 ms),
+  close to the budget without crossing it; no retry ran. The 2-substep 48³
+  base frame read 57.00 ms (46.7–46.8 ms in clean runs). The earlier clean
+  run (0.35.0-web.2) is listed for comparison.
+- **Check:** 93/93, adding three checks for the forced guard proof.
+- Local release wasm: 1,763,367 bytes (1,723 KB), SHA-256
+  `30c49b3e89f91d7458c5edd9b932e1199f00be0a7ac4897e532af6e4b3ca3a85` (0.36.0 core).
+  The live Pages build size is recorded after deploy.
+
+### Measured in the check (solver frame times, setup named)
+
+32³ (32,768 cells), 3 runs × 10 frames (this run, attempt 1 passed; VM under parallel load): 1 substep no force 7.42 ms (7.42, 7.20, 7.62); wind 5.0 11.27 (+3.85; 14.50, 11.27, 9.55); turbulence 3.0, 2 octaves 26.77 (+19.35; 37.33, 26.77, 25.54). 2 substeps: no force 18.06 ms (18.06, 24.22, 17.35); wind 26.82 (+8.76; 33.85, 26.82, 21.39); turbulence 57.66 (+39.60; 60.43, 57.66, 51.06). 48³ (110,592 cells), 3 runs × 5 frames (attempt 1 passed): 1 substep no force 21.64 ms (20.20, 21.64, 27.46); wind 37.50 (+15.86; 32.28, 37.50, 41.24); turbulence 86.58 (+64.94; 75.74, 86.58, 96.98). 2 substeps: no force 57.00 ms (57.22, 55.66, 57.00); wind 185.28 (+128.28; 125.88, 213.46, 185.28); turbulence 213.02 (+156.02; 213.02, 276.06, 168.92).
+
+Budgets: 32³ under 50 ms added per force per frame at up to 2 substeps (worst 39.60); 48³ scaled per-cell budget 168.75 ms (worst 156.02). Both inside on attempt 1 (worst over factors 0.79 and 0.92); the 48³ 2-substep base read 57.00 ms vs 46.7–46.8 ms clean. Earlier clean run on the 0.35.0 core (0.35.0-web.2): 32³ 7.98 / 10.86 (+2.88) / 24.24 (+16.26) at 1 substep and 16.96 / 21.79 (+4.83) / 47.97 (+31.01) at 2; 48³ 21.92 / 37.70 (+15.78) / 74.58 (+52.66) at 1 substep and 48.64 / 90.12 (+41.48) / 149.68 (+101.04) at 2; both inside on attempt 1 (worst over factors 0.62 and 0.60). The page's own live readout gives frame ms, step ms and fps for the viewer's machine; no general frame-rate claim is made.
+
 ## [0.36.0] — 2026-12-26
 
 OpenEmber 0.36.0 makes the timeline an animation tool and adds animated
@@ -87,8 +142,8 @@ solver is claimed. No core or wasm change in this version.
   32³ and 48³ tables.
 - **Check:** 90/90, adding one reporting check for the guard and retry rule
   (outcome, attempt count, chosen attempt and worst over factor per table).
-- Local release wasm: 1,764,128 bytes (1,723 KB), SHA-256
-  `4d7dd9eddeab3fb2f1181e85e6bc848608606dbae5ab88a48e1a6f6bafba37dc`
+- Local release wasm: 1,763,367 bytes (1,723 KB), SHA-256
+  `30c49b3e89f91d7458c5edd9b932e1199f00be0a7ac4897e532af6e4b3ca3a85`
   (0.35.0 core). The live Pages build is 1,763,999 bytes (SHA-256 `63f4fab354bfef494a964a1f379955a0e92ab7a036c2fb2562618cb831ed9d6f`).
 
 ### Measured in the check (solver frame times, setup named)
