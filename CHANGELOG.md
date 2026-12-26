@@ -70,8 +70,10 @@ because they change the output. The default solver path and the golden hashes
   `for_each_chunk4`) instead of boxing a closure per slab; pressure
   prolongation weights are cached per level. Output is bit-identical. Same
   session release measurements on `uw5bp8rgty` (4 threads, 90 steady frames):
-  64³ total median 16.112 → 16.380 ms (equal within noise), 128³ 127.460 →
-  115.080 ms (-9.7% median, -10.7% mean).
+  64³ total median 16.112 → 16.142 ms (equal within noise), 128³ median of
+  run medians 127.460 → 118.260 ms (-7.2%, five after runs under a noisy
+  shared VM; the mean/p95 were higher in the noisy block and are reported
+  honestly in `docs/PERFORMANCE.md`).
 - **GPU inject pass** reuses its host packing buffer across frames and slabs
   instead of allocating a new `Vec<f32>` per slab.
 - Version 0.39.0 in every crate and the lockfile.

@@ -9,7 +9,9 @@ JSON report (schema version `1`).
 
 Ten passes appear in a fixed order. On the CPU solver the simulation passes
 are timed around their CPU work; the render and UI passes stay `0` in the
-headless CLI. In the app, the GPU submission times are the **CPU time to
+headless CLI. On `wasm32-unknown-unknown` there is no clock import, so the web build stores
+zero pass times; the Performance panel and CLI run on native targets only.
+In the app, the GPU submission times are the **CPU time to
 encode and submit each pass group**, not GPU kernel durations. That is what a
 CPU profiler can measure without timestamp queries, and it shows where a
 frame spends host time. The renderer passes are timed around command encoding

@@ -24,32 +24,38 @@ Each run does 30 warm-up steps, then captures 120 frames; `aggregates.steady`
 skips the first 30 captured frames, so every figure below is the median over
 90 frames. **Before** is the release build taken earlier in the same session
 before the buffer-pool, weight-cache and task-pool changes (one 120-frame run
-per grid). **After** is the final 0.39.0 release build; three full runs per
-grid, and the table gives the median of the three per-run medians. Raw run
-totals after: 64³ 16.44 / 16.28 / 16.38 ms, 128³ 104.88 / 121.30 / 115.08 ms.
-The before and after runs were not interleaved, so the small 64³ difference
-is inside run-to-run noise.
+per grid). **After** is the final 0.39.0 release build; three full runs at
+64³ and five at 128³, and the table gives the median of the per-run medians.
+Raw run medians after: 64³ 16.41 / 15.54 / 16.14 ms, 128³ 108.37 / 118.08 /
+157.91 / 118.26 / 128.89 ms (load average 2.2 during the 128³ block). The
+before and after runs were not interleaved, so these shared-VM numbers are
+noisy; the medians are reported, and the mean/p95 caveat is below.
 
 | Pass (median ms) | 64³ before | 64³ after | 128³ before | 128³ after |
 | --- | ---: | ---: | ---: | ---: |
-| Advection | 3.279 | 3.014 | 25.214 | 22.741 |
-| Buoyancy / forces | 2.100 | 2.228 | 14.816 | 14.095 |
-| Vorticity | 2.048 | 2.005 | 15.527 | 12.936 |
-| Pressure projection | 7.413 | 7.473 | 52.300 | 48.531 |
-| Density | 0.005 | 0.004 | 0.016 | 0.016 |
-| Temperature / combustion | 0.176 | 0.136 | 1.766 | 1.406 |
+| Advection | 3.279 | 3.158 | 25.214 | 23.960 |
+| Buoyancy / forces | 2.100 | 2.093 | 14.816 | 14.369 |
+| Vorticity | 2.048 | 2.000 | 15.527 | 14.790 |
+| Pressure projection | 7.413 | 7.283 | 52.300 | 50.836 |
+| Density | 0.005 | 0.003 | 0.016 | 0.016 |
+| Temperature / combustion | 0.176 | 0.139 | 1.766 | 1.459 |
 | Self-shadow / particles / volume raymarch / UI draw | 0 (CPU CLI) | 0 | 0 (CPU CLI) | 0 |
-| **Total frame** | **16.112** | **16.380** | **127.460** | **115.080** |
-| Total mean / p95 | 16.918 / 21.645 | 17.340 / 22.300 | 133.366 / 183.810 | 119.120 / 177.800 |
+| **Total frame** | **16.112** | **16.142** | **127.460** | **118.260** |
+| Total mean / p95 | 16.918 / 21.645 | 17.414 / 26.142 | 133.366 / 183.810 | 141.990 / 222.294 |
 
-At 64³ the change is **equal within noise** (median 16.112 → 16.380 ms,
-+1.7%, and the after mean 17.340 ms is inside the earlier run's spread). At
-128³ the median is 9.7% lower (127.460 → 115.080 ms) and the mean 10.7% lower
-(133.366 → 119.120 ms): advection 25.21 → 22.74 ms, vorticity 15.53 → 12.94
-ms, pressure projection 52.30 → 48.53 ms, temperature 1.77 → 1.41 ms; forces
-is roughly flat (14.82 → 14.10 ms). These are the passes where the
-zero-allocation borrowed-task pool and the cached prolongation weights act.
-No speedup is claimed for 64³.
+At 64³ the change is **equal within noise**: median 16.112 → 16.142 ms
+(+0.2%), with the after mean 17.414 ms and p95 26.142 ms. At 128³ the median
+of the five per-run medians is 7.2% lower (127.460 → 118.260 ms), and every
+individual pass median is lower or equal: advection 25.21 → 23.96 ms,
+buoyancy/forces 14.82 → 14.37 ms, vorticity 15.53 → 14.79 ms, pressure
+projection 52.30 → 50.84 ms, temperature 1.77 → 1.46 ms. The shared VM was
+noisier during the 128³ after runs, so the median of the per-run means
+(133.366 → 141.990 ms) and of the per-run p95 (183.810 → 222.294 ms) are
+higher; the 108.37–157.91 ms spread shows that noise. The claim is limited
+to the median of run medians (the brief's fixed-frame-count metric) and to
+the 0-allocation proof; no large speedup and no 64³ speedup is claimed. The
+passes where the zero-allocation borrowed-task pool and the cached
+prolongation weights act are advection, vorticity, forces and pressure.
 
 What changed and what is proved:
 
@@ -80,28 +86,31 @@ What changed and what is proved:
 
 | 64³ pressure mode | Cycles | Residual | Pressure ms | Total ms |
 | --- | ---: | ---: | ---: | ---: |
-| Default (cold, fixed 1 cycle) | 1 | not measured | 7.47 | 16.38 |
-| Cold, tolerance 0.5, max 8 | 3 | 0.4914 | 20.99 | 29.64 |
-| Cold, tolerance 0.05, max 8 | 8 (ceiling) | 0.1486 | 48.29 | 57.08 |
-| Warm start, tolerance 0.05, max 8 | 1 | 0.0048 | 7.12 | 15.97 |
+| Default (cold, fixed 1 cycle) | 1 | not measured | 7.28 | 16.14 |
+| Cold, tolerance 0.5, max 8 | 3 | 0.4913 | 23.47 | 34.57 |
+| Cold, tolerance 0.05, max 8 | 8 (ceiling) | 0.1486 | 55.20 | 63.53 |
+| Warm start, tolerance 0.05, max 8 | 1 | 0.0048 | 13.24 | 27.14 |
 
 At 128³, cold with tolerance 0.5 hit the 8-cycle ceiling (residual 0.5898,
-pressure 413.24 ms, total 486.97 ms), while warm start with tolerance 0.05
-stopped after 1 cycle at residual 0.0094 (pressure 92.89 ms, total 169.53 ms
-in a noisy run; the default fixed-cycle run was 48.53 ms pressure / 115.08 ms
-total). Warm start therefore improves the residual reached for a given cycle
-count and shows a small 64³ win, but it is not claimed as a stable speedup;
-the reason to keep it opt-in is output change, not speed. The residual is the
-maximum absolute residual of the smoother equation after each V-cycle.
+pressure 470.89 ms, total 573.55 ms), while warm start with tolerance 0.05
+stopped after 1 cycle at residual 0.0093 (pressure 108.58 ms, total 178.56 ms
+in a noisy block; the default fixed-cycle run was 50.84 ms pressure / 118.08
+ms total). Warm start improves the residual reached for a given cycle count
+(0.0048 in one warm cycle at 64³ against 0.1486 in eight cold cycles), but the
+timings above do not show a stable speed win over the default single fixed
+cycle; in the final 64³ block the warm run was even slower (13.24 vs 7.28 ms
+pressure) under VM noise. The reason to keep it opt-in is output change, not
+speed. The residual is the maximum absolute residual of the smoother equation
+after each V-cycle.
 
 GPU figures are **software Vulkan only**: Mesa lavapipe 25.2.8, adapter
 `llvmpipe (LLVM 20.1.2, 256 bits) | Vulkan | Cpu`, no hardware GPU. Headless
 `openember-cli profile --backend gpu --res 64 --frames 20 --warmup 5
 --substeps 1 --budget 16 --json` (20 captured frames, so the `all` aggregate
 is used because the 30-frame steady skip leaves `steady` empty): total frame
-median **54.44 ms**, p95 69.14 ms; per-pass medians are CPU encode/submit
-times: advection 0.079, buoyancy/forces 0.019, vorticity 0.016, pressure
-projection 0.230, density 0.014, temperature 0.008 ms, self-shadow / particles
+median **90.90 ms**, p95 147.47 ms; per-pass medians are CPU encode/submit
+times: advection 0.101, buoyancy/forces 0.015, vorticity 0.020, pressure
+projection 0.240, density 0.014, temperature 0.008 ms, self-shadow / particles
 / volume raymarch / UI draw 0 in the headless CLI. **No hardware-GPU number is
 claimed.** The full app screenshots ran on the same lavapipe software adapter;
 their `total_sim_ms` includes waiting for the software GPU queue, while the

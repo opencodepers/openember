@@ -8,6 +8,7 @@
 //! the first [`PROFILE_WARMUP_SKIP`] frames of the capture, the warm-up.
 
 use std::collections::{BTreeMap, VecDeque};
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
@@ -611,15 +612,38 @@ impl PassTimes {
 }
 
 /// Starts a stopwatch for one pass measurement.
+/// A monotonic timestamp for pass timing.
+///
+/// `wasm32-unknown-unknown` has no clock import, so there `now()` is a zero
+/// cost placeholder and every pass time is `0.0`; the web build does not use
+/// the profiler.
+#[derive(Clone, Copy)]
+pub struct Stamp {
+    #[cfg(not(target_arch = "wasm32"))]
+    instant: Instant,
+}
+
+/// Captures the current instant for a pass timer.
 #[inline]
-pub fn now() -> Instant {
-    Instant::now()
+pub fn now() -> Stamp {
+    Stamp {
+        #[cfg(not(target_arch = "wasm32"))]
+        instant: Instant::now(),
+    }
 }
 
 /// Milliseconds since `started`.
 #[inline]
-pub fn elapsed_ms(started: Instant) -> f32 {
-    started.elapsed().as_secs_f32() * 1000.0
+pub fn elapsed_ms(started: Stamp) -> f32 {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        started.instant.elapsed().as_secs_f32() * 1000.0
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = started;
+        0.0
+    }
 }
 
 #[cfg(test)]

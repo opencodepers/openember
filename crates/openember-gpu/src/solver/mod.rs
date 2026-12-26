@@ -2640,6 +2640,20 @@ impl GpuSolver {
         }
 
         self.encode_force_pass(encoder);
+        self.pass_ms
+            .add(ProfilePass::BuoyancyForces, elapsed_ms(started));
+
+        // Keep the original dispatch order (vorticity before turbulence and
+        // the boundary rule) so the default GPU output stays bit-identical.
+        let started = now();
+        if p.vorticity != 0.0 || p.confinement != 0.0 {
+            self.encode_curl(encoder);
+            self.encode_confinement(encoder, &self.pipelines.vorticity_confinement);
+        }
+        self.pass_ms
+            .add(ProfilePass::Vorticity, elapsed_ms(started));
+
+        let started = now();
         if p.turbulence != 0.0 {
             // The clamped turbulence pass applies the face rule, so no
             // separate boundary dispatch follows it.
@@ -2649,14 +2663,6 @@ impl GpuSolver {
         }
         self.pass_ms
             .add(ProfilePass::BuoyancyForces, elapsed_ms(started));
-
-        let started = now();
-        if p.vorticity != 0.0 || p.confinement != 0.0 {
-            self.encode_curl(encoder);
-            self.encode_confinement(encoder, &self.pipelines.vorticity_confinement);
-        }
-        self.pass_ms
-            .add(ProfilePass::Vorticity, elapsed_ms(started));
 
         let started = now();
         // The divergence pass writes straight into the level 0 right-hand

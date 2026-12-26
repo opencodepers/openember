@@ -62,7 +62,10 @@ impl Pool {
     /// Builds a pool with `threads` workers. One means the caller runs inline.
     pub(crate) fn new(threads: usize) -> Self {
         #[cfg(target_arch = "wasm32")]
-        let threads = 1;
+        let threads = {
+            let _ = threads;
+            1
+        };
         let threads = threads.clamp(1, 64);
         let inner = Arc::new(Inner {
             state: Mutex::new(State {

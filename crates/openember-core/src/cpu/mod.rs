@@ -416,20 +416,11 @@ impl CpuSolver {
             dt,
             &self.pool,
         );
-        if p.turbulence != 0.0 {
-            forces::turbulence(
-                &mut vol.velocity,
-                &self.noise,
-                p.turbulence,
-                dt,
-                &dims,
-                self.time,
-                &self.pool,
-            );
-        }
         self.pass_ms
             .add(ProfilePass::BuoyancyForces, elapsed_ms(started));
 
+        // Keep the original order (vorticity, then turbulence, then the
+        // boundary rule) so the default CPU output stays bit-identical.
         let started = now();
         if p.vorticity != 0.0 || p.confinement != 0.0 {
             forces::curl(
@@ -467,6 +458,21 @@ impl CpuSolver {
         }
         self.pass_ms
             .add(ProfilePass::Vorticity, elapsed_ms(started));
+
+        let started = now();
+        if p.turbulence != 0.0 {
+            forces::turbulence(
+                &mut vol.velocity,
+                &self.noise,
+                p.turbulence,
+                dt,
+                &dims,
+                self.time,
+                &self.pool,
+            );
+        }
+        self.pass_ms
+            .add(ProfilePass::BuoyancyForces, elapsed_ms(started));
         apply_velocity_boundaries(&mut vol.velocity, &dims);
 
         let started = now();
