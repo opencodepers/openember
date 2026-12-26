@@ -2,6 +2,69 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.41.0-web.1] — 2026-12-26
+
+Web curve editor zoom and pan plus loop-mark drag handles; desktop curve key
+copy/paste and right-click Copy/Paste entries, keyed Shapes: Burst parameters,
+and opencodepers-ui v0.1.0 as the egui widget theme with OpenEmber tokens; a
+separate step / upload / draw measurement of the web frame. Measured numbers
+and commands: `docs/measurements/0.41.0-web.1.md`.
+
+### Added
+
+- **Web curve zoom and pan** (`web/src/app.js`, `web/src/app.css`,
+  `web/index.html`): wheel or Ctrl+wheel zooms around the pointer, Shift+wheel
+  and dragging empty plot space pan, Reset zoom restores the whole range, the
+  readout shows the visible frame window, keys outside the window are hidden
+  from draw and hit tests. Check: view 45–135 → wheel 54–126 (72 of 90) →
+  Shift+wheel 61.2–133.2 → drag → reset 45–135.
+- **Web loop drag handles**: the loop band is always shown on the timeline with
+  start and end handles above the track edges; dragging snaps to the snap step
+  and is one undo step. Check: loop 60–100 → 85–100 → 85–110 → restored 60–100,
+  band 221 px.
+- **Desktop curve parity, key copy/paste and menu**
+  (`crates/openember-app/src/curve_editor.rs`, `timeline_bar.rs`): plain wheel
+  zooms around the pointer like the web build; `TimelineUi.curve_clip`; Ctrl+C
+  copies the selected key (value, interpolation, handle_in, handle_out), Ctrl+V
+  pastes at the playhead on its path (snapped, replaces a key there); the row
+  menu offers Copy key and Paste at frame N (interpolation submenu with the
+  current mark, Reset Bezier handles, Escape closes, one undo step). Test:
+  `copy_and_paste_keep_value_interpolation_and_handles`.
+- **Desktop keyed Shapes: Burst** (`crates/openember-graph/src/params/burst.rs`,
+  `compile/mod.rs`, `crates/openember-app/src/keyed_params.rs`):
+  `BurstParams.weight` (default 1.0) compiles into the emitter weight;
+  `burst.fuel`, `burst.heat`, `burst.weight` are keyed rows, applied to the
+  compiled burst (fuel and heat also override the packet) and listed by
+  `paths_for` / `current_value`. With the existing `particle.fuel`, `rate`,
+  `heat`, `weight` keys this covers the same parameters as the WASM solver.
+  Test: `keyed_burst_fuel_heat_and_weight_reach_the_compiled_burst`.
+- **Desktop opencodepers-ui adoption** (`crates/openember-ui/src/adopt.rs`,
+  `Cargo.toml`, `Cargo.lock`, `startup.rs`, `menu.rs`): pinned git dependency
+  tag v0.1.0, commit `7e8cac6fc7a433adb739ce981c0d655e93c001e4`, with
+  `default-features = false` to keep OpenEmber fonts. Tokens mapped onto
+  OpenEmber's Primer roles for dark and light; OpenEmber accent fill 0x1F6FEB
+  (white text contrast 4.60:1, tested); Compact metrics (control 26, gap 5,
+  motion 140 ms); egui styles in startup and in the light/dark toggle. Surfaces
+  changed: egui standard widget visuals (windows, menus, tooltips, buttons,
+  scroll bars, text selection, focus ring), spacing metrics and window/menu
+  shadows; custom-painted OpenEmber panels keep their colours and fonts.
+  Tests: 3 in `adopt.rs`.
+- **Web frame timing split** (`web/src/app.js`, `web/scripts/check-web.mjs`):
+  `drawNow` times the upload submit apart from the draw; `renderNow` reports
+  `frameMs`, `uploadMs`, `drawMs`; the check reports step, upload and draw
+  separately (software GL only, no GPU claim) and checks that a render without
+  new fields skips the upload.
+
+### Not done
+
+- Before/after screenshots for opencodepers-ui: this VM has no GPU, no Vulkan
+  driver, no system Mesa/LLVM/EGL libraries and no root, so `--ui-shot` fails
+  with "no GPU adapter was found". The CI Software-Vulkan job can run it.
+- Moving the web raymarch draw off the main thread: it needs a worker
+  OffscreenCanvas WebGL context and a rework of the probe, PNG export and clip
+  readback. The measurement shows the draw is the cost (173.62 ms against
+  0.38 ms upload submit), so moving the upload alone cannot help.
+
 ## [0.41.0] — 2026-12-26
 
 OpenEmber 0.41.0 is the export variations and solver tuning parity release. A
