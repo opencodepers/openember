@@ -558,7 +558,7 @@ export class VolumeRenderer {
    * `fields` holds Float32Array views that are read, never kept.
    */
   upload(fields) {
-    const { res, cells, density, temperature, velocity, fuel } = fields;
+    const { res, cells } = fields;
     if (res !== this.res) {
       this.res = res;
       this.cells = cells;
@@ -587,8 +587,17 @@ export class VolumeRenderer {
     }
     const n = cells;
     if (this.isGL2) {
-      const packed = this.packed;
       const gl = this.gl;
+      if (fields.fields) {
+        // Already packed inside wasm: no JavaScript copy before the upload.
+        gl.bindTexture(gl.TEXTURE_3D, this.fields3d);
+        gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, res, res, res, gl.RGBA, gl.FLOAT, fields.fields);
+        gl.bindTexture(gl.TEXTURE_3D, this.vel3d);
+        gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, res, res, res, gl.RGBA, gl.FLOAT, fields.velocity);
+        return;
+      }
+      const { density, temperature, velocity, fuel } = fields;
+      const packed = this.packed;
       for (let i = 0; i < n; i++) {
         packed[i * 4] = density[i];
         packed[i * 4 + 1] = temperature[i];
@@ -606,6 +615,7 @@ export class VolumeRenderer {
       gl.bindTexture(gl.TEXTURE_3D, this.vel3d);
       gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, res, res, res, gl.RGBA, gl.FLOAT, packed);
     } else {
+      const { density, temperature, velocity, fuel } = fields;
       this._uploadGL1(density, temperature, fuel, velocity, res);
     }
   }

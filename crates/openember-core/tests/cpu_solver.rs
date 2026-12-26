@@ -550,3 +550,24 @@ fn cfl_picks_more_substeps_and_stops_at_the_ceiling() {
     solver.step(&mut volume, &fixed).unwrap();
     assert_eq!(solver.last_substeps(), 8);
 }
+
+#[test]
+fn slabs_stay_finite_on_a_multithreaded_grid() {
+    // 64^3 is the smallest grid where pressure.rs splits work into z slabs
+    // when more than one CPU is reported. This must not panic and must stay
+    // finite (regression: slab-local indices were used for global reads).
+    let grid = make_grid(64, 2.16 / 64.0);
+    let mut solver = CpuSolver::new(grid).expect("solver");
+    let mut volume = make_volume(&grid);
+    seed_block(&mut volume, &grid, 28..36, 8..16, 28..36, 1.0, 2.0);
+    let params = SimParams {
+        substeps: 1,
+        adaptive_substeps: false,
+        pressure_iterations: 8,
+        turbulence: 0.4,
+        ..SimParams::default()
+    };
+    solver.step(&mut volume, &params).expect("step");
+    assert!(all_finite(&volume));
+    assert!(total(&volume.density) > 0.0);
+}

@@ -50,6 +50,62 @@ the build VM. Golden look hash (`0x48a7b2e9b41e16c4`) and the 32³ sums
   in `inject.rs`, chunked 300³ round-trip and slab-order/velocity tests in
   `vdb_roundtrip.rs`, VDB export settings round-trip in `project_file.rs`.
 
+## [0.29.0-web.2] — 2026-12-26
+
+**OpenEmber Web CPU-path work** at <https://opencodepers.github.io/openember/>
+(tag `web-v0.29.0-web.2`). Desktop crate versions are unchanged. The CPU
+reference solver still runs on the CPU in WebAssembly; no GPU solver is claimed.
+
+### Changed
+
+- **Fewer copies across the wasm boundary:** `openember-web` gained `oe_pack`
+  with `oe_packed_fields_ptr` / `oe_packed_velocity_ptr`. It packs density,
+  temperature and fuel into one RGBA `f32` buffer and velocity into another
+  inside the module; `wasm.js` exposes `packed()` and the WebGL 2 renderer
+  hands those views straight to `texSubImage3D` instead of running two
+  JavaScript copy loops per frame. WebGL 1 still uses the raw `fields()` views.
+- **Cheaper pressure solve (same arithmetic):** `cpu/pressure.rs` picks the
+  relaxed or plain Jacobi inner loop once per call instead of branching per
+  cell, and `prolong_add` builds its three axis weight tables once per call
+  instead of computing weights with `floor` per cell. The CFL check in
+  `cpu/mod.rs` scans squared speeds and takes one square root per frame instead
+  of one per cell. `cargo test -p openember-core` and `-p openember-web` pass;
+  the CPU golden sums are unchanged.
+- **Software GL render profile:** when the browser has no hardware GPU, Auto
+  now uses 24 raymarch steps, one shadow tap and a half-resolution buffer (was
+  40 steps, two shadow taps, 0.66 scale); the WebGL 1 software profile uses 36
+  steps (was 44). Playback render throttle 260 → 60 ms. The status line shows
+  solver ms, frame ms and fps; the renderer is still WebGL on the CPU, stated
+  in the banner and Status dialog.
+- **Browser check:** 46/46 checks, adding fresh-frame timing at 32³, a 1.5 s
+  playback sample of the status line (frame ms, step ms, fps), a per-scene
+  adaptive-substep assertion (explosion-breakdown, fireball and jet-afterburner
+  pick 2 substeps, their preset ceiling; campfire-night stays at 1 because its
+  flow is below the CFL limit), and `status().renderMs/frameMs` plus the
+  `setResolution` test helper. Local release wasm is 1,615,511 bytes, SHA-256
+  `7dc7084f06db72338a6edfe7802b35faf3592cb22a73c05b327da9c1c186b0fd`.
+- **Docs:** [web/README.md](../web/README.md) updated with the measured
+  before/after numbers and live/local wasm sizes,
+  `docs/releases/web-0.29.0-web.2.md`, roadmap updated.
+
+### Measured before/after (Campfire Night, same machine and browser, headless
+### Chromium with ANGLE SwiftShader software GL, Auto quality)
+
+| Measure | Before (0.28.0-web.1 / 0.29.0-web.1 code) | After (0.29.0-web.2) |
+| --- | --- | --- |
+| 24³ solver step | 3.8 ms | 3.4 ms |
+| 24³ upload + draw (synced frame) | 296.6 ms | 88.8 ms |
+| 24³ frame total | ~300 ms (~3.3 fps) | ~92 ms (~10.8 fps) |
+| 32³ solver step | 9.5 ms | 8.5 ms |
+| 32³ upload + draw (synced frame) | 276.0 ms | 88.2 ms |
+| 32³ frame total | ~286 ms (~3.5 fps) | ~97 ms (~10.3 fps) |
+| Status-line playback sample, 32³ | – | 89–94 ms/frame, 6.4–6.7 ms step, 9–12 fps across check runs |
+
+The solver step gain is small and within run-to-run variance; most of the
+frame-time gain comes from the software-GL render profile. Adaptive substeps
+trigger on the fast presets and stay at 1 on slow ones. No GPU solver exists in
+the browser build.
+
 ## [0.29.0] — 2026-12-25
 
 OpenEmber 0.29.0 closes the three particle gaps left open after 0.28.0:

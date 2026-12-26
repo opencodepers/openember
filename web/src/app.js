@@ -79,6 +79,8 @@ const state = {
   recording: false,
   frame: 0,
   substeps: 0,
+  renderMs: 0,
+  frameMs: 0,
   stepMs: 0,
   fps: 0,
   fpsAccum: { frames: 0, ms: 0 },
@@ -522,9 +524,11 @@ function qualityFor() {
   if (state.web.quality === "high") return { steps: 88, shadow: 3, scale: 1.0, label: "High" };
   const gl1 = state.renderer?.api === "webgl1";
   const software = state.renderer?.software;
-  if (gl1 && software) return { steps: 44, shadow: 0, scale: 0.5, label: "Auto" };
+  if (gl1 && software) return { steps: 36, shadow: 0, scale: 0.5, label: "Auto" };
   if (gl1) return { steps: 44, shadow: 1, scale: narrow ? 0.6 : 0.78, label: "Auto" };
-  if (software) return { steps: 40, shadow: 2, scale: 0.66, label: "Auto" };
+  // Software GL draws on the CPU: fewer raymarch steps, one shadow tap and a
+  // half-resolution buffer keep playback interactive without a GPU.
+  if (software) return { steps: 24, shadow: 1, scale: 0.5, label: "Auto" };
   if (narrow) return { steps: 44, shadow: 1, scale: 0.66, label: "Auto" };
   return { steps: 64, shadow: 2, scale: 1.0, label: "Auto" };
 }
@@ -544,14 +548,21 @@ function resizeCanvas() {
   state.renderDirty = true;
   state.lastRenderAt = 0;
 }
+function fieldPayload() {
+  // WebGL 2 takes RGBA buffers packed inside wasm; GL1 still needs the raw fields.
+  return state.renderer && state.renderer.api === "webgl2" ? state.engine.packed() : state.engine.fields();
+}
 function drawNow(time) {
   if (!state.renderer || !state.engine) return;
+  const t0 = performance.now();
   if (state.fieldsDirty) {
-    state.renderer.upload(state.engine.fields());
+    state.renderer.upload(fieldPayload());
     state.fieldsDirty = false;
   }
   const q = qualityFor();
   state.renderer.render({ camera: state.camera, look: lookFromRender(), view: state.view, steps: q.steps, shadowSteps: q.shadow, time: time || 0 });
+  const ms = performance.now() - t0;
+  state.renderMs = state.renderMs ? state.renderMs * 0.75 + ms * 0.25 : ms;
 }
 function stepSim(n = 1) {
   const t0 = performance.now();
@@ -583,9 +594,12 @@ function tick(ts) {
       state.fps = (state.fpsAccum.frames * 1000) / state.fpsAccum.ms;
       state.fpsAccum = { frames: 0, ms: 0 };
     }
+    // Wall time between animation frames while playing: solver + upload + draw.
+    const frameMs = Math.max(1, dt);
+    state.frameMs = state.frameMs ? state.frameMs * 0.8 + frameMs * 0.2 : frameMs;
   }
   const throttle = state.playing && state.renderer.software && !state.recording && !state.busy;
-  const wait = throttle && now - state.lastRenderAt < 260;
+  const wait = throttle && now - state.lastRenderAt < 60;
   if ((state.fieldsDirty || state.renderDirty) && !state.busy && !wait) {
     drawNow(now * 0.001);
     state.renderDirty = false;
@@ -605,6 +619,7 @@ function updateReadout() {
   setText("stat-time", (frame / frameRate).toFixed(2));
   setText("stat-fps", state.playing && state.fps ? String(Math.round(state.fps)) : "–");
   setText("stat-step", state.stepMs ? state.stepMs.toFixed(1) : "–");
+  setText("stat-frame-ms", state.frameMs ? state.frameMs.toFixed(0) : "–");
   setText("stat-substeps", state.substeps ? `${state.substeps} substep${state.substeps === 1 ? "" : "s"}` : "");
 }
 
@@ -873,7 +888,7 @@ function resetSim() {
   if (!state.engine || state.busy) return;
   pause();
   try { state.engine.reset(); } catch (err) { showToast("Reset failed: " + shortError(err.message), "error"); return; }
-  state.frame = 0; state.substeps = 0; state.stepMs = 0;
+  state.frame = 0; state.substeps = 0; state.stepMs = 0; state.renderMs = 0; state.frameMs = 0;
   state.renderer?.clearVolume();
   state.fieldsDirty = true; state.renderDirty = true; state.lastRenderAt = 0;
   updateReadout();
@@ -977,7 +992,7 @@ async function adoptProject(project, { presetId = null, description = "", title 
   state.presetId = presetId;
   state.selected = { kind: "node", id: simNode()?.id };
   state.undo = []; state.redo = []; state.lastEdit = null;
-  state.frame = 0; state.substeps = 0; state.stepMs = 0; state.fps = 0;
+  state.frame = 0; state.substeps = 0; state.stepMs = 0; state.renderMs = 0; state.frameMs = 0; state.fps = 0;
   state.fieldsDirty = true; state.renderDirty = true; state.lastRenderAt = 0;
   state.sceneTitle = title || project.document.name || "project";
   const docDesc = project.document.description ? String(project.document.description) : "";
@@ -1062,7 +1077,7 @@ async function exportPngFrame(width, height) {
   state.busy = true;
   try {
     state.renderer.resize(width, height);
-    state.renderer.upload(state.engine.fields());
+    state.renderer.upload(fieldPayload());
     state.fieldsDirty = false;
     state.renderer.render({ camera: state.camera, look: lookFromRender(), view: state.view, steps: 120, shadowSteps: 4, time: 0 });
     const blob = await canvasToBlob($("#viewport"), "image/png");
@@ -1091,7 +1106,7 @@ async function exportFlipbook(stride) {
   try {
     for (let i = 0; i < cols * rows; i++) {
       state.renderer.resize(tileW, tileH);
-      state.renderer.upload(state.engine.fields());
+      state.renderer.upload(fieldPayload());
       state.renderer.render({ camera: state.camera, look: lookFromRender(), view: state.view, steps: 96, shadowSteps: 3, time: 0 });
       ctx.drawImage(canvasEl, (i % cols) * tileW, Math.floor(i / cols) * tileH, tileW, tileH);
       if (i < cols * rows - 1) {
@@ -1190,6 +1205,7 @@ function renderStatus() {
         <li>Emitters, all seven shape primitives, falloff, surface noise, masks and colliders from the project.</li>
         <li>Eight sample scenes and the built-in new plume. Node graph: drag nodes, add a linked Shape + Emitter, draw a wire, select and delete. Parameter editing with undo and redo.</li>
         <li>Views: Render, Density, Temperature and Velocity. Orbit and zoom camera. WebGL 2 first, WebGL 1 fallback.</li>
+        <li>No GPU (software GL): Auto lowers the raymarch to 24 steps, one shadow tap and a half-resolution buffer, and shows solver milliseconds, frame milliseconds and frames per second in the status line. The 3D view still runs on the CPU.</li>
         <li>PNG frame up to 1920 × 1080, 4 × 4 flipbook PNG, viewport clip (${mime ? esc(mime.split(";")[0]) : "not supported in this browser"}), and .ember project save and open checked by the repo's project reader.</li>
       </ul></div>
       <div class="oe-status-card"><h3>${icon("x-circle", 14)} Missing against the desktop app</h3><ul>
@@ -1325,15 +1341,16 @@ const api = {
     floatFormat: state.renderer?.floatFormat || "", undo: state.undo.length, redo: state.redo.length,
     selected: state.selected ? { ...state.selected } : null,
     nodes: graph()?.nodes.length || 0, links: graph()?.links.length || 0, emitters: emitterNodes().length,
-    substeps: state.substeps || 0, stepMs: +(state.stepMs || 0).toFixed(2), quality: state.web.quality,
+    substeps: state.substeps || 0, stepMs: +(state.stepMs || 0).toFixed(2), renderMs: +(state.renderMs || 0).toFixed(1), frameMs: +(state.frameMs || 0).toFixed(1), quality: state.web.quality,
     theme: state.theme, camera: { ...state.camera }, build: state.build,
-    sim: (() => { const s = simNode(); return s ? { buoyancy: s.buoyancy, turbulence: s.turbulence, vorticity: s.vorticity_confinement, gravity: s.gravity, wind: s.wind, pressure_iterations: s.pressure_iterations, substeps: s.substeps } : null; })(),
+    sim: (() => { const s = simNode(); return s ? { buoyancy: s.buoyancy, turbulence: s.turbulence, vorticity: s.vorticity_confinement, gravity: s.gravity, wind: s.wind, pressure_iterations: s.pressure_iterations, substeps: s.substeps, adaptive_substeps: s.adaptive_substeps } : null; })(),
   }),
   probe: probeCanvas,
   fields: fieldStats,
   look: lookFromRender,
-  renderNow: () => { state.busy = false; if (state.fieldsDirty) { state.renderer.upload(state.engine.fields()); state.fieldsDirty = false; } drawNow(0); return probeCanvas(); },
+  renderNow: () => { state.busy = false; if (state.fieldsDirty) { state.renderer.upload(fieldPayload()); state.fieldsDirty = false; } drawNow(0); return probeCanvas(); },
   stepFrames: (n = 1) => { pause(); stepSim(n); state.lastRenderAt = 0; updateReadout(); return state.frame; },
+  setResolution: (r) => { applyEdit(() => { state.web.resolution = normalizeResolution(r); syncWeb(); }); return state.engine?.res?.() || 0; },
   selectNode: (id) => selectNode(Number(id)),
   loadPreset,
   saveProject,

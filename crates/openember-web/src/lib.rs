@@ -182,6 +182,8 @@ struct Shared {
     input: Vec<u8>,
     output: Vec<u8>,
     message: Vec<u8>,
+    packed_fields: Vec<f32>,
+    packed_velocity: Vec<f32>,
 }
 
 thread_local! {
@@ -463,6 +465,55 @@ pub extern "C" fn oe_fuel_ptr() -> u32 {
         Some(engine) => engine.solver.fuel().as_ptr() as usize as u32,
         None => 0,
     })
+}
+
+/// Packs density, temperature and fuel into one RGBA buffer and velocity into
+/// a second RGBA buffer inside the module, ready for `texSubImage3D`. The page
+/// no longer copies the fields in JavaScript. Returns 0 on success.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_pack() -> i32 {
+    SHARED.with(|shared| {
+        let mut shared = shared.borrow_mut();
+        let cells = match shared.engine.as_ref() {
+            Some(engine) => engine.volume.density.len(),
+            None => return 1,
+        };
+        let mut fields = std::mem::take(&mut shared.packed_fields);
+        let mut velocity = std::mem::take(&mut shared.packed_velocity);
+        fields.clear();
+        fields.resize(cells * 4, 0.0);
+        velocity.clear();
+        velocity.resize(cells * 4, 0.0);
+        if let Some(engine) = shared.engine.as_ref() {
+            let fuel = engine.solver.fuel();
+            for i in 0..cells {
+                fields[i * 4] = engine.volume.density[i];
+                fields[i * 4 + 1] = engine.volume.temperature[i];
+                fields[i * 4 + 2] = fuel.get(i).copied().unwrap_or(0.0);
+                let v = engine.volume.velocity[i];
+                velocity[i * 4] = v[0];
+                velocity[i * 4 + 1] = v[1];
+                velocity[i * 4 + 2] = v[2];
+            }
+        }
+        shared.packed_fields = fields;
+        shared.packed_velocity = velocity;
+        0
+    })
+}
+
+/// Address of the packed RGBA fields buffer written by [`oe_pack`], four
+/// `f32` per cell: density, temperature, fuel, 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_packed_fields_ptr() -> u32 {
+    SHARED.with(|shared| shared.borrow().packed_fields.as_ptr() as usize as u32)
+}
+
+/// Address of the packed RGBA velocity buffer written by [`oe_pack`], four
+/// `f32` per cell: vx, vy, vz, 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_packed_velocity_ptr() -> u32 {
+    SHARED.with(|shared| shared.borrow().packed_velocity.as_ptr() as usize as u32)
 }
 
 #[cfg(test)]
