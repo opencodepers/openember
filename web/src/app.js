@@ -2637,7 +2637,7 @@ const api = {
     return applyEdit(() => timelineSetInterpolation(path, f, kind), { rerender: true });
   },
   look: lookFromRender,
-  renderNow: () => { state.busy = false; if (state.fieldsDirty) { const payload = fieldPayload(); if (payload) state.renderer.upload(payload); state.fieldsDirty = false; } drawNow(0); return probeCanvas(); },
+  renderNow: () => { state.busy = false; if (state.fieldsDirty) { const payload = fieldPayload(); if (payload) state.renderer.upload(payload); state.fieldsDirty = false; } drawNow(0); state.renderDirty = false; return probeCanvas(); },
   stepFrames: async (n = 1) => {
     pause();
     if (state.solver.enabled) { await stepSim(n); state.lastRenderAt = 0; updateReadout(); return state.frame; }

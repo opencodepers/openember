@@ -1825,6 +1825,9 @@ try {
       // synchronous main-thread run blocks the probe ticks (one long gap), a
       // worker run leaves them ticking while the solver works.
       const a = window.__openember;
+      // Flush any pending upload + draw first so the probe timer only sees the
+      // solver work below, not an earlier frame's software-GL draw.
+      a.renderNow();
       const stamps = [];
       const timer = setInterval(() => stamps.push(performance.now()), 2);
       await new Promise((r) => setTimeout(r, 45));
@@ -1845,14 +1848,16 @@ try {
       });
       await work;
       const endedAt = performance.now();
-      // One more tick closes the gap that contains the end of the work.
-      await new Promise((r) => setTimeout(r, 30));
       clearInterval(timer);
-      const before = stamps.filter((t) => t >= startedAt - 4 && t <= endedAt);
-      const firstAfter = stamps.find((t) => t > endedAt);
-      const seq = firstAfter !== undefined ? [...before, firstAfter] : before;
+      // Longest gap between probe ticks during the work, plus the closing gap
+      // from the last tick before the work ended to its end. A synchronous
+      // main-thread run leaves no ticks during the work (one long closing
+      // gap); with the worker the ticks keep firing while it solves.
+      const seq = stamps.filter((t) => t >= startedAt - 4 && t <= endedAt);
       let maxGap = 0;
       for (let i = 1; i < seq.length; i++) maxGap = Math.max(maxGap, seq[i] - seq[i - 1]);
+      const lastBefore = seq.length ? seq[seq.length - 1] : startedAt;
+      maxGap = Math.max(maxGap, endedAt - lastBefore);
       const st = a.status();
       const f = a.fields();
       return { action, frames, maxGapMs: +maxGap.toFixed(1), wallMs: +(endedAt - startedAt).toFixed(1), ticks: seq.length, solveMs: steps ? +(solve / steps).toFixed(2) : null, frame: st.frame, res: st.res, cells: st.cells, mode: st.solver.mode, densitySum: f ? f.densitySum : null };
