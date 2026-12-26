@@ -188,6 +188,117 @@ impl State {
                     )
                 });
             }
+            ShotView::ModulatorGraph => {
+                app.mode = ViewMode::Graph;
+                if std::env::var("OPENEMBER_PRESET").is_err() {
+                    let _ = app.open_library_preset("oscillator_breath");
+                }
+                // Wire the modulator into the emitter so both the oscillator and
+                // the modulator show a link into the graph.
+                let modulator = app.document.graph.nodes().iter().find_map(|node| {
+                    matches!(node.kind, openember_graph::NodeKind::Modulator(_)).then_some(node.id)
+                });
+                let emitter = app.document.graph.nodes().iter().find_map(|node| {
+                    matches!(node.kind, openember_graph::NodeKind::Emitter(_)).then_some(node.id)
+                });
+                if let (Some(modulator), Some(emitter)) = (modulator, emitter) {
+                    let _ = app.document.graph.add_link(
+                        openember_graph::PinRef::new(
+                            modulator,
+                            openember_graph::Pin::output(openember_graph::PinKind::Modulator),
+                        ),
+                        openember_graph::PinRef::new(
+                            emitter,
+                            openember_graph::Pin::input(openember_graph::PinKind::Modulator),
+                        ),
+                    );
+                }
+                // A roomy two-row layout so the cards and the two wires read
+                // at the 1440x900 shot size.
+                let ids: Vec<(openember_graph::NodeId, &'static str)> = app
+                    .document
+                    .graph
+                    .nodes()
+                    .iter()
+                    .map(|node| {
+                        let slot = match &node.kind {
+                            openember_graph::NodeKind::Shape(_) => "shape",
+                            openember_graph::NodeKind::Emitter(_) => "emitter",
+                            openember_graph::NodeKind::Simulation(_) => "simulation",
+                            openember_graph::NodeKind::Render(_) => "render",
+                            openember_graph::NodeKind::Oscillator(_) => "oscillator",
+                            openember_graph::NodeKind::Force(_) => "force",
+                            openember_graph::NodeKind::Modulator(_) => "modulator",
+                            _ => "other",
+                        };
+                        (node.id, slot)
+                    })
+                    .collect();
+                for (id, slot) in ids {
+                    let at = match slot {
+                        "shape" => [0.0, 0.0],
+                        "emitter" => [260.0, 0.0],
+                        "simulation" => [520.0, 0.0],
+                        "render" => [780.0, 0.0],
+                        "oscillator" => [0.0, 180.0],
+                        "force" => [260.0, 180.0],
+                        "modulator" => [520.0, 180.0],
+                        _ => [780.0, 180.0],
+                    };
+                    app.document.graph.set_position(id, at);
+                }
+                let force_id = app.document.graph.nodes().iter().find_map(|node| {
+                    matches!(node.kind, openember_graph::NodeKind::Force(_)).then_some(node.id)
+                });
+                if let Some(id) = app.document.graph.nodes().iter().find_map(|node| {
+                    matches!(node.kind, openember_graph::NodeKind::Oscillator(_)).then_some(node.id)
+                }) {
+                    if let Some(force) = force_id
+                        && let Some(node) = app.document.graph.node_mut(id)
+                        && let openember_graph::NodeKind::Oscillator(params) = &mut node.kind
+                    {
+                        params.target = Some(openember_graph::ParamTarget::new(force, "strength"));
+                    }
+                    app.canvas.selection = vec![id];
+                    app.selected_node = Some(id);
+                }
+                app.ui.node_tab = 1;
+                app.graph_tree_open = false;
+                app.layout.graph_share = 0.52;
+                app.layout.top_share = 0.45;
+                app.layout.timeline = 150.0;
+                app.canvas_needs_fit = true;
+            }
+            ShotView::Overrides => {
+                if std::env::var("OPENEMBER_PRESET").is_err() {
+                    let _ = app.open_library_preset("vortex_plume");
+                }
+                if let Some(id) = app.document.graph.nodes().iter().find_map(|node| {
+                    matches!(node.kind, openember_graph::NodeKind::Emitter(_)).then_some(node.id)
+                }) {
+                    app.canvas.selection = vec![id];
+                    app.selected_node = Some(id);
+                }
+                app.ui.node_tab = 2;
+                app.details_search.clear();
+                app.details_keys_only = false;
+                app.row_overrides.clear();
+                app.row_overrides
+                    .insert("Fuel".to_string(), crate::node_details::Override::Timeline);
+                app.row_overrides.insert(
+                    "Temperature".to_string(),
+                    crate::node_details::Override::Pinned,
+                );
+                app.row_overrides.insert(
+                    "Blend weight".to_string(),
+                    crate::node_details::Override::Modulated,
+                );
+                app.selected_row = Some("Fuel".to_string());
+                app.mode = ViewMode::Graph;
+                app.graph_tree_open = false;
+                app.layout = crate::layout::Layout::default();
+                app.layout.maximized = Some(crate::layout::Pane::NodeInfo);
+            }
             ShotView::Preview => {
                 app.viewport_tab = crate::app::ViewportTab::Preview;
                 app.ui.playing = false;
@@ -1408,6 +1519,7 @@ impl State {
             details_search: String::new(),
             details_keys_only: false,
             row_overrides: crate::node_details::States::new(),
+            selected_row: None,
             graph_area: egui::Rect::NOTHING,
             graph_search_focus: false,
             details_search_focus: false,

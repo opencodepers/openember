@@ -1,5 +1,6 @@
 //! The versioned document, saved as one JSON file.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -14,6 +15,36 @@ pub const DOCUMENT_VERSION: u32 = 3;
 
 /// Extension used by the app for a graph document.
 pub const DOCUMENT_EXTENSION: &str = "oeg";
+
+/// The override state of a Node Details row, saved with the scene.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OverrideState {
+    /// No override: the node's own value.
+    #[default]
+    None,
+    /// The timeline's keys drive the value.
+    Timeline,
+    /// The fixed value wins over keys and modulation.
+    Pinned,
+    /// A modulator or oscillator drives the value.
+    Modulated,
+}
+
+impl OverrideState {
+    /// Every state, in menu order.
+    pub const ALL: [Self; 4] = [Self::None, Self::Timeline, Self::Pinned, Self::Modulated];
+
+    /// Word used in the menu and in the scene file.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::None => "None",
+            Self::Timeline => "Timeline",
+            Self::Pinned => "Pinned",
+            Self::Modulated => "Modulated",
+        }
+    }
+}
 
 /// One node graph, plus its format version and a display name.
 ///
@@ -39,6 +70,13 @@ pub struct Document {
     /// The export variations of the scene, each with its seed and its four
     /// values. Missing in older files, then an empty list.
     pub variations: Vec<crate::variations::Variation>,
+    /// The override state of every Node Details row, by row label. Empty in
+    /// older files and in scenes that never touched a row.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub overrides: BTreeMap<String, OverrideState>,
+    /// The fixed value of every pinned row, by row label.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub pinned_values: BTreeMap<String, f32>,
 }
 
 impl Default for Document {
@@ -52,6 +90,8 @@ impl Default for Document {
             description: String::new(),
             tags: Vec::new(),
             variations: Vec::new(),
+            overrides: BTreeMap::new(),
+            pinned_values: BTreeMap::new(),
         }
     }
 }
@@ -73,6 +113,8 @@ impl Document {
             tags: Vec::new(),
             camera: CameraParams::default(),
             variations: Vec::new(),
+            overrides: BTreeMap::new(),
+            pinned_values: BTreeMap::new(),
         }
     }
 
@@ -204,6 +246,27 @@ mod tests {
         let back = Document::parse_json(&text).expect("read back");
         assert_eq!(back.variations, document.variations);
         assert_eq!(back, document, "the whole document round-trips");
+    }
+
+    #[test]
+    fn overrides_and_pinned_values_round_trip_through_json() {
+        use crate::OverrideState;
+        let mut document = presets::plume_document();
+        document
+            .overrides
+            .insert("Bloom".to_string(), OverrideState::Pinned);
+        document
+            .overrides
+            .insert("Exposure".to_string(), OverrideState::Modulated);
+        document.pinned_values.insert("Bloom".to_string(), 0.25);
+        let text = document.to_json().expect("json");
+        let back = Document::parse_json(&text).expect("read back");
+        assert_eq!(back.overrides, document.overrides);
+        assert_eq!(back.pinned_values, document.pinned_values);
+        assert_eq!(back, document);
+        // An older file with neither field loads with empty maps.
+        let old = Document::parse_json(&presets::plume_document().to_json().unwrap()).unwrap();
+        assert!(old.overrides.is_empty() && old.pinned_values.is_empty());
     }
 
     #[test]

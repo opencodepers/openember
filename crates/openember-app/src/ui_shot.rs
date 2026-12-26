@@ -71,6 +71,8 @@ pub fn parse(args: &[String]) -> Option<Options> {
                     "import" => ShotView::Import,
                     "particles" => ShotView::Particles,
                     "oscillator" => ShotView::Oscillator,
+                    "modulator-graph" => ShotView::ModulatorGraph,
+                    "overrides" => ShotView::Overrides,
                     "render" => ShotView::Render,
                     "render-settings" => ShotView::RenderSettings,
                     "lit-render" => ShotView::LitRender,

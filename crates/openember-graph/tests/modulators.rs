@@ -219,7 +219,7 @@ fn a_modulator_survives_a_saved_scene() {
         value: 0.8,
         ..ModulatorParams::default()
     };
-    let (graph, id) = graph_with(params);
+    let (graph, id) = graph_with(params.clone());
     let document = Document::new("modulator", graph);
     let json = document.to_json().expect("the scene writes");
     let back = Document::parse_json(&json).expect("the scene reads");

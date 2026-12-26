@@ -10,6 +10,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::param::{ParamTarget, read_target};
 use crate::Graph;
 use crate::pin::{Pin, PinKind};
 use crate::{NodeId, NodeKind, PinRef};
@@ -87,6 +88,10 @@ pub enum WaveShape {
     Saw,
     /// Full on, then full off.
     Square,
+    /// A new deterministic random level each cycle.
+    Noise,
+    /// A steady full level, so offset and amplitude set one value.
+    Constant,
 }
 
 impl WaveShape {
@@ -97,15 +102,19 @@ impl WaveShape {
             Self::Triangle => "triangle",
             Self::Saw => "saw",
             Self::Square => "square",
+            Self::Noise => "noise",
+            Self::Constant => "constant",
         }
     }
 
     /// Every wave, in menu order.
-    pub const ALL: [WaveShape; 4] = [
+    pub const ALL: [WaveShape; 6] = [
         WaveShape::Sine,
         WaveShape::Triangle,
         WaveShape::Saw,
         WaveShape::Square,
+        WaveShape::Noise,
+        WaveShape::Constant,
     ];
 }
 
@@ -304,18 +313,20 @@ impl Default for WriteTarget {
 }
 
 /// One value a modulator wrote onto a parameter of another node.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Write {
     /// The node that holds the parameter.
     pub node: NodeId,
-    /// The parameter itself.
+    /// The legacy parameter itself.
     pub path: WritePath,
+    /// The generic parameter path when the write came from a `ParamTarget`.
+    pub param: Option<String>,
     /// The value the parameter takes this frame.
     pub value: f32,
 }
 
 /// One modulator node.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ModulatorParams {
     /// Which modulator this is.
@@ -360,6 +371,22 @@ pub struct ModulatorParams {
     pub range_min: f32,
     /// High end of the output range.
     pub range_max: f32,
+    /// Node parameter read as the modulator input, when one is chosen.
+    pub source: Option<ParamTarget>,
+    /// Generic target parameter: any numeric field of any node. The remapped
+    /// value is written there every step.
+    pub target_param: Option<ParamTarget>,
+    /// Low end of the input range read from `source`.
+    pub input_min: f32,
+    /// High end of the input range read from `source`.
+    pub input_max: f32,
+    /// Low end of the remapped output range.
+    pub output_min: f32,
+    /// High end of the remapped output range.
+    pub output_max: f32,
+    /// Response curve exponent: 1 is linear, below 1 pushes early, above 1
+    /// pushes late.
+    pub response: f32,
 }
 
 impl Default for ModulatorParams {
@@ -385,6 +412,13 @@ impl Default for ModulatorParams {
             frequency: 0.0,
             range_min: -100.0,
             range_max: 100.0,
+            source: None,
+            target_param: None,
+            input_min: 0.0,
+            input_max: 1.0,
+            output_min: 0.0,
+            output_max: 1.0,
+            response: 1.0,
         }
     }
 }
@@ -413,6 +447,16 @@ impl ModulatorParams {
 
     /// One line for the node card.
     pub fn summary(&self) -> String {
+        if let Some(source) = &self.source {
+            return format!(
+                "{} #{} {} -> {:.2}..{:.2}",
+                self.kind.label(),
+                source.node.0,
+                source.param,
+                self.output_min,
+                self.output_max
+            );
+        }
         match self.kind {
             ModulatorKind::Constant => format!("constant {:.2}", self.value),
             ModulatorKind::Oscillator => format!(
@@ -447,7 +491,43 @@ pub fn wave(shape: WaveShape, t: f32) -> f32 {
                 -1.0
             }
         }
+        WaveShape::Noise => deterministic_noise(t.floor() as i64),
+        WaveShape::Constant => 1.0,
     }
+}
+
+/// One stable pseudo random value in -1 to 1 for an integer cycle.
+fn deterministic_noise(cycle: i64) -> f32 {
+    let mut hash = (cycle as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0xbf58_476d_1ce4_e5b9;
+    hash ^= hash >> 30;
+    hash = hash.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    hash ^= hash >> 27;
+    hash = hash.wrapping_mul(0x94d0_49bb_1331_11eb);
+    hash ^= hash >> 31;
+    ((hash >> 40) as f32) / 8_388_608.0 - 1.0
+}
+
+/// Remaps a source value through the input range, response curve, output
+/// range and final clamp of `params`.
+pub fn remap(params: &ModulatorParams, raw: f32) -> f32 {
+    let low = params.input_min.min(params.input_max);
+    let high = params.input_min.max(params.input_max);
+    let span = high - low;
+    let mut t = if span.abs() < 1.0e-6 {
+        0.0
+    } else {
+        ((raw - low) / span).clamp(0.0, 1.0)
+    };
+    let exponent = if params.response.is_finite() {
+        params.response.max(0.01)
+    } else {
+        1.0
+    };
+    t = t.powf(exponent);
+    let out = params.output_min + (params.output_max - params.output_min) * t;
+    let clamp_low = params.range_min.min(params.range_max);
+    let clamp_high = params.range_min.max(params.range_max);
+    out.clamp(clamp_low, clamp_high)
 }
 
 /// The modulator inputs of a node, in node order.
@@ -469,6 +549,12 @@ fn inputs(graph: &Graph, id: NodeId) -> Vec<NodeId> {
 /// graph still draws something. A cycle cannot be stored in a file, and the
 /// depth guard stops one that was made by hand.
 pub fn value(graph: &Graph, id: NodeId, frame: f32, fps: f32) -> f32 {
+    if let Some(params) = graph.node(id).and_then(|node| node.kind.modulator_params())
+        && let Some(source) = &params.source
+    {
+        let raw = read_target(graph, source).unwrap_or(0.0);
+        return remap(params, raw);
+    }
     let raw = value_depth(graph, id, frame, fps, 0);
     let range = graph
         .node(id)
@@ -601,9 +687,42 @@ fn value_depth(graph: &Graph, id: NodeId, frame: f32, fps: f32, depth: u32) -> f
 pub fn writes(graph: &Graph, frame: f32, fps: f32) -> Vec<Write> {
     let mut out = Vec::new();
     for node in graph.nodes() {
+        if let NodeKind::Oscillator(oscillator) = &node.kind {
+            if let Some(target) = &oscillator.target
+                && target.node != node.id
+                && graph
+                    .node(target.node)
+                    .and_then(|other| super::param::read_param(&other.kind, &target.param))
+                    .is_some()
+            {
+                let seconds = frame / fps.max(1.0e-3);
+                out.push(Write {
+                    node: target.node,
+                    path: WritePath::ForceStrength,
+                    param: Some(target.param.clone()),
+                    value: oscillator.value(seconds),
+                });
+            }
+            continue;
+        }
         let Some(params) = node.kind.modulator_params() else {
             continue;
         };
+        let output = value(graph, node.id, frame, fps);
+        if let Some(target) = &params.target_param
+            && target.node != node.id
+            && graph
+                .node(target.node)
+                .and_then(|other| super::param::read_param(&other.kind, &target.param))
+                .is_some()
+        {
+            out.push(Write {
+                node: target.node,
+                path: WritePath::ForceStrength,
+                param: Some(target.param.clone()),
+                value: output,
+            });
+        }
         let Some(target) = params.target else {
             continue;
         };
@@ -616,14 +735,95 @@ pub fn writes(graph: &Graph, frame: f32, fps: f32) -> Vec<Write> {
         let Some(base) = target.path.read(&target_node.kind) else {
             continue;
         };
-        let output = value(graph, node.id, frame, fps);
         out.push(Write {
             node: target.node,
             path: target.path,
+            param: None,
             value: base + output * params.amount,
         });
     }
     out
+}
+
+/// One generic write onto any numeric node parameter.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GenericWrite {
+    /// The target parameter.
+    pub target: ParamTarget,
+    /// The value written this step.
+    pub value: f32,
+}
+
+/// Every generic write of the graph at `frame`: oscillator targets and
+/// modulator `target_param` targets. Legacy `WritePath` targets are left to
+/// the compiled scene path.
+pub fn generic_writes(graph: &Graph, frame: f32, fps: f32) -> Vec<GenericWrite> {
+    let mut out = Vec::new();
+    for node in graph.nodes() {
+        if let NodeKind::Oscillator(oscillator) = &node.kind {
+            if let Some(target) = &oscillator.target
+                && target.node != node.id
+                && graph
+                    .node(target.node)
+                    .and_then(|other| super::param::read_param(&other.kind, &target.param))
+                    .is_some()
+            {
+                let seconds = frame / fps.max(1.0e-3);
+                out.push(GenericWrite {
+                    target: target.clone(),
+                    value: oscillator.value(seconds),
+                });
+            }
+            continue;
+        }
+        let Some(params) = node.kind.modulator_params() else {
+            continue;
+        };
+        let Some(target) = &params.target_param else {
+            continue;
+        };
+        if target.node == node.id {
+            continue;
+        }
+        if graph
+            .node(target.node)
+            .and_then(|other| super::param::read_param(&other.kind, &target.param))
+            .is_none()
+        {
+            continue;
+        }
+        out.push(GenericWrite {
+            target: target.clone(),
+            value: value(graph, node.id, frame, fps),
+        });
+    }
+    out
+}
+
+/// True when the graph has an oscillator or modulator with a generic target.
+pub fn has_generic_modulation(graph: &Graph) -> bool {
+    graph.nodes().iter().any(|node| match &node.kind {
+        NodeKind::Oscillator(oscillator) => oscillator.target.is_some(),
+        _ => node
+            .kind
+            .modulator_params()
+            .is_some_and(|params| params.target_param.is_some() || params.source.is_some()),
+    })
+}
+
+/// Applies every generic write of the graph onto its nodes for one step.
+///
+/// Generic writes are absolute: the same frame always writes the same value,
+/// so calling this again on the same frame changes nothing.
+pub fn apply_generic(graph: &mut Graph, frame: f32, fps: f32) -> usize {
+    let writes = generic_writes(graph, frame, fps);
+    let mut count = 0;
+    for write in writes {
+        if super::param::write_target(graph, &write.target, write.value) {
+            count += 1;
+        }
+    }
+    count
 }
 
 /// The modulator's value sampled across a frame range, for a small plot.

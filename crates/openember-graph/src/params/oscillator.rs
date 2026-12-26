@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::modulator::{WaveShape, wave};
+use super::param::ParamTarget;
 
 /// Fastest wave the panel offers, in cycles per second.
 pub const OSCILLATOR_RATE_MAX: f32 = 20.0;
@@ -12,7 +13,7 @@ pub const OSCILLATOR_RATE_MAX: f32 = 20.0;
 pub const OSCILLATOR_AMPLITUDE_MAX: f32 = 100.0;
 
 /// One oscillator node: a shape, a rate, an amplitude, a phase and a middle.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OscillatorParams {
     /// The wave it repeats.
@@ -25,6 +26,8 @@ pub struct OscillatorParams {
     pub phase: f32,
     /// The number the wave swings around.
     pub offset: f32,
+    /// Generic target parameter: any numeric field of any node.
+    pub target: Option<ParamTarget>,
 }
 
 impl Default for OscillatorParams {
@@ -35,6 +38,7 @@ impl Default for OscillatorParams {
             amplitude: 1.0,
             phase: 0.0,
             offset: 0.0,
+            target: None,
         }
     }
 }
@@ -50,6 +54,12 @@ impl OscillatorParams {
         }
     }
 
+    /// The same oscillator driving a generic node parameter.
+    pub fn driving(mut self, target: ParamTarget) -> Self {
+        self.target = Some(target);
+        self
+    }
+
     /// The number the oscillator gives at `seconds`.
     pub fn value(&self, seconds: f32) -> f32 {
         self.offset + wave(self.shape, seconds * self.rate + self.phase) * self.amplitude
@@ -57,6 +67,15 @@ impl OscillatorParams {
 
     /// One line for the node card.
     pub fn summary(&self) -> String {
+        if let Some(target) = &self.target {
+            return format!(
+                "{} {:.2} Hz -> #{} {}",
+                self.shape.label(),
+                self.rate,
+                target.node.0,
+                target.param
+            );
+        }
         format!(
             "{} {:.2} Hz, amplitude {:.2}",
             self.shape.label(),
@@ -80,6 +99,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn noise_and_constant_are_deterministic_shapes() {
+        assert_eq!(wave(WaveShape::Constant, 0.3), 1.0);
+        assert_eq!(wave(WaveShape::Noise, 0.2), wave(WaveShape::Noise, 0.8));
+        assert_ne!(wave(WaveShape::Noise, 0.2), wave(WaveShape::Noise, 1.2));
+        assert_eq!(WaveShape::ALL.len(), 6);
+    }
+
+    #[test]
     fn the_wave_swings_between_its_amplitude_and_its_offset() {
         let osc = OscillatorParams {
             rate: 1.0,
@@ -99,7 +126,7 @@ mod tests {
         let plain = OscillatorParams::new(WaveShape::Sine, 1.0, 1.0);
         let shifted = OscillatorParams {
             phase: 0.25,
-            ..plain
+            ..plain.clone()
         };
         assert!((shifted.value(0.0) - plain.value(0.25)).abs() < 1.0e-5);
     }

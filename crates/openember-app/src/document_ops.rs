@@ -176,6 +176,9 @@ impl State {
             graph_scene::load_colliders(self.ui.resolution.grid(), &compiled.colliders, None)
                 .map_err(|error| error.to_string())?;
         self.document = document;
+        self.row_overrides = crate::node_details::from_document(&self.document.overrides);
+        self.tracker.set_states(&self.row_overrides);
+        self.tracker.restore_pinned(&self.document.pinned_values);
         // A new document starts with an empty undo history; `open_project`
         // restores the saved history after this call.
         self.canvas.clear_history();

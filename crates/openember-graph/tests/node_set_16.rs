@@ -220,11 +220,11 @@ fn the_cycle_mode_and_frequency_move_the_value() {
     };
     let inverted = ModulatorParams {
         cycle_modes: [2, 0, 0],
-        ..normal
+        ..normal.clone()
     };
     let off = ModulatorParams {
         cycle_modes: [0, 0, 0],
-        ..normal
+        ..normal.clone()
     };
     let mut graph = Graph::default();
     let sim = graph

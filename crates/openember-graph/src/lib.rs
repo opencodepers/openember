@@ -44,7 +44,7 @@ pub use compile::{
     CompiledForce, CompiledGraph, CompiledSim, EmitterSource, compile, compile_for,
     compile_with_root, emitters_for,
 };
-pub use document::{DOCUMENT_EXTENSION, DOCUMENT_VERSION, Document};
+pub use document::{DOCUMENT_EXTENSION, DOCUMENT_VERSION, Document, OverrideState};
 pub use graph::{Graph, Link};
 pub use mask_keys::MASK as MASK_KEYS;
 pub use masks::{CompiledMask, MaskGrid, apply_masks, force_scale, mask_factor, mask_fields};
@@ -52,8 +52,10 @@ pub use node::{Node, NodeId, NodeKind};
 pub use params::MeshMode;
 pub use params::curve_value;
 pub use params::modulator::{
-    Write as ModulatorWrite, WritePath, WriteTarget, curve as modulator_curve,
-    value as modulator_value, wave, writes as modulator_writes,
+    GenericWrite as ModulatorGenericWrite, Write as ModulatorWrite, WritePath, WriteTarget,
+    apply_generic as apply_modulation, curve as modulator_curve, generic_writes,
+    has_generic_modulation, remap as modulator_remap, value as modulator_value, wave,
+    writes as modulator_writes,
 };
 pub use params::{
     AmbientParams, CameraLookAtParams, CameraNodeParams, DirectionalLightParams, PointLightParams,
@@ -86,6 +88,7 @@ pub use params::{
     OSCILLATOR_AMPLITUDE_MAX, OSCILLATOR_RATE_MAX, PARTICLE_COUNT_MAX, PARTICLE_LIFE_MAX,
 };
 pub use params::{OscillatorParams, ParticleRender, particle_step};
+pub use params::{ParamTarget, numeric_paths, read_param, read_target, write_param, write_target};
 pub use pin::{Direction, Pin, PinKind, PinRef};
 pub use project::{
     HISTORY_LIMIT, InteractiveScale, PROJECT_EXTENSION, PROJECT_FORMAT, PROJECT_VERSION,

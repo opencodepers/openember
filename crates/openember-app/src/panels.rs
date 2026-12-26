@@ -322,6 +322,9 @@ impl State {
             let mut child = child(ui, rows);
             // The rows read the filter and the override states from here.
             let keyed = crate::graph_panel::keyed_labels(document);
+            let modulated = selected_node
+                .map(|id| crate::node_details::modulated_labels(&document.graph, id))
+                .unwrap_or_default();
             openember_ui::details::set(
                 ui.ctx(),
                 crate::node_details::Filter {
@@ -329,6 +332,7 @@ impl State {
                     keys_only: *details_keys_only,
                 },
                 &keyed,
+                &modulated,
                 row_overrides,
             );
             match info_tab {
@@ -409,6 +413,10 @@ impl State {
                     );
                 }
             }
+        }
+
+        if let Some(row) = openember_ui::details::take_selected(ui.ctx()) {
+            self.selected_row = Some(row);
         }
 
         // The viewport, with its tab row.

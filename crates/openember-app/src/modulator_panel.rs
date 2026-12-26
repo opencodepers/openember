@@ -22,6 +22,7 @@ pub fn panel(
 ) -> bool {
     let pinned = pinned_targets(graph, id);
     let writable = writable_nodes(graph, id);
+    let choices = crate::param_target::choices(graph, id);
     let value = openember_graph::modulator_value(graph, id, frame, 60.0);
     let curve = openember_graph::modulator_curve(
         graph,
@@ -48,7 +49,29 @@ pub fn panel(
     }
     if tab == 1 {
         section(ui, "Output", "parameters this modulator writes onto");
-        let mut changed = row(
+        let mut changed = crate::param_target::rows(
+            ui,
+            id,
+            "Target parameter",
+            &choices,
+            &mut params.target_param,
+        );
+        changed |= row(
+            ui,
+            "Output min",
+            &mut params.output_min,
+            0.01,
+            -100.0..=100.0,
+        );
+        changed |= row(
+            ui,
+            "Output max",
+            &mut params.output_max,
+            0.01,
+            -100.0..=100.0,
+        );
+        changed |= row(ui, "Response curve", &mut params.response, 0.01, 0.01..=8.0);
+        changed |= row(
             ui,
             "Output range min",
             &mut params.range_min,
@@ -92,6 +115,17 @@ pub fn panel(
     }
     let mut changed = false;
     section(ui, "Modulator", "a number that moves over the timeline");
+    changed |= crate::param_target::rows(ui, id, "Input parameter", &choices, &mut params.source);
+    if params.source.is_some() {
+        changed |= row(ui, "Input min", &mut params.input_min, 0.01, -100.0..=100.0);
+        changed |= row(ui, "Input max", &mut params.input_max, 0.01, -100.0..=100.0);
+        changed |= row(ui, "Response curve", &mut params.response, 0.01, 0.01..=8.0);
+        ui.label(
+            RichText::new("The source value is remapped through the input range, response curve and output range.")
+                .size(theme::FONT_SMALL)
+                .color(theme::faint()),
+        );
+    }
     if forced.is_none() {
         changed |= kind_row(ui, id, &mut params.kind);
     }

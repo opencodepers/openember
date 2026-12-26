@@ -15,6 +15,48 @@ use openember_ui::RenderKnobs;
 
 pub use openember_ui::details::{Filter, Override, RowAction, States};
 
+/// The state stored in a scene file for a row.
+pub fn to_document(states: &States) -> BTreeMap<String, openember_graph::OverrideState> {
+    states
+        .iter()
+        .filter(|(_, state)| **state != Override::None)
+        .map(|(label, state)| {
+            let saved = match state {
+                Override::None => openember_graph::OverrideState::None,
+                Override::Timeline => openember_graph::OverrideState::Timeline,
+                Override::Pinned => openember_graph::OverrideState::Pinned,
+                Override::Modulated => openember_graph::OverrideState::Modulated,
+            };
+            (label.clone(), saved)
+        })
+        .collect()
+}
+
+/// The states read from a scene file.
+pub fn from_document(states: &BTreeMap<String, openember_graph::OverrideState>) -> States {
+    states
+        .iter()
+        .filter_map(|(label, state)| {
+            let state = match state {
+                openember_graph::OverrideState::None => return None,
+                openember_graph::OverrideState::Timeline => Override::Timeline,
+                openember_graph::OverrideState::Pinned => Override::Pinned,
+                openember_graph::OverrideState::Modulated => Override::Modulated,
+            };
+            Some((label.clone(), state))
+        })
+        .collect()
+}
+
+/// Sets one row to a state directly.
+pub fn set_state(states: &mut States, key: &str, next: Override) {
+    if next == Override::None {
+        states.remove(key);
+    } else {
+        states.insert(key.to_string(), next);
+    }
+}
+
 /// The state of a row, or `None` when the row was never touched.
 pub fn state(states: &States, key: &str) -> Override {
     states.get(key).copied().unwrap_or_default()
@@ -159,6 +201,11 @@ pub fn spec(label: &str) -> Option<Spec> {
         "Oscillator phase" => Spec::new(0.0, 0.0, 1.0),
         "Oscillator offset" => Spec::new(0.0, -100.0, 100.0),
         "Modulator amount" => Spec::new(1.0, -10.0, 10.0),
+        "Input min" => Spec::new(0.0, -100.0, 100.0),
+        "Input max" => Spec::new(1.0, -100.0, 100.0),
+        "Output min" => Spec::new(0.0, -100.0, 100.0),
+        "Output max" => Spec::new(1.0, -100.0, 100.0),
+        "Response curve" => Spec::new(1.0, 0.01, 8.0),
         "Rate (Hz)" => Spec::new(0.5, 0.0, 20.0),
         "Value" => Spec::new(1.0, -100.0, 100.0),
         // Import
@@ -178,7 +225,7 @@ pub fn spec(label: &str) -> Option<Spec> {
 pub fn pick(action: RowAction, label: &str, roll: f32) -> Option<f32> {
     let spec = spec(label)?;
     Some(match action {
-        RowAction::Cycle => return None,
+        RowAction::Cycle | RowAction::Set(_) => return None,
         RowAction::Reset => spec.default,
         RowAction::Randomize => spec.min + roll.clamp(0.0, 1.0) * (spec.max - spec.min),
     })
@@ -442,6 +489,7 @@ fn write_import(label: &str, value: f32, params: &mut openember_graph::ImportPar
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tracker {
     base: BTreeMap<String, f32>,
+    last: BTreeMap<String, f32>,
     states: States,
 }
 
@@ -454,6 +502,7 @@ impl Tracker {
     /// Remembers the value of a row the first time it is seen.
     pub fn see(&mut self, label: &str, live: f32) {
         self.base.entry(label.to_string()).or_insert(live);
+        self.last.insert(label.to_string(), live);
     }
 
     /// The untracked value of a row, when it was seen.
@@ -461,14 +510,43 @@ impl Tracker {
         self.base.get(label).copied()
     }
 
+    /// The fixed value of every row currently pinned.
+    pub fn pinned_values(&self) -> BTreeMap<String, f32> {
+        self.states
+            .iter()
+            .filter(|(_, state)| **state == Override::Pinned)
+            .filter_map(|(label, _)| {
+                self.last
+                    .get(label)
+                    .or_else(|| self.base.get(label))
+                    .map(|value| (label.clone(), *value))
+            })
+            .collect()
+    }
+
+    /// Puts back the pinned values of a saved scene, so a pinned row keeps its
+    /// fixed value across a save and reopen.
+    pub fn restore_pinned(&mut self, values: &BTreeMap<String, f32>) {
+        for (label, value) in values {
+            if self.states.get(label) == Some(&Override::Pinned) {
+                self.base.entry(label.clone()).or_insert(*value);
+                self.last.insert(label.clone(), *value);
+            }
+        }
+    }
+
     /// The value a row shows for this frame.
     ///
     /// `timed` is the keyed value of the frame, when the timeline has a key,
     /// and `live` is the value the field holds now.
-    pub fn value(&self, label: &str, timed: Option<f32>, live: f32) -> f32 {
+    pub fn value(&mut self, label: &str, timed: Option<f32>, live: f32) -> f32 {
+        self.last.insert(label.to_string(), live);
         match state(&self.states, label) {
             Override::Pinned => live,
             Override::Timeline => timed.unwrap_or(live),
+            // A modulated row is driven by the graph; the live value is the
+            // value the modulation pass wrote for this step.
+            Override::Modulated => live,
             Override::None => self.base(label).unwrap_or(live),
         }
     }
@@ -476,8 +554,106 @@ impl Tracker {
     /// True when the timeline may write this row.
     #[cfg(test)]
     pub fn writable(&self, label: &str) -> bool {
-        state(&self.states, label) != Override::Pinned
+        !matches!(
+            state(&self.states, label),
+            Override::Pinned | Override::Modulated
+        )
     }
+}
+
+/// The Node Details row label for a generic parameter path, when the shared
+/// row names cover it.
+pub fn label_for_path(path: &str) -> Option<&'static str> {
+    match path.rsplit('.').next().unwrap_or(path) {
+        "strength" => Some("Force strength"),
+        "fuel" => Some("Fuel"),
+        "rate" => Some("Rate ×"),
+        "temperature" => Some("Temperature"),
+        "heat" => Some("Heat"),
+        "weight" => Some("Blend weight"),
+        "buoyancy" => Some("Buoyancy"),
+        "vorticity" => Some("Vorticity"),
+        "cooling" => Some("Cooling"),
+        "turbulence" => Some("Turbulence"),
+        "radius" => Some("Radius"),
+        "scale" => Some("Scale"),
+        "exposure" => Some("Exposure"),
+        "bloom_strength" => Some("Bloom"),
+        "emission_strength" => Some("Emission"),
+        _ => None,
+    }
+}
+
+/// The Node Details row labels driven by an oscillator or modulator on the
+/// selected node. The mapping covers the shared row names; explicit
+/// `Modulated` states from a scene file always show too.
+pub fn modulated_labels(
+    graph: &openember_graph::Graph,
+    node_id: openember_graph::NodeId,
+) -> Vec<String> {
+    let Some(node) = graph.node(node_id) else {
+        return Vec::new();
+    };
+    let mut paths: Vec<String> = Vec::new();
+    for source in graph.nodes() {
+        match &source.kind {
+            openember_graph::NodeKind::Oscillator(oscillator) => {
+                if let Some(target) = &oscillator.target
+                    && target.node == node_id
+                {
+                    paths.push(target.param.clone());
+                }
+            }
+            _ => {
+                if let Some(params) = source.kind.modulator_params() {
+                    if let Some(target) = &params.target_param
+                        && target.node == node_id
+                    {
+                        paths.push(target.param.clone());
+                    }
+                    if let Some(target) = params.target
+                        && target.node == node_id
+                    {
+                        paths.push(
+                            match target.path {
+                                openember_graph::WritePath::ForceStrength => "strength",
+                                openember_graph::WritePath::EmitterFuel
+                                | openember_graph::WritePath::ParticleFuel => "fuel",
+                                openember_graph::WritePath::EmitterRate
+                                | openember_graph::WritePath::ParticleRate => "rate",
+                                openember_graph::WritePath::EmitterTemperature => "temperature",
+                                openember_graph::WritePath::ParticleHeat => "heat",
+                            }
+                            .to_string(),
+                        );
+                    }
+                }
+            }
+        }
+    }
+    // A modulator wired into the Mod input drives the legacy linked value.
+    let pin = openember_graph::PinRef::new(
+        node_id,
+        openember_graph::Pin::input(openember_graph::PinKind::Modulator),
+    );
+    if !graph.links_into(pin).is_empty() {
+        paths.push(
+            match &node.kind {
+                openember_graph::NodeKind::Force(_) => "strength",
+                openember_graph::NodeKind::Emitter(_) => "rate",
+                openember_graph::NodeKind::Shape(_) => "radius",
+                _ => "",
+            }
+            .to_string(),
+        );
+    }
+    let mut labels: Vec<String> = paths
+        .iter()
+        .filter_map(|path| label_for_path(path).map(str::to_string))
+        .collect();
+    labels.sort();
+    labels.dedup();
+    labels
 }
 
 /// The row labels of every keyed table, for the tracker.
@@ -525,10 +701,17 @@ pub fn apply_row(
             cycle(states, label);
             false
         }
+        RowAction::Set(next) => {
+            set_state(states, label, next);
+            false
+        }
         RowAction::Reset | RowAction::Randomize => {
             let Some(value) = pick(action, label, roll(label, state.frame as u32)) else {
                 return false;
             };
+            if action == RowAction::Reset {
+                states.remove(label);
+            }
             write(label, value, document, &mut state.sim, &mut state.render)
         }
     }
@@ -540,11 +723,12 @@ mod tests {
     use openember_graph::presets;
 
     #[test]
-    fn the_override_state_cycles_through_the_three_states() {
+    fn the_override_state_cycles_through_the_four_states() {
         let mut states = States::new();
         assert_eq!(state(&states, "render.exposure"), Override::None);
         assert_eq!(cycle(&mut states, "render.exposure"), Override::Timeline);
         assert_eq!(cycle(&mut states, "render.exposure"), Override::Pinned);
+        assert_eq!(cycle(&mut states, "render.exposure"), Override::Modulated);
         assert_eq!(cycle(&mut states, "render.exposure"), Override::None);
         // A row back at none leaves no entry behind.
         assert!(states.is_empty());
@@ -557,9 +741,9 @@ mod tests {
     }
 
     #[test]
-    fn the_three_states_are_easy_to_tell_apart() {
+    fn the_four_states_are_easy_to_tell_apart() {
         let labels: Vec<&str> = Override::ALL.iter().map(|state| state.label()).collect();
-        assert_eq!(labels, ["None", "Timeline", "Pinned"]);
+        assert_eq!(labels, ["None", "Timeline", "Pinned", "Modulated"]);
         let icons: Vec<&str> = Override::ALL
             .iter()
             .map(|state| state.icon_name())
@@ -639,6 +823,31 @@ mod tests {
     }
 
     #[test]
+    fn override_states_and_pinned_values_round_trip_through_a_document() {
+        let mut states = States::new();
+        states.insert("Temperature".to_string(), Override::Pinned);
+        states.insert("Blend weight".to_string(), Override::Modulated);
+        let saved = to_document(&states);
+        assert_eq!(saved.len(), 2);
+        assert_eq!(
+            saved.get("Temperature"),
+            Some(&openember_graph::OverrideState::Pinned)
+        );
+        assert_eq!(from_document(&saved), states);
+
+        let mut tracker = Tracker::default();
+        tracker.set_states(&states);
+        tracker.see("Temperature", 0.25);
+        assert_eq!(tracker.pinned_values().get("Temperature"), Some(&0.25));
+
+        let mut reopened = Tracker::default();
+        reopened.set_states(&from_document(&saved));
+        reopened.restore_pinned(&BTreeMap::from([("Temperature".to_string(), 0.25)]));
+        assert_eq!(reopened.value("Temperature", Some(9.0), 0.25), 0.25);
+        assert_eq!(reopened.pinned_values().get("Temperature"), Some(&0.25));
+    }
+
+    #[test]
     fn a_timeline_row_follows_its_keys() {
         let mut tracker = Tracker::default();
         tracker.see("Bloom", 0.2);
@@ -681,7 +890,12 @@ mod tests {
         tracker.set_states(&states);
         assert_eq!(tracker.value("Exposure", Some(3.0), 1.0), 1.0);
 
-        // Three clicks: no state, so the row is back on the untracked value.
+        // Three clicks: modulated, so the live driven value is shown.
+        cycle(&mut states, "Exposure");
+        tracker.set_states(&states);
+        assert_eq!(tracker.value("Exposure", Some(3.0), 2.0), 2.0);
+
+        // Four clicks: no state, so the row is back on the untracked value.
         cycle(&mut states, "Exposure");
         tracker.set_states(&states);
         assert_eq!(tracker.value("Exposure", Some(3.0), 3.0), 1.0);
@@ -698,6 +912,7 @@ mod tests {
         assert_eq!(pick(RowAction::Randomize, "Bloom", 0.0), Some(spec.min));
         assert_eq!(pick(RowAction::Randomize, "Bloom", 1.0), Some(spec.max));
         assert_eq!(pick(RowAction::Cycle, "Bloom", 0.5), None);
+        assert_eq!(pick(RowAction::Set(Override::Pinned), "Bloom", 0.5), None);
         assert_eq!(pick(RowAction::Reset, "Not a row", 0.5), None);
     }
 

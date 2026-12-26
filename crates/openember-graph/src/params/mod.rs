@@ -14,6 +14,7 @@ mod import;
 mod mask_node;
 pub mod modulator;
 mod oscillator;
+pub mod param;
 mod particles;
 mod quality;
 mod render;
@@ -48,6 +49,7 @@ pub use modulator::{
     BlendKind, MathOp, ModulatorKind, ModulatorParams, WaveShape, Write, WritePath, WriteTarget,
 };
 pub use oscillator::{OSCILLATOR_AMPLITUDE_MAX, OSCILLATOR_RATE_MAX, OscillatorParams};
+pub use param::{ParamTarget, numeric_paths, read_param, read_target, write_param, write_target};
 pub use particles::{
     ColourStop, PARTICLE_COUNT_MAX, PARTICLE_LIFE_MAX, ParticleBlend, ParticleBounds,
     ParticleEmissionStyle, ParticleParams, ParticleRender, ParticleSpawnShape, ParticleSpeedType,

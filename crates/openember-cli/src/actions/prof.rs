@@ -96,19 +96,92 @@ pub fn profile(parsed: &Parsed) -> Result<Output, CliError> {
     let mut volume = sim::empty(grid);
     sim::seed_explosion(&mut volume, grid);
 
+    // `--modulators` adds an oscillator and a modulator to a copy of the
+    // library scene and evaluates their generic writes, then recompiles the
+    // graph, at every frame. The pinned-writes path of the app does the same
+    // work before the solver step. Without the flag the profile is unchanged.
+    let modulators = parsed.switch("--modulators");
+    let graph = if modulators {
+        let mut graph = openember_graph::presets::oscillator_breath_document().graph;
+        // Use the same solver parameters as the plain profile so the only
+        // difference between off and on is the oscillator and modulator work.
+        let sim_node = graph.nodes().iter().find_map(|node| {
+            matches!(node.kind, openember_graph::NodeKind::Simulation(_)).then_some(node.id)
+        });
+        if let Some(sim_id) = sim_node
+            && let Some(node) = graph.node_mut(sim_id)
+        {
+            node.kind = openember_graph::NodeKind::Simulation(
+                openember_graph::params::SimulationParams::from_sim_params(&params, res),
+            );
+        }
+        let force = graph.nodes().iter().find_map(|node| {
+            matches!(node.kind, openember_graph::NodeKind::Force(_)).then_some(node.id)
+        });
+        let emitter = graph.nodes().iter().find_map(|node| {
+            matches!(node.kind, openember_graph::NodeKind::Emitter(_)).then_some(node.id)
+        });
+        let oscillator = graph.nodes().iter().find_map(|node| {
+            matches!(node.kind, openember_graph::NodeKind::Oscillator(_)).then_some(node.id)
+        });
+        let modulator = graph.nodes().iter().find_map(|node| {
+            matches!(node.kind, openember_graph::NodeKind::Modulator(_)).then_some(node.id)
+        });
+        if let (Some(force), Some(emitter), Some(oscillator), Some(modulator)) =
+            (force, emitter, oscillator, modulator)
+        {
+            if let Some(node) = graph.node_mut(oscillator)
+                && let openember_graph::NodeKind::Oscillator(params) = &mut node.kind
+            {
+                params.target = Some(openember_graph::ParamTarget::new(force, "strength"));
+            }
+            if let Some(node) = graph.node_mut(modulator)
+                && let openember_graph::NodeKind::Modulator(params) = &mut node.kind
+            {
+                params.source = Some(openember_graph::ParamTarget::new(force, "strength"));
+                params.target_param = Some(openember_graph::ParamTarget::new(emitter, "fuel"));
+                params.target = None;
+            }
+        }
+        Some(graph)
+    } else {
+        None
+    };
+    let modulated = |graph: &openember_graph::Graph, frame: f32| {
+        let mut copy = graph.clone();
+        openember_graph::apply_modulation(&mut copy, frame, 60.0);
+        openember_graph::compile(&copy).map(|compiled| compiled.params)
+    };
+    let mut step_params = params;
+    if modulators {
+        // The graph's Simulation node supplies the parameters when the scene
+        // carries an oscillator and modulator, so both runs of a pair solve
+        // the same quantity of smoke at the same grid size.
+        step_params = modulated(graph.as_ref().expect("graph"), 0.0)
+            .map_err(|error| CliError::new("sim", error.to_string()))?;
+    }
+
     // The GPU solver takes its state from the uploaded volume once, then the
     // capture runs device-only steps like `benchmark --device`.
     let gpu = backend.name == "gpu";
     if gpu {
-        engine.step(&mut volume, &params)?;
+        engine.step(&mut volume, &step_params)?;
     } else {
-        for _ in 0..warmup {
-            engine.step(&mut volume, &params)?;
+        for frame in 0..warmup {
+            if modulators {
+                step_params = modulated(graph.as_ref().expect("graph"), frame as f32)
+                    .map_err(|error| CliError::new("sim", error.to_string()))?;
+            }
+            engine.step(&mut volume, &step_params)?;
         }
     }
     if gpu {
-        for _ in 0..warmup {
-            engine.step_device(&params)?;
+        for frame in 0..warmup {
+            if modulators {
+                step_params = modulated(graph.as_ref().expect("graph"), frame as f32)
+                    .map_err(|error| CliError::new("sim", error.to_string()))?;
+            }
+            engine.step_device(&step_params)?;
         }
     }
 
@@ -118,10 +191,14 @@ pub fn profile(parsed: &Parsed) -> Result<Output, CliError> {
     profiler.start_capture();
     for index in 0..frames {
         let started = Instant::now();
+        if modulators {
+            step_params = modulated(graph.as_ref().expect("graph"), (warmup + index) as f32)
+                .map_err(|error| CliError::new("sim", error.to_string()))?;
+        }
         if gpu {
-            engine.step_device(&params)?;
+            engine.step_device(&step_params)?;
         } else {
-            engine.step(&mut volume, &params)?;
+            engine.step(&mut volume, &step_params)?;
         }
         let sim_ms = started.elapsed().as_secs_f32() * 1000.0;
         let mut record = FrameRecord::new(

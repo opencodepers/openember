@@ -56,6 +56,7 @@ mod oscillator_panel;
 mod paint;
 mod palette;
 mod panels;
+mod param_target;
 mod particle_export;
 mod particle_panel;
 mod pass_kind;

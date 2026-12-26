@@ -1,4 +1,4 @@
-# OpenEmber hotkeys (0.39.0)
+# OpenEmber hotkeys (0.40.0)
 
 Every key lives in one place, `Command::default_binding` in
 `crates/openember-app/src/shortcuts.rs`. The Edit → Keybindings… window edits
@@ -120,6 +120,7 @@ Modifier names: `Ctrl` is Control on Windows/Linux and Command on macOS;
 | Toggle the node tree | Ctrl+B | Show or hide the node tree |
 | Search the node details | Ctrl+Shift+F | Put the cursor in the node details search |
 | Keyed rows only | Ctrl+K | Show only the keyed rows in the node details |
+| Pin / unpin selected parameter | Ctrl+Shift+K | Toggle the last clicked Node Details row between Pinned and None |
 | Randomize seeds | Ctrl+Shift+R | Randomize the seeds of every node |
 | Create note | Ctrl+H | Add a note to the node graph |
 | Command palette | Ctrl+Enter | Search and run any command |

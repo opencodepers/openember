@@ -2,6 +2,79 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.40.0] — 2026-12-26
+
+OpenEmber 0.40.0 is the oscillators, modulators and parameter overrides
+release. An **Oscillator** node with six shapes drives any animatable numeric
+node parameter through a generic node-and-parameter target, a **Modulator**
+node reads any numeric node parameter and remaps it with range, response curve
+and clamp every solve step, and **Node Details** shows the override state of
+every numeric row (none / timeline / pinned / modulated) with small Octicon
+badges, per-row pinned values and one-click reset. Scene JSON round-trips all
+of it and old scenes and presets still load. The golden look hash
+`0x48a7b2e9b41e16c4` and full hash `0xef27bc9c0005b1fe` are unchanged, and a
+scene without generic modulation takes the exact v0.39.0 solver path.
+
+### Added
+
+- **Oscillator**: six shapes (`sine`, `triangle`, `saw`, `square`, `noise`,
+  `constant`), `rate` in Hz, `amplitude`, `offset`, `phase`, and an optional
+  generic `target` (`ParamTarget { node, param }`). `value(seconds)` is
+  `offset + wave(shape, seconds * rate + phase) * amplitude`; `noise` is a
+  deterministic hash per whole cycle so the same frame agrees on every run.
+  The Output tab picks any numeric field of any other node as Node and
+  Parameter pickers, not a fixed list.
+- **Generic parameter addressing** (`openember-graph` `params/param.rs`):
+  `numeric_paths`, `read_param`, `write_param` and `read_target`/`write_target`
+  over JSON field paths of `NodeKind` (`strength`, `gravity.0`, `fuel`, and
+  nested fields); invalid paths are ignored safely.
+- **Modulator**: reads any animatable numeric parameter of another node as
+  `source`, remaps it onto `target_param` through `input_min`/`input_max`,
+  `output_min`/`output_max`, response curve exponent `response` and final clamp
+  `range_min`/`range_max`. `generic_writes`, `has_generic_modulation` and
+  `apply_modulation` run at every solve step from `step_once` (clone graph,
+  apply writes, compile, step); legacy `WritePath`/`WriteTarget` modulator
+  writes keep their compiled path. `ModulatorParams` and `OscillatorParams`
+  gained the generic fields with serde defaults.
+- **Node Details override states**: `Override::{None, Timeline, Pinned,
+  Modulated}` with Octicon badges `circle`, `diamond`, `pin` and `graph`;
+  right-click a badge or row menu to set any state; **Reset override and
+  value** clears state and pinned value in one click. Pinned values win over
+  timeline keys and modulation (emitter and graph keys, legacy modulator
+  writes and generic writes are guarded), and pinned rows keep their value
+  while playing. Explicit state wins over automatic timeline/modulated display.
+- **Scene JSON**: `overrides` and `pinned_values` maps on `Document` (omitted
+  when empty, serde defaults); oscillator `target`, modulator `source`,
+  `target_param`, input/output ranges and `response` save and round-trip.
+  Old scene and preset files load with no target, no source and no overrides.
+- **Hotkey**: **Ctrl+Shift+K** (`Command::PinParameter`, id `pin_parameter`)
+  pins or unpins the last clicked Node Details row; documented in
+  `docs/HOTKEYS.md`, the keybinding editor and hotkey help.
+- **Profile flag**: `openember profile --modulators` drives the profile scene
+  with an oscillator and a modulator evaluated and recompiled every frame for
+  the modulators-off/on measurement.
+- **Docs**: new `docs/MODULATORS.md` and `docs/releases/v0.40.0.md`, the v0.40.0
+  section in `docs/PERFORMANCE.md`, README section, ROADMAP ticks,
+  `docs/HOTKEYS.md`, `docs/SCREENSHOTS.md` and this entry.
+- **Screenshots**: `assets/screenshots/ui_primer_modulators_{dark,light}_1440x900.png`
+  and `ui_primer_overrides_{dark,light}_1440x900.png`, 1440×900 headless
+  captures from the release build on `uw5bp8rgty` under Mesa lavapipe 25.2.8
+  software Vulkan, viewed before release.
+
+### Measured numbers and machine
+
+Machine: cloud VM host `uw5bp8rgty`, AMD Ryzen 7 3800X 8-Core Processor
+(4 vCPU), 15 GiB RAM, Ubuntu 24.04, **no hardware GPU**. CPU release build,
+4 threads, one substep, 30 warm-up steps, 120 captured frames (90 steady),
+interleaved ABBA four runs per mode. Median of run medians, modulators off →
+on: 64³ 12.551 → 12.623 ms (+0.072 ms, +0.6%) and 128³ 94.418 → 94.848 ms
+(+0.430 ms, +0.5%). The difference is inside the shared VM's run-to-run
+spread (one 64³ on run 15.946 ms; 128³ runs 88.1 to 100.7 ms). Full runs are
+in `docs/MODULATORS.md` and `docs/PERFORMANCE.md`. No hardware-GPU number is
+claimed.
+
+- Version 0.40.0 in every crate and the lockfile.
+
 ## [0.39.0] — 2026-12-26
 
 OpenEmber 0.39.0 is the profiling and solver performance release. A real

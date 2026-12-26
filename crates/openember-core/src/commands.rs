@@ -1124,6 +1124,12 @@ pub const COMMANDS: &[CommandSpec] = &[
                 help: "CPU solver worker threads (1 to 64; default from the machine).",
             },
             FlagSpec {
+                name: "--modulators",
+                kind: None,
+                default: None,
+                help: "Drive the profile scene with an oscillator and a modulator: evaluate the generic writes and recompile the graph every frame.",
+            },
+            FlagSpec {
                 name: "--pressure-warm-start",
                 kind: None,
                 default: None,

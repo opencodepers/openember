@@ -4,6 +4,38 @@ Release benchmark data for 0.30.0 (solver benchmark on `uw5bp8rgty`, real
 ffmpeg exports, chunked VDB 300³ round-trip): [docs/benchmarks/v0.30.0.md](benchmarks/v0.30.0.md)
 and [docs/benchmarks/v0.30.0.json](benchmarks/v0.30.0.json).
 
+## Modulators off and on, v0.40.0 (host `uw5bp8rgty`)
+
+Machine: cloud VM host `uw5bp8rgty`, AMD Ryzen 7 3800X 8-Core Processor
+(4 vCPU), 15 GiB RAM, Ubuntu 24.04, **no hardware GPU**. CPU release build,
+4 worker threads, fixed one substep, seeded explosion, 30 warm-up steps and
+120 captured frames; the steady aggregate skips the first 30 captured frames
+(90 frames). Each pair ran interleaved ABBA for four runs per mode:
+
+```sh
+openember-cli profile --res 64 --backend cpu --frames 120 --warmup 30 --substeps 1 --budget 16 --threads 4 --json
+openember-cli profile --res 64 --backend cpu --frames 120 --warmup 30 --substeps 1 --budget 16 --threads 4 --modulators --json
+```
+
+`--modulators` drives the profile scene with a copy of the `oscillator_breath`
+graph (an Oscillator targeting Force strength and a Modulator reading Force
+strength and remapping onto Emitter fuel): every frame it applies the generic
+writes and recompiles the graph before the same CPU solve. Off is the plain
+profile. Table: median of the four run medians, with the four run medians in
+brackets.
+
+| Grid | Off median ms | On median ms | Off runs | On runs |
+| --- | ---: | ---: | --- | --- |
+| 64³ | 12.551 | 12.623 | 12.913 / 12.673 / 12.374 / 12.429 | 12.707 / 15.946 / 12.540 / 12.347 |
+| 128³ | 94.418 | 94.848 | 88.137 / 97.096 / 91.740 / 100.693 | 93.315 / 97.045 / 92.012 / 96.382 |
+
+The median difference is +0.072 ms at 64³ (+0.6% of the off median) and
++0.430 ms at 128³ (+0.5%), inside the shared VM's run-to-run spread (one 64³
+on run was 15.946 ms; the 128³ block ranged 88.1 to 100.7 ms). Mean totals:
+64³ off 12.598 / on 13.385 ms; 128³ off 94.416 / on 94.688 ms. No speedup is
+claimed, and no hardware-GPU number is claimed. Raw JSON: the `profile` JSON
+of each run used these commands (`--exports` not kept in the repo).
+
 ## Profiling and solver performance, v0.39.0 (host `uw5bp8rgty`)
 
 Machine: cloud VM host `uw5bp8rgty`, 4 vCPU / 4 cores (1 thread per core, AMD

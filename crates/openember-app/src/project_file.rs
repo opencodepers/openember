@@ -19,8 +19,11 @@ impl State {
     pub(crate) fn project(&self) -> Project {
         let preferences = self.library.settings.preferences.normalized();
         let (undo, redo) = self.canvas.history();
+        let mut document = self.document.clone();
+        document.overrides = crate::node_details::to_document(&self.row_overrides);
+        document.pinned_values = self.tracker.pinned_values();
         Project {
-            document: self.document.clone(),
+            document,
             render: ProjectRender {
                 pass: self.pass.name().to_string(),
                 pass_kinds: pass_kind::export_map(&self.library.settings.view),

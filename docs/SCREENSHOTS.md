@@ -1,5 +1,22 @@
 # Screenshots from a real window
 
+`assets/screenshots/ui_primer_modulators_dark_1440x900.png`,
+`ui_primer_modulators_light_1440x900.png`,
+`ui_primer_overrides_dark_1440x900.png` and
+`ui_primer_overrides_light_1440x900.png` (v0.40.0) are fresh headless UI
+captures at **1440x900** on Mesa lavapipe 25.2.8 software Vulkan on cloud VM
+`uw5bp8rgty` (no hardware GPU), taken with `--ui-shot --size 1440x900 --view
+modulator-graph` and `--view overrides` (40 warm frames, then the captured
+frame). The two modulators captures show the node graph with an Oscillator
+wired into a Force and a Modulator wired into an Emitter, plus the selected
+Oscillator Output tab with its **Node** `Force` and **Parameter** `strength`
+target pickers and Phase row. The two overrides captures show the Primer Node
+Details panel with all four override states on Emitter rows in light and dark:
+**Fuel, Smoke Rate** with the none circle badge, **Fuel** with the timeline
+diamond badge, **Temperature** with the pinned warning badge and **Blend
+weight** with the modulated positive badge, each with its one-click row menu.
+No typed glyphs or emoji are used; both views were viewed before release.
+
 `assets/screenshots/ui_primer_profiler_dark_1440x900.png` and
 `ui_primer_profiler_light_1440x900.png` (v0.39.0) are fresh headless UI
 captures at **1440x900** on Mesa lavapipe 25.2.8 software Vulkan on cloud VM

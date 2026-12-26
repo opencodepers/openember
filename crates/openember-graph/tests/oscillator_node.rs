@@ -56,6 +56,7 @@ fn the_oscillator_node_value_reaches_the_graph() {
             amplitude: 2.0,
             phase: 0.0,
             offset: 0.5,
+            target: None,
         }))
         .expect("an oscillator always fits");
     // A quarter of a second is a quarter cycle at 1 Hz.

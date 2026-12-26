@@ -12,6 +12,7 @@ use openember_graph::params::ShapeParams;
 use openember_graph::{
     CompiledForce, EmitterSource, Graph, NodeId, NodeKind, Pin, PinKind, PinRef, WritePath,
 };
+use openember_ui::details::{Override, States};
 
 /// The value a modulator wired into `target` gives this frame, when one is.
 pub fn linked(graph: &Graph, target: NodeId, frame: f32) -> Option<f32> {
@@ -47,13 +48,40 @@ fn scaled(mut shape: ShapeParams, factor: f32) -> ShapeParams {
 }
 
 /// Writes the modulated values into the compiled forces and emitters.
+#[cfg(test)]
 pub fn apply(
     graph: &Graph,
     frame: f32,
     forces: &mut [CompiledForce],
     emitters: &mut [EmitterSource],
 ) {
+    apply_with_states(graph, frame, forces, emitters, &States::new());
+}
+
+/// True when the row has no explicit state or follows the timeline.
+fn row_writable(states: &States, label: &str) -> bool {
+    !matches!(
+        states.get(label),
+        Some(Override::None | Override::Pinned | Override::Modulated)
+    )
+}
+
+/// Writes the modulated values into the compiled forces and emitters, leaving
+/// every Pinned Node Details row at its fixed value.
+pub fn apply_with_states(
+    graph: &Graph,
+    frame: f32,
+    forces: &mut [CompiledForce],
+    emitters: &mut [EmitterSource],
+    states: &States,
+) {
+    let force_pinned = !row_writable(states, "Force strength");
+    let rate_pinned = !row_writable(states, "Rate ×");
+    let radius_pinned = !row_writable(states, "Radius");
     for force in forces.iter_mut() {
+        if force_pinned {
+            continue;
+        }
         let Some(node) = graph.node(force.node) else {
             continue;
         };
@@ -65,29 +93,45 @@ pub fn apply(
         }
     }
     for emitter in emitters.iter_mut() {
-        if let Some(value) = linked(graph, emitter.node, frame) {
+        if !rate_pinned && let Some(value) = linked(graph, emitter.node, frame) {
             let rate = (emitter.velocity_rate * (1.0 + value)).max(0.0);
             emitter.velocity_rate = rate;
         }
         let Some((base, source)) = shape_base(graph, emitter.node) else {
             continue;
         };
-        if let Some(value) = linked(graph, source, frame) {
+        if !radius_pinned && let Some(value) = linked(graph, source, frame) {
             emitter.shape = scaled(base, 1.0 + value);
         }
     }
-    apply_writes(graph, frame, forces, emitters);
+    apply_writes_with_states(graph, frame, forces, emitters, states);
 }
 
 /// Writes every modulator target onto the compiled copies, so a modulator can
 /// move a parameter of another node without changing the document.
-pub fn apply_writes(
+fn apply_writes_with_states(
     graph: &Graph,
     frame: f32,
     forces: &mut [CompiledForce],
     emitters: &mut [EmitterSource],
+    states: &States,
 ) {
     for write in openember_graph::modulator_writes(graph, frame, 60.0) {
+        // Generic `ParamTarget` writes are applied onto a runtime copy of the
+        // graph before compile, so only the legacy compiled paths belong here.
+        if write.param.is_some() {
+            continue;
+        }
+        let label = match write.path {
+            WritePath::ForceStrength => "Force strength",
+            WritePath::EmitterFuel | WritePath::ParticleFuel => "Fuel",
+            WritePath::EmitterRate | WritePath::ParticleRate => "Rate ×",
+            WritePath::EmitterTemperature => "Temperature",
+            WritePath::ParticleHeat => "Heat",
+        };
+        if !row_writable(states, label) {
+            continue;
+        }
         let value = if write.value.is_finite() {
             write.value
         } else {

@@ -69,6 +69,7 @@ pub enum Command {
     ShowTree,
     SearchDetails,
     KeyFilter,
+    PinParameter,
     RandomSeeds,
     CreateNote,
     // Palettes
@@ -137,7 +138,7 @@ impl Section {
 
 impl Command {
     /// Every command, in list order.
-    pub const ALL: [Command; 69] = [
+    pub const ALL: [Command; 70] = [
         Self::PlayPause,
         Self::Reset,
         Self::NextFrame,
@@ -188,6 +189,7 @@ impl Command {
         Self::ShowTree,
         Self::SearchDetails,
         Self::KeyFilter,
+        Self::PinParameter,
         Self::RandomSeeds,
         Self::CreateNote,
         Self::OpenCommands,
@@ -262,6 +264,7 @@ impl Command {
             Self::ShowTree => "show_tree",
             Self::SearchDetails => "search_details",
             Self::KeyFilter => "key_filter",
+            Self::PinParameter => "pin_parameter",
             Self::RandomSeeds => "random_seeds",
             Self::CreateNote => "create_note",
             Self::OpenCommands => "command_palette",
@@ -337,6 +340,7 @@ impl Command {
             Self::ShowTree => "Toggle the node tree",
             Self::SearchDetails => "Search the node details",
             Self::KeyFilter => "Keyed rows only",
+            Self::PinParameter => "Pin / unpin the selected parameter",
             Self::RandomSeeds => "Randomize seeds",
             Self::CreateNote => "Create note",
             Self::OpenCommands => "Command palette",
@@ -413,6 +417,7 @@ impl Command {
             Self::ShowTree => "show or hide the node tree",
             Self::SearchDetails => "put the cursor in the node details search",
             Self::KeyFilter => "show only the keyed rows in the node details",
+            Self::PinParameter => "pin or unpin the selected Node Details row",
             Self::RandomSeeds => "randomize the seeds of every node",
             Self::CreateNote => "add a note to the node graph",
             Self::OpenCommands => "search and run any command",
@@ -486,6 +491,7 @@ impl Command {
             | Self::ShowTree
             | Self::SearchDetails
             | Self::KeyFilter
+            | Self::PinParameter
             | Self::RandomSeeds
             | Self::CreateNote => Section::Graph,
             Self::OpenCommands | Self::OpenParameters | Self::OpenProjects => Section::Graph,
@@ -593,6 +599,9 @@ impl Command {
                 alt: false,
             },
             Self::KeyFilter => ctrl(Key::K),
+            // Ctrl+Shift+K is free in v0.39.0 and earlier; it pins or unpins
+            // the last Node Details row clicked.
+            Self::PinParameter => ctrl_shift(Key::K),
             // EmberGen saves a project with Ctrl+S, so the random seeds moved
             // to Ctrl+Shift+R, next to Redo.
             Self::RandomSeeds => Binding {
@@ -1478,6 +1487,20 @@ impl crate::app::State {
             Command::SearchDetails => self.details_search_focus = true,
             Command::KeyFilter => {
                 self.details_keys_only = !self.details_keys_only;
+            }
+            Command::PinParameter => {
+                if let Some(label) = self.selected_row.clone() {
+                    let current = crate::node_details::state(&self.row_overrides, &label);
+                    let next = if current == crate::node_details::Override::Pinned {
+                        crate::node_details::Override::None
+                    } else {
+                        crate::node_details::Override::Pinned
+                    };
+                    crate::node_details::set_state(&mut self.row_overrides, &label, next);
+                    self.menu.message = Some(format!("{}: {}", label, next.label()));
+                } else {
+                    self.menu.message = Some("click a Node Details row first".to_string());
+                }
             }
             Command::RandomSeeds => {
                 let values = crate::graph_toolbar::random_values();

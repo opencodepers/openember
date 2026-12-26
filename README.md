@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.39.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.39.0)
+[![Release](https://img.shields.io/badge/release-v0.40.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.40.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.39.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.40.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -57,10 +57,11 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > (a Primer curve editor with draggable keys, Bezier handles and a right-click
 > menu, an editable per-node key list, frame snapping, loop area, zoom and pan,
 > key stepping, a fullscreen timeline and `key edit`, `key remove`,
-> `timeline show` and `timeline edit` in the CLI and MCP) and the browser build
-> (0.39.0-web.1) that runs the CPU reference
-> solver in WebAssembly with a WebGL 2 volume viewport, a timeline with
-> keyframes and a curve editor.
+> `timeline show` and `timeline edit` in the CLI and MCP), the v0.39.0 profiler
+> and solver performance release, the v0.40.0 oscillators, modulators and
+> parameter overrides release, and the browser build (0.39.0-web.1) that runs
+> the CPU reference solver in WebAssembly with a WebGL 2 volume viewport, a
+> timeline with keyframes and a curve editor.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window in the Primer dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_primer_interactive_dark_1600x1200.png)
@@ -133,10 +134,10 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-v0.39.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.39.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
-| `openember-v0.39.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-0.39.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.39.0` tag |
+| `openember-v0.40.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.40.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
+| `openember-v0.40.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-0.40.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.40.0` tag |
 
 Windows, macOS and Linux builds are attached to the release, each with a
 `.sha256` file, next to the source archive and a `SHA256SUMS` file that lists
@@ -273,6 +274,36 @@ captures:
 
 ![The same lit render in the light theme](assets/screenshots/ui_primer_lit_render_light_1440x900.png)
 
+## Oscillators, modulators and parameter overrides (0.40.0)
+
+Version 0.40.0 adds an **Oscillator** node with six shapes (`sine`, `triangle`,
+`saw`, `square`, `noise`, `constant`), rate in Hz, amplitude, offset and phase
+that can drive **any animatable numeric parameter of any node** through a
+node-and-parameter target, not a fixed list. A **Modulator** node reads any
+animatable numeric parameter from another node and remaps it onto a target
+parameter with an input range, output range, response curve and clamp; the
+remap runs at every solve step, so the driven parameter changes while the graph
+solves. Oscillator and legacy modulator write targets keep working alongside the
+generic path. Scene JSON saves oscillator and modulator nodes and links, the
+generic targets and the override state and pinned values; old scene and preset
+files still load with defaults.
+
+Node Details shows every numeric row's override state with a small Octicon
+badge: **none** (circle), **timeline** (diamond), **pinned** (pin) or
+**modulated** (graph). Right-click a badge or row menu to set any state;
+pinned values win per row over keys and modulation, and **Reset override and
+value** clears the row in one click. The new unused **Ctrl+Shift+K** hotkey
+(`pin_parameter`) pins or unpins the last clicked Node Details row and is
+documented in [docs/HOTKEYS.md](docs/HOTKEYS.md). Light and dark 1440×900
+captures: `assets/screenshots/ui_primer_modulators_{dark,light}_1440x900.png`
+and `ui_primer_overrides_{dark,light}_1440x900.png`. The golden look hash
+`0x48a7b2e9b41e16c4` and full hash `0xef27bc9c0005b1fe` are unchanged, and a
+scene without generic modulation takes the exact v0.39.0 path. Measured
+modulators-off/on CPU numbers at 64³ and 128³ on `uw5bp8rgty` (no hardware GPU;
+no hardware-GPU claim) are in [docs/MODULATORS.md](docs/MODULATORS.md),
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md) and
+[docs/releases/v0.40.0.md](docs/releases/v0.40.0.md).
+
 ## Profiling and solver performance (0.39.0)
 
 Version 0.39.0 measures frames before it speeds them up. A profiler in
@@ -352,6 +383,7 @@ and an animated render stays byte-identical on a second run. The guide is
 
 ## Features
 
+- **Oscillators, modulators and parameter overrides, 0.40.0.** Six-shape Oscillator driving any numeric node parameter, Modulator reading a parameter and remapping it with range, response curve and clamp every solve step, four Node Details override states with Octicon badges and per-row pinned values, scene JSON round-trip and old-file compatibility, the Ctrl+Shift+K pin hotkey, measured modulators-off/on numbers, and fresh light/dark 1440×900 captures. See [docs/MODULATORS.md](docs/MODULATORS.md) and [docs/releases/v0.40.0.md](docs/releases/v0.40.0.md).
 - **Animation curves and timeline polish, 0.38.0.** A Primer curve editor under the timeline with one row per animated channel, draggable keys on X and Y, Bezier interpolation with draggable handles, a right-click menu (add, delete, interpolation, fit view) and undo grouping; an editable per-node key list with jump to key; snap on by default with a step, fit keys, reset zoom, zoom and pan, loop area in/out, previous/next key and fullscreen timeline; Space, R, Z, Left, Right, L and Shift+F hotkeys. CLI and MCP add `key edit`, `key remove`, `timeline show` and `timeline edit`, Bezier handles on `key set`, and full `--json` output. No render or simulation change: the golden look hash `0x48a7b2e9b41e16c4` and full hash `0xef27bc9c0005b1fe` are unchanged. See [docs/TIMELINE.md](docs/TIMELINE.md) and [docs/releases/v0.38.0.md](docs/releases/v0.38.0.md).
 - **Render quality: volumetric light, self-shadow, motion blur, bloom and tone mapping, 0.37.0.** A Volumetric Light node (point or directional) shines through the smoke with named fields for intensity, colour, falloff or angle, position or direction and shadow density; up to four wired lights. Density self-shadow with a cheap `self_shadow_steps` count darkens thick smoke from the inside. Motion blur uses shutter angle and sample count in both the viewport and the animated queue PNG/MP4 export, with evenly spaced taps so a second run is byte-identical. Linear, filmic and ACES-style tone mapping with exposure, gamma and bloom. One Primer Render Settings panel (light and dark, Octicons only) edits everything and is wired to undo/redo. CLI and MCP add `render settings` with `--json` read and write of every field, used by `render` and `render animation`; existing commands are unchanged. The golden look hash `0x48a7b2e9b41e16c4` is unchanged and the full look hash moved deliberately to `0xef27bc9c0005b1fe`. See [docs/RENDER.md](docs/RENDER.md) and [docs/releases/v0.37.0.md](docs/releases/v0.37.0.md).
 - **Animation and capture: keyframes, camera turntable and PNG + MP4 queue job, 0.36.0.** Scalar and vector keys on any numeric or vector parameter with linear, smooth and step interpolation; one Primer timeline panel (dark and light) with tracks, diamond keys, an add/remove key button per row, a frame/seconds ruler, current time, duration, fps and a playhead; play, pause, scrub and loop drive the live viewport. Camera position, target and field of view keys plus a one-click Turntable that adds a full 360° orbit over the timeline range. The render queue adds a PNG + MP4 animated job (one PNG per frame plus an H.264 MP4 through ffmpeg, skipped cleanly when ffmpeg is missing) with progress, pause/resume/cancel/retry and `<out>/<name>/<name>_0000.png` naming. CLI and MCP add `key set`, `key list` and `render animation`, all with `--json`. Tests prove keyed values match samples at every key time and animated frames are byte-identical on a second run. See [docs/TIMELINE.md](docs/TIMELINE.md) and [docs/releases/v0.36.0.md](docs/releases/v0.36.0.md).
@@ -644,9 +676,12 @@ and an animated render stays byte-identical on a second run. The guide is
 - **Particles:** a rate in puffs per second, a lifetime, a size, a start
   velocity, a drag and a gravity, drawn as soft sprites or as hard points, with
   a Particles row in the view menu.
-- **Oscillator and modulator:** an oscillator that repeats sine, triangle, saw
-  or square at a rate and an amplitude, and a modulator that writes its output
-  onto a chosen parameter of another node.
+- **Oscillator and modulator:** an oscillator with sine, triangle, saw, square,
+  noise and constant shapes that drives any numeric parameter of any node, and
+  a modulator that reads any numeric parameter from another node and remaps it
+  onto any target parameter with range, response curve and clamp every solve
+  step. Node Details shows none, timeline, pinned and modulated override states
+  with Octicon badges, per-row pinned values and one-click reset.
 - **Timeline:** keys on fuel, rate, temperature, buoyancy, wind, blur radius,
   light intensity and the render values, with linear, smooth, step and Bezier
   reaches, a curve editor, editable key list, snapping, loop area, zoom and

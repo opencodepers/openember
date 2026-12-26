@@ -8,6 +8,7 @@ use openember_ui::theme;
 
 /// Draws the oscillator rows. True when something changed.
 pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, frame: f32, fps: f32, tab: usize) -> bool {
+    let choices = crate::param_target::choices(graph, id);
     let Some(node) = graph.node_mut(id) else {
         return false;
     };
@@ -16,7 +17,13 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, frame: f32, fps: f32, t
     };
     let mut changed = false;
     if tab == 1 {
-        section(ui, "Output", "phase, offset and the value it gives");
+        section(
+            ui,
+            "Output",
+            "phase, offset and any numeric parameter of the graph",
+        );
+        changed |=
+            crate::param_target::rows(ui, id, "Target parameter", &choices, &mut params.target);
         changed |= row(ui, "Phase", &mut params.phase, 0.01, 0.0..=1.0);
         changed |= row(
             ui,
@@ -83,7 +90,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, frame: f32, fps: f32, t
             .color(theme::faint()),
     );
     ui.label(
-        RichText::new("Link the Mod output into a Force, an Emitter or a Shape.")
+        RichText::new("Pick any numeric parameter in the Output tab, or link Mod into a Force, an Emitter or a Shape.")
             .size(theme::FONT_SMALL)
             .color(theme::faint()),
     );

@@ -171,6 +171,8 @@ pub(crate) struct State {
     pub(crate) details_keys_only: bool,
     /// The override state of every row, by row label.
     pub(crate) row_overrides: crate::node_details::States,
+    /// The last Node Details row clicked, for the pin hotkey.
+    pub(crate) selected_row: Option<String>,
     /// The graph canvas as it was drawn last, for the keys that need it.
     pub(crate) graph_area: egui::Rect,
     /// True for one frame, to put the cursor in the graph search box.
@@ -325,6 +327,10 @@ pub(crate) enum ShotView {
     Particles,
     /// The Oscillator node picked.
     Oscillator,
+    /// The v0.40.0 node graph with an oscillator and a modulator wired.
+    ModulatorGraph,
+    /// The v0.40.0 Node Details with all four override states.
+    Overrides,
     /// The Render tab with its per-pass dropdowns.
     Render,
     /// The 0.37.0 Render Settings panel over a lit smoke preset.
