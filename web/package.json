@@ -1,6 +1,6 @@
 {
   "name": "openember-web",
-  "version": "0.35.0-web.2",
+  "version": "0.36.0-web.1",
   "private": true,
   "type": "module",
   "description": "Browser app for OpenEmber: the repo's CPU reference solver in WebAssembly, a WebGL volume renderer and the Primer workspace.",

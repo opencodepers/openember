@@ -14,6 +14,8 @@ pub struct CameraAsk {
     pub orbit: Option<bool>,
     /// The frame button was pressed.
     pub frame: bool,
+    /// The turntable button was pressed.
+    pub turntable: bool,
 }
 
 /// Draws the row of view buttons under the pass bar, at the viewport's
@@ -77,6 +79,19 @@ pub fn bar(
                         .clicked()
                     {
                         ask.orbit = Some(!orbit_on);
+                    }
+                    ui.separator();
+                    let turn_label = RichText::new("Turntable")
+                        .size(theme::FONT_SMALL)
+                        .color(theme::muted());
+                    if ui
+                        .add(egui::Button::new(turn_label).frame(false))
+                        .on_hover_text(
+                            "adds a full 360 degree camera orbit over the timeline range",
+                        )
+                        .clicked()
+                    {
+                        ask.turntable = true;
                     }
                 });
             });

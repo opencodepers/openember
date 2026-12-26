@@ -3,6 +3,42 @@
 use openember_graph::presets::{GRAPH_PRESET_NAMES, graph_preset};
 use openember_graph::{Document, Interpolation, NodeKind, Timeline};
 
+#[test]
+fn keyframed_values_match_the_sample_at_every_key_time() {
+    let mut timeline = Timeline::default();
+    timeline.set_key("sim.buoyancy", 0, 0.4);
+    timeline.set_key("sim.buoyancy", 20, 3.2);
+    timeline.set_interpolation("sim.buoyancy", 0, Interpolation::Smooth);
+    timeline.set_key("render.exposure", 5, 0.5);
+    timeline.set_key("render.exposure", 35, 2.5);
+    timeline.set_interpolation("render.exposure", 5, Interpolation::Step);
+    timeline.set_vector("camera.position", 0, [1.0, 2.0, 3.0]);
+    timeline.set_vector("camera.position", 30, [-2.0, 0.5, 1.5]);
+    timeline.set_key("camera.fov", 0, 42.0);
+    timeline.set_key("camera.fov", 30, 68.0);
+
+    for key in &timeline.keys {
+        let sampled = timeline
+            .value(&key.path, key.frame as f32)
+            .unwrap_or_else(|| panic!("no sample for {} at {}", key.path, key.frame));
+        assert!(
+            (sampled - key.value).abs() < 1e-6,
+            "{} at frame {}: key {} but sample {sampled}",
+            key.path,
+            key.frame,
+            key.value
+        );
+    }
+    for (frame, expected) in [(0u32, [1.0, 2.0, 3.0]), (30, [-2.0, 0.5, 1.5])] {
+        let sampled = timeline
+            .value_vector("camera.position", frame as f32)
+            .expect("camera position sample");
+        for axis in 0..3 {
+            assert!((sampled[axis] - expected[axis]).abs() < 1e-6);
+        }
+    }
+}
+
 fn timeline_with(interpolation: Interpolation) -> Timeline {
     let mut timeline = Timeline::default();
     timeline.keys.push(openember_graph::Key {

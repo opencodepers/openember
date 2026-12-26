@@ -8,6 +8,7 @@ mod blender;
 mod doctor;
 mod emitters;
 mod export;
+mod keys;
 mod node;
 mod presets;
 mod project;
@@ -51,7 +52,10 @@ pub fn dispatch(parsed: &Parsed) -> Result<Output, CliError> {
         "export vdb" => export::export_vdb(parsed),
         "vdb" => vdb::vdb(parsed),
         "export flipbook" => export::export_flipbook(parsed),
+        "key set" => keys::set(parsed),
+        "key list" => keys::list(parsed),
         "render still" => render::render_still(parsed),
+        "render animation" => queue::render_animation(parsed),
         "render" => render_farm::render_farm(parsed),
         "queue add" => queue::add(parsed),
         "queue list" => queue::list(parsed),

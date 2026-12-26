@@ -480,6 +480,9 @@ impl State {
                 if let Some(orbit) = ask.orbit {
                     ui_state.auto_orbit = orbit;
                 }
+                if ask.turntable {
+                    self.turntable_requested = true;
+                }
                 if let Some(button) = ask.view {
                     let (yaw, pitch, zoom) =
                         crate::camera::view(button, ui_state.resolution.grid(), aspect);
@@ -519,6 +522,8 @@ impl State {
 
         // The timeline editor across the bottom.
         let mut timeline_actions = Vec::new();
+        let turntable_requested = self.turntable_requested;
+        self.turntable_requested = false;
         if timeline_pane.width() > 1.0 && timeline_pane.height() > 1.0 {
             ui.painter()
                 .rect_filled(timeline_pane, 0.0, theme::surface());
@@ -539,8 +544,15 @@ impl State {
                 None => &[],
             };
             let notes = midi_notes(document);
-            // One group per node, one row per keyable parameter of that node.
+            // The camera group comes first, then one group per node.
             let mut groups: Vec<(String, Vec<&'static str>)> = Vec::new();
+            groups.push((
+                "Camera".to_string(),
+                openember_graph::camera_keys::CAMERA
+                    .iter()
+                    .map(|(path, _)| *path)
+                    .collect(),
+            ));
             for node in document.graph.nodes() {
                 let paths = crate::keyed_params::paths_for(&node.kind);
                 if !paths.is_empty() {
@@ -562,6 +574,9 @@ impl State {
                 },
                 keys,
             );
+            if turntable_requested {
+                timeline_actions.push(crate::timeline_bar::Action::Turntable);
+            }
             if timeline_actions.contains(&crate::timeline_bar::Action::Maximize) {
                 layout.maximized = if layout.maximized == Some(Pane::Timeline) {
                     None

@@ -1,5 +1,21 @@
 # Screenshots from a real window
 
+`assets/screenshots/ui_primer_timeline_dark_1440x900.png`,
+`ui_primer_timeline_light_1440x900.png` and
+`ui_primer_render_queue_animation_1440x900.png` (v0.36.0) are fresh headless
+UI captures at **1440x900** on Mesa lavapipe 25.2.8 software Vulkan on cloud VM
+`uw5bp8rgty` (no hardware GPU). The two timeline captures show the maximized
+Primer timeline panel in the dark and light themes: the Camera group (position
+25 keys from the Turntable, target 2, field of view 2), Simulation (Buoyancy
+3 keys: smooth 0.4 -> 3.2 -> 1.0), Emitter (Fuel 2) and Render (Exposure 2,
+step) rows, diamond keys, per-row add-key buttons, frame ruler, and the blue
+playhead at frame 45 / 119, 0.75 s / 1.98 s, 60 fps, 120 frames, with the
+Turntable and Curves toggles. The queue capture shows the Render queue window
+with the animated **PNG + MP4** job `campfire_night` #2 running on the worker:
+frame 1, 2/72 frames done, 6.6 s elapsed and 232.7 s left, Pause, Cancel and
+`worker active`, beside one done and one queued job. The JSON metadata of each
+PNG was read back (1440x900) and the images were viewed before release.
+
 `assets/screenshots/ui_primer_project_manager_dark_1440x900.png`,
 `ui_primer_project_manager_light_1440x900.png` and
 `ui_primer_preset_library_1440x900.png` (v0.35.0) are fresh headless UI
@@ -169,6 +185,23 @@ Candle, Vortex Plume and Plume documents) plus one missing entry in the temp
 data folder's recent list and warms their thumbnails; `--view library` opens
 the Library window. `OPENEMBER_LIBRARY_SEARCH` narrows the thumbnail warm to
 the cards the capture shows so the CPU software renderer finishes quickly.
+
+v0.36.0 captures (headless, no display server, release build):
+
+```sh
+export VK_ICD_FILENAMES=/tmp/vkroot/lvp.json
+export LD_LIBRARY_PATH=/tmp/vkroot/usr/lib/x86_64-linux-gnu
+export OPENEMBER_LIBRARY_SEARCH=vortex_plume
+./target/release/openember --ui-shot assets/screenshots/ui_primer_timeline_dark_1440x900.png --size 1440x900 --view timeline
+OPENEMBER_LIGHT=1 ./target/release/openember --ui-shot assets/screenshots/ui_primer_timeline_light_1440x900.png --size 1440x900 --view timeline
+export OPENEMBER_GRID=64
+./target/release/openember --ui-shot assets/screenshots/ui_primer_render_queue_animation_1440x900.png --size 1440x900 --view queue-running
+```
+
+`--view timeline` loads `vortex_plume`, fills camera, simulation, emitter and
+render keys including a Turntable orbit, and maximizes the timeline at frame
+45. `--view queue-running` starts a real animated PNG + MP4 job on
+`assets/samples/campfire-night.ember` and waits for two finished frames.
 
 v0.34.0 captures (headless, no display server, release build):
 

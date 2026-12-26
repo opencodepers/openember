@@ -49,6 +49,8 @@ pub enum QueueFormat {
     Flipbook,
     /// One H.264 MP4 through `ffmpeg`.
     Mp4,
+    /// One PNG per frame plus an H.264 MP4 when ffmpeg is available.
+    Animation,
 }
 
 impl QueueFormat {
@@ -58,6 +60,7 @@ impl QueueFormat {
             Self::Png => "png",
             Self::Flipbook => "flipbook",
             Self::Mp4 => "mp4",
+            Self::Animation => "animation",
         }
     }
 
@@ -67,6 +70,7 @@ impl QueueFormat {
             Self::Png => "PNG sequence",
             Self::Flipbook => "PNG flipbook",
             Self::Mp4 => "MP4 video",
+            Self::Animation => "PNG + MP4",
         }
     }
 
@@ -76,6 +80,7 @@ impl QueueFormat {
             "png" | "sequence" | "png-sequence" => Some(Self::Png),
             "flipbook" | "flip" => Some(Self::Flipbook),
             "mp4" | "video" => Some(Self::Mp4),
+            "animation" | "animated" | "anim" => Some(Self::Animation),
             _ => None,
         }
     }
@@ -86,6 +91,7 @@ impl QueueFormat {
             Self::Png => Format::Png,
             Self::Flipbook => Format::Flipbook,
             Self::Mp4 => Format::Mp4,
+            Self::Animation => Format::Animation,
         }
     }
 }

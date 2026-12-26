@@ -201,7 +201,7 @@ impl QueueUi {
         if running {
             let job = QueueJob {
                 scene: scene.to_path_buf(),
-                format: QueueFormat::Png,
+                format: QueueFormat::Animation,
                 out: out.clone(),
                 name: "campfire_night".to_string(),
                 start: 0,
@@ -421,7 +421,12 @@ impl QueueUi {
                         field_label(ui, "Format");
                         ui.horizontal(|ui| {
                             for format in
-                                [QueueFormat::Png, QueueFormat::Flipbook, QueueFormat::Mp4]
+                                [
+                                    QueueFormat::Png,
+                                    QueueFormat::Flipbook,
+                                    QueueFormat::Mp4,
+                                    QueueFormat::Animation,
+                                ]
                             {
                                 let selected = self.form.format == format;
                                 if ui
@@ -432,6 +437,9 @@ impl QueueUi {
                                             "One PNG atlas, its JSON sidecar and a manifest"
                                         }
                                         QueueFormat::Mp4 => "One H.264 MP4 through ffmpeg",
+                                        QueueFormat::Animation => {
+                                            "One PNG per frame plus an MP4; the MP4 is skipped cleanly when ffmpeg is missing"
+                                        }
                                     })
                                     .clicked()
                                 {
@@ -545,7 +553,7 @@ impl QueueUi {
                     );
                     ui.label(
                         RichText::new(
-                            "Fill in the form above and add a PNG sequence, PNG flipbook or MP4 job.",
+                            "Fill in the form above and add a PNG sequence, PNG flipbook, MP4 or PNG + MP4 animation job.",
                         )
                         .size(theme::FONT_SMALL)
                         .color(theme::muted()),
@@ -730,11 +738,22 @@ impl QueueUi {
                         .cloned()
                         .chain(std::iter::once(outcome.manifest.clone()))
                         .collect();
+                    let skipped = outcome.mp4_skipped
+                        || (job.format == QueueFormat::Animation
+                            && !outcome
+                                .files
+                                .iter()
+                                .any(|file| file.extension().is_some_and(|ext| ext == "mp4")));
                     self.message = format!(
-                        "Job #{id} done: {} file(s) in {:.1}s to {}",
+                        "Job #{id} done: {} file(s) in {:.1}s to {}{}",
                         outcome.files.len(),
                         elapsed_ms as f64 / 1000.0,
-                        outcome.folder.display()
+                        outcome.folder.display(),
+                        if skipped {
+                            " · MP4 skipped (ffmpeg not found)"
+                        } else {
+                            ""
+                        }
                     );
                     self.save();
                 }
@@ -930,12 +949,20 @@ fn job_card(ui: &mut Ui, job: &QueueJob, active_id: Option<u64>) -> Option<Actio
                         job.elapsed_ms as f64 / 1000.0
                     )
                 }
-                JobStatus::Done => format!(
-                    "{}/{} frames done · {:.1}s elapsed",
-                    job.frames_done,
-                    job.frames_total,
-                    job.elapsed_ms as f64 / 1000.0
-                ),
+                JobStatus::Done => {
+                    let skipped = job.format == QueueFormat::Animation
+                        && !job
+                            .output_files
+                            .iter()
+                            .any(|file| file.extension().is_some_and(|ext| ext == "mp4"));
+                    format!(
+                        "{}/{} frames done · {:.1}s elapsed{}",
+                        job.frames_done,
+                        job.frames_total,
+                        job.elapsed_ms as f64 / 1000.0,
+                        if skipped { " · MP4 skipped" } else { "" }
+                    )
+                }
                 JobStatus::Failed => format!(
                     "failed at frame {} · {}/{} frames done",
                     job.failed_frame.unwrap_or(job.start),

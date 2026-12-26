@@ -143,6 +143,117 @@ pub fn apply(
     look.bloom_threshold = render.bloom_threshold;
 }
 
+/// Writes keyed camera position, target and field of view into the look.
+/// True when the look changed.
+pub fn apply_camera_keys(timeline: &Timeline, frame: u32, look: &mut LookSettings) -> bool {
+    let sample = openember_graph::camera_keys::sample(timeline, frame as f32);
+    let mut changed = false;
+    if sample.has_pose() {
+        if look.camera_look_on == 0 || look.camera_look_space != 0 {
+            look.camera_look_on = 1;
+            look.camera_look_space = 0;
+            changed = true;
+        }
+        for axis in 0..3 {
+            if let Some(value) = sample.position[axis]
+                && look.camera_look_position[axis] != value
+            {
+                look.camera_look_position[axis] = value;
+                changed = true;
+            }
+            if let Some(value) = sample.target[axis]
+                && look.camera_look_at[axis] != value
+            {
+                look.camera_look_at[axis] = value;
+                changed = true;
+            }
+        }
+    }
+    if let Some(fov) = sample.fov
+        && look.camera_look_fov != fov
+    {
+        look.camera_look_fov = fov;
+        changed = true;
+    }
+    changed
+}
+
+/// The current value of a keyed path, for the timeline's add-key button.
+/// A keyed path returns its value at the frame; an unkeyed path reads the
+/// live value the scene holds now.
+pub fn current_value(
+    path: &str,
+    timeline: &Timeline,
+    frame: u32,
+    sim: &SimParams,
+    render: &RenderKnobs,
+    graph: &Graph,
+) -> Option<f32> {
+    if let Some(value) = timeline.value(path, frame as f32) {
+        return Some(value);
+    }
+    let mut sim = *sim;
+    if let Some(field) = sim_field(&mut sim, path) {
+        return Some(*field);
+    }
+    let mut render = *render;
+    if let Some(field) = render_field(&mut render, path) {
+        return Some(*field);
+    }
+    for node in graph.nodes() {
+        match &node.kind {
+            NodeKind::Emitter(params) => {
+                let mut params = params.clone();
+                if let Some(field) = emitter_field(&mut params, path) {
+                    return Some(*field);
+                }
+            }
+            NodeKind::ParticleEmitter(params) => {
+                let mut params = params.clone();
+                if let Some(field) = particle_field(&mut params, path) {
+                    return Some(*field);
+                }
+                if path == "particle.shape_radius" {
+                    return Some(params.shape.radius);
+                }
+            }
+            NodeKind::Blur(params) if path == "blur.radius" => return Some(params.radius),
+            NodeKind::PointLight(params) if path == "light.intensity" => {
+                return Some(params.intensity);
+            }
+            NodeKind::DirectionalLight(params) if path == "light.intensity" => {
+                return Some(params.intensity);
+            }
+            NodeKind::Collider(params) => {
+                let mut params = params.clone();
+                if let Some(field) = collider_field(&mut params, path) {
+                    return Some(*field);
+                }
+            }
+            NodeKind::CylinderCollider(params) => {
+                let mut params = params.clone();
+                if let Some(field) = collider_field(&mut params, path) {
+                    return Some(*field);
+                }
+            }
+            NodeKind::Force(params) => {
+                let mut params = *params;
+                if let Some(field) = force_field(&mut params, path) {
+                    return Some(*field);
+                }
+            }
+            NodeKind::Shape(params) => {
+                let mut params = params.clone();
+                if let Some(field) = openember_graph::shape_keys::field(&mut params, path) {
+                    return Some(*field);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 /// Writes the simulation and render keys into the live values, honouring the
 /// override state of every row.
 ///
@@ -1310,5 +1421,45 @@ mod particle_key_tests {
             before,
             format!("{:?}", document.graph.node(id).unwrap().kind)
         );
+    }
+}
+
+#[cfg(test)]
+mod camera_key_tests {
+    use super::*;
+
+    #[test]
+    fn camera_keys_write_the_sampled_value_at_every_key_time() {
+        let mut timeline = Timeline::default();
+        timeline.set_vector("camera.position", 0, [0.0, 0.4, 3.0]);
+        timeline.set_vector("camera.position", 24, [-2.0, 0.4, 1.0]);
+        timeline.set_vector("camera.target", 0, [0.0, 0.0, 0.0]);
+        timeline.set_key("camera.fov", 0, 42.0);
+        timeline.set_key("camera.fov", 24, 60.0);
+        for frame in [0u32, 24] {
+            let mut look = LookSettings::default();
+            assert!(apply_camera_keys(&timeline, frame, &mut look));
+            let sample = openember_graph::camera_keys::sample(&timeline, frame as f32);
+            for axis in 0..3 {
+                assert_eq!(Some(look.camera_look_position[axis]), sample.position[axis]);
+                assert_eq!(Some(look.camera_look_at[axis]), sample.target[axis]);
+            }
+            assert_eq!(Some(look.camera_look_fov), sample.fov);
+            assert_eq!(look.camera_look_on, 1);
+        }
+        // Half way the smooth camera sample sits between the two keys.
+        let half = openember_graph::camera_keys::sample(&timeline, 12.0);
+        assert_eq!(half.position, [Some(-1.0), Some(0.4), Some(2.0)]);
+        assert_eq!(half.fov, Some(51.0));
+    }
+
+    #[test]
+    fn the_timeline_reads_a_current_value_for_the_key_button() {
+        let timeline = Timeline::default();
+        let document = openember_graph::presets::plume_document();
+        let sim = openember_core::SimParams::default();
+        let render = RenderKnobs::default();
+        let value = current_value("sim.buoyancy", &timeline, 0, &sim, &render, &document.graph);
+        assert_eq!(value, Some(sim.buoyancy));
     }
 }

@@ -2,6 +2,68 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.36.0] — 2026-12-26
+
+OpenEmber 0.36.0 makes the timeline an animation tool and adds animated
+capture end to end: keyframes on numeric and vector parameters, camera
+position/target/FOV keys with a one-click 360° turntable, a Primer timeline
+panel that plays, pauses, scrubs and loops the live viewport, a PNG + MP4
+animated render queue job, and `key set`, `key list` and `render animation` in
+the CLI and MCP. The golden look hash `0x48a7b2e9b41e16c4` and default float
+hash `0x61cbcf2222d9989c` are unchanged.
+
+### Added
+
+- **Timeline keyframes** for any keyable numeric parameter and any vector
+  parameter (`<path>.0/.1/.2` component tracks; `Timeline::set_vector`,
+  `value_vector`, `remove_vector`), with `linear`, `smooth` and `step`
+  interpolation. Keys hold before the first and after the last key.
+- **One Primer timeline panel** (light and dark, Octicons only): transport row
+  (start, step back, play/pause, step forward, end, loop, clock, Turntable,
+  Curves), collapsible parameter groups with Camera first, one lane per path
+  with diamond keys and per-row add/remove key buttons, frame/seconds ruler
+  (Shift+F), click/drag seeking, blue playhead, MIDI notes and the synced key
+  list. Current frame, time, duration, frame count and fps are shown.
+- **Playback**: play, pause, scrub and loop drive the live viewport, solver
+  and look.
+- **Camera animation**: `camera.position`, `camera.target` and `camera.fov`
+  tracks sampled by the viewport and the headless exporter; **Turntable**
+  writes evenly spaced position keys for a full 360° orbit over the timeline
+  range.
+- **Animated render queue job** (`animation`, labelled PNG + MP4): one PNG per
+  frame (`<out>/<name>/<name>_0000.png`, ...), `manifest.json`, and
+  `<name>.mp4` (H.264, `yuv420p`) through ffmpeg when present; when ffmpeg is
+  missing the PNG sequence finishes and the MP4 is skipped cleanly with
+  `mp4_skipped`. Progress, pause, resume, cancel and retry use the existing
+  queue worker.
+- **CLI and MCP**: `key set <project> <path> <frame> <value> [--interp
+  linear|smooth|step] [--json]`, `key list <project> [--track path] [--json]`
+  and `render animation <job.json> [--json]`; the same three names are MCP
+  tools from the shared command table.
+- **Tests**: keyed values match samples at every key time
+  (`timeline_keys.rs`), animated frames are byte-identical on a second run
+  (`export_source_tests.rs`), camera key/turntable tests, and a CLI JSON test
+  for keys and animated render with MP4 or clean skip (`animation.rs`).
+- **Docs**: [docs/TIMELINE.md](docs/TIMELINE.md), README animation section,
+  `docs/HOTKEYS.md` Add key `K`, roadmap tick, `docs/releases/v0.36.0.md`,
+  `docs/SCREENSHOTS.md` and the proof clip numbers.
+- **Hotkey**: `K` adds a keyframe on the selected track at the playhead.
+
+### Proof
+
+Built-in Campfire Ring preset, proof copy at 64³, 24 frames (45..68) at
+320x180 and 24 fps, on `uw5bp8rgty` with software Vulkan lavapipe 25.2.8 (no
+hardware GPU). With ffmpeg: 24 PNGs plus a 7,511-byte H.264 MP4 that decodes
+as 24 frames of 1.000 s; per-frame min 264 ms, median 325.5 ms, mean 345.2 ms,
+max 465 ms; queue export 16,327 ms; process wall 19.034 s. Without ffmpeg on
+`PATH`: 24 PNGs + manifest (25 files), `mp4_skipped: true`, 19,295 ms export,
+22.746 s wall. Full details in [docs/releases/v0.36.0.md](docs/releases/v0.36.0.md).
+
+### Screenshots
+
+Fresh 1440x900 captures: `ui_primer_timeline_dark_1440x900.png`,
+`ui_primer_timeline_light_1440x900.png` and
+`ui_primer_render_queue_animation_1440x900.png`, viewed before release.
 ## [0.35.0-web.2] — 2026-12-26
 
 **OpenEmber Web: force-cost budget check with load guard and one retry** at

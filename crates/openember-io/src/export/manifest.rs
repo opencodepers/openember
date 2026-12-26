@@ -63,13 +63,21 @@ pub struct Manifest {
     pub file_count: usize,
     /// True when the run was stopped early.
     pub cancelled: bool,
+    /// True when an animation run skipped its MP4 because ffmpeg is missing.
+    #[serde(default)]
+    pub mp4_skipped: bool,
     /// Every file, in write order.
     pub files: Vec<ManifestFile>,
 }
 
 impl Manifest {
     /// A manifest from the settings and the files that were written.
-    pub fn new(settings: &ExportSettings, files: &[ManifestFile], cancelled: bool) -> Self {
+    pub fn new(
+        settings: &ExportSettings,
+        files: &[ManifestFile],
+        cancelled: bool,
+        mp4_skipped: bool,
+    ) -> Self {
         Self {
             name: settings.name.clone(),
             start: settings.start,
@@ -88,6 +96,7 @@ impl Manifest {
             frames: settings.frames(),
             file_count: files.len(),
             cancelled,
+            mp4_skipped,
             files: files.to_vec(),
         }
     }
@@ -162,7 +171,7 @@ fn relative(path: &Path, folder: &Path) -> String {
 /// The extension one format writes.
 pub fn extension_of(format: Format) -> &'static str {
     match format {
-        Format::Png | Format::Flipbook => "png",
+        Format::Png | Format::Flipbook | Format::Animation => "png",
         Format::Exr | Format::ExrLayers => "exr",
         Format::Vdb => "vdb",
         Format::Gif => "gif",

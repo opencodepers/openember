@@ -31,7 +31,9 @@ pub fn export(
     let mut files: Vec<PathBuf> = Vec::new();
     let mut tiles: Vec<Vec<u8>> = Vec::new();
     let mut cancelled = false;
+    let mut mp4_skipped = false;
     let started = Instant::now();
+    let animation = settings.format == Format::Animation;
 
     for (done, frame_number) in numbers.iter().enumerate() {
         if cancel.load(Ordering::Relaxed) {
@@ -39,9 +41,10 @@ pub fn export(
             break;
         }
         let frame = source.frame(*frame_number)?;
-        if settings.format.joins_frames() {
-            tiles.push(frame.rgba8);
-        } else {
+        if settings.format.joins_frames() || animation {
+            tiles.push(frame.rgba8.clone());
+        }
+        if !settings.format.joins_frames() {
             let name =
                 naming::file_name(&settings.pattern, &settings.name, *frame_number, extension);
             let path = folder.join(name);
@@ -77,13 +80,23 @@ pub fn export(
             _ => {}
         }
     }
+    if animation && !cancelled && mp4::available() {
+        let mut movie = settings.clone();
+        movie.format = Format::Mp4;
+        movie.pattern = "{name}.{ext}".to_string();
+        let path = mp4::write(&movie, &tiles, &folder)?;
+        files.push(path);
+    }
+    if animation && !mp4::available() {
+        mp4_skipped = true;
+    }
 
     let mut written: Vec<ManifestFile> = Vec::new();
     for path in &files {
         written.push(manifest::describe(path, &numbers, settings)?);
     }
     let manifest_path = folder.join("manifest.json");
-    let manifest = Manifest::new(settings, &written, cancelled);
+    let manifest = Manifest::new(settings, &written, cancelled, mp4_skipped);
     manifest::write(&manifest_path, &manifest)?;
 
     let elapsed = started.elapsed();
@@ -100,6 +113,7 @@ pub fn export(
         cancelled,
         elapsed,
         bytes,
+        mp4_skipped,
     })
 }
 

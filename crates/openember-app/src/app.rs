@@ -192,6 +192,8 @@ pub(crate) struct State {
     /// The viewport stays in interactive quality until this instant after the
     /// last camera or timeline input.
     pub(crate) interaction_until: Option<std::time::Instant>,
+    /// True for one frame after the viewport's Turntable button was pressed.
+    pub(crate) turntable_requested: bool,
 }
 
 /// The tabs of the node info panel.
@@ -322,6 +324,8 @@ pub(crate) enum ShotView {
     PresetCard,
     /// The timeline key list beside the curves, with keys on one parameter.
     KeyList,
+    /// The timeline panel alone, with camera, simulation and render tracks.
+    Timeline,
     /// The grid list of the Simulation node, with a half and a quarter grid.
     Grids,
     /// The grid size list, with the large sizes and the memory each needs.

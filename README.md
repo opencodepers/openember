@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.35.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.35.0)
+[![Release](https://img.shields.io/badge/release-v0.36.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.36.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.35.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.36.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -46,7 +46,11 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > close-out), the v0.35.0 workbench (Project Manager window, one searchable
 > preset and example library, EmberGen hotkeys with grouped document undo and a
 > Ctrl+/ hotkey help dialog, and the same open/save/recent/preset verbs in the
-> CLI and MCP) and the browser build (0.35.0-web.1) that runs the CPU reference
+> CLI and MCP), the v0.36.0 animation and capture release (keyframed scalar and
+> vector parameters, camera position/target/FOV keys with a one-click turntable,
+> one Primer timeline panel, a PNG + MP4 animated render queue job, and
+> `key set`, `key list` and `render animation` in the CLI and MCP) and the
+> browser build (0.35.0-web.1) that runs the CPU reference
 > solver in WebAssembly with a WebGL 2 volume viewport.
 > Expect things to move. See [Roadmap](#roadmap).
 
@@ -107,10 +111,10 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-v0.35.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.35.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
-| `openember-v0.35.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-0.35.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.35.0` tag |
+| `openember-v0.36.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.36.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
+| `openember-v0.36.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-0.36.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.36.0` tag |
 
 Windows, macOS and Linux builds are attached to the release, each with a
 `.sha256` file, next to the source archive and a `SHA256SUMS` file that lists
@@ -158,8 +162,47 @@ cargo clippy --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+## Animation and capture (0.36.0)
+
+Keyframes on any numeric or vector parameter, in EmberGen's timeline language.
+The timeline is one Primer panel, light and dark, with a transport row built
+from real Octicons, collapsible parameter groups, one lane per track, diamond
+keys, an add/remove key button on every row, a frame/seconds ruler, and a blue
+playhead across every lane. Keys reach the next key with **linear**, **smooth**
+(smoothstep) or **step** interpolation. Play, pause, scrub and loop work in the
+app, and playback drives the live viewport, the solver and the look.
+
+The **Camera** group keys `camera.position`, `camera.target` (vectors in metres
+from the box centre) and `camera.fov` (degrees). **Turntable**, one click in the
+timeline transport row or the viewport camera bar, writes evenly spaced camera
+position keys that make a full 360° orbit over the selected timeline range.
+The headless exporter samples the same camera keys, so an animated orbit renders
+as it plays.
+
+The render queue adds the **PNG + MP4** animated format: one PNG per frame plus
+an H.264 MP4 when `ffmpeg` is on `PATH`, with progress, pause/resume/cancel/retry
+and clear naming in `<out>/<name>/`. Without `ffmpeg` the PNG sequence and
+manifest finish and the MP4 is skipped cleanly with a note on the job card and
+`mp4_skipped` in JSON. The Export window lists the same format.
+
+```sh
+openember-cli key set campfire.ember sim.buoyancy 0 0.6 --interp smooth --json
+openember-cli key set campfire.ember camera.position 0 "0,0.4,3.0" --json
+openember-cli key list campfire.ember --json
+openember-cli render animation clip.json --json
+```
+
+`key set`, `key list` and `render animation` are also MCP tools from the same
+command table. The full guide is [docs/TIMELINE.md](docs/TIMELINE.md). Fresh
+1440×900 captures:
+
+![The Primer timeline panel in the dark theme with camera, simulation and render tracks, diamond keys and the playhead](assets/screenshots/ui_primer_timeline_dark_1440x900.png)
+
+![The timeline panel in the light theme](assets/screenshots/ui_primer_timeline_light_1440x900.png)
+
 ## Features
 
+- **Animation and capture: keyframes, camera turntable and PNG + MP4 queue job, 0.36.0.** Scalar and vector keys on any numeric or vector parameter with linear, smooth and step interpolation; one Primer timeline panel (dark and light) with tracks, diamond keys, an add/remove key button per row, a frame/seconds ruler, current time, duration, fps and a playhead; play, pause, scrub and loop drive the live viewport. Camera position, target and field of view keys plus a one-click Turntable that adds a full 360° orbit over the timeline range. The render queue adds a PNG + MP4 animated job (one PNG per frame plus an H.264 MP4 through ffmpeg, skipped cleanly when ffmpeg is missing) with progress, pause/resume/cancel/retry and `<out>/<name>/<name>_0000.png` naming. CLI and MCP add `key set`, `key list` and `render animation`, all with `--json`. Tests prove keyed values match samples at every key time and animated frames are byte-identical on a second run. See [docs/TIMELINE.md](docs/TIMELINE.md) and [docs/releases/v0.36.0.md](docs/releases/v0.36.0.md).
 - **Workbench: Project Manager, preset library and EmberGen hotkeys, 0.35.0.** The Project Manager window (File → Project Manager…, Ctrl+Shift+O) lists recent `.ember` projects and `.json` scenes with a rendered thumbnail, name, size, kind and modified date, plus New, Open, Save, Save As, Rename, Duplicate, Delete with confirm and search; the list persists between runs. The preset library window shows every built-in preset and every shipped example in one searchable, source-filtered list, each card with a thumbnail rendered from the preset, its name and a one-line description, and loads it into the current document in one action. Ctrl+S save, Ctrl+Shift+S save as, Ctrl+O open, Ctrl+N new, Ctrl+Shift+O open recent, Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo, with whole-document undo covering parameter edits, node add/remove/connect and preset loads and one slider drag as one step; Ctrl+/ opens a small Octicon help dialog built from the single hotkey table. CLI and MCP add `open`, `save`, `recent list` and `preset load <name>`. See [docs/PROJECTS.md](docs/PROJECTS.md), [docs/HOTKEYS.md](docs/HOTKEYS.md) and [docs/releases/v0.35.0.md](docs/releases/v0.35.0.md).
 - **Render queue, 0.34.0.** A persistent render queue shared by the app, the CLI and MCP. Jobs hold a project or scene, an inclusive frame range, an output folder, a name, a pixel size and fps, and write PNG sequence, PNG flipbook or MP4 under `<out>/<name>/` with a manifest. Edit → Render queue… opens a Primer window with Octicons, light and dark, an empty state, progress bars, per-job Pause/Resume/Cancel/Retry and a clear failed-frame message; jobs survive a restart in a small job file. CLI and MCP share the same names: `queue add`, `queue list`, `queue start`, `queue status`, `queue cancel`, all with `--json`. The node-parity ledger closes all 13 remaining known differences (0 remain). See [docs/releases/v0.34.0.md](docs/releases/v0.34.0.md).
 - **Browser app, 0.28.0-web.1.** <https://opencodepers.github.io/openember/> runs the repo's CPU reference solver and graph compiler as WebAssembly (new `openember-web` crate) with a WebGL 2 / WebGL 1 volume viewport and the Primer workspace: all eight samples and New plume, graph and parameter editing with undo/redo, PNG frame, flipbook, clip and `.ember` save/open. See [Try it in your browser](#try-it-in-your-browser) and [web/README.md](web/README.md).
@@ -639,6 +682,7 @@ GPU pending). The follow-up pieces:
 - [docs/LOOK-SPEC.md](docs/LOOK-SPEC.md): the twelve showcase scenes, saved camera and look ranges.
 - [docs/AI.md](docs/AI.md): CLI command table and MCP setup.
 - [docs/PROJECTS.md](docs/PROJECTS.md): the Project Manager window, `.ember` and `.json` projects, the preset library, recents and the headless project commands.
+- [docs/TIMELINE.md](docs/TIMELINE.md): keyframes on scalar and vector parameters, camera animation and turntable, the PNG + MP4 animated queue job, and the `key set`, `key list` and `render animation` commands.
 - [docs/HOTKEYS.md](docs/HOTKEYS.md): the full default hotkey table and how undo grouping works.
 - [docs/BLENDER-BRIDGE.md](docs/BLENDER-BRIDGE.md): the Blender package command, generated script and manifest.
 - [docs/EMITTERS.md](docs/EMITTERS.md): emitter blend weights, the mix rule and the `emitters` command.

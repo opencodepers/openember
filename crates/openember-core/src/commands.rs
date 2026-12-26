@@ -322,6 +322,113 @@ pub const COMMANDS: &[CommandSpec] = &[
         ],
     },
     CommandSpec {
+        name: "key set",
+        summary: "Set one keyframe on an .ember project and save it; a vector path takes x,y,z.",
+        args: &[
+            ArgSpec {
+                name: "project",
+                kind: ArgKind::Path,
+                required: true,
+                variadic: false,
+                default: None,
+                help: ".ember project file to edit in place.",
+            },
+            ArgSpec {
+                name: "path",
+                kind: ArgKind::Text,
+                required: true,
+                variadic: false,
+                default: None,
+                help: "Parameter path, for example sim.buoyancy, camera.position, camera.target or camera.fov.",
+            },
+            ArgSpec {
+                name: "frame",
+                kind: ArgKind::UInt,
+                required: true,
+                variadic: false,
+                default: None,
+                help: "Frame for the key.",
+            },
+            ArgSpec {
+                name: "value",
+                kind: ArgKind::Text,
+                required: true,
+                variadic: false,
+                default: None,
+                help: "A number, or x,y,z for a vector path.",
+            },
+        ],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--interp",
+                kind: Some(ArgKind::Text),
+                default: Some("linear"),
+                help: "Interpolation to the next key: linear, smooth or step.",
+            },
+        ],
+    },
+    CommandSpec {
+        name: "key list",
+        summary: "List timeline range and keyframes of an .ember project.",
+        args: &[ArgSpec {
+            name: "project",
+            kind: ArgKind::Path,
+            required: true,
+            variadic: false,
+            default: None,
+            help: ".ember project file to read.",
+        }],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--track",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "List only keys on this path, for example camera.position or sim.buoyancy.",
+            },
+        ],
+    },
+    CommandSpec {
+        name: "render animation",
+        summary: "Render an animated job from a JSON file: one PNG per frame plus an MP4 when ffmpeg is available.",
+        args: &[ArgSpec {
+            name: "job",
+            kind: ArgKind::Path,
+            required: true,
+            variadic: false,
+            default: None,
+            help: "Animation job JSON file with project, out, start, end, resolution and fps.",
+        }],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--project",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: ".ember project override; defaults to the job file's project.",
+            },
+            FlagSpec {
+                name: "--out",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: "Output parent folder override; files land in <out>/<name>/.",
+            },
+            FlagSpec {
+                name: "--resolution",
+                kind: Some(ArgKind::Size),
+                default: None,
+                help: "Image size WIDTHxHEIGHT override.",
+            },
+            FlagSpec {
+                name: "--fps",
+                kind: Some(ArgKind::UInt),
+                default: None,
+                help: "Frame rate override for the MP4 and manifest.",
+            },
+        ],
+    },
+    CommandSpec {
         name: "render still",
         summary: "Simulate to one frame and render a PNG still at a chosen size.",
         args: &[ArgSpec {

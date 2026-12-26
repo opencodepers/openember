@@ -214,6 +214,7 @@ impl State {
             &mut self.ui.look,
         );
         self.tracker = tracker;
+        crate::keyed_params::apply_camera_keys(&timeline, self.ui.frame as u32, &mut self.ui.look);
         self.apply_collider_keys(&timeline);
         if crate::keyed_params::apply_force_keys(
             &timeline,

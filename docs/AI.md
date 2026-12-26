@@ -49,6 +49,13 @@ CommandSpec {
 and `--help` use this table; they do not keep a second copy. `MAX_VOXELS` is
 2,097,152 (128³).
 
+The `key` command (0.36.0) sets and lists animation keys on an `.ember`
+project: `key set <project> <path> <frame> <value> [--interp linear|smooth|step]
+[--json]` and `key list <project> [--track path] [--json]`. Vector paths take
+`x,y,z`. `render animation <job.json> [--project --out --resolution --fps]
+[--json]` runs an animated queue job (PNG frames plus MP4 or a clean skip) from
+a job file. See [TIMELINE.md](TIMELINE.md).
+
 The `render` command is the headless farm path. It takes `--project`,
 `--frame 0..120`, `--sequence`, `--job`, `--out`, `--format png|exr|vdb`,
 `--resolution`, `--bit-depth` and `--samples`. It prints one progress line per
@@ -84,9 +91,10 @@ openember-cli queue cancel --id 1 --queue ~/.local/share/openember/queue.json --
 
 - Formats: `png` writes `<name>_0000.png` … plus `manifest.json`; `flipbook`
   writes one PNG atlas, its `.json` sidecar and `manifest.json`; `mp4` writes
-  `<name>.mp4` through ffmpeg plus `manifest.json`. Files land in
-  `<out>/<name>/`.
-- `queue add [scene] [--format png|flipbook|mp4] [--start N] [--end N]
+  `<name>.mp4` through ffmpeg plus `manifest.json`; `animation` (0.36.0) writes
+  one PNG per frame plus `<name>.mp4` when ffmpeg is present and records
+  `mp4_skipped` when ffmpeg is missing. Files land in `<out>/<name>/`.
+- `queue add [scene] [--format png|flipbook|mp4|animation] [--start N] [--end N]
   [--out folder] [--name name] [--resolution WxH] [--fps N] [--res N]
   [--queue file] [--json]` adds a job in status `queued` and prints its id.
 - `queue start [--id N] [--queue file] [--json]` runs every queued or paused
@@ -275,7 +283,7 @@ The server supports `initialize`, `tools/list`, `tools/call`,
 
 - Tools: one per `COMMANDS` entry, with the same names (including spaces), the
   `summary` as the description, and the input schema built from the typed args
-  and flags. The project tools are `open`, `save`, `recent list` and `preset load`, the same names as the CLI. The queue tools are `queue list` (list jobs), `queue add` (add a
+  and flags. The project tools are `open`, `save`, `recent list` and `preset load`, the animation tools are `key set`, `key list` and `render animation`, the same names as the CLI. The queue tools are `queue list` (list jobs), `queue add` (add a
   job), `queue start` (run queued jobs), `queue cancel` (cancel a job) and
   `queue status` (read progress), the same names as the CLI. A call is converted to table-order tokens and run through
   `openember_cli::execute`, the same parser and actions as the CLI. Results

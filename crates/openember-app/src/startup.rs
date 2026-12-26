@@ -209,6 +209,9 @@ impl State {
             ShotView::KeyList => {
                 app.shot_key_list();
             }
+            ShotView::Timeline => {
+                app.shot_timeline();
+            }
             ShotView::Grids => app.shot_grids(),
             ShotView::Sizes => app.shot_sizes(),
             ShotView::Export => app.shot_export(),
@@ -1053,6 +1056,45 @@ impl State {
         self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
     }
 
+    /// Fills the timeline panel with camera, simulation and render tracks, a
+    /// turntable orbit, and keys with linear, smooth and step curves.
+    fn shot_timeline(&mut self) {
+        if std::env::var("OPENEMBER_PRESET").is_err()
+            && let Err(error) = self.open_library_preset("vortex_plume")
+        {
+            self.menu.message = Some(error);
+        }
+        let timeline = &mut self.document.timeline;
+        timeline.start = 0;
+        timeline.end = 119;
+        timeline.fps = 60;
+        timeline.looping = true;
+        timeline.set_key("sim.buoyancy", 0, 0.4);
+        timeline.set_key("sim.buoyancy", 40, 3.2);
+        timeline.set_interpolation("sim.buoyancy", 0, openember_graph::Interpolation::Smooth);
+        timeline.set_key("sim.buoyancy", 80, 1.0);
+        timeline.set_key("render.exposure", 10, 0.6);
+        timeline.set_key("render.exposure", 70, 2.4);
+        timeline.set_interpolation("render.exposure", 10, openember_graph::Interpolation::Step);
+        timeline.set_key("emitter.fuel", 0, 0.8);
+        timeline.set_key("emitter.fuel", 60, 2.4);
+        timeline.set_key("camera.fov", 0, 42.0);
+        timeline.set_key("camera.fov", 90, 58.0);
+        self.add_turntable();
+        self.ui.frame = 45;
+        // The preset load marks the canvas edited for undo; the capture must
+        // keep frame 45 instead of rebuilding the scene on the first frame.
+        self.graph_dirty = false;
+        self.canvas.edited = false;
+        self.ui.playing = false;
+        self.timeline_ui.selected = Some("sim.buoyancy".to_string());
+        self.timeline_ui.show_seconds = false;
+        self.apply_keys();
+        self.library.settings.splits.timeline = 380.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.layout.maximized = Some(crate::layout::Pane::Timeline);
+    }
+
     /// Opens a preset and picks the first node of a kind, for a headless shot.
     /// A filter is typed into the node details, so its rows sit at the top of
     /// the panel instead of under the scene groups.
@@ -1217,6 +1259,7 @@ impl State {
             grids: crate::multigrid::ExtraGrids::default(),
             document_path: None,
             timeline_ui: crate::timeline_bar::TimelineUi::default(),
+            turntable_requested: false,
             timing: crate::timing::Timing::default(),
             stats: crate::stats::Stats::default(),
             adaptive: crate::stats::Adaptive::default(),

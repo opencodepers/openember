@@ -15,6 +15,7 @@
 //! ```
 
 pub mod camera;
+pub mod camera_keys;
 pub mod colliders;
 mod compile;
 mod graph;

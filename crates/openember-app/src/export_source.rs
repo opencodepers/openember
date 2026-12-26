@@ -514,6 +514,10 @@ impl FrameSource for SceneSource {
             &mut self.look,
         );
         crate::keyed_params::apply_render_settings(&self.timeline, index, &mut self.render);
+        crate::keyed_params::apply_camera_keys(&self.timeline, index, &mut self.look);
+        if let Some(fov) = self.timeline.value("camera.fov", index as f32) {
+            self.fov = fov;
+        }
         let particle_moved = crate::keyed_params::apply_particle_keys(
             &self.timeline,
             index,

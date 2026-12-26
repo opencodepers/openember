@@ -183,6 +183,36 @@ impl Timeline {
         false
     }
 
+    /// Adds or replaces all three components of a vector path on one frame.
+    /// True when every component was new.
+    pub fn set_vector(&mut self, path: &str, frame: u32, value: [f32; 3]) -> bool {
+        let mut added = true;
+        for (axis, component) in value.into_iter().enumerate() {
+            added &= self.set_key(&format!("{path}.{axis}"), frame, component);
+        }
+        added
+    }
+
+    /// The vector value of a path at a frame, when all three components have
+    /// keys. A vector is stored as `<path>.0`, `<path>.1` and `<path>.2`.
+    pub fn value_vector(&self, path: &str, frame: f32) -> Option<[f32; 3]> {
+        Some([
+            self.value(&format!("{path}.0"), frame)?,
+            self.value(&format!("{path}.1"), frame)?,
+            self.value(&format!("{path}.2"), frame)?,
+        ])
+    }
+
+    /// Removes all three components of a vector path on one frame. True when
+    /// at least one component was there.
+    pub fn remove_vector(&mut self, path: &str, frame: u32) -> bool {
+        let mut removed = false;
+        for axis in 0..3 {
+            removed |= self.remove_key(&format!("{path}.{axis}"), frame);
+        }
+        removed
+    }
+
     /// Moves a key to another frame and value. Keeps its interpolation.
     pub fn move_key(&mut self, path: &str, from: u32, to: u32, value: f32) -> bool {
         let Some(index) = self

@@ -21,6 +21,7 @@ pub enum Command {
     NextFrame,
     PrevKey,
     NextKey,
+    AddKey,
     Loop,
     FramesSeconds,
     ScrubStart,
@@ -134,12 +135,13 @@ impl Section {
 
 impl Command {
     /// Every command, in list order.
-    pub const ALL: [Command; 67] = [
+    pub const ALL: [Command; 68] = [
         Self::PlayPause,
         Self::Reset,
         Self::NextFrame,
         Self::PrevKey,
         Self::NextKey,
+        Self::AddKey,
         Self::Loop,
         Self::FramesSeconds,
         Self::ScrubStart,
@@ -212,6 +214,7 @@ impl Command {
             Self::NextFrame => "next_frame",
             Self::PrevKey => "prev_key",
             Self::NextKey => "next_key",
+            Self::AddKey => "add_key",
             Self::Loop => "loop",
             Self::FramesSeconds => "frames_seconds",
             Self::ScrubStart => "scrub_start",
@@ -285,6 +288,7 @@ impl Command {
             Self::NextFrame => "Next frame",
             Self::PrevKey => "Previous key",
             Self::NextKey => "Next key",
+            Self::AddKey => "Add keyframe",
             Self::Loop => "Toggle loop",
             Self::FramesSeconds => "Frames / seconds",
             Self::ScrubStart => "Scrub to start",
@@ -359,6 +363,7 @@ impl Command {
             Self::NextFrame => "step the simulation one frame",
             Self::PrevKey => "jump to the previous keyframe",
             Self::NextKey => "jump to the next keyframe",
+            Self::AddKey => "key the selected parameter on the current frame",
             Self::Loop => "loop the playback range",
             Self::FramesSeconds => "switch the timeline between frames and seconds",
             Self::ScrubStart => "jump the playhead to the first frame",
@@ -430,6 +435,7 @@ impl Command {
             | Self::NextFrame
             | Self::PrevKey
             | Self::NextKey
+            | Self::AddKey
             | Self::Loop
             | Self::FramesSeconds
             | Self::ScrubStart
@@ -520,6 +526,7 @@ impl Command {
             Self::NextFrame => plain(Key::Z),
             Self::PrevKey => plain(Key::ArrowLeft),
             Self::NextKey => plain(Key::ArrowRight),
+            Self::AddKey => plain(Key::K),
             Self::Loop => plain(Key::L),
             Self::FramesSeconds => shift(Key::F),
             Self::ScrubStart => plain(Key::Home),
@@ -1334,6 +1341,7 @@ impl crate::app::State {
             }
             Command::PrevKey => self.jump_key(false),
             Command::NextKey => self.jump_key(true),
+            Command::AddKey => self.add_key_at_playhead(),
             Command::Loop => self.document.timeline.looping = !self.document.timeline.looping,
             Command::FramesSeconds => {
                 self.timeline_ui.show_seconds = !self.timeline_ui.show_seconds;

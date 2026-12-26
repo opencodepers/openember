@@ -81,6 +81,7 @@ pub fn bytes_per_frame(settings: &ExportSettings, sim_size: u32) -> u64 {
         }
         Format::Gif => pixels * GIF_PER_PIXEL,
         Format::Mp4 => pixels * MP4_PER_PIXEL,
+        Format::Animation => pixels * (4.0 * PNG_SHARE + MP4_PER_PIXEL),
     };
     bytes.max(1.0) as u64
 }

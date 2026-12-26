@@ -17,7 +17,9 @@ pub fn write_frame(
     path: &Path,
 ) -> Result<Vec<PathBuf>, ExportFailure> {
     match settings.format {
-        Format::Png => write_rgba_png(path, frame.width, frame.height, &frame.rgba8)?,
+        Format::Png | Format::Animation => {
+            write_rgba_png(path, frame.width, frame.height, &frame.rgba8)?
+        }
         Format::Exr => {
             let rgba = linear(frame);
             exr::write_exr_rgba_with_depth(

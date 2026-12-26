@@ -23,6 +23,9 @@ pub enum Format {
     Gif,
     /// One H.264 file per run, written through `ffmpeg`.
     Mp4,
+    /// One PNG per frame plus one H.264 file through `ffmpeg`. Without
+    /// `ffmpeg` the PNG sequence is still written and the MP4 is skipped.
+    Animation,
 }
 
 impl Format {
@@ -36,6 +39,7 @@ impl Format {
             Self::Flipbook => "flipbook",
             Self::Gif => "gif",
             Self::Mp4 => "mp4",
+            Self::Animation => "animation",
         }
     }
 
@@ -49,6 +53,7 @@ impl Format {
             Self::Flipbook => "Flipbook",
             Self::Gif => "Animated GIF",
             Self::Mp4 => "MP4 (needs ffmpeg)",
+            Self::Animation => "PNG sequence + MP4",
         }
     }
 
@@ -58,7 +63,7 @@ impl Format {
     }
 
     /// Every format, in menu order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Png,
         Self::Exr,
         Self::ExrLayers,
@@ -66,6 +71,7 @@ impl Format {
         Self::Flipbook,
         Self::Gif,
         Self::Mp4,
+        Self::Animation,
     ];
 
     /// True when the format writes an EXR file.

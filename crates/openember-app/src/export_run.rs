@@ -72,6 +72,15 @@ impl Request {
                 settings.pattern = "{name}.{ext}".to_string();
                 Format::Mp4
             }
+            "animation" => {
+                settings.name = "plume_animation".to_string();
+                settings.start = 0;
+                settings.end = 23;
+                settings.width = 320;
+                settings.height = 180;
+                settings.fps = 30;
+                Format::Animation
+            }
             "flipbook" => {
                 settings.name = "plume_4x4".to_string();
                 settings.end = 15;
@@ -82,7 +91,7 @@ impl Request {
             }
             other => {
                 return Err(format!(
-                    "unknown export kind {other}, use sequence, gif, mp4, exr, exr-layers, vdb or flipbook"
+                    "unknown export kind {other}, use sequence, gif, mp4, animation, exr, exr-layers, vdb or flipbook"
                 ));
             }
         };

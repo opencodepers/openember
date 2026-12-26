@@ -331,9 +331,13 @@ impl State {
                 crate::scene_view::density_scale(&view_options),
                 view_options.unlit,
             );
+            let keyed_fov = self
+                .document
+                .timeline
+                .value("camera.fov", self.ui.frame as f32);
             self.renderer.set_fov_degrees(
-                lens.as_ref()
-                    .map(|camera| camera.fov_degrees())
+                keyed_fov
+                    .or_else(|| lens.as_ref().map(|camera| camera.fov_degrees()))
                     .unwrap_or(42.0),
             );
             let (focus, strength) = match &lens {

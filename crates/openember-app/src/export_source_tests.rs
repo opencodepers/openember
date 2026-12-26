@@ -52,6 +52,77 @@ fn a_keyed_value_reaches_the_export_frame() {
     assert!((settings.exposure - 3.0).abs() < 1e-5);
 }
 
+/// The same animated document and timeline give byte-identical PNG frames on
+/// the same machine. Keys cover a simulation value, exposure and the camera.
+#[test]
+fn animated_frames_are_byte_identical_on_a_second_run() {
+    if openember_gpu::test_support::skip_without_gpu() {
+        return;
+    }
+    openember_gpu::test_support::ensure_adapter();
+    if openember_gpu::headless().is_err() {
+        println!("SKIP: no GPU adapter");
+        return;
+    }
+    let mut document = crate::export_util::with_grid_resolution(&presets::plume_document(), 32)
+        .expect("resolution patch");
+    document.timeline.start = 0;
+    document.timeline.end = 3;
+    document.timeline.fps = 24;
+    document.timeline.set_key("sim.buoyancy", 0, 0.8);
+    document.timeline.set_key("sim.buoyancy", 3, 2.6);
+    document.timeline.set_key("render.exposure", 0, 0.8);
+    document.timeline.set_key("render.exposure", 3, 1.6);
+    document
+        .timeline
+        .set_vector("camera.position", 0, [0.0, 0.3, 3.2]);
+    document
+        .timeline
+        .set_vector("camera.position", 3, [2.4, 0.4, 2.2]);
+    document
+        .timeline
+        .set_vector("camera.target", 0, [0.0, 0.0, 0.0]);
+    document.timeline.set_key("camera.fov", 0, 42.0);
+    document.timeline.set_key("camera.fov", 3, 56.0);
+    let root = std::env::temp_dir().join(format!("openember-determinism-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let mut runs: Vec<Vec<Vec<u8>>> = Vec::new();
+    for run in 0..2 {
+        let folder = root.join(format!("run{run}"));
+        let settings = ExportSettings {
+            name: "anim".to_string(),
+            start: 0,
+            end: 3,
+            width: 64,
+            height: 36,
+            format: Format::Png,
+            pass: "beauty".to_string(),
+            quality: "low".to_string(),
+            folder: folder.clone(),
+            ..Default::default()
+        };
+        let mut source = SceneSource::new(&document, &settings).expect("a scene source");
+        let cancel = AtomicBool::new(false);
+        let outcome =
+            run_export(&settings, &mut source, &cancel, &mut |_| {}).expect("an animation run");
+        let bytes: Vec<Vec<u8>> = outcome
+            .files
+            .iter()
+            .filter(|path| path.extension().is_some_and(|ext| ext == "png"))
+            .map(|path| std::fs::read(path).expect("read frame"))
+            .collect();
+        assert_eq!(bytes.len(), 4, "one PNG per frame");
+        runs.push(bytes);
+    }
+    for frame in 0..4 {
+        assert_eq!(
+            runs[0][frame], runs[1][frame],
+            "frame {frame} differs between two runs of the same timeline"
+        );
+    }
+    let _ = std::fs::remove_dir_all(root);
+}
+
 /// The EXR holds the linear radiance of the beauty pass, not its display
 /// values: the brightest texel stays above one.
 #[test]

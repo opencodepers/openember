@@ -102,6 +102,8 @@ pub struct Outcome {
     pub elapsed: Duration,
     /// Bytes on disk for every file the run wrote.
     pub bytes: u64,
+    /// True when an animation run skipped its MP4 because ffmpeg is missing.
+    pub mp4_skipped: bool,
 }
 
 impl Progress {

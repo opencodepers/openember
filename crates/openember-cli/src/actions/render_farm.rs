@@ -1057,6 +1057,7 @@ impl GpuRunner {
     }
 
     fn step(&mut self, frame: u32) -> Result<(), CliError> {
+        self.apply_keys(frame as f32);
         let time = frame as f32 * self.sim.dt;
         self.renderer.set_time(time);
         let fields = emitter_fields_over(
@@ -1119,6 +1120,71 @@ impl GpuRunner {
             .map_err(|error| CliError::new("sim", error.to_string()))
     }
 
+    /// Writes keyed simulation, render and camera values for one frame before
+    /// the solver steps. The app samples the same timeline paths.
+    fn apply_keys(&mut self, frame: f32) {
+        let timeline = &self.timeline;
+        if let Some(value) = timeline.value("sim.buoyancy", frame) {
+            self.sim.buoyancy = value;
+        }
+        if let Some(value) = timeline.value("sim.vorticity", frame) {
+            self.sim.vorticity = value;
+        }
+        for (axis, slot) in self.sim.gravity.iter_mut().enumerate() {
+            if let Some(value) = timeline.value(&format!("sim.gravity[{axis}]"), frame) {
+                *slot = value;
+            }
+        }
+        if let Some(value) = timeline.value("sim.dt", frame)
+            && value > 0.0
+        {
+            self.sim.dt = value;
+        }
+        if let Some(value) = timeline.value("sim.cooling", frame) {
+            self.sim.cooling = value;
+        }
+        if let Some(value) = timeline.value("sim.turbulence", frame) {
+            self.sim.turbulence = value;
+        }
+        if let Some(value) = timeline.value("render.exposure", frame) {
+            self.render.exposure = value;
+            self.look.exposure = value;
+        }
+        if let Some(value) = timeline.value("render.bloom_strength", frame) {
+            self.render.bloom = value;
+            self.look.bloom = value;
+        }
+        if let Some(value) = timeline.value("render.bloom_threshold", frame) {
+            self.render.bloom_threshold = value;
+            self.look.bloom_threshold = value;
+        }
+        if let Some(value) = timeline.value("render.smoke_sigma", frame) {
+            self.render.smoke_sigma = value;
+        }
+        if let Some(value) = timeline.value("render.emission", frame) {
+            self.render.emission = value;
+        }
+        if let Some(value) = timeline.value("render.fire_threshold", frame) {
+            self.render.fire_threshold = value;
+        }
+        let sample = openember_graph::camera_keys::sample(timeline, frame);
+        if sample.has_pose() {
+            self.look.camera_look_on = 1;
+            self.look.camera_look_space = 0;
+            for axis in 0..3 {
+                if let Some(value) = sample.position[axis] {
+                    self.look.camera_look_position[axis] = value;
+                }
+                if let Some(value) = sample.target[axis] {
+                    self.look.camera_look_at[axis] = value;
+                }
+            }
+        }
+        if let Some(fov) = sample.fov {
+            self.look.camera_look_fov = fov;
+        }
+    }
+
     /// Returns the PNG pixels, the linear EXR pixels (when wanted) and the volume.
     fn render(&mut self, config: &Config, camera: Camera) -> Result<GpuPixels, CliError> {
         let volume = self
@@ -1137,7 +1203,12 @@ impl GpuRunner {
         let queue = &self.gpu.queue;
         self.renderer.set_look(self.look);
         self.renderer.set_pass(self.pass);
-        self.renderer.set_fov_degrees(DEFAULT_FOV);
+        let fov = if self.look.camera_look_fov > 0.0 {
+            self.look.camera_look_fov
+        } else {
+            DEFAULT_FOV
+        };
+        self.renderer.set_fov_degrees(fov);
         self.renderer
             .set_volume(device, queue, self.grid, &volume)
             .map_err(|error| CliError::new("render", error.to_string()))?;

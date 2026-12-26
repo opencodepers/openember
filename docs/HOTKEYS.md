@@ -1,4 +1,4 @@
-# OpenEmber hotkeys (0.35.0)
+# OpenEmber hotkeys (0.36.0)
 
 Every key lives in one place, `Command::default_binding` in
 `crates/openember-app/src/shortcuts.rs`. The Edit → Keybindings… window edits
@@ -42,6 +42,7 @@ Modifier names: `Ctrl` is Control on Windows/Linux and Command on macOS;
 | Next frame | Z | Step the simulation one frame |
 | Previous key | Left | Jump to the previous keyframe |
 | Next key | Right | Jump to the next keyframe |
+| Add keyframe | K | Key the selected timeline parameter on the current frame |
 | Toggle loop | L | Loop the playback range |
 | Frames / seconds | Shift+F | Switch the timeline between frames and seconds |
 | Scrub to start | Home | Jump the playhead to the first frame |

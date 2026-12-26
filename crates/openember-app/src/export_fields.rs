@@ -130,7 +130,7 @@ fn format_options(ui: &mut Ui, s: &mut ExportSettings, extras: &[(String, Grid)]
             });
             ui.end_row();
         }
-        Format::Gif | Format::Mp4 => {
+        Format::Gif | Format::Mp4 | Format::Animation => {
             ui.label("Quality");
             ui.horizontal(|ui| {
                 for quality in ["low", "high"] {

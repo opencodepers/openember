@@ -271,6 +271,193 @@ pub fn cancel(parsed: &Parsed) -> Result<Output, CliError> {
     })
 }
 
+/// Runs `render animation <job>`: an animated job from a JSON file.
+///
+/// The job uses the shared queue runner, so an `.ember` project renders its
+/// keyed frames with the headless GPU renderer and the result is one PNG per
+/// frame plus an MP4 when ffmpeg is available. Without ffmpeg the PNG
+/// sequence is still written and the MP4 is skipped cleanly.
+pub fn render_animation(parsed: &Parsed) -> Result<Output, CliError> {
+    let raw = parsed
+        .arg(0)
+        .ok_or_else(|| CliError::usage("render animation needs a job JSON file"))?;
+    let job_path = PathBuf::from(raw);
+    let job_dir = job_path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."))
+        .to_path_buf();
+    let text =
+        std::fs::read_to_string(&job_path).map_err(|error| CliError::io(&job_path, error))?;
+    let value: Value = serde_json::from_str(&text).map_err(|error| {
+        CliError::new(
+            "job",
+            format!("invalid animation job JSON {}: {error}", job_path.display()),
+        )
+    })?;
+    let object = value.as_object().ok_or_else(|| {
+        CliError::new(
+            "job",
+            format!("animation job {} is not a JSON object", job_path.display()),
+        )
+    })?;
+    let resolve = |text: &str| {
+        let path = PathBuf::from(text);
+        if path.is_absolute() {
+            path
+        } else {
+            job_dir.join(path)
+        }
+    };
+    let project = parsed
+        .flag("--project")
+        .map(str::to_owned)
+        .or_else(|| {
+            object
+                .get("project")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .ok_or_else(|| {
+            CliError::new(
+                "job",
+                "animation job needs a project path (or pass --project)",
+            )
+        })?;
+    let scene = resolve(&project);
+    if !scene.is_file() {
+        return Err(CliError::io(
+            &scene,
+            std::io::Error::new(std::io::ErrorKind::NotFound, "project file not found"),
+        ));
+    }
+    let out = parsed
+        .flag("--out")
+        .map(str::to_owned)
+        .or_else(|| object.get("out").and_then(Value::as_str).map(str::to_owned))
+        .unwrap_or_else(|| "queue_out".to_string());
+    let name = object
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .filter(|name| !name.is_empty())
+        .or_else(|| {
+            scene
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().to_string())
+        })
+        .unwrap_or_else(|| "animation".to_string());
+    let number = |key: &str, default: u32| {
+        object
+            .get(key)
+            .and_then(Value::as_u64)
+            .map(|value| value as u32)
+            .unwrap_or(default)
+    };
+    let start = number("start", 0);
+    let end = number("end", 23);
+    let fps = parsed
+        .flag("--fps")
+        .and_then(|text| text.parse::<u32>().ok())
+        .unwrap_or_else(|| number("fps", 30));
+    let (mut width, mut height) = (number("width", 320), number("height", 180));
+    let resolution_text = parsed.flag("--resolution").map(str::to_owned).or_else(|| {
+        object
+            .get("resolution")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    });
+    if let Some(text) = resolution_text {
+        let (w, h) = parse_size(&text).ok_or_else(|| {
+            CliError::usage(format!("resolution needs WIDTHxHEIGHT, got {text:?}"))
+        })?;
+        width = w;
+        height = h;
+    } else if let Some(values) = object.get("resolution").and_then(Value::as_array)
+        && values.len() == 2
+        && let (Some(w), Some(h)) = (values[0].as_u64(), values[1].as_u64())
+    {
+        width = w as u32;
+        height = h as u32;
+    }
+    let job = QueueJob {
+        scene,
+        format: QueueFormat::Animation,
+        out: resolve(&out),
+        name,
+        start,
+        end,
+        width,
+        height,
+        fps,
+        status: JobStatus::Queued,
+        ..QueueJob::default()
+    };
+    job.validate().map_err(CliError::usage)?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let queue_path = std::env::temp_dir().join(format!(
+        "openember-animation-{}-{stamp}.json",
+        std::process::id()
+    ));
+    let mut queue = QueueFile::default();
+    let id = queue.add(job.clone()).map_err(CliError::usage)?;
+    if let Err(error) = save_queue(&queue_path, &queue) {
+        let _ = std::fs::remove_file(&queue_path);
+        return Err(CliError::io(&queue_path, error));
+    }
+    let mut running = queue.find(id).cloned().unwrap_or(job);
+    let result = run_job(&queue_path, &mut running);
+    let _ = std::fs::remove_file(&queue_path);
+    let _ = id;
+    result?;
+    let mp4 = running
+        .output_files
+        .iter()
+        .find(|path| path.extension().is_some_and(|ext| ext == "mp4"))
+        .cloned();
+    let skipped = running.status == JobStatus::Done && mp4.is_none();
+    let text = format!(
+        "rendered {} frame(s) of {} to {} in {:.1}s; {} file(s){}; {}",
+        running.frame_count(),
+        running.scene.display(),
+        running.run_folder().display(),
+        running.elapsed_ms as f64 / 1000.0,
+        running.output_files.len(),
+        if skipped {
+            "; MP4 skipped (ffmpeg not found)"
+        } else {
+            ""
+        },
+        if mp4.is_some() {
+            "MP4 written"
+        } else {
+            "PNG sequence only"
+        }
+    );
+    Ok(Output {
+        text,
+        value: json!({
+            "job": job_json(&running),
+            "out": running.run_folder(),
+            "frames": {
+                "start": running.start,
+                "end": running.end,
+                "count": running.frame_count(),
+                "width": running.width,
+                "height": running.height,
+                "fps": running.fps,
+            },
+            "files": running.output_files,
+            "mp4": mp4,
+            "mp4_skipped": skipped,
+            "ffmpeg": openember_io::export::mp4::available(),
+        }),
+    })
+}
+
 /// Runs `queue start`.
 pub fn start(parsed: &Parsed) -> Result<Output, CliError> {
     let (path, queue) = read_queue(parsed)?;
