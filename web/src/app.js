@@ -16,6 +16,15 @@ const RESOLUTIONS = [24, 32, 40, 48];
 const ACCEPTED_RES = RESOLUTIONS;
 const QUALITY_NAMES = ["auto", "low", "medium", "high"];
 const THEMES = ["dark", "light", "auto"];
+// Volume parameters the timeline can key in the browser. The paths are the
+// same .ember timeline paths the desktop inspector writes.
+const TIMELINE_PARAMS = [
+  { path: "render.exposure", label: "Exposure", target: "render", min: 0.05, max: 8, step: 0.01 },
+  { path: "render.emission", label: "Emission", target: "render", min: 0, max: 8, step: 0.01 },
+  { path: "sim.buoyancy", label: "Buoyancy", target: "sim", min: -4, max: 20, step: 0.01 },
+  { path: "sim.turbulence", label: "Turbulence", target: "sim", min: 0, max: 12, step: 0.01 },
+  { path: "sim.vorticity", label: "Vorticity", target: "sim", min: 0, max: 12, step: 0.01 },
+];
 const DELETABLE = new Set(["emitter", "particle_emitter", "burst", "shape", "force", "collider", "cylinder_collider", "volume_mask"]);
 
 const NODE_META = {
@@ -364,6 +373,7 @@ function detailsForOther(node) {
     collider: "Collider nodes are voxelised and clear their cells before every solver step.",
     cylinder_collider: "Collider nodes are voxelised and clear their cells before every solver step.",
     volume_mask: "Mask nodes scale emitted density and heat where the mask covers the emitter.",
+    force: "Force nodes linked to the Simulation node run on the smoke volume in the browser (all nine kinds, channel mask, box falloff, region cut and mask-chain strength scale) once per frame before the solver step. A force set to particle mode shapes only the CPU particle sprites.",
   }[node.type];
   const note = supported || `This node is kept in the project for the desktop app. The browser build does not draw or run a ${esc(meta.label)} node.`;
   return `<p class="oe-info">${note}</p>
@@ -500,11 +510,60 @@ function afterHistoryJump() {
 }
 
 // ---------- look and render ----------
+function keyedValue(path, fallback, frame = state.frame || 0) {
+  const v = state.engine?.timelineValue ? state.engine.timelineValue(path, frame) : NaN;
+  return Number.isFinite(v) ? v : fallback;
+}
+function timelineOf() {
+  const doc = state.project?.document;
+  if (!doc) return null;
+  if (!doc.timeline || typeof doc.timeline !== "object") doc.timeline = { start: 0, end: 119, fps: 60, looping: false, keys: [] };
+  const tl = doc.timeline;
+  if (!Array.isArray(tl.keys)) tl.keys = [];
+  tl.start = Math.max(0, Math.round(num(tl.start, 0)));
+  tl.end = Math.max(tl.start, Math.round(num(tl.end, 119)));
+  tl.fps = Math.max(1, Math.round(num(tl.fps, 60)));
+  tl.looping = Boolean(tl.looping);
+  return tl;
+}
+function timelineParam(path) { return TIMELINE_PARAMS.find((p) => p.path === path) || TIMELINE_PARAMS[0]; }
+// The project timeline is plain .ember JSON here; the Rust side evaluates it.
+function timelineSetKey(path, frame, value, interpolation = "linear") {
+  const tl = timelineOf();
+  if (!tl) return null;
+  const f = Math.round(Number(frame) || 0);
+  const existing = tl.keys.find((k) => k.path === path && Number(k.frame) === f);
+  if (existing) { existing.value = Number(value); return existing; }
+  const key = { path, frame: f, value: Number(value), interpolation };
+  tl.keys.push(key);
+  tl.keys.sort((a, b) => (a.path === b.path ? Number(a.frame) - Number(b.frame) : (a.path < b.path ? -1 : 1)));
+  return key;
+}
+function timelineRemoveKey(path, frame) {
+  const tl = timelineOf();
+  if (!tl) return false;
+  const f = Math.round(Number(frame) || 0);
+  const before = tl.keys.length;
+  tl.keys = tl.keys.filter((k) => !(k.path === path && Number(k.frame) === f));
+  return tl.keys.length !== before;
+}
+function timelineBaseValue(path) {
+  if (path === "render.exposure") return num(renderNode()?.exposure, 1.5);
+  if (path === "render.emission") return num(renderNode()?.emission_strength, 0.175);
+  if (path === "sim.buoyancy") return num(simNode()?.buoyancy, 1.0);
+  if (path === "sim.turbulence") return num(simNode()?.turbulence, 0.0);
+  if (path === "sim.vorticity") return num(simNode()?.vorticity_confinement, 0.0);
+  return 0;
+}
+function timelineShownValue(path, frame) {
+  return keyedValue(path, timelineBaseValue(path), frame);
+}
 function lookFromRender() {
   const r = renderNode() || {};
+  const frame = state.frame || 0;
   return {
-    exposure: num(r.exposure, 1.5),
-    emissionStrength: num(r.emission_strength, 0.175),
+    exposure: clamp(keyedValue("render.exposure", num(r.exposure, 1.5), frame), 0.02, 20),
+    emissionStrength: Math.max(0, keyedValue("render.emission", num(r.emission_strength, 0.175), frame)),
     smokeAbsorption: num(r.smoke_absorption, 2.0),
     scatter: r.scattering === false ? 0 : num(r.scatter_amount, 1.0),
     ambient: num(r.ambient_light, 0.04),
@@ -593,16 +652,30 @@ function tick(ts) {
   state.lastTick = now;
   if (!state.ready || !state.engine || !state.renderer) return;
   if (state.playing && !state.busy && !document.hidden) {
-    stepSim(1);
-    state.fpsAccum.frames++;
-    state.fpsAccum.ms += Math.max(1, dt);
-    if (state.fpsAccum.ms >= 500) {
-      state.fps = (state.fpsAccum.frames * 1000) / state.fpsAccum.ms;
-      state.fpsAccum = { frames: 0, ms: 0 };
+    const tl = timelineOf();
+    if (tl && state.frame >= tl.end) {
+      if (tl.looping) {
+        try { state.engine.reset(); } catch (err) { /* keep the last frame */ }
+        state.renderer?.clearVolume();
+        state.frame = 0;
+        state.substeps = 0;
+        state.fieldsDirty = true;
+        state.renderDirty = true;
+      } else {
+        setPlaying(false);
+      }
+    } else {
+      stepSim(1);
+      state.fpsAccum.frames++;
+      state.fpsAccum.ms += Math.max(1, dt);
+      if (state.fpsAccum.ms >= 500) {
+        state.fps = (state.fpsAccum.frames * 1000) / state.fpsAccum.ms;
+        state.fpsAccum = { frames: 0, ms: 0 };
+      }
+      // Wall time between animation frames while playing: solver + upload + draw.
+      const frameMs = Math.max(1, dt);
+      state.frameMs = state.frameMs ? state.frameMs * 0.8 + frameMs * 0.2 : frameMs;
     }
-    // Wall time between animation frames while playing: solver + upload + draw.
-    const frameMs = Math.max(1, dt);
-    state.frameMs = state.frameMs ? state.frameMs * 0.8 + frameMs * 0.2 : frameMs;
   }
   const throttle = state.playing && state.renderer.software && !state.recording && !state.busy;
   const wait = throttle && now - state.lastRenderAt < 60;
@@ -650,6 +723,7 @@ function updateChrome() {
   const delBtn = $("#btn-delete");
   if (delBtn) delBtn.disabled = !canDeleteSelection();
   updateReadout();
+  updateTimelineUi();
 }
 
 function canDeleteSelection() {
@@ -866,6 +940,91 @@ function deleteSelection() {
   }, { structural: true });
   state.selected = { kind: "node", id: simNode()?.id };
   renderGraph(); renderDetails(); updateChrome();
+}
+
+// ---------- timeline ----------
+function buildTimelineParams() {
+  const sel = $("#tl-path");
+  if (!sel || sel.options.length) return;
+  sel.innerHTML = TIMELINE_PARAMS.map((p) => `<option value="${p.path}">${esc(p.label)}</option>`).join("");
+}
+function updateTimelineUi(force = false) {
+  const tl = timelineOf();
+  const scrub = $("#tl-scrub");
+  if (!tl || !scrub) return;
+  scrub.min = String(tl.start);
+  scrub.max = String(tl.end);
+  const frame = clamp(Math.round(state.frame || 0), tl.start, tl.end);
+  if (force || document.activeElement !== scrub) scrub.value = String(frame);
+  const set = (id, text) => { const el = document.getElementById(id); if (el && el.textContent !== text) el.textContent = text; };
+  set("tl-frame", String(frame));
+  set("tl-end", String(tl.end));
+  set("tl-keycount", String(tl.keys.length));
+  const sel = $("#tl-path");
+  const path = sel?.value || TIMELINE_PARAMS[0].path;
+  const valEl = $("#tl-value");
+  if (valEl && (force || document.activeElement !== valEl)) valEl.value = String(+timelineShownValue(path, frame).toFixed(3));
+  const has = tl.keys.some((k) => k.path === path && Number(k.frame) === frame);
+  const anyForPath = tl.keys.some((k) => k.path === path);
+  set("tl-note", has ? `key on frame ${frame}` : (anyForPath ? "no key here" : "no keys for this value"));
+  const rm = $("#tl-remove");
+  if (rm) rm.disabled = !has;
+  const add = $("#tl-add");
+  if (add) add.textContent = has ? "Update key" : "Add key";
+}
+function timelineEditKey(add) {
+  const tl = timelineOf();
+  if (!tl || !state.engine) return false;
+  const sel = $("#tl-path");
+  const path = sel?.value || TIMELINE_PARAMS[0].path;
+  const param = timelineParam(path);
+  const frame = clamp(Math.round(state.frame || 0), tl.start, tl.end);
+  if (add) {
+    let value = Number($("#tl-value")?.value);
+    if (!Number.isFinite(value)) value = timelineShownValue(path, frame);
+    value = clamp(value, -1000, 1000);
+    const ok = applyEdit(() => { timelineSetKey(path, frame, value); }, { rerender: true });
+    if (ok) showToast(`Keyed ${param.label} = ${value} on frame ${frame}.`);
+    return ok;
+  }
+  const has = tl.keys.some((k) => k.path === path && Number(k.frame) === frame);
+  if (!has) return false;
+  const ok = applyEdit(() => { timelineRemoveKey(path, frame); }, { rerender: true });
+  if (ok) showToast(`Removed the ${param.label} key on frame ${frame}.`);
+  return ok;
+}
+function seekFrame(target) {
+  if (!state.engine || state.busy) return state.frame || 0;
+  pause();
+  const tl = timelineOf();
+  const start = tl ? tl.start : 0;
+  const end = tl ? tl.end : 100000;
+  const frame = clamp(Math.round(Number(target) || 0), start, end);
+  const cur = state.engine.frame();
+  state.busy = true;
+  try {
+    if (frame < cur) {
+      state.engine.reset();
+      state.renderer?.clearVolume();
+    }
+    let togo = frame - state.engine.frame();
+    while (togo > 0) {
+      const n = Math.min(togo, 12);
+      state.engine.step(n);
+      togo -= n;
+    }
+    state.frame = state.engine.frame();
+    state.substeps = state.engine.lastSubsteps();
+    state.fieldsDirty = true;
+    state.renderDirty = true;
+    state.lastRenderAt = 0;
+  } catch (err) {
+    showToast("Could not move to that frame: " + shortError(err.message), "error");
+  }
+  state.busy = false;
+  updateReadout();
+  updateTimelineUi(true);
+  return state.frame;
 }
 
 // ---------- playback and camera ----------
@@ -1209,6 +1368,8 @@ function renderStatus() {
       <div class="oe-status-card"><h3>${icon("check-circle", 14)} What works here</h3><ul>
         <li>Real 3D grid fluid solver from this repo, compiled to WebAssembly: advection, buoyancy, gravity, wind, vorticity + confinement, turbulence, pressure projection, combustion, cooling, dissipation and open-top outflow.</li>
         <li>Emitters, all seven shape primitives, falloff, surface noise, masks and colliders from the project.</li>
+        <li>Force nodes on the Simulation node act on the smoke volume on the CPU fields: all nine kinds with the channel mask, box falloff, Shape/Mask region cut and mask-chain strength scale, applied once per frame before the solver step. Particle Spark's wind Force also shapes its sprites. This CPU cost is measured in the check.</li>
+        <li>Timeline: the scrub bar moves to any frame in the range, Add key / Update key / Remove key write real keys into the .ember timeline for Exposure, Emission, Buoyancy, Turbulence and Vorticity, and the solver and renderer read those values every frame. Keys save and reopen with the project; playback stops at the range end and looping restarts at frame 0.</li>
         <li>Particle sprites: the CPU puff flight of <code>openember-graph</code> (emission, forces, colliders, bounds) places sprites each frame, and the WebGL 2 renderer draws them as camera-facing radial cards over the volume (blend modes translucent, additive and translucent additive). The <em>Particle Sparks</em> preset shows it; WebGL 1 does not draw the sprite pass.</li>
         <li>Eight sample scenes, the Particle Sparks CPU particle scene and the built-in new plume. Node graph: drag nodes, add a linked Shape + Emitter, draw a wire, select and delete. Parameter editing with undo and redo.</li>
         <li>Views: Render, Density, Temperature and Velocity. Orbit and zoom camera. WebGL 2 first, WebGL 1 fallback.</li>
@@ -1217,9 +1378,9 @@ function renderStatus() {
       </ul></div>
       <div class="oe-status-card"><h3>${icon("x-circle", 14)} Missing against the desktop app</h3><ul>
         <li>The wgpu GPU solver: desktop grids run 128³ to 768³; this page runs the CPU reference solver at 24³ to 48³ (the wrapper accepts up to 64³). No multi-grid.</li>
-        <li>Graph Force nodes shape particle sprites through the CPU puff flight but are still skipped by the volume solver, as in the desktop CPU fallback. Wind, gravity, vorticity and turbulence on the Simulation node do run.</li>
+        <li>The CPU force pass runs once per output frame with the frame dt, not once per substep as the GPU solver does. The desktop CPU fallback does not run graph forces on the volume at all.</li>
         <li>The sprite card shader is simpler than the desktop render pass (radial falloff, approximate tone map, no depth occlusion against the volume), and WebGL 1 skips sprites.</li>
-        <li>No timeline editor, scrub bar or keyframe animation; an emitter's Start time from the file does run.</li>
+        <li>No curve editor or key dragging: keys are added, updated or removed on the current frame for five volume parameters only (Exposure, Emission, Buoyancy, Turbulence, Vorticity). New keys are linear; interpolation stored in the file is kept and read, but not edited here. Emitter and Shape keys from the file still run.</li>
         <li>No EXR, OpenVDB, OBJ mesh import, MP4 through ffmpeg, zipped PNG sequence, Blender bridge, render farm, MCP server, keymap editor, project manager or the other 30-plus node kinds.</li>
       </ul></div>
       <div class="oe-status-card"><h3>${icon("alert", 14)} Not tested yet</h3><ul>
@@ -1349,12 +1510,33 @@ const api = {
     selected: state.selected ? { ...state.selected } : null,
     nodes: graph()?.nodes.length || 0, links: graph()?.links.length || 0, emitters: emitterNodes().length,
     substeps: state.substeps || 0, stepMs: +(state.stepMs || 0).toFixed(2), renderMs: +(state.renderMs || 0).toFixed(1), frameMs: +(state.frameMs || 0).toFixed(1), quality: state.web.quality,
-    theme: state.theme, camera: { ...state.camera }, build: state.build, sprites: state.spriteCount || 0,
+    theme: state.theme, camera: { ...state.camera }, build: state.build, sprites: state.spriteCount || 0, volumeForces: state.engine?.volumeForces?.() || 0,
     sim: (() => { const s = simNode(); return s ? { buoyancy: s.buoyancy, turbulence: s.turbulence, vorticity: s.vorticity_confinement, gravity: s.gravity, wind: s.wind, pressure_iterations: s.pressure_iterations, substeps: s.substeps, adaptive_substeps: s.adaptive_substeps } : null; })(),
   }),
   probe: probeCanvas,
   fields: fieldStats,
   spritesAt: (time = 0) => { const s = state.engine.sprites(time); return { count: s.count, first: Array.from(s.data.slice(0, 11)) }; },
+  timeline: () => {
+    const tl = timelineOf();
+    const path = $("#tl-path")?.value || TIMELINE_PARAMS[0].path;
+    const frame = tl ? clamp(Math.round(state.frame || 0), tl.start, tl.end) : (state.frame || 0);
+    return { start: tl?.start ?? 0, end: tl?.end ?? 0, fps: tl?.fps ?? 60, looping: Boolean(tl?.looping), frame, path, value: timelineShownValue(path, frame), keys: tl ? clone(tl.keys) : [] };
+  },
+  timelineValue: (path, frame) => { const v = state.engine.timelineValue(path, frame); return Number.isFinite(v) ? v : null; },
+  seek: (frame) => seekFrame(frame),
+  addKey: (path, frame, value) => {
+    const tl = timelineOf(); if (!tl) return false;
+    const f = clamp(Math.round(Number(frame) || 0), tl.start, tl.end);
+    const ok = applyEdit(() => { timelineSetKey(path, f, Number(value)); }, { rerender: true });
+    return ok && timelineOf().keys.some((k) => k.path === path && Number(k.frame) === f);
+  },
+  removeKey: (path, frame) => {
+    const tl = timelineOf(); if (!tl) return false;
+    const f = Math.round(Number(frame) || 0);
+    const had = tl.keys.some((k) => k.path === path && Number(k.frame) === f);
+    if (!had) return false;
+    return applyEdit(() => { timelineRemoveKey(path, f); }, { rerender: true });
+  },
   look: lookFromRender,
   renderNow: () => { state.busy = false; if (state.fieldsDirty) { state.renderer.upload(fieldPayload()); state.fieldsDirty = false; } drawNow(0); return probeCanvas(); },
   stepFrames: (n = 1) => { pause(); stepSim(n); state.lastRenderAt = 0; updateReadout(); return state.frame; },
@@ -1388,6 +1570,27 @@ function bindEvents() {
   $("#preset-select").addEventListener("change", (e) => { loadPreset(e.target.value); });
 
   $("#btn-add-emitter").addEventListener("click", addEmitter);
+  $("#tl-scrub").addEventListener("input", () => {
+    pause();
+    const tl = timelineOf(); if (!tl) return;
+    const frame = clamp(Math.round(Number($("#tl-scrub").value) || 0), tl.start, tl.end);
+    const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+    set("tl-frame", String(frame));
+    const path = $("#tl-path")?.value || TIMELINE_PARAMS[0].path;
+    const valEl = $("#tl-value");
+    if (valEl && document.activeElement !== valEl) valEl.value = String(+timelineShownValue(path, frame).toFixed(3));
+    const has = tl.keys.some((k) => k.path === path && Number(k.frame) === frame);
+    set("tl-note", has ? `key on frame ${frame}` : "release to move the playhead");
+    const rm = $("#tl-remove"); if (rm) rm.disabled = !has;
+    const add = $("#tl-add"); if (add) add.textContent = has ? "Update key" : "Add key";
+  });
+  $("#tl-scrub").addEventListener("change", () => {
+    const tl = timelineOf(); if (!tl) return;
+    seekFrame(Number($("#tl-scrub").value) || 0);
+  });
+  $("#tl-path").addEventListener("change", () => updateTimelineUi(true));
+  $("#tl-add").addEventListener("click", () => timelineEditKey(true));
+  $("#tl-remove").addEventListener("click", () => timelineEditKey(false));
   $("#btn-delete").addEventListener("click", deleteSelection);
   $("#btn-fit").addEventListener("click", fitGraph);
 
@@ -1550,6 +1753,7 @@ function bindEvents() {
 // ---------- start ----------
 async function init() {
   // Icons.
+  buildTimelineParams();
   const brand = $("#brand-icon");
   if (brand) brand.innerHTML = icon("flame", 18);
   $$("[data-icon]").forEach((el) => { el.innerHTML = icon(el.dataset.icon, 16); });

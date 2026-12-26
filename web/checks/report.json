@@ -1,12 +1,12 @@
 {
   "app": "openember-web",
-  "checkedAt": "2026-12-26T03:14:56.714Z",
+  "checkedAt": "2026-12-26T04:36:46.978Z",
   "node": "v24.22.1",
   "platform": "linux x64",
   "browser": "chromium 161.0.8219.4",
-  "passed": 48,
+  "passed": 60,
   "failed": 0,
-  "total": 48,
+  "total": 60,
   "results": [
     {
       "name": "boots with the Rust/WASM solver and WebGL 2",
@@ -16,7 +16,7 @@
     {
       "name": "WASM is the repo's solver, not a mock",
       "ok": true,
-      "detail": "1663 KB, openember-core 0.30.0, sha256 d3fdadd07d99ae0f…, 0.30.0-web.2+70dfe2c"
+      "detail": "1636 KB, openember-core 0.31.0, sha256 694d7e7926056fa6…, 0.31.0-web.2+476e2d8"
     },
     {
       "name": "default scene is Campfire Night (18 nodes, 8 emitters, 17 wires)",
@@ -36,17 +36,17 @@
     {
       "name": "per-frame solver cost is measured live",
       "ok": true,
-      "detail": "7.71 ms/frame at 32³ (32768 cells), 1 substep(s), software GL in this check"
+      "detail": "7.14 ms/frame at 32³ (32768 cells), 1 substep(s), software GL in this check"
     },
     {
       "name": "software GL frame (solve + upload + draw) stays interactive",
       "ok": true,
-      "detail": "97.2 ms/frame = 6.59 ms solve + 90.63 ms upload+draw at 32³, software GL auto quality"
+      "detail": "84.1 ms/frame = 6.45 ms solve + 77.63 ms upload+draw at 32³, software GL auto quality"
     },
     {
       "name": "status line shows real frame ms, solver ms and fps while playing",
       "ok": true,
-      "detail": "frame 105 ms, step 6.4 ms, 8 fps, 32³, software GL, auto quality"
+      "detail": "frame 82 ms, step 6.2 ms, 12 fps, 32³, software GL, auto quality"
     },
     {
       "name": "selecting Simulation fills the details panel",
@@ -96,7 +96,7 @@
     {
       "name": "Save .ember downloads a checked project file with the edit",
       "ok": true,
-      "detail": "campfire-night.ember, 44778 bytes, buoyancy 2.75, web={\"version\":1,\"resolution\":32,\"quality\":\"auto\",\"app\":\"openember-web\",\"appVersion\":\"0.30.0-web.2\"}"
+      "detail": "campfire-night.ember, 44778 bytes, buoyancy 2.75, web={\"version\":1,\"resolution\":32,\"quality\":\"auto\",\"app\":\"openember-web\",\"appVersion\":\"0.31.0-web.2\"}"
     },
     {
       "name": "Open .ember reopens the saved project with the edit intact",
@@ -116,7 +116,7 @@
     {
       "name": "Viewport clip records a real video file",
       "ok": true,
-      "detail": "campfire-night-clip-2s-536x302.webm, 8 KB, EBML/WebM header"
+      "detail": "campfire-night-clip-2s-536x302.webm, 21 KB, EBML/WebM header"
     },
     {
       "name": "Add Emitter adds a linked Shape + Emitter and selects it",
@@ -136,7 +136,7 @@
     {
       "name": "status dialog states what works, what is missing and what is untested",
       "ok": true,
-      "detail": "33 lines"
+      "detail": "35 lines"
     },
     {
       "name": "particle emitter scene loads and samples CPU puffs from openember-graph",
@@ -151,7 +151,7 @@
     {
       "name": "scene campfire-night: loads, steps and renders",
       "ok": true,
-      "detail": "18 nodes, 8 emitters; density 116.58, Tmax 2.84; 31.93 mean, 29 warm px; 8.7 ms/step, 1 substep(s)"
+      "detail": "18 nodes, 8 emitters; density 116.58, Tmax 2.84; 31.93 mean, 29 warm px; 8.8 ms/step, 1 substep(s)"
     },
     {
       "name": "scene candle-flame: loads, steps and renders",
@@ -161,22 +161,22 @@
     {
       "name": "scene candle-study: loads, steps and renders",
       "ok": true,
-      "detail": "4 nodes, 1 emitters; density 26.17, Tmax 2.821; 31.76 mean, 15 warm px; 8.0 ms/step, 2 substep(s)"
+      "detail": "4 nodes, 1 emitters; density 26.41, Tmax 2.831; 31.65 mean, 20 warm px; 7.8 ms/step, 2 substep(s)"
     },
     {
       "name": "scene dusk-smoke: loads, steps and renders",
       "ok": true,
-      "detail": "11 nodes, 1 emitters; density 800.35, Tmax 0.393; 37.35 mean, 0 warm px; 7.8 ms/step, 1 substep(s)"
+      "detail": "11 nodes, 1 emitters; density 782.74, Tmax 0.393; 37.14 mean, 0 warm px; 7.7 ms/step, 1 substep(s)"
     },
     {
       "name": "scene explosion-breakdown: loads, steps and renders",
       "ok": true,
-      "detail": "4 nodes, 1 emitters; density 1606.45, Tmax 2.681; 42.36 mean, 95 warm px; 13.8 ms/step, 2 substep(s)"
+      "detail": "4 nodes, 1 emitters; density 1599.12, Tmax 2.705; 41.91 mean, 92 warm px; 15.8 ms/step, 2 substep(s)"
     },
     {
       "name": "scene fireball: loads, steps and renders",
       "ok": true,
-      "detail": "4 nodes, 1 emitters; density 1019.65, Tmax 2.29; 24.84 mean, 111 warm px; 13.6 ms/step, 2 substep(s)"
+      "detail": "4 nodes, 1 emitters; density 1019.65, Tmax 2.29; 24.84 mean, 111 warm px; 13.9 ms/step, 2 substep(s)"
     },
     {
       "name": "scene jet-afterburner: loads, steps and renders",
@@ -186,17 +186,77 @@
     {
       "name": "scene rolling-smoke: loads, steps and renders",
       "ok": true,
-      "detail": "4 nodes, 1 emitters; density 2006.05, Tmax 0.448; 29.35 mean, 0 warm px; 8.1 ms/step, 1 substep(s)"
+      "detail": "4 nodes, 1 emitters; density 2006.05, Tmax 0.448; 29.35 mean, 0 warm px; 8.3 ms/step, 1 substep(s)"
     },
     {
       "name": "scene __new__: loads, steps and renders",
       "ok": true,
-      "detail": "5 nodes, 1 emitters; density 0.66, Tmax 0.475; 27.99 mean, 0 warm px; 7.0 ms/step, 1 substep(s)"
+      "detail": "5 nodes, 1 emitters; density 0.67, Tmax 0.475; 27.99 mean, 0 warm px; 8.1 ms/step, 1 substep(s)"
     },
     {
       "name": "adaptive substeps trigger on fast scenes and stay at 1 on slow ones",
       "ok": true,
       "detail": "explosion-breakdown 2, fireball 2, jet-afterburner 2; campfire-night 1 (flow below the CFL limit)"
+    },
+    {
+      "name": "a volume-mode Force node changes the volume fields (wind and turbulence)",
+      "ok": true,
+      "detail": "volume forces 0 → 1/1; 24 frames density 128.34 → wind 258.14, turbulence 126.06; speed 8915.04 → wind 33076.16, turbulence 17956.49"
+    },
+    {
+      "name": "a particle-only Force node leaves the volume fields unchanged",
+      "ok": true,
+      "detail": "volume forces 0; 24 frames density 128.34 vs base 128.34, speed 8915.04 vs 8915.04"
+    },
+    {
+      "name": "volume force cost is measured and stays inside the stated budget",
+      "ok": true,
+      "detail": "10-frame runs x3 at 32³ (headless Chromium, SwiftShader VM): none 8.19 ms/step; full-domain wind 5.0 13.62 ms (+5.43); full-domain turbulence 3.0 25.12 ms (+16.93); budget: each force adds under 50 ms/step"
+    },
+    {
+      "name": "force nodes on the Simulation are explained in the details and status text",
+      "ok": true,
+      "detail": "Force details and Status dialog state how the CPU force pass runs"
+    },
+    {
+      "name": "candle-study timeline keys evaluate and reach the renderer and solver",
+      "ok": true,
+      "detail": "6 keys [45..135], looping; exposure 0 2.5999999046325684, 45 2.5999999046325684, 62.5 2.799999952316284, 80 3; turbulence 0 0.8999999761581421, 70 1.2999999523162842; look exposure at frame 0 2.5999999046325684"
+    },
+    {
+      "name": "a keyed simulation parameter changes the solver fields",
+      "ok": true,
+      "detail": "24 frames with sim.turbulence keys: density 30.85, speed 3398.25; keys removed: density 30.49, speed 3989.12"
+    },
+    {
+      "name": "the timeline scrub bar seeks to a frame and shows the keyed look there",
+      "ok": true,
+      "detail": "frame 80, UI 80/135, scrub 80, exposure 3"
+    },
+    {
+      "name": "timeline UI adds keys at the playhead and the scrub bar scrubs to frame 60",
+      "ok": true,
+      "detail": "keys 1 → 2; buoyancy keyed 0.2 at frame 45 and 6 at frame 75; linear value at frame 60 = 3.1000001430511475"
+    },
+    {
+      "name": "keyed buoyancy and exposure change the solver run and the rendered frame",
+      "ok": true,
+      "detail": "24 frames density 128.34 → 120.61, speed 8915.04 → 8875.34; exposure key 0.3 → look 0.30000001192092896; canvas mean 32.12 → 29.86"
+    },
+    {
+      "name": "Save .ember keeps the timeline keys and Open restores them",
+      "ok": true,
+      "detail": "campfire-night.ember, 45198 bytes, 3 keys saved; reopened 3 keys, buoyancy at 60 = 3.1000001430511475, exposure at frame 0 = 0.30000001192092896"
+    },
+    {
+      "name": "the Remove key button removes the key on the current frame",
+      "ok": true,
+      "detail": "keys 3 → 2; exposure key on frame 45 removed"
+    },
+    {
+      "name": "undo restores a removed keyframe",
+      "ok": true,
+      "detail": "undo → 3 keys, exposure on frame 45 present"
     },
     {
       "name": "theme button cycles dark → light → auto → dark and repaints with Primer tokens",
@@ -216,7 +276,7 @@
     {
       "name": "phone: 24³ grid, real edit and Step tap work",
       "ok": true,
-      "detail": "res=24 (13824 cells), buoyancy 1.3 → 3, frame 6 → 7 (paused=true)"
+      "detail": "res=24 (13824 cells), buoyancy 1.3 → 3, frame 4 → 5 (paused=true)"
     },
     {
       "name": "phone layout: no sideways scroll and no clipped text with Parameters open",
@@ -257,11 +317,11 @@
       "floatFormat": "rgba16f",
       "res": 32,
       "cells": 32768,
-      "wasmBytes": 1702608,
-      "version": "0.30.0-web.2",
-      "coreVersion": "0.30.0",
-      "commit": "70dfe2c",
-      "wasmSha256": "d3fdadd07d99ae0fbd6dc9878942b429f58abbf8ea92542566b69d171adb152c"
+      "wasmBytes": 1674890,
+      "version": "0.31.0-web.2",
+      "coreVersion": "0.31.0",
+      "commit": "476e2d8",
+      "wasmSha256": "694d7e7926056fa62ed4acf5bf9c2b4e36e3d16e3baf10d62e4ef917e0e15a3c"
     },
     "campfire": {
       "f0": {
@@ -316,19 +376,19 @@
         "canvasWidth": 536,
         "canvasHeight": 302
       },
-      "stepMs": 7.71,
-      "renderMs": 0.7,
+      "stepMs": 7.14,
+      "renderMs": 0.9,
       "substeps": 1,
       "frame32": {
-        "solveMs": 6.59,
-        "drawMs": 90.63,
-        "frameMs": 97.2
+        "solveMs": 6.45,
+        "drawMs": 77.63,
+        "frameMs": 84.1
       }
     },
     "playback32": {
-      "fps": 8,
-      "frameMs": 105,
-      "stepMs": 6.4,
+      "fps": 12,
+      "frameMs": 82,
+      "stepMs": 6.2,
       "quality": "auto",
       "software": true
     },
@@ -433,7 +493,7 @@
         "resolution": 32,
         "quality": "auto",
         "app": "openember-web",
-        "appVersion": "0.30.0-web.2"
+        "appVersion": "0.31.0-web.2"
       }
     },
     "exportPng": {
@@ -456,7 +516,7 @@
     },
     "exportClip": {
       "name": "campfire-night-clip-2s-536x302.webm",
-      "bytes": 7856
+      "bytes": 21472
     },
     "graphEdit": {
       "before": 18,
@@ -500,8 +560,8 @@
       "firstRadius": 0.12004301697015762,
       "drawn": 423,
       "brightPixels": 147,
-      "stepMs": 19.13,
-      "renderMs": 2.4
+      "stepMs": 10.54,
+      "renderMs": 2.1
     },
     "scenes": [
       {
@@ -512,7 +572,7 @@
         "densitySum": 116.58,
         "temperatureMax": 2.84,
         "speedMax": 1.1,
-        "stepMs": 8.73,
+        "stepMs": 8.78,
         "substeps": 1,
         "adaptive": true,
         "probeMean": 31.93,
@@ -528,7 +588,7 @@
         "densitySum": 14.17,
         "temperatureMax": 2.238,
         "speedMax": 0.976,
-        "stepMs": 7.83,
+        "stepMs": 7.82,
         "substeps": 1,
         "adaptive": true,
         "probeMean": 11.46,
@@ -541,15 +601,15 @@
         "nodes": 4,
         "emitters": 1,
         "res": 32,
-        "densitySum": 26.17,
-        "temperatureMax": 2.821,
-        "speedMax": 2.229,
-        "stepMs": 7.97,
+        "densitySum": 26.41,
+        "temperatureMax": 2.831,
+        "speedMax": 2.251,
+        "stepMs": 7.76,
         "substeps": 2,
         "adaptive": true,
-        "probeMean": 31.76,
+        "probeMean": 31.65,
         "brightPixels": 173,
-        "warmPixels": 15,
+        "warmPixels": 20,
         "emission": 1.6
       },
       {
@@ -557,14 +617,14 @@
         "nodes": 11,
         "emitters": 1,
         "res": 32,
-        "densitySum": 800.35,
+        "densitySum": 782.74,
         "temperatureMax": 0.393,
-        "speedMax": 1.486,
-        "stepMs": 7.8,
+        "speedMax": 1.484,
+        "stepMs": 7.74,
         "substeps": 1,
         "adaptive": true,
-        "probeMean": 37.35,
-        "brightPixels": 295,
+        "probeMean": 37.14,
+        "brightPixels": 292,
         "warmPixels": 0,
         "emission": 0
       },
@@ -573,16 +633,16 @@
         "nodes": 4,
         "emitters": 1,
         "res": 32,
-        "densitySum": 1606.45,
-        "temperatureMax": 2.681,
-        "speedMax": 3.596,
-        "stepMs": 13.77,
+        "densitySum": 1599.12,
+        "temperatureMax": 2.705,
+        "speedMax": 3.398,
+        "stepMs": 15.76,
         "substeps": 2,
         "adaptive": true,
-        "probeMean": 42.36,
-        "brightPixels": 257,
-        "warmPixels": 95,
-        "emission": 0.55
+        "probeMean": 41.91,
+        "brightPixels": 254,
+        "warmPixels": 92,
+        "emission": 0.4599999785423279
       },
       {
         "id": "fireball",
@@ -592,7 +652,7 @@
         "densitySum": 1019.65,
         "temperatureMax": 2.29,
         "speedMax": 3.016,
-        "stepMs": 13.59,
+        "stepMs": 13.87,
         "substeps": 2,
         "adaptive": true,
         "probeMean": 24.84,
@@ -608,7 +668,7 @@
         "densitySum": 434.51,
         "temperatureMax": 2.845,
         "speedMax": 3.989,
-        "stepMs": 12.86,
+        "stepMs": 12.89,
         "substeps": 2,
         "adaptive": true,
         "probeMean": 37.41,
@@ -624,7 +684,7 @@
         "densitySum": 2006.05,
         "temperatureMax": 0.448,
         "speedMax": 1.581,
-        "stepMs": 8.14,
+        "stepMs": 8.31,
         "substeps": 1,
         "adaptive": true,
         "probeMean": 29.35,
@@ -637,10 +697,10 @@
         "nodes": 5,
         "emitters": 1,
         "res": 32,
-        "densitySum": 0.66,
+        "densitySum": 0.67,
         "temperatureMax": 0.475,
-        "speedMax": 0.144,
-        "stepMs": 6.96,
+        "speedMax": 0.911,
+        "stepMs": 8.11,
         "substeps": 1,
         "adaptive": true,
         "probeMean": 27.99,
@@ -649,6 +709,147 @@
         "emission": 0
       }
     ],
+    "forces": {
+      "baseMs": 8.19,
+      "windMs": 13.62,
+      "turbulenceMs": 25.12,
+      "windDeltaMs": 5.43,
+      "turbulenceDeltaMs": 16.93,
+      "baseSamples": [
+        6.56,
+        8.19,
+        8.57
+      ],
+      "windSamples": [
+        13.62,
+        13.46,
+        14.17
+      ],
+      "turbulenceSamples": [
+        24.7,
+        25.12,
+        25.76
+      ],
+      "volumeForces": {
+        "base": 0,
+        "wind": 1,
+        "turbulence": 1,
+        "particles": 0
+      },
+      "fields24": {
+        "base": {
+          "density": 128.34,
+          "speed": 8915.04
+        },
+        "wind": {
+          "density": 258.14,
+          "speed": 33076.16
+        },
+        "turbulence": {
+          "density": 126.06,
+          "speed": 17956.49
+        },
+        "particles": {
+          "density": 128.34,
+          "speed": 8915.04
+        }
+      }
+    },
+    "timeline": {
+      "candle": {
+        "keys": 6,
+        "start": 45,
+        "end": 135,
+        "looping": true,
+        "exp0": 2.5999999046325684,
+        "exp45": 2.5999999046325684,
+        "exp80": 3,
+        "exp62": 2.799999952316284,
+        "turb0": 0.8999999761581421,
+        "turb70": 1.2999999523162842,
+        "look0": 2.5999999046325684,
+        "missing": null
+      },
+      "keyedSim": {
+        "withKeys": {
+          "density": 30.85,
+          "speed": 3398.25
+        },
+        "withoutTurbulenceKeys": {
+          "density": 30.49,
+          "speed": 3989.12
+        }
+      },
+      "candleSeek": {
+        "frame": 80,
+        "frameUi": "80",
+        "endUi": "135",
+        "look": 3,
+        "scrub": 80
+      },
+      "campfire": {
+        "afterFirstKey": 1,
+        "keys": [
+          [
+            "sim.buoyancy",
+            45,
+            0.2
+          ],
+          [
+            "sim.buoyancy",
+            75,
+            6
+          ]
+        ],
+        "midpoint": 3.1000001430511475,
+        "sim": {
+          "base": {
+            "density": 128.34,
+            "speed": 8915.04
+          },
+          "keyed": {
+            "density": 120.61,
+            "speed": 8875.34
+          }
+        },
+        "look": {
+          "keyedExposure": 0.30000001192092896,
+          "baseMean": 32.12,
+          "keyedMean": 29.86
+        }
+      },
+      "saveOpen": {
+        "bytes": 45198,
+        "savedKeys": [
+          [
+            "render.exposure",
+            45,
+            0.3,
+            "linear"
+          ],
+          [
+            "sim.buoyancy",
+            45,
+            0.2,
+            "linear"
+          ],
+          [
+            "sim.buoyancy",
+            75,
+            6,
+            "linear"
+          ]
+        ],
+        "reopen": {
+          "keys": 3,
+          "mid": 3.1000001430511475,
+          "look": 0.30000001192092896
+        }
+      },
+      "remove": {
+        "keys": 2
+      }
+    },
     "theme": {
       "cycle": [
         "dark",
@@ -684,9 +885,9 @@
       "probe": {
         "w": 48,
         "h": 32,
-        "mean": 38.55,
-        "max": 172.33333333333334,
-        "brightPixels": 359,
+        "mean": 38.37,
+        "max": 173,
+        "brightPixels": 352,
         "warmPixels": 50,
         "total": 1536,
         "canvasWidth": 736,
@@ -696,7 +897,7 @@
         "scrollWidth": 390,
         "bodyScrollWidth": 390,
         "innerWidth": 390,
-        "scrollHeight": 1861,
+        "scrollHeight": 1959,
         "innerHeight": 844,
         "bad": []
       },
@@ -704,7 +905,7 @@
         "scrollWidth": 390,
         "bodyScrollWidth": 390,
         "innerWidth": 390,
-        "scrollHeight": 1717,
+        "scrollHeight": 1816,
         "innerHeight": 844,
         "bad": []
       },
@@ -712,7 +913,7 @@
         "scrollWidth": 390,
         "bodyScrollWidth": 390,
         "innerWidth": 390,
-        "scrollHeight": 1221,
+        "scrollHeight": 1319,
         "innerHeight": 844,
         "bad": []
       },
@@ -736,7 +937,7 @@
         "canvasWidth": 536,
         "canvasHeight": 302
       },
-      "banner": "v0.30.0-web.2 · CPU reference solver in Rust/WASM · 32³ grid · WebGL 1 fallback · software GL"
+      "banner": "v0.31.0-web.2 · CPU reference solver in Rust/WASM · 32³ grid · WebGL 1 fallback · software GL"
     },
     "screenshots": [
       "desktop-dark-1440.png",

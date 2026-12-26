@@ -88,6 +88,20 @@
         </div>
         <div class="oe-canvas-msg" id="canvas-msg" hidden></div>
       </div>
+      <div class="oe-timeline" aria-label="Timeline keyframes">
+        <label class="oe-tl-label" for="tl-scrub">Timeline</label>
+        <input type="range" id="tl-scrub" class="oe-tl-scrub" min="0" max="119" step="1" value="0" aria-label="Scrub frame">
+        <span class="oe-tl-read">frame <b id="tl-frame">0</b> / <span id="tl-end">119</span> · <span id="tl-keycount">0</span> keys</span>
+        <label class="oe-tl-field">Key
+          <select id="tl-path" class="form-select form-select-sm" aria-label="Timeline parameter"></select>
+        </label>
+        <label class="oe-tl-field">Value
+          <input id="tl-value" class="form-control input-sm oe-tl-value" type="number" step="0.01" aria-label="Timeline value">
+        </label>
+        <button class="btn btn-sm" id="tl-add" type="button" title="Add or update a key on the current frame">Add key</button>
+        <button class="btn btn-sm" id="tl-remove" type="button" title="Remove the key on the current frame" disabled>Remove key</button>
+        <span id="tl-note" class="oe-tl-note"></span>
+      </div>
       <div class="oe-transport">
         <div class="oe-transport-buttons">
           <button class="btn btn-primary btn-sm oe-play-btn" id="btn-play" type="button" title="Play or pause (Space)">

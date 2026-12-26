@@ -11,9 +11,14 @@ with WebGL.
   `wasm32-unknown-unknown` around `openember-core`'s `CpuSolver` and
   `openember-graph` (compiler, emitters, masks, colliders, shape sampling).
   It exposes a plain C ABI (`oe_load_project`, `oe_update_project`, `oe_step`,
-  `oe_pack`, `oe_sprites`, `oe_density_ptr`, …) and needs no wasm-bindgen. The
-  local release build is 1,702,608 bytes (1,663 KB); the live Pages build is
-  1,702,479 bytes.
+  `oe_pack`, `oe_sprites`, `oe_timeline_value`, `oe_volume_force_count`,
+  `oe_density_ptr`, …) and needs no wasm-bindgen. The local release build is
+  1,674,890 bytes (1,636 KB); the live Pages build size is recorded after
+  deploy.
+- **Forces and timeline:** `crates/openember-web/src/volume_forces.rs` is a
+  CPU port of the GPU solver's `force.wgsl` pass for graph Force nodes on the
+  smoke volume; the document timeline is evaluated every frame for the keyed
+  simulation and render values. Both run inside the real CPU path.
 - **Renderer:** `web/src/renderer.js` raymarches density, temperature, fuel and
   velocity. WebGL 2 uses RGBA16F 3D textures with blackbody emission, smoke
   absorption, a key-light shadow march and ACES tone map, driven by the Render
@@ -33,7 +38,11 @@ with WebGL.
   GPU it uses 64 steps, two shadow taps and full scale. The details panel can
   override it with Low / Medium / High.
 - **Status line:** Frame, simulated time, fps, solver step ms, wall frame ms
-  (while playing) and substeps.
+  (while playing) and substeps. The viewer's own machine decides these
+  numbers; the page prints them live and no fixed frame-rate claim is made.
+- **Timeline bar:** scrub slider over the scene's timeline range, frame and
+  key count, a volume parameter menu (Exposure, Emission, Buoyancy,
+  Turbulence, Vorticity), a value field, Add/Update key and Remove key.
 
 ## What works
 
@@ -45,7 +54,17 @@ with WebGL.
   (`oe_sprites(time)`); the WebGL 2 renderer draws them as instanced
   camera-facing radial cards over the volume with translucent, additive and
   translucent-additive blends. WebGL 1 skips the sprite pass.
-- Play, pause, step, reset, undo and redo.
+- **Force nodes on the volume:** Force nodes wired to the Simulation node
+  act on the smoke volume (mode `volume` or `both`): all nine kinds, channel
+  mask, box falloff, Shape/Mask region cut, mask-chain strength scale, drag
+  damping and scalar transport. A `particles`-only force shapes sprites only.
+- **Keyframes:** the timeline writes real keys into the `.ember` document for
+  the five volume parameters above; the solver and renderer read keyed values
+  every frame. Keys save and reopen with the project; the scrub bar seeks
+  (`seek` resets and re-simulates when moving back); playback stops at the
+  range end and looping restarts at frame 0 with cleared fields. The keyed
+  presets `candle-study` and `explosion-breakdown` animate in the browser.
+- Play, pause, step, reset, undo and redo (undo covers key edits too).
 - Node graph: pan, zoom, fit, drag nodes, drag wires from an output dot to an
   input dot, add a linked Shape + Emitter, delete the selected node or wire.
 - Parameter rows for Simulation, Emitter/Particle Emitter, Shape and Render
@@ -61,13 +80,17 @@ with WebGL.
 
 - The wgpu GPU solver and multi-grid (desktop grids 128³–768³). This page runs
   the CPU reference solver at 24³–48³.
-- Graph Force nodes (skipped, as in the desktop CPU fallback). Wind, gravity,
-  vorticity, confinement and turbulence on the Simulation node do run.
+- Force nodes on the volume run once per output frame with the frame `dt`,
+  not once per substep as on the GPU solver; the desktop CPU fallback runs no
+  graph forces on the volume at all. The cost is in "Solver step cost" below.
 - The desktop sprite card shader's full look: this pass uses radial falloff,
   an approximate tone map and no depth occlusion against the volume, and
-  WebGL 1 skips it. Force nodes shape sprite flight only (the volume solver
-  still skips them, as in the desktop CPU fallback).
-- Timeline editor, scrub bar and keyframes. An emitter's `start_time` does run.
+  WebGL 1 skips it.
+- A full curve editor, key dragging, deleting keys by clicking and
+  interpolation editing. The bar adds, updates and removes keys on the
+  current frame for five volume parameters; new keys are linear, stored
+  interpolation is read. Emitter, Shape and preset keys in the file still run,
+  and an emitter's `start_time` does run.
 - EXR, OpenVDB, OBJ mesh import, MP4 through ffmpeg, zipped PNG sequences,
   Blender bridge, render farm, MCP server, keymap editor, project manager and
   node kinds beyond Simulation, Emitter, Particle Emitter, Burst, Shape,
@@ -75,30 +98,51 @@ with WebGL.
 - Not tested on a hardware GPU, iOS Safari, Firefox or a physical phone. The
   check runs in headless Chromium with SwiftShader (software GL).
 
-## Performance (measured)
+## What the browser build does not do
 
-Campfire Night, same machine and browser (headless Chromium, ANGLE SwiftShader
-software GL, Auto quality), same measurement loop. "Before" is the
-0.28.0-web.1 / 0.29.0-web.1 code, "after" is 0.29.0-web.2.
+- It does not run the GPU solver, multi-grid or wasm threads; it runs the CPU
+  reference solver at 24³–48³ in one WebAssembly thread.
+- It does not apply Force nodes per substep (once per frame only), and does
+  not run graph forces in the desktop CPU fallback.
+- It does not have a curve editor, key dragging, interpolation editing or
+  timeline UI for Emitter, Shape or preset keys; keys still run from files.
+- It does not edit nodes beyond Simulation, Emitter, Particle Emitter, Burst,
+  Shape, Render, Collider, Cylinder Collider and Mask, and does not do EXR,
+  OpenVDB, OBJ import, MP4 through ffmpeg, zipped PNG sequences, render farm,
+  MCP server or a keymap editor.
+- It does not draw particle sprites on WebGL 1, and it does not claim a
+  hardware-GPU frame rate, iOS Safari, Firefox or phone results.
 
-| Measure | Before | After |
-| --- | --- | --- |
-| 24³ solver step | 3.8 ms | 3.4 ms |
-| 24³ upload + draw (synced frame) | 296.6 ms | 88.8 ms |
-| 24³ frame total | ~300 ms (~3.3 fps) | ~92 ms (~10.8 fps) |
-| 32³ solver step | 9.5 ms | 8.5 ms |
-| 32³ upload + draw (synced frame) | 276.0 ms | 88.2 ms |
-| 32³ frame total | ~286 ms (~3.5 fps) | ~97 ms (~10.3 fps) |
+## Solver step cost (measured in the check)
 
-Check runs at 32³ (same machine, SwiftShader): fresh frame 80–114 ms across
-three runs (last run 80 ms = 6.3 ms solve + 73.7 ms upload+draw); a 1.5 s
-playback sample read 89–94 ms/frame, 6.4–6.7 ms solver step and 9–12 fps.
-Treat these as run-to-run figures on software GL. The solver gain is small and within run-to-run variance; most of
-the gain is the software-GL Auto profile. In software GL the 3D view is still
-rasterised on the CPU and rendered through WebGL — there is no GPU solver and
-no GPU compute path in this build.
+The page prints its own live readout while playing: frame ms, solver step ms
+and fps for the viewer's machine. That is the only frame-rate figure this
+project reports; the check does not publish a general fps claim.
 
-What changed on the CPU path:
+The check measures the solver step at 32³ in headless Chromium on the CI VM
+(SwiftShader software GL), `campfire-night` with one full-domain Check Force
+node added, 3 runs of 10 frames, medians:
+
+| Setup | Solver step | Added by the force | Samples |
+| --- | --- | --- | --- |
+| No Force node | 8.19 ms | — | 6.56, 8.19, 8.57 |
+| Full-domain wind, strength 5.0, volume mode | 13.62 ms | +5.43 ms | 13.62, 13.46, 14.17 |
+| Full-domain turbulence, strength 3.0, 2 octaves, both mode | 25.12 ms | +16.93 ms | 24.70, 25.12, 25.76 |
+
+These are solver step times only (run numbers from `web/checks/report.json`,
+0.31.0-web.2 on the 0.31.0 core; earlier runs on the same shared VM read wind
++5.75 to +7.08 ms and turbulence +16.54 to +22.75 ms over 8.3–10.7 ms/step). A force box smaller
+than the domain visits only the cells inside it; Particle Sparks' 1 m wind box
+covers about 13% of the cells. Cost scales with cell count and noise octaves,
+so 48³ is about 3.4 times the 32³ cost for the same forces. The check budget
+is under 50 ms added per force at 32³; above that a volume force would be
+disabled instead of shipped.
+
+Other CPU-path notes:
+
+- In software GL the 3D view is rasterised on the CPU and drawn through
+  WebGL; there is no GPU solver and no GPU compute path in this build.
+- What changed on the CPU path before this release:
 
 - `oe_pack` packs the fields into two RGBA buffers inside wasm; the WebGL 2
   renderer uploads them directly, so the two per-frame JavaScript copy loops
@@ -116,9 +160,9 @@ What changed on the CPU path:
 Particle Sparks, 32³, headless Chromium with SwiftShader (software GL),
 check run 2026-12-26: 480 / 400 / 360 CPU sprites at 0.5 / 1.5 / 2.5 s; first
 sprite radius 0.1200 m, positions change with time; one rendered frame drew
-423 sprites (147 bright pixels, mean 16.88) with solver step 19.1 ms and
-render 2.4 ms. The CPU puff sampling costs little next to the software GL
-raymarch; no frame-time gain or loss is claimed from it. No GPU solver.
+423 sprites, 147 bright pixels, mean 16.88. The count shown in the status
+readout is live on the viewer's machine; no frame-time or fps claim is made
+from the sprite pass. No GPU solver.
 
 ## Build, serve and check
 
@@ -148,10 +192,13 @@ flipbook and clip downloads have the right format and size, all eight scenes,
 Particle Sparks and New plume run, the WebGL 1 fallback draws, the theme cycles, and 1440 px
 and 390 px layouts have no sideways scroll or clipped text. It also times a
 fresh solve + upload + draw frame at 32³, samples the status line during 1.5 s
-of playback, asserts adaptive substeps per scene, and checks the Particle
-Sparks CPU particle scene (sprite counts at 0.5/1.5/2.5 s, motion, and a
-WebGL 2 frame that drew sprites): **48/48 checks pass**. It exits non-zero if
-any check fails.
+of playback, asserts adaptive substeps per scene, checks the Particle Sparks
+CPU particle scene (sprite counts at 0.5/1.5/2.5 s, motion, and a WebGL 2
+frame that drew sprites), measures volume-force effect and cost (wind,
+turbulence and particle-only modes), and checks the timeline: key evaluation
+on candle-study, scrub seeking, UI key add/remove, keyed solver and rendered
+look changes, `.ember` save/open with keys, and undo of a key edit:
+**60/60 checks pass**. It exits non-zero if any check fails.
 
 ## Continuous integration and Pages
 
@@ -166,7 +213,7 @@ any check fails.
 
 | Path | What it is |
 | --- | --- |
-| `crates/openember-web/` | Rust WASM wrapper around `openember-core` + `openember-graph` |
+| `crates/openember-web/` | Rust WASM wrapper around `openember-core` + `openember-graph`; `src/volume_forces.rs` is the CPU port of the GPU force pass |
 | `web/index.html` | App shell, ids and dialogs |
 | `web/src/app.js` | State, graph, details panel, playback, exports, status, debug API |
 | `web/src/renderer.js` | WebGL 2 / WebGL 1 volume raymarcher |
@@ -182,6 +229,8 @@ any check fails.
 ## Debug API
 
 `window.__openember` is used by the check script: `status()`, `fields()`,
-`probe()`, `look()`, `renderNow()`, `stepFrames(n)`, `spritesAt(time)`, `selectNode(id)`,
+`probe()`, `look()`, `renderNow()`, `stepFrames(n)`, `spritesAt(time)`,
+`timeline()`, `timelineValue(path, frame)`, `seek(frame)`,
+`addKey(path, frame, value)`, `removeKey(path, frame)`, `selectNode(id)`,
 `loadPreset(id)`, `setResolution(r)`, `saveProject()`, `exportPngFrame(w, h)`,
-`exportFlipbook(stride)`.
+`exportFlipbook(stride)`. `status()` includes `volumeForces`.

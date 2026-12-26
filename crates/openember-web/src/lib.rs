@@ -3,9 +3,16 @@
 //! This crate is the bridge between the browser page and the real OpenEmber
 //! code. It wraps the reference CPU solver in `openember-core` and the graph
 //! compiler, emitter sampler and mask code in `openember-graph` behind a small
-//! C ABI that a plain JavaScript loader calls. It adds no physics of its own:
-//! every step, sample and projection is the same Rust code the desktop CPU
-//! fallback runs.
+//! C ABI that a plain JavaScript loader calls. Every step, sample and
+//! projection is the same Rust code the desktop CPU fallback runs.
+//!
+//! Two additions ride on that reference path: graph Force nodes set to volume
+//! or both are applied to the fields each frame through
+//! [`volume_forces::apply_volume_forces`] (a CPU port of the GPU solver's force
+//! pass), and the document timeline is evaluated every frame for the keyed
+//! volume parameters (`sim.buoyancy`, `sim.turbulence`, `sim.vorticity`,
+//! `sim.gravity`, `sim.cooling`, `sim.dt` and the render exposure/emission keys
+//! the page reads).
 //!
 //! The interface is deliberately free of `wasm-bindgen` and of any dependency
 //! that is not already used by the solver crates, so the module builds for
@@ -26,8 +33,10 @@ use openember_core::{CpuSolver, Grid, SimParams, Solver, Volume};
 use openember_graph::sample::sprite_puffs_with_scene;
 use openember_graph::{
     ColliderParams, CompiledForce, CompiledMask, EmitterSource, ParticleRender, Project, Timeline,
-    apply_masks, emitter_fields_over,
+    apply_masks, emitter_fields_over, force_scale,
 };
+
+mod volume_forces;
 
 /// World edge length in metres, the same 2.16 m box the desktop app and the CLI
 /// use at every resolution.
@@ -41,9 +50,14 @@ const MAX_RES: u32 = 64;
 struct Engine {
     project: Project,
     grid: Grid,
+    /// Parameters compiled from the project, before timeline keys.
+    base_sim: SimParams,
+    /// Parameters used by the next step: `base_sim` with the frame's keys.
     sim: SimParams,
     emitters: Vec<EmitterSource>,
     forces: Vec<CompiledForce>,
+    /// Product of the force-channel masks, the same scale the GPU pass uses.
+    force_scale: f32,
     colliders: Vec<ColliderParams>,
     masks: Vec<CompiledMask>,
     solids: Vec<Vec<f32>>,
@@ -72,9 +86,11 @@ impl Engine {
             timeline: project.document.timeline.clone(),
             project,
             grid,
+            base_sim: compiled.params,
             sim: compiled.params,
             emitters: compiled.emitters,
             forces: compiled.forces,
+            force_scale: force_scale(&compiled.masks),
             colliders: compiled.colliders,
             masks: compiled.masks,
             solids,
@@ -96,9 +112,11 @@ impl Engine {
             .map_err(|error| format!("colliders: {error}"))?;
         self.timeline = project.document.timeline.clone();
         self.project = project;
+        self.base_sim = compiled.params;
         self.sim = compiled.params;
         self.emitters = compiled.emitters;
         self.forces = compiled.forces;
+        self.force_scale = force_scale(&compiled.masks);
         self.colliders = compiled.colliders;
         self.masks = compiled.masks;
         self.solids = solids;
@@ -175,12 +193,15 @@ impl Engine {
         Ok(())
     }
 
-    /// One output frame: sample the emitters, apply masks, inject, clear
-    /// collider cells and step the solver. This is the same order as the CLI's
-    /// `CpuRunner::step`.
+    /// One output frame: evaluate the timeline keys for the volume solver,
+    /// sample the emitters, apply masks, inject, clear collider cells, apply
+    /// the volume-mode Force nodes and step the solver. This is the same order
+    /// as the CLI's `CpuRunner::step`, plus the CPU force pass.
     fn step_once(&mut self) -> Result<(), String> {
         let frame = self.frame;
-        let time = frame as f32 * self.sim.dt;
+        let time = frame as f32 * self.base_sim.dt;
+        self.sim = self.base_sim;
+        apply_sim_keys(&self.timeline, frame as f32, &mut self.sim);
         let mut fields = emitter_fields_over(
             self.grid,
             &self.emitters,
@@ -228,11 +249,50 @@ impl Engine {
                 }
             }
         }
+        volume_forces::apply_volume_forces(
+            &mut self.volume,
+            &self.forces,
+            self.force_scale,
+            time,
+            self.sim.dt,
+            self.grid.cell_size,
+            [nx as usize, ny as usize, nz as usize],
+        );
         self.solver
             .step(&mut self.volume, &self.sim)
             .map_err(|error| format!("step: {error}"))?;
         self.frame += 1;
         Ok(())
+    }
+}
+
+/// Writes the keyed simulation parameters into the live `SimParams` for one
+/// frame. Paths match the desktop inspector (`sim.buoyancy`, `sim.turbulence`,
+/// `sim.vorticity`, `sim.gravity[0..2]`, `sim.dt`, `sim.cooling`); a path with
+/// no key leaves the compiled value alone.
+fn apply_sim_keys(timeline: &Timeline, frame: f32, sim: &mut SimParams) {
+    if let Some(value) = timeline.value("sim.buoyancy", frame) {
+        sim.buoyancy = value;
+    }
+    if let Some(value) = timeline.value("sim.vorticity", frame) {
+        sim.vorticity = value;
+    }
+    for (axis, path) in ["sim.gravity[0]", "sim.gravity[1]", "sim.gravity[2]"]
+        .iter()
+        .enumerate()
+    {
+        if let Some(value) = timeline.value(path, frame) {
+            sim.gravity[axis] = value;
+        }
+    }
+    if let Some(value) = timeline.value("sim.dt", frame) {
+        sim.dt = value;
+    }
+    if let Some(value) = timeline.value("sim.cooling", frame) {
+        sim.cooling = value;
+    }
+    if let Some(value) = timeline.value("sim.turbulence", frame) {
+        sim.turbulence = value;
     }
 }
 
@@ -438,6 +498,49 @@ pub extern "C" fn oe_normalize_project(len: u32) -> i32 {
         Ok(())
     })();
     finish(result)
+}
+
+/// Evaluates a timeline path (read from the input buffer, e.g.
+/// `sim.buoyancy`) at `frame`, returning NaN when the path has no keys.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_timeline_value(len: u32, frame: f32) -> f32 {
+    SHARED.with(|shared| {
+        let shared = shared.borrow();
+        let Ok(path) = input_text_borrowed(&shared, len) else {
+            return f32::NAN;
+        };
+        let Some(engine) = shared.engine.as_ref() else {
+            return f32::NAN;
+        };
+        engine.timeline.value(&path, frame).unwrap_or(f32::NAN)
+    })
+}
+
+/// Number of Force nodes linked to the Simulation node that act on the smoke
+/// volume (`volume` or `both` mode).
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_volume_force_count() -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine
+            .forces
+            .iter()
+            .filter(|force| force.mode.hits_volume())
+            .count() as u32,
+        None => 0,
+    })
+}
+
+fn input_text_borrowed(shared: &Shared, len: u32) -> Result<String, String> {
+    let len = len as usize;
+    if len > shared.input.len() {
+        return Err(format!(
+            "input length {len} is larger than the buffer ({})",
+            shared.input.len()
+        ));
+    }
+    std::str::from_utf8(&shared.input[..len])
+        .map(str::to_owned)
+        .map_err(|error| format!("input is not UTF-8: {error}"))
 }
 
 /// Samples every particle emitter of the loaded project at `time` seconds
@@ -721,6 +824,30 @@ mod tests {
         assert_eq!(oe_set_resolution(14), 0, "{}", message_text());
         assert_eq!(oe_res(), 14);
         assert_eq!(oe_frame(), 0);
+    }
+
+    #[test]
+    fn timeline_keys_write_the_live_sim_params() {
+        let mut timeline = Timeline::default();
+        timeline.set_key("sim.buoyancy", 0, 0.5);
+        timeline.set_key("sim.buoyancy", 10, 2.5);
+        timeline.set_key("sim.turbulence", 0, 1.0);
+        timeline.set_key("sim.gravity[1]", 0, -3.0);
+        let mut sim = SimParams::default();
+        apply_sim_keys(&timeline, 0.0, &mut sim);
+        assert!((sim.buoyancy - 0.5).abs() < 1.0e-6);
+        assert!((sim.turbulence - 1.0).abs() < 1.0e-6);
+        assert!((sim.gravity[1] + 3.0).abs() < 1.0e-6);
+        apply_sim_keys(&timeline, 5.0, &mut sim);
+        assert!(
+            (sim.buoyancy - 1.5).abs() < 1.0e-6,
+            "buoyancy {}",
+            sim.buoyancy
+        );
+        // A path with no key leaves the compiled value alone.
+        let mut untouched = SimParams::default();
+        apply_sim_keys(&timeline, 5.0, &mut untouched);
+        assert!((untouched.vorticity - SimParams::default().vorticity).abs() < 1.0e-6);
     }
 
     #[test]

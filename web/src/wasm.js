@@ -83,6 +83,14 @@ export async function loadEngine(url) {
       return { count, data };
     },
 
+    /** Evaluates a timeline path at `frame`; NaN when the path has no key. */
+    timelineValue(path, frame) {
+      return ex.oe_timeline_value(writeInput(String(path)), Number(frame) || 0);
+    },
+
+    /** Force nodes linked to the Simulation node that act on the volume. */
+    volumeForces: () => ex.oe_volume_force_count(),
+
     res: () => ex.oe_res(),
     cells: () => ex.oe_cells(),
     frame: () => ex.oe_frame(),

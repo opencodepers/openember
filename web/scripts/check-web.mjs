@@ -475,6 +475,212 @@ try {
   ok("adaptive substeps trigger on fast scenes and stay at 1 on slow ones", fast.every((r) => r.adaptive === true && r.substeps >= 2) && slow.adaptive === true && slow.substeps === 1,
     `${fast.map((r) => `${r.id} ${r.substeps}`).join(", ")}; campfire-night ${slow.substeps} (flow below the CFL limit)`);
 
+  // ---- graph Force nodes on the volume solver (CPU force pass) and its cost
+  section("Force nodes on the volume");
+  const campProject = () => JSON.parse(fs.readFileSync(path.join(here, "..", "dist", "presets", "campfire-night.ember"), "utf8"));
+  const forceProject = (name, { mode, kind, strength, size = [2.16, 2.16, 2.16] }) => {
+    const p = campProject();
+    p.document.name = name;
+    const g = p.document.graph;
+    const sim = g.nodes.find((n) => n.type === "simulation");
+    const id = g.nodes.reduce((m, n) => Math.max(m, Number(n.id) || 0), 0) + 1;
+    g.next_id = Math.max(Number(g.next_id) || 0, id + 1);
+    g.nodes.push({
+      id, name: "Check Force", canvas: [500, 400], type: "force", kind, mode, strength,
+      position: [0, 0, 0], size, falloff: 1.0, rotation: [0, 0, 0], direction: [0, 1, 0], axis: [0, 1, 0],
+      radius: 1.0, pull: 0.0, scale: 0.5, speed: 1.0, octaves: 2, seed: 7, attract: false,
+      mask: { density: true, temperature: true, velocity: [true, true, true] },
+      length: 0.6, swirl: 0.6, falloff_mode: "smooth", vorticles: 12, vorticle_size: 0.18, spin: 0.7,
+    });
+    g.links.push({ from: { node: id, pin: { kind: "force", direction: "output" } }, to: { node: sim.id, pin: { kind: "force", direction: "input" } } });
+    return p;
+  };
+  const writeTempProject = (name, project) => {
+    const file = path.join(TMP, `${name}.ember`);
+    fs.writeFileSync(file, JSON.stringify(project));
+    return file;
+  };
+  const openTempProject = async (name, project) => {
+    const file = writeTempProject(name, project);
+    await page.setInputFiles("#file-open", file);
+    await page.waitForFunction((n) => { const s = window.__openember.status(); return s.preset === null && s.docName === n && s.frame <= 2; }, name, { timeout: 30000 });
+    await pause(page);
+  };
+  const median = (list) => { const a = [...list].sort((x, y) => x - y); return a[Math.floor(a.length / 2)]; };
+  const measureSteps = () => page.evaluate(() => {
+    const out = [];
+    for (let r = 0; r < 3; r++) {
+      let total = 0;
+      for (let i = 0; i < 10; i++) {
+        const t0 = performance.now();
+        window.__openember.stepFrames(1);
+        total += performance.now() - t0;
+      }
+      out.push(total / 10);
+    }
+    return out.map((v) => +v.toFixed(2));
+  });
+  const runFramesFromReset = async (frames) => {
+    await page.click("#btn-reset");
+    await page.evaluate((n) => window.__openember.stepFrames(n), frames);
+    return page.evaluate(() => window.__openember.fields());
+  };
+  await openTempProject("force-base", Object.assign(campProject(), { document: Object.assign(campProject().document, { name: "force-base" }) }));
+  const baseVf = (await page.evaluate(() => window.__openember.status())).volumeForces;
+  await page.click("#btn-reset");
+  await page.evaluate(() => window.__openember.stepFrames(6));
+  const baseSamples = await measureSteps();
+  const base24 = await runFramesFromReset(24);
+  await openTempProject("force-wind", forceProject("force-wind", { mode: "volume", kind: "wind", strength: 5.0 }));
+  const windSt = await page.evaluate(() => window.__openember.status());
+  await page.click("#btn-reset");
+  await page.evaluate(() => window.__openember.stepFrames(6));
+  const windSamples = await measureSteps();
+  const wind24 = await runFramesFromReset(24);
+  await openTempProject("force-turbulence", forceProject("force-turbulence", { mode: "both", kind: "turbulence", strength: 3.0 }));
+  const turbSt = await page.evaluate(() => window.__openember.status());
+  await page.click("#btn-reset");
+  await page.evaluate(() => window.__openember.stepFrames(6));
+  const turbSamples = await measureSteps();
+  const turb24 = await runFramesFromReset(24);
+  await openTempProject("force-particles", forceProject("force-particles", { mode: "particles", kind: "wind", strength: 5.0 }));
+  const partSt = await page.evaluate(() => window.__openember.status());
+  const part24 = await runFramesFromReset(24);
+  const baseMs = median(baseSamples), windMs = median(windSamples), turbMs = median(turbSamples);
+  const windDelta = +(windMs - baseMs).toFixed(2), turbDelta = +(turbMs - baseMs).toFixed(2);
+  numbers.forces = {
+    baseMs, windMs, turbulenceMs: turbMs, windDeltaMs: windDelta, turbulenceDeltaMs: turbDelta,
+    baseSamples, windSamples, turbulenceSamples: turbSamples,
+    volumeForces: { base: baseVf, wind: windSt.volumeForces, turbulence: turbSt.volumeForces, particles: partSt.volumeForces },
+    fields24: { base: { density: base24.densitySum, speed: base24.speedSum }, wind: { density: wind24.densitySum, speed: wind24.speedSum }, turbulence: { density: turb24.densitySum, speed: turb24.speedSum }, particles: { density: part24.densitySum, speed: part24.speedSum } },
+  };
+  const windMoved = Math.abs(wind24.densitySum - base24.densitySum) > base24.densitySum * 0.05 || Math.abs(wind24.speedSum - base24.speedSum) > base24.speedSum * 0.05;
+  const turbMoved = Math.abs(turb24.densitySum - base24.densitySum) > 0.001 || Math.abs(turb24.speedSum - base24.speedSum) > 0.001;
+  ok("a volume-mode Force node changes the volume fields (wind and turbulence)", baseVf === 0 && windSt.volumeForces === 1 && turbSt.volumeForces === 1 && windMoved && turbMoved,
+    `volume forces ${baseVf} → ${windSt.volumeForces}/${turbSt.volumeForces}; 24 frames density ${base24.densitySum} → wind ${wind24.densitySum}, turbulence ${turb24.densitySum}; speed ${base24.speedSum} → wind ${wind24.speedSum}, turbulence ${turb24.speedSum}`);
+  ok("a particle-only Force node leaves the volume fields unchanged", partSt.volumeForces === 0 && part24.densitySum === base24.densitySum && part24.speedSum === base24.speedSum && part24.temperatureSum === base24.temperatureSum,
+    `volume forces ${partSt.volumeForces}; 24 frames density ${base24.densitySum} vs base ${base24.densitySum}, speed ${part24.speedSum} vs ${base24.speedSum}`);
+  ok("volume force cost is measured and stays inside the stated budget", Number.isFinite(windMs) && Number.isFinite(turbMs) && windDelta < 50 && turbDelta < 50 && windMs < 2000,
+    `10-frame runs x3 at 32³ (headless Chromium, SwiftShader VM): none ${baseMs} ms/step; full-domain wind 5.0 ${windMs} ms (+${windDelta}); full-domain turbulence 3.0 ${turbMs} ms (+${turbDelta}); budget: each force adds under 50 ms/step`);
+  ok("force nodes on the Simulation are explained in the details and status text", await (async () => {
+    await page.evaluate(() => window.__openember.selectNode(1));
+    await openTempProject("force-details", forceProject("force-details", { mode: "volume", kind: "wind", strength: 5.0 }));
+    await page.evaluate(() => { const s = window.__openember.status(); const g = null; return s; });
+    await page.evaluate(() => window.__openember.selectNode(19));
+    const d = await page.locator("#details").innerText();
+    await page.click("#btn-status");
+    const st = await page.locator("#status-body").innerText();
+    await page.click('#modal-status .oe-modal-box [data-close="status"]');
+    return d.includes("Force nodes linked to the Simulation node run on the smoke volume") && st.includes("Force nodes on the Simulation node act on the smoke volume") && st.includes("once per output frame");
+  })(), "Force details and Status dialog state how the CPU force pass runs");
+
+  // ---- timeline: file keys applied, UI add/remove/scrub, save/open keeps keys
+  section("Timeline keyframes");
+  await page.selectOption("#preset-select", "candle-study");
+  await page.waitForFunction(() => window.__openember.status().preset === "candle-study", null, { timeout: 30000 });
+  await pause(page);
+  const tlCandle = await page.evaluate(() => {
+    const a = window.__openember;
+    return {
+      tl: a.timeline(), exp0: a.timelineValue("render.exposure", 0), exp45: a.timelineValue("render.exposure", 45), exp80: a.timelineValue("render.exposure", 80),
+      exp62: a.timelineValue("render.exposure", 62.5), turb0: a.timelineValue("sim.turbulence", 0), turb70: a.timelineValue("sim.turbulence", 70),
+      look0: a.look().exposure, missing: a.timelineValue("sim.buoyancy", 10),
+    };
+  });
+  const keyed24 = await runFramesFromReset(24);
+  await page.evaluate(() => { window.__openember.removeKey("sim.turbulence", 45); window.__openember.removeKey("sim.turbulence", 70); window.__openember.removeKey("sim.turbulence", 110); });
+  const unkeyed24 = await runFramesFromReset(24);
+  await page.evaluate(() => window.__openember.seek(80));
+  const candleSeek = await page.evaluate(() => ({ frame: window.__openember.status().frame, frameUi: document.querySelector("#tl-frame").textContent, endUi: document.querySelector("#tl-end").textContent, look: window.__openember.look().exposure, scrub: Number(document.querySelector("#tl-scrub").value) }));
+  numbers.timeline = {
+    candle: { keys: tlCandle.tl.keys.length, start: tlCandle.tl.start, end: tlCandle.tl.end, looping: tlCandle.tl.looping, exp0: tlCandle.exp0, exp45: tlCandle.exp45, exp80: tlCandle.exp80, exp62: tlCandle.exp62, turb0: tlCandle.turb0, turb70: tlCandle.turb70, look0: tlCandle.look0, missing: tlCandle.missing },
+    keyedSim: { withKeys: { density: keyed24.densitySum, speed: keyed24.speedSum }, withoutTurbulenceKeys: { density: unkeyed24.densitySum, speed: unkeyed24.speedSum } },
+    candleSeek,
+  };
+  const candleProblems = [];
+  if (tlCandle.tl.keys.length !== 6) candleProblems.push(`keys ${tlCandle.tl.keys.length}`);
+  if (tlCandle.tl.start !== 45 || tlCandle.tl.end !== 135) candleProblems.push(`range ${tlCandle.tl.start}..${tlCandle.tl.end}`);
+  if (tlCandle.tl.looping !== true) candleProblems.push(`looping ${tlCandle.tl.looping}`);
+  if (Math.abs(tlCandle.exp0 - 2.6) >= 1e-4) candleProblems.push(`exp0 ${tlCandle.exp0}`);
+  if (Math.abs(tlCandle.exp45 - 2.6) >= 1e-4) candleProblems.push(`exp45 ${tlCandle.exp45}`);
+  if (Math.abs(tlCandle.exp62 - 2.8) >= 1e-3) candleProblems.push(`exp62 ${tlCandle.exp62}`);
+  if (Math.abs(tlCandle.exp80 - 3.0) >= 1e-4) candleProblems.push(`exp80 ${tlCandle.exp80}`);
+  if (Math.abs(tlCandle.turb0 - 0.9) >= 1e-4) candleProblems.push(`turb0 ${tlCandle.turb0}`);
+  if (Math.abs(tlCandle.turb70 - 1.3) >= 1e-4) candleProblems.push(`turb70 ${tlCandle.turb70}`);
+  if (Math.abs(tlCandle.look0 - 2.6) >= 1e-4) candleProblems.push(`look0 ${tlCandle.look0}`);
+  if (tlCandle.missing !== null) candleProblems.push(`missing ${tlCandle.missing}`);
+  ok("candle-study timeline keys evaluate and reach the renderer and solver", candleProblems.length === 0,
+    candleProblems.length ? candleProblems.join("; ") : `6 keys [${tlCandle.tl.start}..${tlCandle.tl.end}], looping; exposure 0 ${tlCandle.exp0}, 45 ${tlCandle.exp45}, 62.5 ${tlCandle.exp62}, 80 ${tlCandle.exp80}; turbulence 0 ${tlCandle.turb0}, 70 ${tlCandle.turb70}; look exposure at frame 0 ${tlCandle.look0}`);
+  ok("a keyed simulation parameter changes the solver fields", Math.abs(keyed24.densitySum - unkeyed24.densitySum) > Math.max(0.5, keyed24.densitySum * 0.005) || Math.abs(keyed24.speedSum - unkeyed24.speedSum) > Math.max(0.5, keyed24.speedSum * 0.005),
+    `24 frames with sim.turbulence keys: density ${keyed24.densitySum}, speed ${keyed24.speedSum}; keys removed: density ${unkeyed24.densitySum}, speed ${unkeyed24.speedSum}`);
+  ok("the timeline scrub bar seeks to a frame and shows the keyed look there", candleSeek.frame === 80 && candleSeek.frameUi === "80" && candleSeek.endUi === "135" && candleSeek.scrub === 80 && Math.abs(candleSeek.look - 3.0) < 1e-4,
+    `frame ${candleSeek.frame}, UI ${candleSeek.frameUi}/${candleSeek.endUi}, scrub ${candleSeek.scrub}, exposure ${candleSeek.look}`);
+
+  // UI: add keys on campfire-night, scrub with the slider element, compare the run.
+  await page.selectOption("#preset-select", "campfire-night");
+  await page.waitForFunction(() => window.__openember.status().preset === "campfire-night", null, { timeout: 30000 });
+  await pause(page);
+  await page.click("#btn-reset");
+  const campBase24 = await runFramesFromReset(24);
+  const campBaseProbe = await page.evaluate(() => window.__openember.renderNow());
+  await page.click("#btn-reset");
+  // campfire-night's timeline range is 45..135, so frame 0 clamps to the first frame 45.
+  await page.selectOption("#tl-path", "sim.buoyancy");
+  await page.locator("#tl-value").fill("0.2");
+  await page.click("#tl-add");
+  const afterFirstKey = await page.evaluate(() => window.__openember.timeline());
+  await page.evaluate(() => { const el = document.querySelector("#tl-scrub"); el.value = "75"; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); });
+  await page.waitForFunction(() => window.__openember.status().frame === 75, null, { timeout: 30000 });
+  await page.locator("#tl-value").fill("6");
+  await page.click("#tl-add");
+  const keys2 = await page.evaluate(() => window.__openember.timeline());
+  await page.evaluate(() => { const el = document.querySelector("#tl-scrub"); el.value = "60"; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); });
+  await page.waitForFunction(() => window.__openember.status().frame === 60, null, { timeout: 30000 });
+  const midValue = await page.evaluate(() => window.__openember.timelineValue("sim.buoyancy", 60));
+  await page.click("#btn-reset");
+  await page.selectOption("#tl-path", "render.exposure");
+  await page.locator("#tl-value").fill("0.3");
+  await page.click("#tl-add");
+  const campKeyed24 = await runFramesFromReset(24);
+  const campKeyedLook = await page.evaluate(() => window.__openember.look().exposure);
+  const campKeyedProbe = await page.evaluate(() => window.__openember.renderNow());
+  await page.click("#btn-reset");
+  await page.waitForTimeout(120);
+  await page.screenshot({ path: path.join(CHECKS, "desktop-timeline-1440.png") });
+  numbers.timeline.campfire = {
+    afterFirstKey: afterFirstKey.keys.length, keys: keys2.keys.map((k) => [k.path, k.frame, k.value]), midpoint: midValue,
+    sim: { base: { density: campBase24.densitySum, speed: campBase24.speedSum }, keyed: { density: campKeyed24.densitySum, speed: campKeyed24.speedSum } },
+    look: { keyedExposure: campKeyedLook, baseMean: campBaseProbe.mean, keyedMean: campKeyedProbe.mean },
+  };
+  ok("timeline UI adds keys at the playhead and the scrub bar scrubs to frame 60", afterFirstKey.keys.length === 1 && keys2.keys.filter((k) => k.path === "sim.buoyancy").length === 2 && Math.abs(midValue - 3.1) < 1e-3,
+    `keys ${afterFirstKey.keys.length} → ${keys2.keys.length}; buoyancy keyed 0.2 at frame 45 and 6 at frame 75; linear value at frame 60 = ${midValue}`);
+  const keyedRunMoved = Math.abs(campKeyed24.densitySum - campBase24.densitySum) > campBase24.densitySum * 0.02 || Math.abs(campKeyed24.speedSum - campBase24.speedSum) > campBase24.speedSum * 0.02;
+  ok("keyed buoyancy and exposure change the solver run and the rendered frame", keyedRunMoved && Math.abs(campKeyedLook - 0.3) < 1e-4 && (campBaseProbe.mean - campKeyedProbe.mean) > 1.5,
+    `24 frames density ${campBase24.densitySum} → ${campKeyed24.densitySum}, speed ${campBase24.speedSum} → ${campKeyed24.speedSum}; exposure key 0.3 → look ${campKeyedLook}; canvas mean ${campBaseProbe.mean} → ${campKeyedProbe.mean}`);
+  await page.click("#btn-export");
+  const tlSaved = await grabDownload(page, () => page.click("#btn-save-project"));
+  const tlSavedJson = JSON.parse(tlSaved.buf.toString("utf8"));
+  const savedKeys = tlSavedJson.document.timeline?.keys || [];
+  await page.click('#modal-export .oe-modal-box [data-close="export"]');
+  await page.setInputFiles("#file-open", tlSaved.path);
+  await page.waitForFunction(() => { const s = window.__openember.status(); return s.preset === null && s.docName === "campfire-night"; }, null, { timeout: 30000 });
+  await pause(page);
+  const reopenTl = await page.evaluate(() => ({ tl: window.__openember.timeline(), mid: window.__openember.timelineValue("sim.buoyancy", 60), look: window.__openember.look().exposure, keys: window.__openember.timeline().keys.length }));
+  numbers.timeline.saveOpen = { bytes: tlSaved.buf.length, savedKeys: savedKeys.map((k) => [k.path, k.frame, k.value, k.interpolation]), reopen: { keys: reopenTl.keys, mid: reopenTl.mid, look: reopenTl.look } };
+  ok("Save .ember keeps the timeline keys and Open restores them", savedKeys.some((k) => k.path === "sim.buoyancy" && k.frame === 45 && Math.abs(k.value - 0.2) < 1e-6) && savedKeys.some((k) => k.path === "sim.buoyancy" && k.frame === 75 && Math.abs(k.value - 6) < 1e-6) && savedKeys.some((k) => k.path === "render.exposure" && k.frame === 45 && Math.abs(k.value - 0.3) < 1e-6) && savedKeys.every((k) => k.interpolation === "linear") && reopenTl.keys === savedKeys.length && Math.abs(reopenTl.mid - 3.1) < 1e-3 && Math.abs(reopenTl.look - 0.3) < 1e-4,
+    `${tlSaved.name}, ${tlSaved.buf.length} bytes, ${savedKeys.length} keys saved; reopened ${reopenTl.keys} keys, buoyancy at 60 = ${reopenTl.mid}, exposure at frame 0 = ${reopenTl.look}`);
+  await page.selectOption("#tl-path", "render.exposure");
+  await page.click("#btn-reset");
+  await page.click("#tl-remove");
+  const afterRemove = await page.evaluate(() => window.__openember.timeline());
+  numbers.timeline.remove = { keys: afterRemove.keys.length };
+  ok("the Remove key button removes the key on the current frame", afterRemove.keys.length === savedKeys.length - 1 && !afterRemove.keys.some((k) => k.path === "render.exposure" && k.frame === 45),
+    `keys ${savedKeys.length} → ${afterRemove.keys.length}; exposure key on frame 45 removed`);
+  await page.click("#btn-undo");
+  const afterUndoKey = await page.evaluate(() => window.__openember.timeline());
+  ok("undo restores a removed keyframe", afterUndoKey.keys.some((k) => k.path === "render.exposure" && k.frame === 45) && afterUndoKey.keys.length === savedKeys.length,
+    `undo → ${afterUndoKey.keys.length} keys, exposure on frame 45 present`);
+
   // ---- theme cycle
   section("Theme");
   await page.selectOption("#preset-select", "campfire-night");
