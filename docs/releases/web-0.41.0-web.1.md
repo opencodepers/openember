@@ -59,8 +59,38 @@ for web numbers; no GPU claim.
 
 ## Check
 
-Local `node web/scripts/check-web.mjs`: 126/126 checks passed (EXIT=0). PR CI
-runs the same check on the 0.41.0-web.1 build and runs the desktop tests.
+Local `node web/scripts/check-web.mjs`: 126/126 checks passed (EXIT=0). PR #17
+CI on head `3f3883c5`: `Web app` 126/126 on the 0.41.0-web.1 build, Ubuntu
+(fmt, clippy, `cargo test --all-targets`, device tests, headless CLI, release
+build) and Windows green; macOS was cancelled by the runner after 15 min queued
+on both attempts (never started). Local VM desktop tests after the Burst test
+fix: `keyed_burst`, `copy_and_paste`, `a_channel_line` all passed.
+
+PR #17 squash-merged as `d484015`; tag `web-v0.41.0-web.1` pushed on that
+commit. Live build (`build.json`): version `0.41.0-web.1`, core `0.41.0`,
+commit `d484015`, builtAt `2026-12-26T23:14:31.625Z`, WASM 1,912,917 bytes,
+SHA-256 `1ab652c5deeaa2543f3770a0ec34646fa1c7b20c882a40d1786dbcfc47f4cfef`.
+Main CI `Web app` artifact `web-checks` (run `52023307507`): 126/126 passed,
+checkedAt `2026-12-26T23:16:38.386Z`; committed to `web/checks/report.json`.
+
+Live page probe (Playwright Chromium, `?autoplay=0`, 1440×900 and 390×844):
+
+- 1440: header `0.41.0-web.1` · `d484015`, Web Worker active; Candle Study
+  curve rows `render.exposure` and `sim.turbulence`; loop 60–100 → in handle
+  +25 → 85–100 → out handle +12 → 85–112 → restored 60–100, band 239 px;
+  curve view 45–135 → wheel −400 → 54–126 → Shift+wheel 200 → 61.2–133.2 →
+  Reset zoom → 45–135; scrollWidth 1440/1440; no console errors.
+- 390: header `0.41.0-web.1` · `d484015`, worker active; curves open, 2 rows,
+  canvas 350×132, Reset zoom 83×28, both loop handles 12×12 visible; in
+  handle dragged +10 frames → loop `none → 56–135`; scrollWidth 390/390; no
+  console errors.
+- Screenshots: `docs/measurements/live-0.41-1440.png`,
+  `docs/measurements/live-0.41-390.png`.
+
+The footer guard line quotes the last committed check report; the live build
+before the report commit showed `v0.40.0-web.1`
+(`2026-12-26T22:22:31.739Z`), and `web/checks/report.json` now holds the
+0.41.0-web.1 CI run.
 
 ## Not done
 
@@ -68,6 +98,9 @@ runs the same check on the 0.41.0-web.1 build and runs the desktop tests.
   driver, no system Mesa/LLVM/EGL libraries and no root, so `--ui-shot` fails
   with "no GPU adapter was found". The CI Software-Vulkan job can run it.
 - Moving the web raymarch draw off the main thread.
-- Desktop unit tests were not run locally (the `openember-app` test binary link
-  exceeded the 5-minute command limit); `cargo check --tests` passed and CI
-  ran them.
+- The full desktop unit test suite was not run locally (the `openember-app`
+  test binary link exceeded the 5-minute command limit on the first try);
+  `cargo check --tests` passed, three targeted desktop tests ran and passed
+  locally after linking, and CI ran the full suite on Ubuntu and Windows.
+- macOS CI: the `check (macos-latest)` job was cancelled by the runner after
+  15 min queued on both PR attempts, so it produced no result for this PR.
