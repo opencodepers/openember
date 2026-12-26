@@ -2,6 +2,64 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.37.0-web.1] — 2026-12-26
+
+Web release on the 0.37.0 core. Upstream released v0.37.0 (`146f351`) while
+the page guard-proof work was in progress, so that work was rebased onto
+v0.37.0 and the wasm was rebuilt for the 0.37.0 core. The v0.37.0 desktop
+render features (Volumetric Light node, density self-shadow, motion blur,
+bloom and tone mapping) are desktop-only and are not in the browser renderer;
+the browser still runs the CPU reference solver in WebAssembly and claims no
+GPU solver. Live at <https://opencodepers.github.io/openember/> (tag
+`web-v0.37.0-web.1`).
+
+### Added
+
+- **Force-cost guard proof on the page:** `web/scripts/build-web.mjs` copies a
+  small typed slice of `web/checks/report.json` (`checkedAt`, version, the two
+  normal guard tables, the forced proof outcomes) into
+  `web/dist/check-report.json`; the page fetches it at boot. No guard numbers
+  are hardcoded. A small readable footer line (`#foot-guard`), repeated in the
+  Status dialog under "How it is checked" (`#status-guard-line`), shows the
+  last check run's attempt count, whether a retry ran, the worst factor of the
+  budget (ms delta and budget) for 32³ and 48³, and the forced proof outcome.
+  This check run's line: "Force-cost guard, last check run
+  2026-12-26T13:26:34.676Z, v0.37.0-web.1: 32³ 1 attempt, no retry, worst
+  factor 0.77 of budget (38.5 of 50 ms); 48³ 1 attempt, no retry, worst factor
+  0.73 of budget (122.62 of 168.75 ms). forced proof: retry ran with chosen
+  attempt 2 (retry-inside, pass true); slow-vm slow-vm (pass true); force-only
+  excess over-budget (pass false)."
+- **Check:** 95/95 (was 93/93 on 0.36.0). Two checks verify the footer and
+  Status lines show exactly the values from the embedded report (attempt
+  count, retry yes/no, worst factor vs budget, forced proof); the footer line
+  must be visible and fit 1440 px. The report also records the built page's
+  `version`, `coreVersion` and `commit`.
+- **Desktop layout:** the workspace shrinks by the footer line's height at
+  1081 px and wider, so the page still fits one 900 px viewport; the narrow
+  layout scrolls as before.
+- Local release wasm: 1,768,145 bytes (1,727 KB), SHA-256
+  `403f64d62a5e8e360450832ad28c8475a4a3e4a0ce0c7f3134239ff37c7417fb`
+  (0.37.0 core; rebuilt). The live Pages build size is recorded after deploy
+  (0.36.0-web.3 live was 1,763,244 bytes, SHA-256
+  `c773266f0f72fff5827b9c04413e815d694b9ff9d79e37eca356c925ce21190f`, CI
+  Pages toolchain; the 0.37.0 core changes the wasm).
+
+### Measured in the check (solver frame times, setup named; VM idle)
+
+32³ (32,768 cells), 3 runs × 10 frames (attempt 1 passed): 1 substep no force 11.19 ms (11.45, 11.19, 10.65); wind 5.0 11.43 (+0.24; 20.99, 11.43, 10.31); turbulence 3.0, 2 octaves 30.13 (+18.94; 32.77, 30.13, 23.17). 2 substeps: no force 25.21 ms (25.21, 23.84, 30.12); wind 30.25 (+5.04; 44.32, 30.25, 27.17); turbulence 63.71 (+38.50; 64.75, 63.71, 53.29). 48³ (110,592 cells), 3 runs × 5 frames (attempt 1 passed): 1 substep no force 27.06 ms (31.56, 24.08, 27.06); wind 46.36 (+19.30; 42.04, 46.36, 50.10); turbulence 112.20 (+85.14; 112.20, 104.40, 140.88). 2 substeps: no force 84.80 ms (99.14, 84.80, 80.76); wind 103.10 (+18.30; 90.88, 103.10, 129.54); turbulence 207.42 (+122.62; 171.22, 207.42, 211.94).
+
+Budgets and ratios: 32³ under 50 ms added per force per frame at up to 2 substeps (worst 38.50 ms, worst over factor 0.77); 48³ scaled per-cell budget 168.75 ms (worst 122.62 ms, worst over factor 0.73); guard waited 9 ms / max gap 4.3 ms (32³) and 9 ms / max gap 4.5 ms (48³); no retry ran. Ratios 48³/32³: base 2.42× (27.06/11.19), turbulence added 4.49× at 1 substep (85.14/18.94) and 3.19× at 2 substeps (122.62/38.50), against the 3.375× cell ratio. Earlier: 0.36.0-web.3 (0.36.0 core, VM idle) read 32³ 10.67 / 9.05 (-1.62) / 20.02 (+9.35) at 1 substep and 16.10 / 17.53 (+1.43) / 42.61 (+26.51) at 2; 48³ 19.18 / 30.26 (+11.08) / 57.26 (+38.08) at 1 substep and 38.68 / 73.76 (+35.08) / 125.16 (+86.48) at 2. The page's own live readout gives frame ms, step ms and fps for the viewer's machine; no general frame-rate claim is made.
+
+### Forced proof (same check run)
+
+Clean 32³ proof table (5-frame × 3-run setups): base 6.50 ms at 1 substep and 25.10 ms at 2; 1-substep deltas +8.76 wind, +28.50 turbulence; 2-substep +11.02 wind, +34.72 turbulence; worst delta 34.72 ms, proof budget 52.08 ms (1.5×).
+
+- Retry (`retry-inside`, pass, chosen attempt 2): attempt 1 ×4 slow-VM seam over 2.67 (deltas 114.00 / 138.88 ms, base factors 3.38 / 6.08); after the 1.5 s wait and guard, attempt 2 clean inside 0.67 (deltas 28.50 / 34.72 ms, base factors 0.84 / 1.52). Logs: "load guard (forced retry 32³ attempt 1): waited 10 ms, max gap 4.6 ms, calm 8"; "attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once"; "retry-inside after 2 attempt(s), chosen attempt 2".
+- Slow VM (`slow-vm`, pass, chosen attempt 1): both attempts ×4 seam, over 2.67, base factors 3.38 / 6.08; logs "slow-vm after 2 attempt(s), chosen attempt 1".
+- Force-only (`over-budget`, pass false, chosen attempt 1): force-added times ×4, 1-substep over 2.19, 2-substep over 2.67, base factors 0.84 / 1.52, load evidence false; log "over-budget after 2 attempt(s), chosen attempt 1".
+
+All forced tables, verdicts, guard waits and log lines are in `web/checks/report.json` under `numbers.forces.guardProof`.
+
 ## [0.37.0] — 2026-12-26
 
 OpenEmber 0.37.0 is the render quality release: a Volumetric Light node shines
