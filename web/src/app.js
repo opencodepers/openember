@@ -46,7 +46,20 @@ const TIMELINE_SHAPE_PARAMS = [
   { path: "shape.temperature", label: "Shape temperature", target: "shape", min: 0, max: 8, step: 0.01 },
   { path: "shape.velocity", label: "Shape velocity", target: "shape", min: 0, max: 6, step: 0.01 },
 ];
-const TIMELINE_PARAMS = [...TIMELINE_VOLUME_PARAMS, ...TIMELINE_EMITTER_PARAMS, ...TIMELINE_SHAPE_PARAMS];
+// Particle Emitter and Burst keys use desktop-style shared paths as well
+// (`particle.fuel`, `particle.rate`, `particle.heat`, `particle.weight`, and
+// `burst.fuel`, `burst.heat`, `burst.weight`), so one key drives every
+// Particle Emitter or Burst in the scene.
+const TIMELINE_PARTICLE_PARAMS = [
+  { path: "particle.fuel", label: "Particle fuel", target: "particles", min: 0, max: 6, step: 0.01 },
+  { path: "particle.rate", label: "Particle rate", target: "particles", min: 0, max: 4000, step: 1 },
+  { path: "particle.heat", label: "Particle heat", target: "particles", min: 0, max: 8, step: 0.01 },
+  { path: "particle.weight", label: "Particle weight", target: "particles", min: 0, max: 1, step: 0.01 },
+  { path: "burst.fuel", label: "Burst fuel", target: "particles", min: 0, max: 6, step: 0.01 },
+  { path: "burst.heat", label: "Burst heat", target: "particles", min: 0, max: 8, step: 0.01 },
+  { path: "burst.weight", label: "Burst weight", target: "particles", min: 0, max: 1, step: 0.01 },
+];
+const TIMELINE_PARAMS = [...TIMELINE_VOLUME_PARAMS, ...TIMELINE_EMITTER_PARAMS, ...TIMELINE_SHAPE_PARAMS, ...TIMELINE_PARTICLE_PARAMS];
 const DELETABLE = new Set(["emitter", "particle_emitter", "burst", "shape", "force", "collider", "cylinder_collider", "volume_mask"]);
 
 const NODE_META = {
@@ -125,6 +138,8 @@ const state = {
   curvesOpen: false,
   curveDrag: null,
   curveLayout: null,
+  keyClip: null,
+  curveMenu: null,
   lastReadout: 0,
   lastTick: 0,
   graphView: { tx: 0, ty: 0, k: 1 },
@@ -734,6 +749,17 @@ function timelineBaseValue(path) {
     const field = { "emitter.fuel": "fuel", "emitter.rate": "rate", "emitter.temperature": "temperature", "emitter.weight": "weight" }[path];
     return num(node?.[field], DEFAULT_EMITTER[field]);
   }
+  if (path.startsWith("particle.") || path.startsWith("burst.")) {
+    if (path.startsWith("burst.")) {
+      const node = g?.nodes.find((n) => n.type === "burst");
+      const fallback = { "burst.fuel": 1, "burst.heat": 2, "burst.weight": 1 }[path] ?? 0;
+      const field = { "burst.fuel": "fuel", "burst.heat": "heat" }[path];
+      return field ? num(node?.[field], fallback) : fallback;
+    }
+    const node = g?.nodes.find((n) => n.type === "particle_emitter");
+    const fields = { "particle.fuel": ["fuel", 0], "particle.rate": ["rate", 0], "particle.heat": ["heat", 0], "particle.weight": ["weight", 1] }[path] || ["fuel", 0];
+    return num(node?.[fields[0]], fields[1]);
+  }
   if (path.startsWith("shape.")) {
     const scopeId = Number((state.tlScope || "").split(":")[1]);
     const scoped = nodeById(scopeId);
@@ -1169,9 +1195,16 @@ function timelineScopeGroups() {
   const g = graph();
   const groups = [{ scope: "volume", label: "Volume", params: TIMELINE_VOLUME_PARAMS }];
   if (!g) return groups;
+  let hasParticles = false, hasBurst = false;
   for (const node of g.nodes) {
     if (node.type === "emitter") groups.push({ scope: `emitter:${node.id}`, label: `Emitter: ${node.name || `Emitter ${node.id}`}`, params: TIMELINE_EMITTER_PARAMS });
     else if (node.type === "shape") groups.push({ scope: `shape:${node.id}`, label: `Shape: ${node.name || `Shape ${node.id}`}`, params: TIMELINE_SHAPE_PARAMS });
+    else if (node.type === "particle_emitter") hasParticles = true;
+    else if (node.type === "burst") hasBurst = true;
+  }
+  if (hasParticles || hasBurst) {
+    const params = TIMELINE_PARTICLE_PARAMS.filter((p) => (p.path.startsWith("particle.") ? hasParticles : hasBurst));
+    groups.push({ scope: "particles", label: "Particle / Burst", params });
   }
   return groups;
 }
@@ -1426,6 +1459,114 @@ function renderCurveKeyList(tl, path) {
   }).join("");
   body.querySelectorAll("[data-icon]").forEach((el) => { el.innerHTML = icon(el.dataset.icon, 12); });
 }
+// ---------- curve key clipboard and right-click menu ----------
+function curveKeyLabel(path) { return curveParamInfo(path).label; }
+function selectedCurveKey() {
+  const sel = state.tlSelected, tl = timelineOf();
+  if (!sel || !tl) return null;
+  const key = tl.keys.find((k) => k.path === sel.path && Number(k.frame) === Number(sel.frame));
+  return key ? { path: sel.path, key } : null;
+}
+function focusCurveKey(path, frame) {
+  const group = timelineScopeGroups().find((g) => g.params.some((p) => p.path === path));
+  if (group) {
+    buildTimelineParams(group.scope, path);
+    state.tlScope = group.scope;
+    const sel = $("#tl-path");
+    if (sel) sel.value = `${group.scope}|${path}`;
+  }
+  state.tlSelected = { path, frame: Number(frame) };
+}
+// Copies one key (value, interpolation and Bezier handles) into an in-page
+// clipboard. The OS clipboard is not used, so copying large text still works.
+function copyTimelineKey(path, frame) {
+  const tl = timelineOf();
+  if (!tl) return false;
+  const picked = path != null && frame != null
+    ? tl.keys.find((k) => k.path === path && Number(k.frame) === Number(frame))
+    : selectedCurveKey()?.key;
+  const from = path != null && frame != null ? path : state.tlSelected?.path;
+  if (!picked || !from) { showToast("Select a key first to copy it.", "error"); return false; }
+  state.keyClip = {
+    path: from,
+    key: clone({
+      frame: Number(picked.frame),
+      value: Number(picked.value),
+      interpolation: TIMELINE_INTERPS.includes(picked.interpolation) ? picked.interpolation : "linear",
+      handle_in: Array.isArray(picked.handle_in) ? picked.handle_in : [0, 0],
+      handle_out: Array.isArray(picked.handle_out) ? picked.handle_out : [0, 0],
+    }),
+  };
+  showToast(`Copied ${curveKeyLabel(from)} key ${state.keyClip.key.frame} = ${+state.keyClip.key.value.toFixed(3)}.`);
+  return true;
+}
+// Pastes the copied key's value, interpolation and handles on the target
+// parameter at the given frame (the playhead by default). A key already on
+// that frame is replaced. One undo step.
+function pasteTimelineKey(targetPath, atFrame) {
+  const clip = state.keyClip, tl = timelineOf();
+  if (!clip || !tl) { showToast("Nothing to paste: copy a key first.", "error"); return false; }
+  if (state.busy) return false;
+  const path = targetPath || timelinePathOf($("#tl-path")?.value);
+  const param = curveParamInfo(path);
+  const frame = clamp(Math.round(Number(atFrame != null ? atFrame : (state.frame || 0)) || 0), tl.start, tl.end);
+  const replaced = tl.keys.some((k) => k.path === path && Number(k.frame) === frame);
+  const lo = param.fallback ? -1000 : param.min;
+  const hi = param.fallback ? 1000 : param.max;
+  const value = clamp(Number(clip.key.value), lo, hi);
+  const interp = TIMELINE_INTERPS.includes(clip.key.interpolation) ? clip.key.interpolation : "linear";
+  const ok = applyEdit(() => {
+    const k = timelineSetKey(path, frame, value, interp);
+    if (!k) return;
+    k.interpolation = interp;
+    k.handle_in = [...(clip.key.handle_in || [0, 0])];
+    k.handle_out = [...(clip.key.handle_out || [0, 0])];
+    sortTimelineKeys(tl);
+  }, { rerender: true });
+  if (ok) {
+    focusCurveKey(path, frame);
+    showToast(`Pasted ${param.label} key at frame ${frame} = ${+value.toFixed(3)}${replaced ? " (replaced the key there)" : ""}.`);
+    updateTimelineUi(true);
+  }
+  return ok;
+}
+function copySelectedTimelineKey() { return copyTimelineKey(); }
+function pasteTimelineKeyAtPlayhead() {
+  return pasteTimelineKey(timelinePathOf($("#tl-path")?.value), state.frame || 0);
+}
+function closeCurveMenu() {
+  const menu = $("#tl-curve-menu");
+  if (menu) menu.hidden = true;
+  state.curveMenu = null;
+}
+function openCurveMenu(clientX, clientY, hit, point) {
+  const menu = $("#tl-curve-menu"), tl = timelineOf();
+  if (!menu || !tl || state.busy) { closeCurveMenu(); return; }
+  const L = state.curveLayout;
+  if (!L) return;
+  const row = hit ? L.rows.find((r) => r.path === hit.path) : L.rows.find((r) => point.y >= r.top && point.y <= r.top + r.height);
+  if (!row) { closeCurveMenu(); return; }
+  const path = row.path;
+  const key = hit && hit.kind === "key" ? tl.keys.find((k) => k.path === path && Number(k.frame) === Number(hit.frame)) : null;
+  const selected = state.tlSelected && state.tlSelected.path === path ? tl.keys.find((k) => k.path === path && Number(k.frame) === Number(state.tlSelected.frame)) : null;
+  const target = key || selected || null;
+  const kind = target ? (TIMELINE_INTERPS.includes(target.interpolation) ? target.interpolation : "linear") : null;
+  const pasteFrame = clamp(Math.round(state.frame || 0), tl.start, tl.end);
+  state.curveMenu = { path, frame: target ? Number(target.frame) : null };
+  const item = (action, label, extra = "", disabled = false) => `<button type="button" role="menuitem" class="oe-curve-menu-item${extra}" data-curve-action="${action}"${disabled ? " disabled" : ""}>${label}</button>`;
+  let h = `<div class="oe-curve-menu-title">${esc(curveParamInfo(path).label)} · ${target ? `key ${target.frame}` : esc(path)}</div>`;
+  h += item("copy", target ? "Copy key" : "Copy key (select a key)", "", !target);
+  h += item("paste", `Paste at frame ${pasteFrame}`, "", !state.keyClip);
+  h += item("delete", "Delete key", "", !target);
+  h += `<div class="oe-curve-menu-sep" role="separator"></div><div class="oe-curve-menu-title">Interpolation</div>`;
+  for (const k of TIMELINE_INTERPS) h += item(`interp:${k}`, `${kind === k ? "✓ " : ""}${k[0].toUpperCase() + k.slice(1)}`, kind === k ? " is-current" : "", !target);
+  menu.innerHTML = h;
+  menu.hidden = false;
+  const rect = menu.getBoundingClientRect();
+  const vw = window.innerWidth, vh = window.innerHeight;
+  menu.style.left = `${Math.max(4, Math.min(clientX, vw - rect.width - 4))}px`;
+  menu.style.top = `${Math.max(4, Math.min(clientY, vh - rect.height - 4))}px`;
+}
 function updateTimelineUi(force = false) {
   const tl = timelineOf();
   const scrub = $("#tl-scrub");
@@ -1488,6 +1629,11 @@ function updateTimelineUi(force = false) {
       const pickedKey = selected ? tl.keys.find((k) => k.path === path && Number(k.frame) === Number(selected.frame)) : null;
       resetH.disabled = !(pickedKey && pickedKey.interpolation === "bezier");
     }
+    const copyBtn = $("#tl-copy-key");
+    if (copyBtn) copyBtn.disabled = !(selected && tl.keys.some((k) => k.path === path && Number(k.frame) === Number(selected.frame)));
+    const pasteBtn = $("#tl-paste-key");
+    if (pasteBtn) pasteBtn.disabled = !state.keyClip || Boolean(state.busy);
+    if (state.curveMenu && (state.busy || !tl.keys.some((k) => k.path === state.curveMenu.path && (state.curveMenu.frame == null || Number(k.frame) === Number(state.curveMenu.frame))))) closeCurveMenu();
     renderCurveKeyList(tl, path);
     renderCurveEditor();
   }
@@ -2126,7 +2272,7 @@ function renderStatus() {
         <li>Emitters, all seven shape primitives, falloff, surface noise, masks and colliders from the project.</li>
         <li>Force nodes on the Simulation node act on the smoke volume on the CPU fields: all nine kinds with the channel mask, box falloff, Shape/Mask region cut and mask-chain strength scale, applied in every substep after advection (the GPU force pass runs in the same place). Particle Sparks' wind Force also shapes its sprites. This CPU cost is measured in the check.</li>
         <li>Timeline: the scrub bar moves to any frame in the range. The Key menu groups Volume (Exposure, Emission, Buoyancy, Turbulence, Vorticity), every Emitter node (Fuel, Rate ×, Temperature, Blend weight) and every Shape node (x/y/z position, pitch/yaw/roll, scale, density, temperature, velocity); selecting an Emitter or Shape in the graph opens its parameters. Add key / Update key / Remove key, the Linear/Smooth/Bezier/Step menu, and the solver, injector and renderer read the keys every frame. Drag a key marker sideways to move its frame and up/down to change its value; click a key to select it, then Delete or Remove key deletes it, or type an exact frame in the Frame field. A tick rail above the lane shows one tick per key for every parameter in the selected group; click a tick to select that key. Emitter and Shape keys use the desktop's shared paths (one key drives that parameter on every Emitter or Shape node). Keys save and reopen with the project; playback stops at the range end and looping restarts at the loop-in frame when a loop area is set, or at frame 0 otherwise.</li>
-        <li>Curve editor (button Curves or the backtick key): one Primer panel under the timeline with one row per animated channel, the sampled curve from the real Rust timeline, frame grid, playhead and loop shading. Drag a key sideways for its frame and up or down for its value (snapped to the snap step), double-click a row to add a key there, and drag the round handles of Bezier keys on the selected parameter. Reset handles returns the selected Bezier key to automatic handles. The key list table edits the selected parameter's keys: frame, value, interpolation, Jump (Go) and Delete. Snap is on by default with an optional snap step in frames; Loop in, Loop out and Clear loop set the playback loop area. Every curve edit is one undo step and saves in .ember.</li>
+        <li>Curve editor (button Curves or the backtick key): one Primer panel under the timeline with one row per animated channel, the sampled curve from the real Rust timeline, frame grid, playhead and loop shading. Drag a key sideways for its frame and up or down for its value (snapped to the snap step), double-click a row to add a key there, and drag the round handles of Bezier keys on the selected parameter. Reset handles returns the selected Bezier key to automatic handles. The key list table edits the selected parameter's keys: frame, value, interpolation, Jump (Go) and Delete. Right-click a curve row (or a key) for Copy key, Paste at the playhead, Delete key and Linear, Smooth, Bezier or Step; the Copy and Paste buttons and Ctrl+C / Ctrl+V do the same, and Paste puts the copied key's value, interpolation and handles on the selected parameter at the playhead (replacing a key already there). Particle Emitter and Burst params are keyed too (Particle / Burst scope: particle.fuel, particle.rate, particle.heat, particle.weight; burst.fuel, burst.heat, burst.weight). Snap is on by default with an optional snap step in frames; Loop in, Loop out and Clear loop set the playback loop area. Every curve edit is one undo step and saves in .ember.</li>
         <li>Particle sprites: the CPU puff flight of <code>openember-graph</code> (emission, forces, colliders, bounds) places sprites each frame, and the WebGL 2 renderer draws them as camera-facing radial cards over the volume (blend modes translucent, additive and translucent additive). The <em>Particle Sparks</em> preset shows it; WebGL 1 does not draw the sprite pass.</li>
         <li>Eight sample scenes, the Particle Sparks CPU particle scene and the built-in new plume. Node graph: drag nodes, add a linked Shape + Emitter, draw a wire, select and delete. Parameter editing with undo and redo.</li>
         <li>Views: Render, Density, Temperature and Velocity. Orbit and zoom camera. WebGL 2 first, WebGL 1 fallback.</li>
@@ -2137,7 +2283,7 @@ function renderStatus() {
         <li>The wgpu GPU solver: desktop grids run 128³ to 768³; this page runs the CPU reference solver at 24³ to 48³ (the wrapper accepts up to 64³). No multi-grid.</li>
         <li>The CPU force pass runs once per substep with the substep dt, like the GPU solver. The desktop CPU fallback does not run graph forces on the volume at all; this is a web-side CPU port.</li>
         <li>The sprite card shader is simpler than the desktop render pass (radial falloff, approximate tone map, no depth occlusion against the volume), and WebGL 1 skips sprites.</li>
-        <li>No key copy/paste or right-click menu on the curves, no drag handles on the loop marks (loop in/out come from the buttons), and the key list shows the selected parameter's keys only. Particle Emitter and Burst timeline keys are not applied; Emitter and Shape keys are single shared paths, so one key drives that parameter on every node of that kind. No curve zoom or pan (each row fits the timeline range and its key values).</li>
+        <li>Curve copy and paste handle one key at a time and use an in-page clipboard (not the OS clipboard); Paste replaces a key already on the target frame. No drag handles on the loop marks (loop in/out come from the buttons), and the key list shows the selected parameter's keys only. Emitter, Shape, Particle Emitter and Burst keys are shared paths, so one key drives that parameter on every node of that kind; for Particle Emitters only fuel, rate, heat and weight are keyed, and for Bursts only fuel, heat and weight (count, lifetime and burst time are not keyed). No curve zoom or pan (each row fits the timeline range and its key values).</li>
         <li>No EXR, OpenVDB, OBJ mesh import, MP4 through ffmpeg, zipped PNG sequence, Blender bridge, render farm, MCP server, keymap editor, project manager or the other 30-plus node kinds.</li>
       </ul></div>
       <div class="oe-status-card"><h3>${icon("alert", 14)} Not tested yet</h3><ul>
@@ -2295,6 +2441,12 @@ const api = {
     };
   },
   setCurvesOpen: (on) => setCurvesOpen(on),
+  curveMenu: () => {
+    const m = $("#tl-curve-menu");
+    if (!m || m.hidden) return null;
+    return { state: state.curveMenu ? { ...state.curveMenu } : null, items: Array.from(m.querySelectorAll("[data-curve-action]")).map((b) => ({ action: b.dataset.curveAction, disabled: b.disabled, current: /is-current/.test(b.className), text: b.textContent })) };
+  },
+  keyClip: () => (state.keyClip ? clone(state.keyClip) : null),
   seek: (frame) => seekFrame(frame),
   addKey: (path, frame, value) => {
     const tl = timelineOf(); if (!tl) return false;
@@ -2408,6 +2560,39 @@ function bindEvents() {
   });
   const curvesToggle = $("#tl-curves-toggle");
   if (curvesToggle) curvesToggle.addEventListener("click", () => setCurvesOpen(!state.curvesOpen));
+  const copyBtn = $("#tl-copy-key");
+  if (copyBtn) copyBtn.addEventListener("click", () => { copySelectedTimelineKey(); updateTimelineUi(true); });
+  const pasteBtn = $("#tl-paste-key");
+  if (pasteBtn) pasteBtn.addEventListener("click", () => { pasteTimelineKeyAtPlayhead(); updateTimelineUi(true); });
+  const curveMenu = $("#tl-curve-menu");
+  if (curveMenu) {
+    curveMenu.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-curve-action]");
+      if (!btn || btn.disabled) return;
+      const action = btn.dataset.curveAction;
+      const menuState = state.curveMenu;
+      closeCurveMenu();
+      const tl2 = timelineOf();
+      if (!menuState || !tl2) return;
+      const key = menuState.frame != null ? tl2.keys.find((k) => k.path === menuState.path && Number(k.frame) === Number(menuState.frame)) : null;
+      if (action === "copy") {
+        if (key) copyTimelineKey(menuState.path, key.frame);
+      } else if (action === "paste") {
+        pasteTimelineKey(menuState.path, state.frame || 0);
+        return;
+      } else if (action === "delete") {
+        if (key) { focusCurveKey(menuState.path, key.frame); deleteSelectedTimelineKey(); }
+      } else if (action.startsWith("interp:") && key) {
+        const kind = action.slice(7);
+        const param = curveParamInfo(menuState.path);
+        const ok = applyEdit(() => timelineSetInterpolation(menuState.path, Number(key.frame), kind), { rerender: true });
+        if (ok) { focusCurveKey(menuState.path, key.frame); showToast(`${param.label} key on frame ${key.frame}: ${kind}.`); }
+      }
+      updateTimelineUi(true);
+    });
+  }
+  window.addEventListener("pointerdown", (e) => { const m = $("#tl-curve-menu"); if (m && !m.hidden && !e.target.closest("#tl-curve-menu") && !e.target.closest("#tl-curve-canvas")) closeCurveMenu(); }, true);
+  window.addEventListener("blur", closeCurveMenu);
   const snapEl = $("#tl-snap");
   if (snapEl) snapEl.addEventListener("change", () => {
     const tl2 = timelineOf();
@@ -2601,6 +2786,15 @@ function bindEvents() {
     curveCanvas.addEventListener("pointermove", onCurveMove);
     curveCanvas.addEventListener("pointerup", () => endCurveDrag(true));
     curveCanvas.addEventListener("pointercancel", () => endCurveDrag(false));
+    curveCanvas.addEventListener("contextmenu", (ev) => {
+      ev.preventDefault();
+      const L = state.curveLayout;
+      if (!L || state.busy) return;
+      const p = pointOf(ev);
+      const nearKey = (L.hits || []).find((h) => h.kind === "key" && Math.hypot(h.x - p.x, h.y - p.y) <= 10) || null;
+      if (nearKey) selectTimelineKey(nearKey.path, nearKey.frame);
+      openCurveMenu(ev.clientX, ev.clientY, nearKey, p);
+    });
     curveCanvas.addEventListener("dblclick", (ev) => {
       const L = state.curveLayout, tl2 = timelineOf();
       if (!L || !tl2 || state.busy) return;
@@ -2761,12 +2955,15 @@ function bindEvents() {
 
   // Keyboard shortcuts.
   window.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { closeModals(); return; }
+    if (e.key === "Escape") { closeCurveMenu(); closeModals(); return; }
     const lower = e.key.toLowerCase();
+    const tag = (e.target.tagName || "").toLowerCase();
+    const typing = tag === "input" || tag === "select" || tag === "textarea";
     if ((e.ctrlKey || e.metaKey) && lower === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
     if ((e.ctrlKey || e.metaKey) && lower === "y") { e.preventDefault(); redo(); return; }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && lower === "c" && state.curvesOpen && !typing) { if (copySelectedTimelineKey()) { e.preventDefault(); return; } }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && lower === "v" && state.curvesOpen && !typing) { e.preventDefault(); pasteTimelineKeyAtPlayhead(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    const tag = (e.target.tagName || "").toLowerCase();
     // A selected timeline key is deleted by Delete or Backspace, even when the
     // click focused the key marker button. Typing in a field is never caught.
     if ((e.key === "Delete" || e.key === "Backspace") && state.tlSelected && tag !== "input" && tag !== "select" && tag !== "textarea") {

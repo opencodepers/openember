@@ -1582,6 +1582,207 @@ try {
     `${curveSaved.name}, ${curveSaved.buf.length} bytes; saved key 45 bezier handle_out [${(curveSavedKeys.find((k) => k.path === "render.exposure" && k.frame === 45)?.handle_out || []).join(", ")}], snap_step ${curveSavedTl.snap_step}, loop ${curveSavedTl.loop_in}–${curveSavedTl.loop_out}; reopened value@62.5 ${curveSavedBefore.at625.toFixed(4)} → ${curveReopen.at625.toFixed(4)}, handles redrawn ${curveReopenView.handles.length}`);
   await page.screenshot({ path: path.join(CHECKS, "desktop-curves-saved-1440.png"), fullPage: true });
 
+  // ---- curve key copy/paste and right-click menu
+  section("Curve key copy, paste and right-click menu");
+  await page.evaluate(() => window.__openember.seek(45));
+  await page.waitForFunction(() => window.__openember.status().frame === 45, null, { timeout: 30000 });
+  await page.waitForTimeout(140);
+  const curveMenuOpen = async (path, frame) => {
+    const hit = (await curveHits()).find((h) => h.kind === "key" && h.path === path && h.frame === frame);
+    const pt = await curveClient(hit.x, hit.y);
+    await page.mouse.click(pt.x, pt.y, { button: "right" });
+    await page.waitForTimeout(160);
+    return page.evaluate(() => window.__openember.curveMenu());
+  };
+  const menuItem = (m, action) => m?.items.find((i) => i.action === action);
+  const key45Before = (await curveState()).keys.find((k) => k.frame === 45);
+  const menu45 = await curveMenuOpen("render.exposure", 45);
+  if (WANT_SHOTS) await page.screenshot({ path: path.join(CHECKS, "desktop-curve-menu-1440.png"), fullPage: true });
+  numbers.curves.menu = { at45: menu45 };
+  ok("right-clicking a curve key opens the key menu with Copy, Paste, Delete and the four interpolations",
+    Boolean(menu45) && menu45.state?.path === "render.exposure" && menu45.state?.frame === 45 && menuItem(menu45, "copy")?.disabled === false && menuItem(menu45, "paste")?.disabled === true && menuItem(menu45, "delete")?.disabled === false && menuItem(menu45, "interp:bezier")?.disabled === false && menuItem(menu45, "interp:bezier")?.current === true && ["interp:linear", "interp:smooth", "interp:bezier", "interp:step"].every((a) => menuItem(menu45, a)),
+    `menu on key ${menu45?.state?.frame} of ${menu45?.state?.path}; items ${menu45?.items.map((i) => `${i.action}${i.disabled ? "(off)" : ""}${i.current ? "(current)" : ""}`).join(", ")}`);
+
+  await page.click('#tl-curve-menu [data-curve-action="copy"]');
+  await page.waitForTimeout(160);
+  const clip = await page.evaluate(() => ({ clip: window.__openember.keyClip(), menu: window.__openember.curveMenu(), toast: document.querySelector("#toast").textContent, copyDisabled: document.querySelector("#tl-copy-key").disabled, pasteDisabled: document.querySelector("#tl-paste-key").disabled }));
+  const clipKey = clip.clip?.key;
+  numbers.curves.copy = { clip: clip.clip, toast: clip.toast };
+  ok("Copy key from the menu stores the key's value, Bezier interpolation and handles in the page clipboard",
+    clip.clip?.path === "render.exposure" && clipKey?.frame === 45 && Math.abs(clipKey.value - key45Before.value) < 0.001 && clipKey.interpolation === "bezier" && (clipKey.handle_out[0] !== 0 || clipKey.handle_out[1] !== 0) && clipKey.handle_out.join(",") === key45Before.handle_out.join(",") && clipKey.handle_in.join(",") === key45Before.handle_in.join(",") && clip.menu === null && /Copied Exposure key 45 = /.test(clip.toast) && clip.copyDisabled === false && clip.pasteDisabled === false,
+    `clipboard ${clip.clip?.path} key ${clipKey?.frame} = ${clipKey?.value} ${clipKey?.interpolation} handle_out [${(clipKey?.handle_out || []).join(", ")}] (key 45 [${key45Before.handle_out.join(", ")}]); menu closed ${clip.menu === null}; toast "${clip.toast}"; Copy/Paste disabled ${clip.copyDisabled}/${clip.pasteDisabled}`);
+
+  // Ctrl+V pastes at the playhead with the copied value, interpolation and handles.
+  await page.evaluate(() => window.__openember.seek(60));
+  await page.waitForFunction(() => window.__openember.status().frame === 60, null, { timeout: 30000 });
+  await page.evaluate(() => { document.activeElement?.blur?.(); });
+  await page.keyboard.press("Control+v");
+  await page.waitForTimeout(220);
+  const paste20 = await curveState();
+  const paste20Key = paste20.keys.find((k) => k.frame === 60);
+  const paste20Toast = await page.evaluate(() => document.querySelector("#toast").textContent);
+  numbers.curves.copyPaste = { pasted: paste20, toast: paste20Toast };
+  ok("Ctrl+V pastes the copied key at the playhead with its value, Bezier interpolation and handles",
+    paste20.keys.map((k) => k.frame).join(",") === "45,60,80,110" && paste20Key && Math.abs(paste20Key.value - key45Before.value) < 0.001 && paste20Key.interpolation === "bezier" && paste20Key.handle_out.join(",") === key45Before.handle_out.join(",") && paste20Key.handle_in.join(",") === key45Before.handle_in.join(",") && paste20.selected?.path === "render.exposure" && paste20.selected?.frame === 60 && /Pasted Exposure key at frame 60 = /.test(paste20Toast),
+    `keys ${paste20.keys.map((k) => k.frame).join(", ")}; key 60 = ${paste20Key?.value} ${paste20Key?.interpolation} handle_out [${(paste20Key?.handle_out || []).join(", ")}]; selected ${JSON.stringify(paste20.selected)}; toast "${paste20Toast}"`);
+
+  await page.click("#btn-undo");
+  await page.waitForTimeout(180);
+  const pasteUndo = await curveState();
+  await page.click("#btn-redo");
+  await page.waitForTimeout(180);
+  const pasteRedo = await curveState();
+  numbers.curves.pasteUndo = { undo: pasteUndo.keys.map((k) => k.frame), redo: pasteRedo.keys.map((k) => k.frame) };
+  ok("undo removes the pasted key and redo brings it back",
+    pasteUndo.keys.map((k) => k.frame).join(",") === "45,80,110" && pasteRedo.keys.map((k) => k.frame).join(",") === "45,60,80,110" && Math.abs(pasteRedo.keys.find((k) => k.frame === 60).value - key45Before.value) < 0.001,
+    `undo → ${pasteUndo.keys.map((k) => k.frame).join(", ")}; redo → ${pasteRedo.keys.map((k) => k.frame).join(", ")}`);
+
+  // The Paste button pastes at the playhead and replaces a key already there.
+  await page.evaluate(() => window.__openember.seek(80));
+  await page.waitForFunction(() => window.__openember.status().frame === 80, null, { timeout: 30000 });
+  const key80Before = (await curveState()).keys.find((k) => k.frame === 80);
+  await page.click("#tl-paste-key");
+  await page.waitForTimeout(220);
+  const pasteReplace = await curveState();
+  const replace80 = pasteReplace.keys.find((k) => k.frame === 80);
+  const replaceToast = await page.evaluate(() => document.querySelector("#toast").textContent);
+  await page.click("#btn-undo");
+  await page.waitForTimeout(180);
+  const replaceUndo = await curveState();
+  const replaceUndo80 = replaceUndo.keys.find((k) => k.frame === 80);
+  numbers.curves.pasteReplace = { before: key80Before, after: replace80, toast: replaceToast, undo: replaceUndo80 };
+  ok("the Paste button pastes at the playhead, replaces the key already on that frame, and undo restores it",
+    pasteReplace.keys.map((k) => k.frame).join(",") === "45,60,80,110" && replace80 && Math.abs(replace80.value - key45Before.value) < 0.001 && replace80.interpolation === "bezier" && replace80.handle_out.join(",") === key45Before.handle_out.join(",") && Math.abs(key80Before.value - replace80.value) > 0.05 && /replaced the key there/.test(replaceToast) && Math.abs(replaceUndo80.value - key80Before.value) < 0.001 && replaceUndo80.interpolation === key80Before.interpolation && replaceUndo80.handle_out.join(",") === key80Before.handle_out.join(","),
+    `key 80 before ${key80Before.value} ${key80Before.interpolation}; after paste ${replace80?.value} ${replace80?.interpolation} handle_out [${(replace80?.handle_out || []).join(", ")}]; toast "${replaceToast}"; undo → ${replaceUndo80.value} ${replaceUndo80.interpolation} [${replaceUndo80.handle_out.join(", ")}]`);
+
+  // Menu interpolation and delete on key 60, with undo.
+  const menu20 = await curveMenuOpen("render.exposure", 60);
+  await page.click('#tl-curve-menu [data-curve-action="interp:linear"]');
+  await page.waitForTimeout(200);
+  const linear20 = await curveState();
+  const menu20b = await curveMenuOpen("render.exposure", 60);
+  await page.click('#tl-curve-menu [data-curve-action="delete"]');
+  await page.waitForTimeout(200);
+  const menuDelete = await curveState();
+  const delToast = await page.evaluate(() => document.querySelector("#toast").textContent);
+  await page.click("#btn-undo");
+  await page.waitForTimeout(180);
+  const menuDeleteUndo = await curveState();
+  numbers.curves.menuActions = { linear20: linear20.keys.find((k) => k.frame === 60), currentLinear: menu20b?.items.find((i) => i.action === "interp:linear")?.current, deleted: menuDelete.keys.map((k) => k.frame), selectedAfterDelete: menuDelete.selected, toast: delToast, undo: menuDeleteUndo.keys.map((k) => k.frame) };
+  ok("the menu sets a key's interpolation and deletes a key, with undo",
+    menu20?.state?.frame === 60 && linear20.keys.find((k) => k.frame === 60)?.interpolation === "linear" && menu20b?.items.find((i) => i.action === "interp:linear")?.current === true && menuDelete.keys.map((k) => k.frame).join(",") === "45,80,110" && menuDelete.selected === null && /Deleted the Exposure key on frame 60/.test(delToast) && menuDeleteUndo.keys.map((k) => k.frame).join(",") === "45,60,80,110",
+    `key 60 menu frame ${menu20?.state?.frame} → ${linear20.keys.find((k) => k.frame === 60)?.interpolation}; menu current linear ${menu20b?.items.find((i) => i.action === "interp:linear")?.current}; delete → keys ${menuDelete.keys.map((k) => k.frame).join(", ")}, selected ${JSON.stringify(menuDelete.selected)}, toast "${delToast}"; undo → ${menuDeleteUndo.keys.map((k) => k.frame).join(", ")}`);
+
+  // Empty row of another channel: Paste targets that row, key actions are off, Escape closes.
+  const tRow = await page.evaluate(() => { const c = window.__openember.curves(); const r = c.rows.find((x) => x.path === "sim.turbulence"); return r ? { x: c.x0 + 0.22 * c.plotW, y: r.top + r.height * 0.5 } : null; });
+  const tPt = await curveClient(tRow.x, tRow.y);
+  await page.mouse.click(tPt.x, tPt.y, { button: "right" });
+  await page.waitForTimeout(160);
+  const emptyMenu = await page.evaluate(() => window.__openember.curveMenu());
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(120);
+  const emptyMenuClosed = await page.evaluate(() => window.__openember.curveMenu());
+  numbers.curves.emptyMenu = { menu: emptyMenu, closed: emptyMenuClosed === null };
+  ok("right-clicking an empty row offers Paste for that row, disables key actions, and Escape closes the menu",
+    Boolean(emptyMenu) && emptyMenu.state?.path === "sim.turbulence" && emptyMenu.state?.frame === null && menuItem(emptyMenu, "paste")?.disabled === false && menuItem(emptyMenu, "copy")?.disabled === true && menuItem(emptyMenu, "delete")?.disabled === true && menuItem(emptyMenu, "interp:bezier")?.disabled === true && emptyMenuClosed === null,
+    `row ${emptyMenu?.state?.path} frame ${emptyMenu?.state?.frame}; items ${emptyMenu?.items.map((i) => `${i.action}${i.disabled ? "(off)" : ""}`).join(", ")}; closed ${emptyMenuClosed === null}`);
+
+  // Clicking a curve key selects it and Ctrl+C copies it.
+  await page.evaluate(() => { const sel = document.querySelector("#tl-path"); sel.value = "volume|render.exposure"; sel.dispatchEvent(new Event("change", { bubbles: true })); });
+  await page.waitForTimeout(140);
+  const k45hit = (await curveHits()).find((h) => h.kind === "key" && h.path === "render.exposure" && h.frame === 45);
+  const k45pt = await curveClient(k45hit.x, k45hit.y);
+  await page.mouse.click(k45pt.x, k45pt.y);
+  await page.waitForTimeout(160);
+  const kbSel = await curveState();
+  await page.evaluate(() => { document.activeElement?.blur?.(); });
+  await page.keyboard.press("Control+c");
+  await page.waitForTimeout(140);
+  const kbClip = await page.evaluate(() => window.__openember.keyClip());
+  numbers.curves.keyboardCopy = { selected: kbSel.selected, clip: kbClip };
+  ok("clicking a curve key selects it and Ctrl+C copies it",
+    kbSel.selected?.path === "render.exposure" && kbSel.selected?.frame === 45 && kbClip?.path === "render.exposure" && kbClip?.key.frame === 45 && kbClip.key.interpolation === "bezier",
+    `selected ${JSON.stringify(kbSel.selected)}; clipboard key ${kbClip?.key.frame} ${kbClip?.key.interpolation}`);
+
+  // ---- Particle Emitter and Burst timeline keys
+  section("Particle Emitter and Burst keys");
+  const pbPreset = JSON.parse(fs.readFileSync(path.join(here, "..", "dist", "presets", "particle-sparks.ember"), "utf8"));
+  const pbDoc = pbPreset.document;
+  pbDoc.name = "particle-burst-keys";
+  const pbParticle = pbDoc.graph.nodes.find((n) => n.type === "particle_emitter");
+  pbParticle.fuel = 0.4;
+  pbParticle.heat = 1.6;
+  pbParticle.rate = 180;
+  const pbSim = pbDoc.graph.nodes.find((n) => n.type === "simulation").id;
+  const pbBurstId = Math.max(...pbDoc.graph.nodes.map((n) => n.id)) + 1;
+  pbDoc.graph.nodes.push({ id: pbBurstId, name: "Burst", canvas: [220, 130], type: "burst", active: true, count: 80, burst_time: 0.0, duration: 0.1, radius: 0.15, radius_randomness: 0.5, position: [0.0, -0.4, 0.0], direction: [0.0, 1.0, 0.0], direction_spread: 0.35, velocity: 2.5, velocity_randomness: 0.3, size: 0.08, size_randomness: 0.2, lifespan: 1.5, lifespan_randomness: 0.2, fuel: 1.0, heat: 2.0, seed: 11 });
+  pbDoc.graph.links.push({ from: { node: pbBurstId, pin: { kind: "emitter", direction: "output" } }, to: { node: pbSim, pin: { kind: "emitter", direction: "input" } } });
+  if (Array.isArray(pbDoc.timeline?.keys)) pbDoc.timeline.keys = [];
+  const pbPath = path.join(TMP, "particle-burst-keys.ember");
+  fs.writeFileSync(pbPath, JSON.stringify(pbPreset));
+  await page.setInputFiles("#file-open", pbPath);
+  await page.waitForFunction(() => { const s = window.__openember.status(); return s.preset === null && s.docName === "particle-burst-keys"; }, null, { timeout: 30000 });
+  await pause(page);
+  await page.waitForTimeout(200);
+  await page.evaluate(() => window.__openember.setCurvesOpen(true));
+  await page.waitForTimeout(160);
+  const pbScopes = await page.evaluate(() => Array.from(document.querySelectorAll("#tl-path optgroup")).map((g) => ({ label: g.label, values: Array.from(g.children).map((o) => o.value) })));
+  const pbGroup = pbScopes.find((g) => g.label === "Particle / Burst");
+  const pbWanted = ["particle.fuel", "particle.rate", "particle.heat", "particle.weight", "burst.fuel", "burst.heat", "burst.weight"].map((pth) => `particles|${pth}`);
+  numbers.particles = { scopeGroup: pbGroup || null };
+  ok("a scene with a Particle Emitter and a Burst adds the Particle / Burst timeline scope with its seven key paths",
+    Boolean(pbGroup) && pbWanted.every((v) => pbGroup.values.includes(v)) && pbGroup.values.every((v) => pbWanted.includes(v)),
+    `scopes ${pbScopes.map((g) => g.label).join(", ")}; Particle / Burst options ${pbGroup?.values.join(", ") || "none"}`);
+
+  await page.selectOption("#tl-path", "particles|particle.fuel");
+  await page.evaluate(() => window.__openember.seek(10));
+  await page.waitForFunction(() => window.__openember.status().frame === 10, null, { timeout: 30000 });
+  await page.fill("#tl-value", "0.25");
+  await page.click("#tl-add");
+  await page.waitForTimeout(200);
+  const pbUi = await page.evaluate(() => { const a = window.__openember; const c = a.curves(); return { keys: a.timeline().keys.filter((k) => k.path === "particle.fuel").map((k) => ({ frame: k.frame, value: k.value, interpolation: k.interpolation })), rows: c.rows.map((r) => `${r.path}:${r.label}:${r.keys.length}`), listRows: Array.from(document.querySelectorAll("#tl-key-rows tr[data-frame]")).map((tr) => `${tr.textContent.replace(/\s+/g, " ").trim()} | ${Array.from(tr.querySelectorAll("input")).map((i) => i.value).join(",")}`), ticks: a.timelineTicks().filter((tk) => tk.path === "particle.fuel").map((tk) => `${tk.path}@${tk.frame}@${tk.scope}`) }; });
+  numbers.particles.ui = pbUi;
+  ok("the timeline menu adds a Particle Emitter key with Add key, and the curve editor, key list and ticks show it",
+    pbUi.keys.length === 1 && pbUi.keys[0].frame === 10 && Math.abs(pbUi.keys[0].value - 0.25) < 0.001 && pbUi.rows.includes("particle.fuel:Particle fuel:1") && pbUi.listRows.length === 1 && /Particle fuel/.test(pbUi.listRows[0]) && /0\.25/.test(pbUi.listRows[0]) && pbUi.ticks.join(",") === "particle.fuel@10@particles",
+    `keys ${pbUi.keys.map((k) => `${k.frame}@${k.value}`).join(", ")}; curve rows ${pbUi.rows.join(", ")}; key list "${pbUi.listRows.join(" | ")}"; ticks ${pbUi.ticks.join(", ")}`);
+
+  const pbMeasure = async () => {
+    await page.click("#btn-reset");
+    await page.waitForTimeout(90);
+    await page.evaluate(() => window.__openember.stepFrames(2));
+    await page.waitForTimeout(50);
+    return page.evaluate(() => { const f = window.__openember.fields(); return { density: f.densitySum, temp: f.temperatureSum }; });
+  };
+  await page.evaluate(() => window.__openember.removeKey("particle.fuel", 10));
+  await page.waitForTimeout(120);
+  const pbBase = await pbMeasure();
+  await page.evaluate(() => window.__openember.addKey("particle.fuel", 0, 0));
+  await page.waitForTimeout(120);
+  const pbNoParticleFuel = await pbMeasure();
+  await page.evaluate(() => { const a = window.__openember; a.removeKey("particle.fuel", 0); a.addKey("burst.fuel", 0, 0); });
+  await page.waitForTimeout(120);
+  const pbNoBurstFuel = await pbMeasure();
+  await page.evaluate(() => window.__openember.addKey("particle.fuel", 0, 0));
+  await page.waitForTimeout(120);
+  const pbNoFuel = await pbMeasure();
+  await page.evaluate(() => { const a = window.__openember; a.removeKey("particle.fuel", 0); a.removeKey("burst.fuel", 0); a.addKey("particle.heat", 0, 0); a.addKey("burst.heat", 0, 0); });
+  await page.waitForTimeout(120);
+  const pbNoHeat = await pbMeasure();
+  await page.evaluate(() => { const a = window.__openember; a.removeKey("particle.heat", 0); a.removeKey("burst.heat", 0); a.addKey("particle.weight", 0, 0); a.addKey("burst.weight", 0, 0); });
+  await page.waitForTimeout(120);
+  const pbNoWeight = await pbMeasure();
+  await page.evaluate(() => { const a = window.__openember; a.removeKey("particle.weight", 0); a.removeKey("burst.weight", 0); });
+  await page.waitForTimeout(120);
+  const pbFinal = await page.evaluate(() => window.__openember.timeline().keys.map((k) => `${k.path}@${k.frame}=${k.value}`));
+  numbers.particles.engine = { base: pbBase, noParticleFuel: pbNoParticleFuel, noBurstFuel: pbNoBurstFuel, noFuel: pbNoFuel, noHeat: pbNoHeat, noWeight: pbNoWeight, keysAfter: pbFinal };
+  ok("particle.fuel and burst.fuel keys each act on their own source, and stopping both stops all fuel injection (density 0; heat still sets temperature)",
+    pbBase.density > 0 && pbBase.temp > 0 && pbNoParticleFuel.density > 0 && pbNoParticleFuel.density < pbBase.density && pbNoBurstFuel.density > 0 && pbNoBurstFuel.density < pbBase.density && pbNoFuel.density === 0 && pbNoFuel.temp > 0 && pbNoFuel.temp === pbBase.temp,
+    `2 frames density ${pbBase.density} (temp ${pbBase.temp}); particle.fuel 0 → ${pbNoParticleFuel.density}; burst.fuel 0 → ${pbNoBurstFuel.density}; both 0 → ${pbNoFuel.density} (temp ${pbNoFuel.temp})`);
+  ok("particle.heat and burst.heat keys remove the injected heat, and particle.weight and burst.weight keys drop the sources",
+    pbNoHeat.density > 0 && pbNoHeat.temp < pbBase.temp * 0.05 && pbNoWeight.density === 0 && pbNoWeight.temp === 0,
+    `both heat keys 0 → density ${pbNoHeat.density}, temp ${pbNoHeat.temp} (base temp ${pbBase.temp}); both weight keys 0 → density ${pbNoWeight.density}, temp ${pbNoWeight.temp}; keys left on the timeline: ${pbFinal.join(", ") || "none"}`);
+  if (WANT_SHOTS) await page.screenshot({ path: path.join(CHECKS, "desktop-particles-keys-1440.png"), fullPage: true });
+
   // ---- theme cycle
   section("Theme");
   await page.selectOption("#preset-select", "campfire-night");
@@ -1680,12 +1881,13 @@ try {
     await phone.evaluate(() => window.__openember.setCurvesOpen(true));
     await phone.waitForTimeout(220);
     const pCurves = await phone.evaluate(() => window.__openember.curves());
+    const pCurveButtons = await phone.evaluate(() => ["#tl-copy-key", "#tl-paste-key"].map((sel) => { const el = document.querySelector(sel); const r = el.getBoundingClientRect(); return { sel, width: Math.round(r.width), height: Math.round(r.height), left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top) }; }));
     const scanPCurves = await layoutScan(phone);
     await phone.screenshot({ path: path.join(CHECKS, "phone-curves-390.png"), fullPage: true });
-    ok("phone layout: the curve editor fits 390 px without sideways scroll or clipped text", pCurves.open && pCurves.rows.length >= 2 && pCurves.listRows.length >= 1 && scanPCurves.scrollWidth <= 390 && scanPCurves.bodyScrollWidth <= 390 && scanPCurves.bad.length === 0,
-      `curve rows ${pCurves.rows.map((r) => r.path).join(", ")}; canvas ${pCurves.w}×${pCurves.h}; scrollWidth ${scanPCurves.scrollWidth}/390, issues ${scanPCurves.bad.length ? scanPCurves.bad.join(" ; ") : "none"}`);
-    shots.push("phone-dark-390.png", "phone-light-390.png", "phone-export-390.png", "phone-graph-390.png", "phone-curves-390.png", "desktop-curves-1440.png", "desktop-curves-light-1440.png", "desktop-curves-saved-1440.png");
-    numbers.phone = { probe: pPhone, scan: scanP0, modal: scanPModal, graph: scanPGraph, modalBox, curves: pCurves, scanCurves: scanPCurves };
+    ok("phone layout: the curve editor fits 390 px without sideways scroll or clipped text", pCurves.open && pCurves.rows.length >= 2 && pCurves.listRows.length >= 1 && scanPCurves.scrollWidth <= 390 && scanPCurves.bodyScrollWidth <= 390 && scanPCurves.bad.length === 0 && pCurveButtons.every((b) => b.width > 20 && b.height > 20 && b.left >= 0 && b.right <= 390),
+      `curve rows ${pCurves.rows.map((r) => r.path).join(", ")}; canvas ${pCurves.w}×${pCurves.h}; Copy/Paste ${pCurveButtons.map((b) => `${b.sel} ${b.width}×${b.height} at ${b.left}–${b.right}`).join(", ")}; scrollWidth ${scanPCurves.scrollWidth}/390, issues ${scanPCurves.bad.length ? scanPCurves.bad.join(" ; ") : "none"}`);
+    shots.push("phone-dark-390.png", "phone-light-390.png", "phone-export-390.png", "phone-graph-390.png", "phone-curves-390.png", "desktop-curves-1440.png", "desktop-curves-light-1440.png", "desktop-curves-saved-1440.png", "desktop-curve-menu-1440.png", "desktop-particles-keys-1440.png");
+    numbers.phone = { probe: pPhone, scan: scanP0, modal: scanPModal, graph: scanPGraph, modalBox, curves: pCurves, curveButtons: pCurveButtons, scanCurves: scanPCurves };
     ok("phone page has no console errors", pErrors.length === 0, pErrors.join(" | ").slice(0, 220));
     await pCtx.close();
 

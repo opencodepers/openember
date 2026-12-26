@@ -136,6 +136,8 @@
             <button class="btn btn-sm" id="tl-loop-clear" type="button" title="Clear the loop area" disabled>Clear loop</button>
             <span class="oe-curves-loop-read" id="tl-loop-read"></span>
             <button class="btn btn-sm" id="tl-reset-handles" type="button" title="Reset the selected Bezier key's handles to automatic" disabled>Reset handles</button>
+            <button class="btn btn-sm" id="tl-copy-key" type="button" title="Copy the selected key (Ctrl+C)" disabled>Copy</button>
+            <button class="btn btn-sm" id="tl-paste-key" type="button" title="Paste the copied key at the playhead on the selected parameter (Ctrl+V)" disabled>Paste</button>
           </div>
         </div>
         <div class="oe-curves-body">
@@ -146,10 +148,11 @@
             </table>
           </div>
           <div class="oe-curves-plot" id="tl-curve-wrap">
-            <canvas id="tl-curve-canvas" aria-label="Curve editor: one row per animated channel. Drag a key sideways for its frame and up or down for its value; double-click a row to add a key; drag a round handle on a Bezier key."></canvas>
+            <canvas id="tl-curve-canvas" aria-label="Curve editor: one row per animated channel. Drag a key sideways for its frame and up or down for its value; double-click a row to add a key; drag a round handle on a Bezier key; right-click for the key menu."></canvas>
           </div>
         </div>
-        <p class="oe-curves-note text-small color-fg-muted">Drag a key sideways for its frame and up or down for its value. Double-click a row to add a key there. Bezier keys show round handles you can drag; Reset handles returns them to automatic. The key list edits the selected parameter. Snap is on by default.</p>
+        <p class="oe-curves-note text-small color-fg-muted">Drag a key sideways for its frame and up or down for its value. Double-click a row to add a key there. Bezier keys show round handles you can drag; Reset handles returns them to automatic. Right-click a key or row for Copy, Paste, Delete and Interpolation (Ctrl+C / Ctrl+V work too). The key list edits the selected parameter. Snap is on by default.</p>
+        <div id="tl-curve-menu" class="oe-curve-menu" role="menu" aria-label="Curve key menu" hidden></div>
       </div>
       <div class="oe-transport">
         <div class="oe-transport-buttons">

@@ -46,15 +46,26 @@ const WORLD_SIZE: f32 = 2.16;
 const MIN_RES: u32 = 8;
 const MAX_RES: u32 = 64;
 
-/// Base values of an Emitter node before timeline keys. The compiled
-/// `EmitterSource` has already multiplied fuel by rate, so the keyed rules
-/// (desktop `keyed_params::apply_emitter_keys`) need the raw values.
+/// Which node kind a compiled source came from; the keyed rules differ.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EmitterKind {
+    Emitter,
+    Particle,
+    Burst,
+}
+
+/// Base values of an Emitter, Particle Emitter or Burst node before timeline
+/// keys. The compiled `EmitterSource` has already multiplied fuel by rate, so
+/// the keyed rules (desktop `keyed_params::apply_emitter_keys`) need the raw
+/// values.
 #[derive(Clone)]
 struct EmitterBase {
+    kind: EmitterKind,
     fuel: f32,
     rate: f32,
     weight: f32,
     mesh_density: f32,
+    heat: f32,
 }
 
 /// Everything one open project needs to step and to hand its fields to the
@@ -229,14 +240,15 @@ impl Engine {
         self.sim = self.base_sim;
         apply_sim_keys(&self.timeline, frame as f32, &mut self.sim);
         // Emitter keys use the desktop inspector paths (`emitter.fuel`,
-        // `emitter.rate`, `emitter.temperature`, `emitter.weight`). Only clone
-        // the sources when one of those keys exists, so unkeyed scenes keep
-        // the compiled list untouched.
-        let emitter_keyed = self
-            .timeline
-            .keys
-            .iter()
-            .any(|key| key.path.starts_with("emitter."));
+        // `emitter.rate`, `emitter.temperature`, `emitter.weight`); Particle
+        // Emitters use `particle.*` and Bursts use `burst.*`. Only clone the
+        // sources when one of those keys exists, so unkeyed scenes keep the
+        // compiled list untouched.
+        let emitter_keyed = self.timeline.keys.iter().any(|key| {
+            key.path.starts_with("emitter.")
+                || key.path.starts_with("particle.")
+                || key.path.starts_with("burst.")
+        });
         let mut keyed_emitters;
         let sources: &[EmitterSource] = if emitter_keyed {
             keyed_emitters = self.emitters.clone();
@@ -359,31 +371,62 @@ fn apply_sim_keys(timeline: &Timeline, frame: f32, sim: &mut SimParams) {
     }
 }
 
-/// Raw Emitter node values for each compiled source, or None for particle
-/// emitters and bursts (their own key paths are not applied here).
+/// Raw node values for each compiled source: Emitter, Particle Emitter, or
+/// Burst. Other sources get None.
 fn emitter_bases(project: &Project, emitters: &[EmitterSource]) -> Vec<Option<EmitterBase>> {
     emitters
         .iter()
         .map(|source| {
             let node = project.document.graph.node(source.node)?;
-            let NodeKind::Emitter(params) = &node.kind else {
-                return None;
-            };
-            Some(EmitterBase {
-                fuel: params.fuel,
-                rate: params.rate,
-                weight: params.weight,
-                mesh_density: params.shape.mesh.density,
-            })
+            match &node.kind {
+                NodeKind::Emitter(params) => Some(EmitterBase {
+                    kind: EmitterKind::Emitter,
+                    fuel: params.fuel,
+                    rate: params.rate,
+                    weight: params.weight,
+                    mesh_density: params.shape.mesh.density,
+                    heat: params.temperature,
+                }),
+                NodeKind::ParticleEmitter(params) => Some(EmitterBase {
+                    kind: EmitterKind::Particle,
+                    fuel: params.fuel,
+                    rate: params.rate,
+                    weight: params.weight,
+                    mesh_density: params.shape.mesh.density,
+                    heat: params.heat,
+                }),
+                NodeKind::Burst(params) => Some(EmitterBase {
+                    kind: EmitterKind::Burst,
+                    fuel: params.fuel,
+                    rate: 1.0,
+                    weight: source.weight,
+                    mesh_density: 0.0,
+                    heat: params.heat,
+                }),
+                _ => None,
+            }
         })
         .collect()
 }
 
-/// Writes keyed Emitter parameters onto a frame's copy of the compiled
-/// emitters with the same paths and rules as the desktop inspector: fuel and
-/// rate multiply, rate also scales the mesh sample density, temperature
-/// overrides the compiled heat and weight is clamped to 0..1. Non-Emitter
-/// sources (particle emitters, bursts) are left alone.
+/// Writes keyed Emitter, Particle Emitter and Burst parameters onto a frame's
+/// copy of the compiled emitters, with the same paths and rules as the desktop
+/// inspector.
+///
+/// Emitter (`emitter.fuel`, `emitter.rate`, `emitter.temperature`,
+/// `emitter.weight`): fuel and rate multiply, rate also scales the mesh sample
+/// density, temperature overrides the compiled heat and weight is clamped to
+/// 0..1.
+///
+/// Particle Emitter (`particle.fuel`, `particle.rate`, `particle.heat`,
+/// `particle.weight`): the values go into the cloned `ParticleParams` and the
+/// source mirrors fuel and heat. As on the desktop, the particle rate (puffs
+/// per second) does not scale fuel.
+///
+/// Burst (`burst.fuel`, `burst.heat`, `burst.weight`): fuel and heat override
+/// the compiled burst and the source mirrors them; weight is clamped to 0..1.
+///
+/// A path with no key leaves the compiled value alone.
 fn apply_emitter_keys(
     timeline: &Timeline,
     frame: f32,
@@ -394,17 +437,55 @@ fn apply_emitter_keys(
         let Some(base) = base else {
             continue;
         };
-        let fuel = timeline.value("emitter.fuel", frame).unwrap_or(base.fuel);
-        let rate = timeline.value("emitter.rate", frame).unwrap_or(base.rate);
-        source.fuel = fuel * rate;
-        if let Some(temperature) = timeline.value("emitter.temperature", frame) {
-            source.temperature = temperature;
+        match base.kind {
+            EmitterKind::Emitter => {
+                let fuel = timeline.value("emitter.fuel", frame).unwrap_or(base.fuel);
+                let rate = timeline.value("emitter.rate", frame).unwrap_or(base.rate);
+                source.fuel = fuel * rate;
+                if let Some(temperature) = timeline.value("emitter.temperature", frame) {
+                    source.temperature = temperature;
+                }
+                source.weight = timeline
+                    .value("emitter.weight", frame)
+                    .unwrap_or(base.weight)
+                    .clamp(0.0, 1.0);
+                source.sample_density = base.mesh_density * rate;
+            }
+            EmitterKind::Particle => {
+                let fuel = timeline.value("particle.fuel", frame).unwrap_or(base.fuel);
+                let rate = timeline.value("particle.rate", frame).unwrap_or(base.rate);
+                let heat = timeline.value("particle.heat", frame).unwrap_or(base.heat);
+                let weight = timeline
+                    .value("particle.weight", frame)
+                    .unwrap_or(base.weight)
+                    .clamp(0.0, 1.0);
+                source.fuel = fuel;
+                source.temperature = heat;
+                source.weight = weight;
+                source.sample_density = base.mesh_density;
+                if let Some(params) = source.particles.as_mut() {
+                    params.fuel = fuel;
+                    params.heat = heat;
+                    params.rate = rate;
+                    params.weight = weight;
+                }
+            }
+            EmitterKind::Burst => {
+                let fuel = timeline.value("burst.fuel", frame).unwrap_or(base.fuel);
+                let heat = timeline.value("burst.heat", frame).unwrap_or(base.heat);
+                let weight = timeline
+                    .value("burst.weight", frame)
+                    .unwrap_or(base.weight)
+                    .clamp(0.0, 1.0);
+                source.fuel = fuel;
+                source.temperature = heat;
+                source.weight = weight;
+                if let Some(burst) = source.burst.as_mut() {
+                    burst.fuel = fuel;
+                    burst.heat = heat;
+                }
+            }
         }
-        source.weight = timeline
-            .value("emitter.weight", frame)
-            .unwrap_or(base.weight)
-            .clamp(0.0, 1.0);
-        source.sample_density = base.mesh_density * rate;
     }
 }
 
@@ -1019,6 +1100,189 @@ mod tests {
             assert!((a.fuel - b.fuel).abs() < 1.0e-6);
             assert!((a.weight - b.weight).abs() < 1.0e-6);
         }
+    }
+
+    fn particle_and_burst_engine(with_burst: bool, keys: &[(&str, u32, f32)]) -> Engine {
+        let document = openember_graph::presets::graph_preset("sparks").expect("sparks preset");
+        let mut project = Project::new(document);
+        if with_burst {
+            let sim = project.document.graph.simulation().expect("simulation").id;
+            let burst = project
+                .document
+                .graph
+                .add_node(NodeKind::Burst(openember_graph::BurstParams {
+                    fuel: 1.0,
+                    heat: 2.0,
+                    ..openember_graph::BurstParams::default()
+                }))
+                .expect("burst node");
+            project
+                .document
+                .graph
+                .add_link(
+                    openember_graph::PinRef::new(
+                        burst,
+                        openember_graph::Pin::output(openember_graph::PinKind::Emitter),
+                    ),
+                    openember_graph::Graph::sim_emitter_input(sim),
+                )
+                .expect("burst link");
+        }
+        for (path, frame, value) in keys {
+            project.document.timeline.set_key(path, *frame, *value);
+        }
+        Engine::new(project, 12).expect("engine")
+    }
+
+    fn temp_sum(engine: &Engine) -> f32 {
+        engine.volume.temperature.iter().sum()
+    }
+
+    #[test]
+    fn particle_and_burst_keys_write_their_fields() {
+        let base = particle_and_burst_engine(true, &[]);
+        let mut emitters = base.emitters.clone();
+        let particle_index = emitters
+            .iter()
+            .position(|source| source.particles.is_some())
+            .expect("particle emitter");
+        let burst_index = emitters
+            .iter()
+            .position(|source| source.burst.is_some())
+            .expect("burst");
+        let mut timeline = Timeline::default();
+        timeline.set_key("particle.fuel", 0, 2.0);
+        timeline.set_key("particle.rate", 0, 1.5);
+        timeline.set_key("particle.heat", 0, 3.0);
+        timeline.set_key("particle.weight", 0, 2.0);
+        timeline.set_key("burst.fuel", 0, 0.5);
+        timeline.set_key("burst.heat", 0, 4.0);
+        timeline.set_key("burst.weight", 0, -1.0);
+        apply_emitter_keys(&timeline, 0.0, &mut emitters, &base.emitter_bases);
+        let particles = &emitters[particle_index];
+        let params = particles.particles.as_ref().expect("particle params");
+        assert!(
+            (particles.fuel - 2.0).abs() < 1.0e-6,
+            "fuel {}",
+            particles.fuel
+        );
+        assert!((params.fuel - 2.0).abs() < 1.0e-6);
+        assert!((params.rate - 1.5).abs() < 1.0e-6, "rate {}", params.rate);
+        assert!((params.heat - 3.0).abs() < 1.0e-6);
+        assert!((params.weight - 1.0).abs() < 1.0e-6);
+        assert!((particles.temperature - 3.0).abs() < 1.0e-6);
+        assert!((particles.weight - 1.0).abs() < 1.0e-6);
+        let burst = &emitters[burst_index];
+        let bparams = burst.burst.as_ref().expect("burst params");
+        assert!((burst.fuel - 0.5).abs() < 1.0e-6);
+        assert!((burst.temperature - 4.0).abs() < 1.0e-6);
+        assert!((burst.weight - 0.0).abs() < 1.0e-6);
+        assert!((bparams.fuel - 0.5).abs() < 1.0e-6);
+        assert!((bparams.heat - 4.0).abs() < 1.0e-6);
+        // No keys: every value stays as compiled.
+        let plain = particle_and_burst_engine(true, &[]);
+        let mut untouched = plain.emitters.clone();
+        apply_emitter_keys(
+            &Timeline::default(),
+            0.0,
+            &mut untouched,
+            &plain.emitter_bases,
+        );
+        for (a, b) in untouched.iter().zip(&plain.emitters) {
+            assert!((a.fuel - b.fuel).abs() < 1.0e-6);
+            assert!((a.temperature - b.temperature).abs() < 1.0e-6);
+            assert!((a.weight - b.weight).abs() < 1.0e-6);
+        }
+    }
+
+    #[test]
+    fn particle_and_burst_keys_change_the_injected_fields() {
+        // Particle Emitter alone: fuel, rate, heat and weight keys act on the puffs.
+        let mut puffs = particle_and_burst_engine(false, &[]);
+        puffs.step_once().expect("step");
+        let puff_density = density_sum(&puffs);
+        let puff_heat = temp_sum(&puffs);
+        assert!(puff_density > 0.0, "puffs inject {puff_density}");
+        assert!(puff_heat > 0.0, "puffs heat {puff_heat}");
+
+        let mut puff_nofuel = particle_and_burst_engine(false, &[("particle.fuel", 0, 0.0)]);
+        puff_nofuel.step_once().expect("step");
+        assert_eq!(
+            density_sum(&puff_nofuel),
+            0.0,
+            "particle.fuel 0 stops the puffs"
+        );
+
+        let mut puff_noweight = particle_and_burst_engine(false, &[("particle.weight", 0, 0.0)]);
+        puff_noweight.step_once().expect("step");
+        assert_eq!(
+            density_sum(&puff_noweight),
+            0.0,
+            "particle.weight 0 drops the source"
+        );
+
+        let mut puff_noheat = particle_and_burst_engine(false, &[("particle.heat", 0, 0.0)]);
+        puff_noheat.step_once().expect("step");
+        assert!(
+            temp_sum(&puff_noheat) < puff_heat * 0.05,
+            "particle.heat 0 removes the puff heat: {} vs {puff_heat}",
+            temp_sum(&puff_noheat)
+        );
+
+        // Burst alone: the particle puffs are turned off first.
+        let quiet_puffs: &[(&str, u32, f32)] =
+            &[("particle.fuel", 0, 0.0), ("particle.heat", 0, 0.0)];
+        let mut burst = particle_and_burst_engine(true, quiet_puffs);
+        burst.step_once().expect("step");
+        let burst_density = density_sum(&burst);
+        let burst_heat = temp_sum(&burst);
+        assert!(burst_density > 0.0, "burst injects {burst_density}");
+        assert!(burst_heat > 0.0, "burst heat {burst_heat}");
+
+        let mut burst_nofuel = particle_and_burst_engine(
+            true,
+            &[
+                ("particle.fuel", 0, 0.0),
+                ("particle.heat", 0, 0.0),
+                ("burst.fuel", 0, 0.0),
+            ],
+        );
+        burst_nofuel.step_once().expect("step");
+        assert_eq!(
+            density_sum(&burst_nofuel),
+            0.0,
+            "burst.fuel 0 stops the burst"
+        );
+
+        let mut burst_noweight = particle_and_burst_engine(
+            true,
+            &[
+                ("particle.fuel", 0, 0.0),
+                ("particle.heat", 0, 0.0),
+                ("burst.weight", 0, 0.0),
+            ],
+        );
+        burst_noweight.step_once().expect("step");
+        assert_eq!(
+            density_sum(&burst_noweight),
+            0.0,
+            "burst.weight 0 drops the burst"
+        );
+
+        let mut burst_noheat = particle_and_burst_engine(
+            true,
+            &[
+                ("particle.fuel", 0, 0.0),
+                ("particle.heat", 0, 0.0),
+                ("burst.heat", 0, 0.0),
+            ],
+        );
+        burst_noheat.step_once().expect("step");
+        assert!(
+            temp_sum(&burst_noheat) < burst_heat * 0.05,
+            "burst.heat 0 removes the burst heat: {} vs {burst_heat}",
+            temp_sum(&burst_noheat)
+        );
     }
 
     #[test]
