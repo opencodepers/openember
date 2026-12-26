@@ -1103,6 +1103,12 @@ function updateTimelineUi(force = false) {
   if (picked && !tl.keys.some((k) => k.path === picked.path && Number(k.frame) === picked.frame)) state.tlSelected = null;
   const selected = state.tlSelected && state.tlSelected.path === path ? state.tlSelected : null;
   set("tl-note", has ? `key on frame ${frame}` : (selected ? `selected key on frame ${selected.frame} — Delete removes it` : (anyForPath ? "no key here" : "no keys for this value")));
+  const frameEl = $("#tl-key-frame");
+  if (frameEl) {
+    frameEl.disabled = !selected;
+    if (force || document.activeElement !== frameEl) frameEl.value = selected ? String(selected.frame) : "";
+    frameEl.title = selected ? `Selected ${timelineParam(path).label} key frame; type a frame (${tl.start}–${tl.end}) and press Enter` : "Select a key to edit its frame";
+  }
   const rm = $("#tl-remove");
   if (rm) {
     rm.disabled = !(has || selected);
@@ -1119,12 +1125,65 @@ function updateTimelineUi(force = false) {
   }
   renderTimelineKeys(tl, path, frame);
 }
+const TL_TICK_COLORS = ["#e5534b", "#db6d28", "#d29922", "#3fb950", "#2bba9a", "#39c5cf", "#4a9eff", "#a371f7", "#db61a2", "#f0883e", "#8ddb8c", "#a5d6ff"];
+// A tick per key for every parameter in the selected menu group, drawn in a
+// thin rail above the key markers. Clicking a tick switches to that parameter
+// and selects the key.
+function selectTimelineKey(path, keyFrame) {
+  const tl = timelineOf();
+  if (!tl) return false;
+  const key = tl.keys.find((k) => k.path === path && Number(k.frame) === Number(keyFrame));
+  if (!key) return false;
+  const sel = $("#tl-path");
+  const groups = timelineScopeGroups();
+  let group = groups.find((g) => g.scope === timelineScopeOf(sel?.value) && g.params.some((p) => p.path === path));
+  if (!group) group = groups.find((g) => g.params.some((p) => p.path === path));
+  if (sel && group) {
+    const value = `${group.scope}|${path}`;
+    if (sel.value !== value) sel.value = value;
+    state.tlScope = group.scope;
+  }
+  state.tlSelected = { path, frame: Number(key.frame) };
+  updateTimelineUi(true);
+  const note = document.getElementById("tl-note");
+  if (note) note.textContent = `selected ${paramsLabel(timelineParam(path))} key frame ${key.frame} — Delete removes it`;
+  return true;
+}
+function renderTimelineTicks(tl, pct) {
+  const rail = $("#tl-ticks");
+  if (!rail) return;
+  rail.querySelectorAll(".oe-tl-tick").forEach((el) => el.remove());
+  const selValue = $("#tl-path")?.value || "";
+  const scope = timelineScopeOf(selValue);
+  const group = timelineScopeGroups().find((g) => g.scope === scope) || timelineScopeGroups()[0];
+  const selected = state.tlSelected;
+  group.params.forEach((p, idx) => {
+    const color = TL_TICK_COLORS[idx % TL_TICK_COLORS.length];
+    for (const key of tl.keys.filter((k) => k.path === p.path).sort((a, b) => Number(a.frame) - Number(b.frame))) {
+      const el = document.createElement("button");
+      el.type = "button";
+      const isSelected = Boolean(selected && selected.path === p.path && Number(selected.frame) === Number(key.frame));
+      el.className = `oe-tl-tick${isSelected ? " selected" : ""}`;
+      el.style.left = pct(key.frame);
+      el.style.background = color;
+      el.dataset.path = p.path;
+      el.dataset.frame = String(key.frame);
+      el.dataset.scope = scope;
+      el.dataset.param = String(idx);
+      el.title = `${p.label} key frame ${key.frame} = ${+Number(key.value).toFixed(3)} — click to select`;
+      el.setAttribute("aria-label", `${p.label} tick frame ${key.frame}${isSelected ? ", selected" : ""}`);
+      el.addEventListener("click", (ev) => { ev.preventDefault(); ev.stopPropagation(); selectTimelineKey(p.path, Number(key.frame)); });
+      rail.appendChild(el);
+    }
+  });
+}
 function renderTimelineKeys(tl, path, frame) {
   const track = $("#tl-track");
   if (!track) return;
   const span = Math.max(1, tl.end - tl.start);
   const pct = (f) => `${((clamp(Number(f), tl.start, tl.end) - tl.start) / span) * 100}%`;
   track.querySelectorAll(".oe-tl-key").forEach((el) => el.remove());
+  renderTimelineTicks(tl, pct);
   const label = timelineParam(path).label;
   const selected = state.tlSelected && state.tlSelected.path === path ? state.tlSelected : null;
   for (const key of tl.keys.filter((k) => k.path === path).sort((a, b) => Number(a.frame) - Number(b.frame))) {
@@ -1214,10 +1273,7 @@ function beginTimelineKeyDrag(ev, path, fromFrame, track) {
     const changedValue = Math.abs(targetValue - startValue) > 1e-9;
     if (commit && !movedX && !movedY) {
       // A plain click selects the key; Delete, Backspace or Remove key deletes it.
-      state.tlSelected = { path, frame: fromFrame };
-      updateTimelineUi(true);
-      const note = document.getElementById("tl-note");
-      if (note) note.textContent = `selected ${paramsLabel(param)} key frame ${fromFrame} — Delete removes it`;
+      selectTimelineKey(path, fromFrame);
       return;
     }
     state.tlSelected = null;
@@ -1279,6 +1335,42 @@ function timelineEditKey(add) {
   if (!has) return false;
   const ok = applyEdit(() => timelineRemoveKey(path, frame), { rerender: true });
   if (ok) showToast(`Removed the ${param.label} key on frame ${frame}.`);
+  return ok;
+}
+// Typing a frame number moves the selected key to that exact frame. An empty
+// or non-numeric entry leaves the key unchanged. Frames are clamped to the
+// timeline range and a frame that already has a key of the same parameter is
+// refused with a message (same collision rule as dragging a key).
+function moveSelectedTimelineKeyToFrame(raw) {
+  const tl = timelineOf();
+  if (!tl) return false;
+  const selected = state.tlSelected;
+  const path = selected?.path || "";
+  const from = Number(selected?.frame);
+  const has = path && tl.keys.some((k) => k.path === path && Number(k.frame) === from);
+  const frameEl = $("#tl-key-frame");
+  if (!has) { updateTimelineUi(true); return false; }
+  const text = String(raw ?? "").trim();
+  const n = text === "" ? NaN : Number(text);
+  if (!Number.isFinite(n)) { updateTimelineUi(true); return false; }
+  const to = clamp(Math.round(n), tl.start, tl.end);
+  if (to === from) { if (frameEl) frameEl.value = String(from); return false; }
+  const param = timelineParam(path);
+  if (tl.keys.some((k) => k.path === path && Number(k.frame) === to)) {
+    showToast(`Frame ${to} already has a ${param.label} key.`, "error");
+    updateTimelineUi(true);
+    return false;
+  }
+  const ok = applyEdit(() => timelineMoveKey(path, from, to), { rerender: true });
+  if (ok) {
+    state.tlSelected = { path, frame: to };
+    showToast(`Moved ${param.label} key from frame ${from} to frame ${to}.`);
+    updateTimelineUi(true);
+    const note = document.getElementById("tl-note");
+    if (note) note.textContent = `selected ${param.label} key frame ${to} — Delete removes it`;
+  } else {
+    updateTimelineUi(true);
+  }
   return ok;
 }
 function seekFrame(target) {
@@ -1660,7 +1752,7 @@ function renderStatus() {
         <li>Real 3D grid fluid solver from this repo, compiled to WebAssembly: advection, buoyancy, gravity, wind, vorticity + confinement, turbulence, pressure projection, combustion, cooling, dissipation and open-top outflow.</li>
         <li>Emitters, all seven shape primitives, falloff, surface noise, masks and colliders from the project.</li>
         <li>Force nodes on the Simulation node act on the smoke volume on the CPU fields: all nine kinds with the channel mask, box falloff, Shape/Mask region cut and mask-chain strength scale, applied in every substep after advection (the GPU force pass runs in the same place). Particle Sparks' wind Force also shapes its sprites. This CPU cost is measured in the check.</li>
-        <li>Timeline: the scrub bar moves to any frame in the range. The Key menu groups Volume (Exposure, Emission, Buoyancy, Turbulence, Vorticity), every Emitter node (Fuel, Rate ×, Temperature, Blend weight) and every Shape node (x/y/z position, pitch/yaw/roll, scale, density, temperature, velocity); selecting an Emitter or Shape in the graph opens its parameters. Add key / Update key / Remove key, the Linear/Smooth/Step menu, and the solver, injector and renderer read the keys every frame. Drag a key marker sideways to move its frame and up/down to change its value; click a key to select it, then Delete or Remove key deletes it. Emitter and Shape keys use the desktop's shared paths (one key drives that parameter on every Emitter or Shape node). Keys save and reopen with the project; playback stops at the range end and looping restarts at frame 0.</li>
+        <li>Timeline: the scrub bar moves to any frame in the range. The Key menu groups Volume (Exposure, Emission, Buoyancy, Turbulence, Vorticity), every Emitter node (Fuel, Rate ×, Temperature, Blend weight) and every Shape node (x/y/z position, pitch/yaw/roll, scale, density, temperature, velocity); selecting an Emitter or Shape in the graph opens its parameters. Add key / Update key / Remove key, the Linear/Smooth/Step menu, and the solver, injector and renderer read the keys every frame. Drag a key marker sideways to move its frame and up/down to change its value; click a key to select it, then Delete or Remove key deletes it, or type an exact frame in the Frame field. A tick rail above the lane shows one tick per key for every parameter in the selected group; click a tick to select that key. Emitter and Shape keys use the desktop's shared paths (one key drives that parameter on every Emitter or Shape node). Keys save and reopen with the project; playback stops at the range end and looping restarts at frame 0.</li>
         <li>Particle sprites: the CPU puff flight of <code>openember-graph</code> (emission, forces, colliders, bounds) places sprites each frame, and the WebGL 2 renderer draws them as camera-facing radial cards over the volume (blend modes translucent, additive and translucent additive). The <em>Particle Sparks</em> preset shows it; WebGL 1 does not draw the sprite pass.</li>
         <li>Eight sample scenes, the Particle Sparks CPU particle scene and the built-in new plume. Node graph: drag nodes, add a linked Shape + Emitter, draw a wire, select and delete. Parameter editing with undo and redo.</li>
         <li>Views: Render, Density, Temperature and Velocity. Orbit and zoom camera. WebGL 2 first, WebGL 1 fallback.</li>
@@ -1671,7 +1763,7 @@ function renderStatus() {
         <li>The wgpu GPU solver: desktop grids run 128³ to 768³; this page runs the CPU reference solver at 24³ to 48³ (the wrapper accepts up to 64³). No multi-grid.</li>
         <li>The CPU force pass runs once per substep with the substep dt, like the GPU solver. The desktop CPU fallback does not run graph forces on the volume at all; this is a web-side CPU port.</li>
         <li>The sprite card shader is simpler than the desktop render pass (radial falloff, approximate tone map, no depth occlusion against the volume), and WebGL 1 skips sprites.</li>
-        <li>No curve editor or key dragging: keys are added, updated or removed on the current frame for five volume parameters only (Exposure, Emission, Buoyancy, Turbulence, Vorticity). New keys are linear; interpolation stored in the file is kept and read, but not edited here. Emitter and Shape keys from the file still run.</li>
+        <li>No curve editor or key copy/paste. Particle Emitter and Burst timeline keys are not applied; Emitter and Shape keys are single shared paths, so one key drives that parameter on every node of that kind. Keys can be added, updated, removed, moved along frames and edited in value, interpolation and exact frame number here.</li>
         <li>No EXR, OpenVDB, OBJ mesh import, MP4 through ffmpeg, zipped PNG sequence, Blender bridge, render farm, MCP server, keymap editor, project manager or the other 30-plus node kinds.</li>
       </ul></div>
       <div class="oe-status-card"><h3>${icon("alert", 14)} Not tested yet</h3><ul>
@@ -1815,6 +1907,7 @@ const api = {
     return { start: tl?.start ?? 0, end: tl?.end ?? 0, fps: tl?.fps ?? 60, looping: Boolean(tl?.looping), frame, path, scope: timelineScopeOf(value), selected: state.tlSelected ? { ...state.tlSelected } : null, value: timelineShownValue(path, frame), keys: tl ? clone(tl.keys) : [] };
   },
   timelineValue: (path, frame) => { const v = state.engine.timelineValue(path, frame); return Number.isFinite(v) ? v : null; },
+  timelineTicks: () => Array.from(document.querySelectorAll("#tl-ticks .oe-tl-tick")).map((el) => ({ path: el.dataset.path, frame: Number(el.dataset.frame), scope: el.dataset.scope, selected: /selected/.test(el.className) })),
   seek: (frame) => seekFrame(frame),
   addKey: (path, frame, value) => {
     const tl = timelineOf(); if (!tl) return false;
@@ -1907,6 +2000,14 @@ function bindEvents() {
   });
   $("#tl-add").addEventListener("click", () => timelineEditKey(true));
   $("#tl-remove").addEventListener("click", () => timelineEditKey(false));
+  const keyFrameEl = $("#tl-key-frame");
+  if (keyFrameEl) {
+    keyFrameEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); moveSelectedTimelineKeyToFrame(keyFrameEl.value); keyFrameEl.blur(); }
+      else if (e.key === "Escape") { e.preventDefault(); updateTimelineUi(true); keyFrameEl.blur(); }
+    });
+    keyFrameEl.addEventListener("change", () => { moveSelectedTimelineKeyToFrame(keyFrameEl.value); });
+  }
   $("#tl-interp").addEventListener("change", () => {
     const tl = timelineOf();
     if (!tl) return;

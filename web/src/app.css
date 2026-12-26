@@ -302,6 +302,8 @@ code { font-family: var(--font-mono); font-size: 0.92em; }
 .oe-tl-field { display: inline-flex; align-items: center; gap: 4px; margin: 0; white-space: nowrap; }
 .oe-tl-field select { max-width: 120px; }
 .oe-tl-value { width: 72px; padding: 2px 6px; height: 28px; font-size: 12px; }
+.oe-tl-frame { width: 54px; padding: 2px 4px; height: 28px; font-size: 12px; }
+.oe-tl-frame:disabled { opacity: 0.55; }
 .oe-tl-note { color: var(--color-fg-muted); font-size: 11px; white-space: nowrap; }
 .oe-tl-lane { flex: 1 1 190px; display: flex; align-items: center; gap: 6px; min-width: 170px; }
 .oe-tl-lane-label { font-size: 11px; color: var(--color-fg-muted); white-space: nowrap; }
@@ -315,9 +317,26 @@ code { font-family: var(--font-mono); font-size: 0.92em; }
   background: var(--color-canvas-default);
 }
 .oe-tl-playhead { position: absolute; top: -1px; bottom: -1px; width: 1px; margin-left: -1px; background: var(--color-fg-muted); pointer-events: none; }
+.oe-tl-ticks { position: absolute; top: 0; left: 0; right: 0; height: 5px; pointer-events: none; }
+.oe-tl-tick {
+  position: absolute;
+  top: 0;
+  width: 3px;
+  height: 5px;
+  margin-left: -1.5px;
+  padding: 0;
+  border: 0;
+  border-radius: 1px;
+  background: var(--color-fg-muted);
+  cursor: pointer;
+  pointer-events: auto;
+  z-index: 3;
+}
+.oe-tl-tick.selected { outline: 2px solid var(--color-attention-muted, #d29922); outline-offset: 1px; z-index: 4; }
+.oe-tl-tick:focus-visible { outline: 2px solid var(--color-accent-emphasis); outline-offset: 2px; }
 .oe-tl-key {
   position: absolute;
-  top: 50%;
+  top: 72%;
   width: 10px;
   height: 10px;
   margin: -5px 0 0 -5px;
@@ -608,6 +627,7 @@ code { font-family: var(--font-mono); font-size: 0.92em; }
   .oe-tl-scrub { flex: 1 1 120px; max-width: none; }
   .oe-tl-field select { max-width: 96px; }
   .oe-tl-value { width: 62px; }
+  .oe-tl-frame { width: 46px; }
   .oe-modal { padding: 10px; align-items: flex-start; }
   .oe-modal-box { max-height: calc(100vh - 20px); }
   .oe-export-item { flex-direction: column; align-items: stretch; gap: 6px; }

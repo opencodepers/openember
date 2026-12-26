@@ -105,12 +105,16 @@
             <option value="step">Step</option>
           </select>
         </label>
+        <label class="oe-tl-field" title="Frame of the selected key; type a number and press Enter">Frame
+          <input id="tl-key-frame" class="form-control input-sm oe-tl-frame" type="number" step="1" min="0" aria-label="Selected key frame" placeholder="—" disabled>
+        </label>
         <button class="btn btn-sm" id="tl-add" type="button" title="Add or update a key on the current frame">Add key</button>
         <button class="btn btn-sm" id="tl-remove" type="button" title="Remove the key on the current frame" disabled>Remove key</button>
         <span id="tl-note" class="oe-tl-note"></span>
         <div class="oe-tl-lane">
           <span class="oe-tl-lane-label" id="tl-lane-label">Keys</span>
           <div id="tl-track" class="oe-tl-track" aria-label="Keyframes on the timeline; drag sideways for frame, up/down for value; click to select, Delete removes">
+            <div id="tl-ticks" class="oe-tl-ticks" aria-label="Ticks for every keyed parameter in the selected group; click a tick to select that key"></div>
             <div id="tl-playhead" class="oe-tl-playhead"></div>
           </div>
         </div>

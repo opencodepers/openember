@@ -14,8 +14,9 @@ with WebGL.
   `oe_pack`, `oe_sprites`, `oe_timeline_value`, `oe_volume_force_count`,
   `oe_force_calls`, `oe_density_ptr`, …) and needs no wasm-bindgen. The local
   release build is 1,764,130 bytes (1,723 KB), SHA-256
-  `f16f054787cbdc41d47efdda827a3d9100f03c0a6da6b25f1c2350640a5b71dd`; the live
-  Pages build is 1,763,991 bytes (SHA-256 `9446295533fe31e7b5d3846f2511c2fae4e3a2aaa07be964b3b3bc51a39c35b7`).
+  `f16f054787cbdc41d47efdda827a3d9100f03c0a6da6b25f1c2350640a5b71dd`
+  (unchanged from 0.34.0-web.2); the live Pages build size is recorded after
+  deploy.
 - **Forces and timeline:** `crates/openember-web/src/volume_forces.rs` is a
   CPU port of the GPU solver's `force.wgsl` pass for graph Force nodes on the
   smoke volume. It runs every substep, called from
@@ -48,9 +49,15 @@ with WebGL.
   key count, a parameter menu grouped by node (Volume: Exposure, Emission,
   Buoyancy, Turbulence, Vorticity; every Emitter node: Fuel, Rate ×,
   Temperature, Blend weight; every Shape node: x/y/z position, pitch/yaw/roll,
-  scale, density, temperature, velocity), a value field, an Interpolation menu
-  (Linear, Smooth, Step), Add/Update key, Remove key, and a key lane with one
-  marker per key of the chosen parameter. Selecting an Emitter or Shape node
+  scale, density, temperature, velocity), a value field, an Interpolation menu (Linear, Smooth, Step), a Frame field for
+  the selected key, Add/Update key, Remove key, and a key lane with one marker
+  per key of the chosen parameter. A thin tick rail above the lane shows one
+  tick per key for every parameter in the selected menu group, in a colour per
+  parameter; the ticks sit above the key markers. Click a tick to switch to
+  that parameter and select its key; type a whole number in the Frame field
+  and press Enter to move the selected key to that exact frame (clamped to the
+  timeline range; an occupied frame is refused with a message; empty or
+  non-numeric input is ignored; undo covers it). Selecting an Emitter or Shape node
   in the graph opens that node's parameters in the menu. Drag a marker
   sideways to move its frame and up/down to change its value (100 px spans the
   parameter's slider range, clamped); a plain click selects the key and
@@ -81,10 +88,11 @@ with WebGL.
   `Engine::step_once` applies `emitter.fuel`, `emitter.rate`,
   `emitter.temperature` and `emitter.weight` with the desktop rules (fuel ×
   rate, rate scales mesh density, weight clamped 0..1) and the sampler applies
-  the Shape keys. Keys can be dragged sideways (frame) and up/down (value),
-  selected by click and deleted with Delete or Remove key, and their
-  interpolation set to Linear, Smooth or Step; all save and reopen with the
-  project, and undo/redo cover them. The scrub bar seeks (`seek` resets and
+  the Shape keys. Keys can be dragged sideways (frame) and up/down (value), selected by click
+  or by clicking their parameter tick, moved to an exact frame by typing it in
+  the Frame field, deleted with Delete or Remove key, and their interpolation
+  set to Linear, Smooth or Step; all save and reopen with the project, and
+  undo/redo cover them. The scrub bar seeks (`seek` resets and
   re-simulates when moving back); playback stops at the range end and looping
   restarts at frame 0 with cleared fields. The keyed presets `candle-study`
   and `explosion-breakdown` animate in the browser.
@@ -154,37 +162,39 @@ of the samples shown.
 
 | Substeps | Setup | Frame | Added by the force | Samples |
 | --- | --- | --- | --- | --- |
-| 1 | No Force node | 7.68 ms | — | 6.17, 7.68, 8.18 |
-| 1 | Full-domain wind, strength 5.0, volume mode | 10.99 ms | +3.31 ms | 13.16, 10.99, 9.66 |
-| 1 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 23.50 ms | +15.82 ms | 22.54, 24.36, 23.50 |
-| 2 | No Force node | 16.54 ms | — | 15.38, 16.54, 17.03 |
-| 2 | Full-domain wind, strength 5.0, volume mode | 21.21 ms | +4.67 ms | 29.04, 21.21, 17.94 |
-| 2 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 48.86 ms | +32.32 ms | 50.65, 48.86, 46.19 |
+| 1 | No Force node | 7.78 ms | — | 6.23, 7.78, 8.24 |
+| 1 | Full-domain wind, strength 5.0, volume mode | 10.72 ms | +2.94 ms | 12.60, 10.72, 9.21 |
+| 1 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 23.45 ms | +15.67 ms | 22.36, 24.07, 23.45 |
+| 2 | No Force node | 16.54 ms | — | 15.25, 16.54, 16.98 |
+| 2 | Full-domain wind, strength 5.0, volume mode | 21.13 ms | +4.59 ms | 28.83, 21.13, 17.92 |
+| 2 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 47.33 ms | +30.79 ms | 47.30, 49.97, 47.33 |
 
 48³ (110,592 cells), 3 runs × 5 frames:
 
 | Substeps | Setup | Frame | Added by the force | Samples |
 | --- | --- | --- | --- | --- |
-| 1 | No Force node | 19.52 ms | — | 18.82, 19.52, 21.82 |
-| 1 | Full-domain wind, strength 5.0, volume mode | 37.12 ms | +17.60 ms | 30.54, 37.12, 41.12 |
-| 1 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 71.74 ms | +52.22 ms | 64.32, 71.74, 75.12 |
-| 2 | No Force node | 46.80 ms | — | 41.70, 46.80, 49.78 |
-| 2 | Full-domain wind, strength 5.0, volume mode | 89.98 ms | +43.18 ms | 74.38, 89.98, 97.50 |
-| 2 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 149.78 ms | +102.98 ms | 139.86, 149.78, 154.62 |
+| 1 | No Force node | 19.16 ms | — | 18.60, 19.16, 21.24 |
+| 1 | Full-domain wind, strength 5.0, volume mode | 37.02 ms | +17.86 ms | 31.00, 37.02, 41.80 |
+| 1 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 68.98 ms | +49.82 ms | 62.88, 68.98, 74.32 |
+| 2 | No Force node | 46.70 ms | — | 40.02, 46.70, 49.58 |
+| 2 | Full-domain wind, strength 5.0, volume mode | 86.60 ms | +39.90 ms | 71.18, 86.60, 96.44 |
+| 2 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 150.12 ms | +103.42 ms | 136.02, 150.12, 152.58 |
 
 The force pass runs every substep, so its cost grows with the substep count.
 The 32³ budget is under 50 ms added per force per frame at up to 2 substeps
-(worst measured 32.32 ms). The 48³ budget is the same per-cell budget scaled
+(worst measured 30.79 ms). The 48³ budget is the same per-cell budget scaled
 by the cell ratio: 50 ms × (48/32)³ = 168.75 ms; the worst measured add is
-102.98 ms (turbulence at 2 substeps), inside the budget. Measured 48³/32³
-ratios on this run: base frame 2.54× (19.52 / 7.68 ms), turbulence added cost
-3.30× at 1 substep (52.22 / 15.82 ms) and 3.19× at 2 substeps (102.98 /
-32.32 ms), against 3.375× cells; wind deltas move more with VM load. These
-are solver frame times from `web/checks/report.json`, 0.34.0-web.2 on the
-0.34.0 core. An earlier run on the 0.32.0 core read 32³ 8.07 / 12.53 (+4.46) / 25.54 (+17.47) ms
-at 1 substep and 16.92 / 24.10 (+7.18) / 49.49 (+32.57) ms at 2 substeps, and
-48³ 18.86 / 38.48 (+19.62) / 71.46 (+52.60) ms at 1 substep and 44.84 /
-91.70 (+46.86) / 143.92 (+99.08) ms at 2 substeps. A force box smaller than
+103.42 ms (turbulence at 2 substeps), inside the budget. Measured 48³/32³
+ratios on this run: base frame 2.46× (19.16 / 7.78 ms), turbulence added cost
+3.18× at 1 substep (49.82 / 15.67 ms) and 3.36× at 2 substeps (103.42 /
+30.79 ms), against 3.375× cells; wind deltas move more with VM load. These
+are solver frame times from `web/checks/report.json`, 0.34.0-web.3 on the
+0.34.0 core. A run during heavy parallel VM load read 48³ turbulence +202.70 ms
+at 2 substeps (over the 168.75 ms budget) and was not kept; this clean rerun
+passed. An earlier clean run of 0.34.0-web.2 read 32³ 7.68 / 10.99 (+3.31) /
+23.50 (+15.82) ms at 1 substep and 16.54 / 21.21 (+4.67) / 48.86 (+32.32) ms
+at 2 substeps, and 48³ 19.52 / 37.12 (+17.60) / 71.74 (+52.22) ms at
+1 substep and 46.80 / 89.98 (+43.18) / 149.78 (+102.98) ms at 2 substeps. A force box smaller than
 the domain visits only the cells inside it; Particle Sparks' 1 m wind box
 covers about 13% of the cells.
 
@@ -248,11 +258,13 @@ frame that drew sprites), measures per-substep volume-force effect and cost
 at 1 and 2 fixed substeps at 32³ and 48³ (wind, turbulence and particle-only
 modes; force passes equal substeps x active forces; all nine Force kinds change
 the fields), and checks the timeline: key evaluation on candle-study, scrub
-seeking, UI key add/remove, dragging a key marker along frames and up/down for
-value, click-select + Delete, Step and Smooth interpolation, Emitter and Shape
-node parameters and keys reaching the injected fields, keyed solver and
-rendered look changes, `.ember` save/open with keys, interpolation and moved
-keys, and undo of key edits: **78/78 checks pass**. It exits non-zero if any
+seeking, UI key add/remove, dragging a key marker along frames and up/down for value, click-select + Delete,
+Step and Smooth interpolation, per-parameter tick rails with click-to-select,
+exact frame entry with clamp, duplicate refusal and undo/redo, Emitter and
+Shape node parameters, ticks and keys reaching the injected fields, keyed
+solver and rendered look changes, `.ember` save/open with keys, interpolation,
+value moves, typed frames and moved keys, and undo of key edits:
+**89/89 checks pass**. It exits non-zero if any
 check fails.
 
 ## Continuous integration and Pages

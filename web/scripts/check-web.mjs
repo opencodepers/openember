@@ -984,6 +984,141 @@ try {
     const hasKey = (path, frame, value) => nodeSavedKeys.some((k) => k.path === path && k.frame === frame && Math.abs(k.value - value) < 1e-6);
     ok("Save .ember keeps Emitter and Shape keys and Open restores them", hasKey("emitter.fuel", 0, 0) && hasKey("emitter.fuel", 30, 4) && hasKey("shape.density", 0, 0) && hasKey("shape.density", 30, 2) && Math.abs(nodeReopen.emitter15 - 2.0) < 1e-3 && Math.abs(nodeReopen.shape15 - 1.0) < 1e-3,
       `${nodeSaved.name}, ${nodeSaved.buf.length} bytes; saved ${nodeSavedKeys.filter((k) => k.path.startsWith("emitter.") || k.path.startsWith("shape.")).map((k) => `${k.path}@${k.frame}=${k.value}`).join(", ")}; reopened emitter.fuel@15 = ${nodeReopen.emitter15}, shape.density@15 = ${nodeReopen.shape15}`);
+
+    // Ticks per parameter and the exact-frame input for a selected key.
+    const tp = mkProject("timeline-ticks");
+    tp.document.timeline.end = 60;
+    tp.document.timeline.keys = [
+      { path: "sim.buoyancy", frame: 0, value: 1.0, interpolation: "linear" },
+      { path: "sim.buoyancy", frame: 30, value: 3.0, interpolation: "linear" },
+      { path: "render.exposure", frame: 15, value: 1.5, interpolation: "linear" },
+      { path: "sim.turbulence", frame: 20, value: 2.0, interpolation: "linear" },
+      { path: "emitter.fuel", frame: 0, value: 0, interpolation: "linear" },
+      { path: "emitter.fuel", frame: 30, value: 4, interpolation: "linear" },
+      { path: "shape.density", frame: 0, value: 0, interpolation: "linear" },
+      { path: "shape.density", frame: 30, value: 2, interpolation: "linear" },
+    ];
+    await openTempProject("timeline-ticks", tp);
+    await page.selectOption("#tl-path", "volume|sim.buoyancy");
+    await page.evaluate(() => window.__openember.seek(0));
+    await page.waitForFunction(() => window.__openember.status().frame === 0, null, { timeout: 30000 });
+    const volumeTicks = await page.evaluate(() => {
+      const a = window.__openember;
+      const t = a.timeline();
+      const tr = document.querySelector("#tl-track").getBoundingClientRect();
+      const span = Math.max(1, t.end - t.start);
+      const ticks = a.timelineTicks();
+      const positions = ticks.map((tk) => {
+        const el = document.querySelector(`.oe-tl-tick[data-path="${tk.path}"][data-frame="${tk.frame}"]`);
+        const r = el.getBoundingClientRect();
+        const expected = tr.left + ((tk.frame - t.start) / span) * tr.width;
+        const key = document.querySelector(".oe-tl-key");
+        const kr = key ? key.getBoundingClientRect() : null;
+        return { path: tk.path, frame: tk.frame, param: el.dataset.param, color: getComputedStyle(el).backgroundColor, offsetPx: +Math.abs(r.left + r.width / 2 - expected).toFixed(2), tickSize: [Math.round(r.width), Math.round(r.height)], keySize: kr ? [Math.round(kr.width), Math.round(kr.height)] : null, tickCenterY: +(r.top + r.height / 2).toFixed(1), keyCenterY: kr ? +(kr.top + kr.height / 2).toFixed(1) : null };
+      });
+      return { scope: t.scope, path: t.path, ticks, positions, markers: Array.from(document.querySelectorAll(".oe-tl-key")).map((el) => ({ path: el.dataset.path, frame: Number(el.dataset.frame) })) };
+    });
+    numbers.timeline.ticks = { volume: volumeTicks };
+    const tickPairs = volumeTicks.positions.map((p) => `${p.path}@${p.frame}`).sort();
+    const wantTicks = ["render.exposure@15", "sim.buoyancy@0", "sim.buoyancy@30", "sim.turbulence@20"];
+    ok("the timeline shows one tick per key for every parameter in the selected group", volumeTicks.scope === "volume" && volumeTicks.ticks.length === 4 && volumeTicks.ticks.every((tk) => tk.scope === "volume") && JSON.stringify(tickPairs) === JSON.stringify(wantTicks) && volumeTicks.markers.length === 2 && volumeTicks.markers.every((m) => m.path === "sim.buoyancy"),
+      `volume scope ticks: ${volumeTicks.positions.map((p) => `${p.path}@${p.frame}`).join(", ")}; buoyancy key markers ${volumeTicks.markers.map((m) => m.frame).join(", ")}`);
+    const colorsByParam = {};
+    for (const p of volumeTicks.positions) colorsByParam[p.param] = p.color;
+    ok("ticks sit at the key frames, differ per parameter and are distinct from key markers", volumeTicks.positions.every((p) => p.offsetPx <= 1.5) && new Set(Object.values(colorsByParam)).size >= 3 && volumeTicks.positions.every((p) => p.tickSize[0] < p.keySize[0] && p.tickSize[1] < p.keySize[1] && p.tickCenterY < p.keyCenterY),
+      `max tick offset ${Math.max(...volumeTicks.positions.map((p) => p.offsetPx)).toFixed(2)} px; tick ${volumeTicks.positions[0].tickSize.join("×")} px (y ${volumeTicks.positions[0].tickCenterY}) vs key ${volumeTicks.positions[0].keySize.join("×")} px (y ${volumeTicks.positions[0].keyCenterY}); parameter colors ${Object.values(colorsByParam).join(", ")}`);
+
+    // Clicking a tick selects that key and syncs the marker, menu and frame field.
+    await page.locator('.oe-tl-tick[data-path="sim.buoyancy"][data-frame="0"]').click();
+    const tickClick = await page.evaluate(() => {
+      const a = window.__openember;
+      return { path: a.timeline().path, selected: a.timeline().selected, selectedTicks: a.timelineTicks().filter((tk) => tk.selected), keyCls: document.querySelector('.oe-tl-key[data-frame="0"]')?.className || "", note: document.querySelector("#tl-note")?.textContent || "", frameValue: document.querySelector("#tl-key-frame")?.value, frameDisabled: document.querySelector("#tl-key-frame")?.disabled };
+    });
+    await page.locator('.oe-tl-tick[data-path="render.exposure"][data-frame="15"]').click();
+    const tickSwitch = await page.evaluate(() => {
+      const a = window.__openember;
+      const t = a.timeline();
+      const marker = document.querySelector('.oe-tl-key[data-frame="15"]');
+      return { path: t.path, scope: t.scope, menu: document.querySelector("#tl-path")?.value, selected: t.selected, selectedTicks: a.timelineTicks().filter((tk) => tk.selected), marker: marker ? { path: marker.dataset.path, frame: Number(marker.dataset.frame), cls: marker.className } : null, frameValue: document.querySelector("#tl-key-frame")?.value, tickCount: a.timelineTicks().length };
+    });
+    numbers.timeline.tickClick = { tickClick, tickSwitch };
+    ok("clicking a parameter tick selects that key and syncs the key marker, menu and frame field", tickClick.path === "sim.buoyancy" && tickClick.selected?.path === "sim.buoyancy" && tickClick.selected?.frame === 0 && tickClick.selectedTicks.length === 1 && /selected/.test(tickClick.keyCls) && /Delete/.test(tickClick.note) && tickClick.frameValue === "0" && tickClick.frameDisabled === false,
+      `click buoyancy tick 0 → selected ${JSON.stringify(tickClick.selected)}, marker class "${tickClick.keyCls}", frame field ${tickClick.frameValue}; note "${tickClick.note}"`);
+    ok("clicking a tick for another parameter switches the menu to that parameter and selects its key", tickSwitch.path === "render.exposure" && tickSwitch.scope === "volume" && tickSwitch.menu === "volume|render.exposure" && tickSwitch.selected?.path === "render.exposure" && tickSwitch.selected?.frame === 15 && tickSwitch.selectedTicks.length === 1 && tickSwitch.selectedTicks[0].path === "render.exposure" && tickSwitch.marker?.path === "render.exposure" && tickSwitch.marker?.frame === 15 && /selected/.test(tickSwitch.marker?.cls || "") && tickSwitch.frameValue === "15" && tickSwitch.tickCount === 4,
+      `click exposure tick 15 → menu ${tickSwitch.menu}, selected ${JSON.stringify(tickSwitch.selected)}, marker ${JSON.stringify(tickSwitch.marker)}`);
+
+    await page.selectOption("#tl-path", "volume|sim.buoyancy");
+    await page.locator('.oe-tl-tick[data-path="sim.buoyancy"][data-frame="0"]').click();
+    const keyFrameSnap = () => page.evaluate(() => {
+      const a = window.__openember;
+      const t = a.timeline();
+      const toast = document.querySelector("#toast");
+      return { frames: t.keys.filter((k) => k.path === "sim.buoyancy").map((k) => k.frame), selected: t.selected ? { ...t.selected } : null, frameInput: document.querySelector("#tl-key-frame")?.value, frameDisabled: document.querySelector("#tl-key-frame")?.disabled, ticks: a.timelineTicks().filter((tk) => tk.path === "sim.buoyancy").map((tk) => tk.frame), markers: Array.from(document.querySelectorAll(".oe-tl-key")).map((el) => ({ frame: Number(el.dataset.frame), cls: el.className })), at23_5: a.timelineValue("sim.buoyancy", 23.5), at45: a.timelineValue("sim.buoyancy", 45), note: document.querySelector("#tl-note")?.textContent || "", toast: toast && !toast.hidden ? toast.textContent : "" };
+    });
+    const keyFrameBefore = await keyFrameSnap();
+    const typeKeyFrame = async (v) => { await page.fill("#tl-key-frame", v); await page.press("#tl-key-frame", "Enter"); await page.waitForTimeout(120); return keyFrameSnap(); };
+    const at17 = await typeKeyFrame("17");
+    await page.screenshot({ path: path.join(CHECKS, "desktop-timeline-ticks-1440.png") });
+    const atEmpty = await typeKeyFrame("");
+    await page.evaluate(() => { const el = document.querySelector("#tl-key-frame"); el.value = "abc"; el.dispatchEvent(new Event("change", { bubbles: true })); });
+    await page.waitForTimeout(80);
+    const atNonNumber = await keyFrameSnap();
+    const atDup = await typeKeyFrame("30");
+    const atClamp = await typeKeyFrame("999");
+    await page.click("#btn-undo");
+    await page.waitForTimeout(150);
+    const afterFrameUndo = await keyFrameSnap();
+    await page.click("#btn-redo");
+    await page.waitForTimeout(150);
+    const afterFrameRedo = await keyFrameSnap();
+    await page.click("#btn-undo");
+    await page.waitForTimeout(150);
+    numbers.timeline.keyFrame = { before: keyFrameBefore, at17, atEmpty, atNonNumber, atDup, atClamp, undo: afterFrameUndo, redo: afterFrameRedo };
+    ok("typing a frame number moves the selected key to that exact frame and evaluation follows", keyFrameBefore.frames.join(",") === "0,30" && Math.abs(keyFrameBefore.at23_5 - 2.5667) < 0.01 && at17.frames.join(",") === "17,30" && at17.selected?.path === "sim.buoyancy" && at17.selected?.frame === 17 && at17.frameInput === "17" && Math.abs(at17.at23_5 - 2.0) < 0.01 && at17.ticks.join(",") === "17,30" && at17.markers.some((m) => m.frame === 17 && /selected/.test(m.cls)) && /frame 17/.test(at17.note),
+      `buoyancy frames ${keyFrameBefore.frames.join(", ")} → ${at17.frames.join(", ")}; value at 23.5 ${keyFrameBefore.at23_5.toFixed(4)} → ${at17.at23_5.toFixed(4)}; selected ${JSON.stringify(at17.selected)}; field "${at17.frameInput}"; ticks ${at17.ticks.join(", ")}`);
+    ok("empty or non-numeric frame input leaves the key unchanged", atEmpty.frames.join(",") === "17,30" && atEmpty.selected?.frame === 17 && atEmpty.frameInput === "17" && atNonNumber.frames.join(",") === "17,30" && atNonNumber.selected?.frame === 17 && atNonNumber.frameInput === "17",
+      `empty → frames ${atEmpty.frames.join(", ")}, field "${atEmpty.frameInput}"; non-number → frames ${atNonNumber.frames.join(", ")}, field "${atNonNumber.frameInput}"`);
+    ok("a duplicate frame is refused with a clear message and the key stays put", atDup.frames.join(",") === "17,30" && atDup.selected?.frame === 17 && atDup.frameInput === "17" && /Frame 30 already has a Buoyancy key/.test(atDup.toast),
+      `typing 30 → frames ${atDup.frames.join(", ")}, selected frame ${atDup.selected?.frame}, field "${atDup.frameInput}", toast "${atDup.toast}"`);
+    ok("an out-of-range frame is clamped to the timeline end", atClamp.frames.join(",") === "30,60" && atClamp.selected?.frame === 60 && atClamp.frameInput === "60" && Math.abs(atClamp.at45 - 2.0) < 0.01 && atClamp.ticks.join(",") === "30,60",
+      `typing 999 (timeline 0–60) → frames ${atClamp.frames.join(", ")}, selected frame ${atClamp.selected?.frame}, field "${atClamp.frameInput}", value at 45 ${atClamp.at45.toFixed(4)}`);
+    ok("undo restores the old key frame after a typed move and redo re-applies it", afterFrameUndo.frames.join(",") === "17,30" && !afterFrameUndo.selected && afterFrameUndo.frameDisabled === true && Math.abs(afterFrameUndo.at23_5 - 2.0) < 0.01 && afterFrameRedo.frames.join(",") === "30,60",
+      `undo → frames ${afterFrameUndo.frames.join(", ")}, field disabled ${afterFrameUndo.frameDisabled}, value at 23.5 ${afterFrameUndo.at23_5.toFixed(4)}; redo → frames ${afterFrameRedo.frames.join(", ")}`);
+
+    // Emitter and Shape scopes show their own ticks and accept a typed frame.
+    await page.evaluate((id) => window.__openember.selectNode(id), emitterNode.id);
+    await page.selectOption("#tl-path", `${emitterScope}|emitter.fuel`);
+    const emitterTicks = await page.evaluate(() => ({ ticks: window.__openember.timelineTicks(), scope: window.__openember.timeline().scope }));
+    await page.locator('.oe-tl-tick[data-path="emitter.fuel"][data-frame="0"]').click();
+    await page.fill("#tl-key-frame", "12");
+    await page.press("#tl-key-frame", "Enter");
+    await page.waitForTimeout(120);
+    const emitterFrameMove = await page.evaluate(() => { const a = window.__openember; return { frames: a.timeline().keys.filter((k) => k.path === "emitter.fuel").map((k) => k.frame), selected: a.timeline().selected, field: document.querySelector("#tl-key-frame")?.value, at21: a.timelineValue("emitter.fuel", 21), ticks: a.timelineTicks().map((tk) => `${tk.path}@${tk.frame}`) }; });
+    await page.evaluate((id) => window.__openember.selectNode(id), shapeNode.id);
+    await page.selectOption("#tl-path", `${shapeScope}|shape.density`);
+    const shapeTicks = await page.evaluate(() => ({ ticks: window.__openember.timelineTicks(), scope: window.__openember.timeline().scope }));
+    await page.locator('.oe-tl-tick[data-path="shape.density"][data-frame="0"]').click();
+    await page.fill("#tl-key-frame", "6");
+    await page.press("#tl-key-frame", "Enter");
+    await page.waitForTimeout(120);
+    const shapeFrameMove = await page.evaluate(() => { const a = window.__openember; return { frames: a.timeline().keys.filter((k) => k.path === "shape.density").map((k) => k.frame), selected: a.timeline().selected, field: document.querySelector("#tl-key-frame")?.value, at18: a.timelineValue("shape.density", 18), ticks: a.timelineTicks().map((tk) => `${tk.path}@${tk.frame}`) }; });
+    numbers.timeline.nodeTicksAndFrames = { emitterTicks, emitterFrameMove, shapeTicks, shapeFrameMove };
+    ok("Emitter and Shape node scopes show only their own ticks and accept a typed frame", emitterTicks.scope === emitterScope && emitterTicks.ticks.length === 2 && emitterTicks.ticks.every((tk) => tk.scope === emitterScope && tk.path === "emitter.fuel") && emitterFrameMove.frames.join(",") === "12,30" && emitterFrameMove.selected?.path === "emitter.fuel" && emitterFrameMove.selected?.frame === 12 && emitterFrameMove.field === "12" && Math.abs(emitterFrameMove.at21 - 2.0) < 0.01 && shapeTicks.scope === shapeScope && shapeTicks.ticks.length === 2 && shapeTicks.ticks.every((tk) => tk.scope === shapeScope && tk.path === "shape.density") && shapeFrameMove.frames.join(",") === "6,30" && shapeFrameMove.selected?.path === "shape.density" && shapeFrameMove.selected?.frame === 6 && shapeFrameMove.field === "6" && Math.abs(shapeFrameMove.at18 - 1.0) < 0.01,
+      `emitter ticks ${emitterTicks.ticks.map((tk) => `${tk.path}@${tk.frame}`).join(", ")}; typed 0 → 12: frames ${emitterFrameMove.frames.join(", ")}, emitter.fuel@21 = ${emitterFrameMove.at21.toFixed(4)}; shape ticks ${shapeTicks.ticks.map((tk) => `${tk.path}@${tk.frame}`).join(", ")}; typed 0 → 6: frames ${shapeFrameMove.frames.join(", ")}, shape.density@18 = ${shapeFrameMove.at18.toFixed(4)}`);
+
+    // Save and reopen: the typed frames survive the .ember round trip.
+    await page.click("#btn-export");
+    const frameSaved = await grabDownload(page, () => page.click("#btn-save-project"));
+    const frameSavedJson = JSON.parse(frameSaved.buf.toString("utf8"));
+    const frameSavedKeys = frameSavedJson.document.timeline?.keys || [];
+    await page.click('#modal-export .oe-modal-box [data-close="export"]');
+    await page.setInputFiles("#file-open", frameSaved.path);
+    await page.waitForFunction(() => { const s = window.__openember.status(); return s.preset === null && s.docName === "timeline-ticks"; }, null, { timeout: 30000 });
+    await pause(page);
+    const frameReopen = await page.evaluate(() => { const a = window.__openember; return { buoyancy: a.timeline().keys.filter((k) => k.path === "sim.buoyancy").map((k) => k.frame), emitter: a.timeline().keys.filter((k) => k.path === "emitter.fuel").map((k) => k.frame), shape: a.timeline().keys.filter((k) => k.path === "shape.density").map((k) => k.frame), at23_5: a.timelineValue("sim.buoyancy", 23.5), emitterAt21: a.timelineValue("emitter.fuel", 21), shapeAt18: a.timelineValue("shape.density", 18) }; });
+    numbers.timeline.keyFrameSaveOpen = { bytes: frameSaved.buf.length, keys: frameSavedKeys.map((k) => [k.path, k.frame, k.value]), reopen: frameReopen };
+    ok("Save .ember keeps typed key frames and Open restores them", frameSavedKeys.some((k) => k.path === "sim.buoyancy" && k.frame === 17) && frameSavedKeys.some((k) => k.path === "emitter.fuel" && k.frame === 12) && frameSavedKeys.some((k) => k.path === "shape.density" && k.frame === 6) && frameReopen.buoyancy.join(",") === "17,30" && frameReopen.emitter.join(",") === "12,30" && frameReopen.shape.join(",") === "6,30" && Math.abs(frameReopen.at23_5 - 2.0) < 0.01 && Math.abs(frameReopen.emitterAt21 - 2.0) < 0.01 && Math.abs(frameReopen.shapeAt18 - 1.0) < 0.01,
+      `${frameSaved.name}, ${frameSaved.buf.length} bytes; reopened buoyancy ${frameReopen.buoyancy.join(", ")}, emitter.fuel ${frameReopen.emitter.join(", ")}, shape.density ${frameReopen.shape.join(", ")}; buoyancy@23.5 = ${frameReopen.at23_5.toFixed(4)}, emitter.fuel@21 = ${frameReopen.emitterAt21.toFixed(4)}, shape.density@18 = ${frameReopen.shapeAt18.toFixed(4)}`);
   }
 
   // ---- theme cycle

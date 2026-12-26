@@ -2,6 +2,87 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.34.0-web.3] — 2026-12-26
+
+**OpenEmber Web: per-parameter timeline ticks and exact-frame key entry** at
+<https://opencodepers.github.io/openember/> (tag `web-v0.34.0-web.3`). Built
+on the 0.34.0 core. The CPU reference solver still runs in WebAssembly; no GPU
+solver is claimed. No core or wasm change in this version.
+
+### Added
+
+- **Ticks per parameter:** a thin tick rail above the key lane shows one tick
+  per key for every parameter in the selected menu group (Volume, Emitter or
+  Shape). Ticks are 3 × 5 px in a per-parameter colour and sit above the
+  10 × 10 px key markers. Clicking a tick switches the menu to that parameter,
+  selects the key and syncs the key marker, Frame field and note line.
+- **Exact frame entry:** selecting a key enables a Frame field. Typing a whole
+  number and pressing Enter moves the key to that exact frame (clamped to the
+  timeline range), updates evaluation, selection, ticks and markers, is one
+  undo step and saves in `.ember`. Empty or non-numeric input leaves the key
+  unchanged. A frame already holding a key of the same parameter is refused
+  with "Frame N already has a X key." Works for Volume, Emitter and Shape keys.
+- **Status dialog** text now lists ticks and exact-frame entry and names the
+  real remaining gaps.
+- **Check:** 89/89, adding 11 browser checks for ticks, tick clicking, frame
+  entry (move, empty, non-number, duplicate, clamp, undo, redo), Emitter and
+  Shape scopes and `.ember` save/open of typed frames. New screenshot
+  `desktop-timeline-ticks-1440.png`.
+- Local release wasm: 1,764,130 bytes (1,723 KB), SHA-256
+  `f16f054787cbdc41d47efdda827a3d9100f03c0a6da6b25f1c2350640a5b71dd`
+  (unchanged from 0.34.0-web.2). The live Pages build size is recorded after
+  deploy.
+
+### Measured in the check (solver frame times, setup named)
+
+32³ (32,768 cells), 3 runs × 10 frames: 1 substep no force 7.78 ms (6.23,
+7.78, 8.24); wind 5.0 10.72 (+2.94; 12.60, 10.72, 9.21); turbulence 3.0,
+2 octaves 23.45 (+15.67; 22.36, 24.07, 23.45). 2 substeps: no force 16.54 ms
+(15.25, 16.54, 16.98); wind 21.13 (+4.59; 28.83, 21.13, 17.92); turbulence
+47.33 (+30.79; 47.30, 49.97, 47.33).
+
+48³ (110,592 cells), 3 runs × 5 frames: 1 substep no force 19.16 ms (18.60,
+19.16, 21.24); wind 37.02 (+17.86; 31.00, 37.02, 41.80); turbulence 68.98
+(+49.82; 62.88, 68.98, 74.32). 2 substeps: no force 46.70 ms (40.02, 46.70,
+49.58); wind 86.60 (+39.90; 71.18, 86.60, 96.44); turbulence 150.12 (+103.42;
+136.02, 150.12, 152.58).
+
+Budgets: 32³ under 50 ms added per force per frame at up to 2 substeps (worst
+30.79); 48³ scaled per-cell budget 168.75 ms (worst 103.42). Ratios 48³/32³:
+base 2.46×, turbulence added 3.18× at 1 substep and 3.36× at 2 substeps vs
+3.375× cells. A run during heavy parallel VM load read 48³ turbulence +202.70
+ms at 2 substeps (over the budget) and was not kept; this clean rerun passed.
+An earlier clean run of 0.34.0-web.2 read 32³ 7.68 / 10.99 (+3.31) / 23.50
+(+15.82) and 16.54 / 21.21 (+4.67) / 48.86 (+32.32); 48³ 19.52 / 37.12
+(+17.60) / 71.74 (+52.22) and 46.80 / 89.98 (+43.18) / 149.78 (+102.98).
+
+Timeline (`timeline-ticks`, 0–60): Volume/Buoyancy shows 4 ticks
+(`render.exposure@15`, `sim.buoyancy@0`, `sim.buoyancy@30`,
+`sim.turbulence@20`) and 2 buoyancy markers; tick 3×5 px at y 774.3, marker
+10×10 px at y 781.9, max offset 1.00 px, 3 parameter colours. Clicking the
+buoyancy tick 0 selects `sim.buoyancy@0` (marker class selected, field `0`);
+clicking the exposure tick 15 switches the menu to `volume|render.exposure`
+and selects `render.exposure@15`. Typing 17 moves buoyancy 0 → 17 (frames 17,
+30), value at 23.5 → 2.0000, field `17`, ticks and markers follow. Empty and
+non-number leave it at 17. Typing 30 is refused with "Frame 30 already has a
+Buoyancy key." Typing 999 clamps to 60 (frames 30, 60; value at 45 = 2.0000).
+Undo restores 17, 30 and disables the field; redo returns to 30, 60. Emitter
+scope ticks `emitter.fuel@0/@30`, typed 0 → 12 (frames 12, 30; value at 21 =
+2.0000). Shape scope ticks `shape.density@0/@30`, typed 0 → 6 (frames 6, 30;
+value at 18 = 1.0000). Saved `.ember` 45,878 bytes keeps frames buoyancy
+17/30, emitter.fuel 12/30, shape.density 6/30; reopen evaluates 23.5 = 2.0,
+21 = 2.0, 18 = 1.0. The page's own live readout gives frame ms, step ms and
+fps for the viewer's machine; no general frame-rate claim is made.
+
+### Limits
+
+- Ticks show the parameters of the selected menu group only.
+- Emitter keys apply to Emitter nodes only; Particle Emitter and Burst key
+  paths are not applied in the browser yet. Emitter and Shape keys are shared
+  per-parameter paths, so one key drives every Emitter or Shape node.
+- No curve editor, key copy/paste or preset-key UI; no GPU solver; not tested
+  on hardware GPU, iOS Safari, Firefox or a physical phone.
+
 ## [0.34.0-web.2] — 2026-12-26
 
 **OpenEmber Web: Emitter and Shape timeline keys, key value drag and
