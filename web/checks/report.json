@@ -1,15 +1,15 @@
 {
   "app": "openember-web",
-  "version": "0.39.0-web.1",
-  "coreVersion": "0.39.0",
-  "commit": "82a6098",
-  "checkedAt": "2026-12-26T19:38:17.664Z",
+  "version": "0.40.0-web.1",
+  "coreVersion": "0.40.0",
+  "commit": "ccb3410",
+  "checkedAt": "2026-12-26T20:31:23.875Z",
   "node": "v24.22.1",
   "platform": "linux x64",
   "browser": "chromium 161.0.8219.4",
-  "passed": 114,
-  "failed": 4,
-  "total": 118,
+  "passed": 123,
+  "failed": 0,
+  "total": 123,
   "results": [
     {
       "name": "boots with the Rust/WASM solver and WebGL 2",
@@ -19,7 +19,7 @@
     {
       "name": "WASM is the repo's solver, not a mock",
       "ok": true,
-      "detail": "1775 KB, openember-core 0.39.0, sha256 556e951cc9781622…, 0.39.0-web.1+82a6098"
+      "detail": "1775 KB, openember-core 0.40.0, sha256 556e951cc9781622…, 0.40.0-web.1+ccb3410"
     },
     {
       "name": "default scene is Campfire Night (18 nodes, 8 emitters, 17 wires)",
@@ -34,22 +34,22 @@
     {
       "name": "60 frames grow the plume (fields and pixels both move)",
       "ok": true,
-      "detail": "density 56.42 → 252.69, tempMax 2.781, speedMax 1.494 m/s; canvas mean 28.34 → 33.36, warm px 0 → 37"
+      "detail": "density 56.42 → 252.69, tempMax 2.781, speedMax 1.494 m/s; canvas mean 29.62 → 33.36, warm px 15 → 37"
     },
     {
       "name": "per-frame solver cost is measured live",
       "ok": true,
-      "detail": "9.10 ms/frame at 32³ (32768 cells), 1 substep(s), software GL in this check"
+      "detail": "9.54 ms/frame at 32³ (32768 cells), 1 substep(s), software GL in this check"
     },
     {
       "name": "software GL frame (solve + upload + draw) stays interactive",
-      "ok": false,
-      "detail": "413.5 ms/frame = 10.94 ms solve + 402.59 ms upload+draw at 32³, software GL auto quality"
+      "ok": true,
+      "detail": "147.2 ms/frame = 6.59 ms solve + 140.64 ms upload+draw at 32³, software GL auto quality"
     },
     {
       "name": "status line shows real frame ms, solver ms and fps while playing",
       "ok": true,
-      "detail": "frame 218 ms, step 11.4 ms, 3 fps, 32³, software GL, auto quality"
+      "detail": "frame 134 ms, step 11.0 ms, 7 fps, 32³, software GL, auto quality"
     },
     {
       "name": "selecting Simulation fills the details panel",
@@ -99,7 +99,7 @@
     {
       "name": "Save .ember downloads a checked project file with the edit",
       "ok": true,
-      "detail": "campfire-night.ember, 44965 bytes, buoyancy 2.75, web={\"version\":1,\"resolution\":32,\"quality\":\"auto\",\"app\":\"openember-web\",\"appVersion\":\"0.39.0-web.1\"}"
+      "detail": "campfire-night.ember, 44965 bytes, buoyancy 2.75, web={\"version\":1,\"resolution\":32,\"quality\":\"auto\",\"app\":\"openember-web\",\"appVersion\":\"0.40.0-web.1\"}"
     },
     {
       "name": "Open .ember reopens the saved project with the edit intact",
@@ -119,7 +119,7 @@
     {
       "name": "Viewport clip records a real video file",
       "ok": true,
-      "detail": "campfire-night-clip-2s-536x279.webm, 4 KB, EBML/WebM header"
+      "detail": "campfire-night-clip-2s-536x279.webm, 8 KB, EBML/WebM header"
     },
     {
       "name": "Add Emitter adds a linked Shape + Emitter and selects it",
@@ -139,7 +139,7 @@
     {
       "name": "status dialog states what works, what is missing and what is untested",
       "ok": true,
-      "detail": "37 lines"
+      "detail": "38 lines"
     },
     {
       "name": "particle emitter scene loads and samples CPU puffs from openember-graph",
@@ -154,47 +154,47 @@
     {
       "name": "scene campfire-night: loads, steps and renders",
       "ok": true,
-      "detail": "18 nodes, 8 emitters; density 116.58, Tmax 2.84; 31.17 mean, 31 warm px; 8.5 ms/step, 1 substep(s)"
+      "detail": "18 nodes, 8 emitters; density 116.58, Tmax 2.84; 31.17 mean, 31 warm px; 9.0 ms/step, 1 substep(s)"
     },
     {
       "name": "scene candle-flame: loads, steps and renders",
       "ok": true,
-      "detail": "4 nodes, 1 emitters; density 14.17, Tmax 2.238; 11.08 mean, 16 warm px; 10.9 ms/step, 1 substep(s)"
+      "detail": "4 nodes, 1 emitters; density 14.17, Tmax 2.238; 11.08 mean, 16 warm px; 7.0 ms/step, 1 substep(s)"
     },
     {
       "name": "scene candle-study: loads, steps and renders",
       "ok": true,
-      "detail": "4 nodes, 1 emitters; density 26.41, Tmax 2.831; 30.84 mean, 15 warm px; 12.1 ms/step, 2 substep(s)"
+      "detail": "4 nodes, 1 emitters; density 26.41, Tmax 2.831; 30.84 mean, 15 warm px; 11.4 ms/step, 2 substep(s)"
     },
     {
       "name": "scene dusk-smoke: loads, steps and renders",
       "ok": true,
-      "detail": "11 nodes, 1 emitters; density 782.74, Tmax 0.393; 35.97 mean, 0 warm px; 12.3 ms/step, 1 substep(s)"
+      "detail": "11 nodes, 1 emitters; density 782.74, Tmax 0.393; 35.97 mean, 0 warm px; 6.8 ms/step, 1 substep(s)"
     },
     {
       "name": "scene explosion-breakdown: loads, steps and renders",
       "ok": true,
-      "detail": "4 nodes, 1 emitters; density 1599.12, Tmax 2.705; 40.35 mean, 85 warm px; 12.4 ms/step, 2 substep(s)"
+      "detail": "4 nodes, 1 emitters; density 1599.12, Tmax 2.705; 40.35 mean, 85 warm px; 16.7 ms/step, 2 substep(s)"
     },
     {
       "name": "scene fireball: loads, steps and renders",
       "ok": true,
-      "detail": "4 nodes, 1 emitters; density 1019.65, Tmax 2.29; 23.56 mean, 101 warm px; 17.9 ms/step, 2 substep(s)"
+      "detail": "4 nodes, 1 emitters; density 1019.15, Tmax 2.206; 23.79 mean, 103 warm px; 21.7 ms/step, 2 substep(s)"
     },
     {
       "name": "scene jet-afterburner: loads, steps and renders",
       "ok": true,
-      "detail": "4 nodes, 1 emitters; density 417.5, Tmax 2.859; 35.88 mean, 26 warm px; 11.2 ms/step, 2 substep(s)"
+      "detail": "4 nodes, 1 emitters; density 434.51, Tmax 2.845; 36.15 mean, 29 warm px; 16.9 ms/step, 2 substep(s)"
     },
     {
       "name": "scene rolling-smoke: loads, steps and renders",
       "ok": true,
-      "detail": "4 nodes, 1 emitters; density 2006.05, Tmax 0.448; 28.33 mean, 0 warm px; 10.9 ms/step, 1 substep(s)"
+      "detail": "4 nodes, 1 emitters; density 2048.08, Tmax 0.448; 28.49 mean, 0 warm px; 9.4 ms/step, 1 substep(s)"
     },
     {
       "name": "scene __new__: loads, steps and renders",
       "ok": true,
-      "detail": "5 nodes, 1 emitters; density 0.67, Tmax 0.475; 27.48 mean, 0 warm px; 8.5 ms/step, 1 substep(s)"
+      "detail": "5 nodes, 1 emitters; density 0.67, Tmax 0.479; 27.48 mean, 0 warm px; 11.6 ms/step, 1 substep(s)"
     },
     {
       "name": "adaptive substeps trigger on fast scenes and stay at 1 on slow ones",
@@ -224,7 +224,7 @@
     {
       "name": "volume force cost is measured per substep and stays inside the stated budget",
       "ok": true,
-      "detail": "10-frame runs x3 at 32³ (headless Chromium, SwiftShader VM), campfire-night with the substep count fixed, forces applied every substep: 1 substep: none 6.96 ms/frame; wind 5.0 9.27 (+2.31); turbulence 3.0 21.08 (+14.12); 2 substeps: none 34.66 ms/frame; wind 34.75 (+0.09); turbulence 65.82 (+31.16); budget: each force adds under 50 ms/frame at up to 2 substeps; budget check: inside, 1 attempt(s), chosen attempt 1"
+      "detail": "10-frame runs x3 at 32³ (headless Chromium, SwiftShader VM), campfire-night with the substep count fixed, forces applied every substep: 1 substep: none 7.84 ms/frame; wind 5.0 14.14 (+6.3); turbulence 3.0 37.14 (+29.3); 2 substeps: none 23.83 ms/frame; wind 32.55 (+8.72); turbulence 58.29 (+34.46); budget: each force adds under 50 ms/frame at up to 2 substeps; budget check: inside, 1 attempt(s), chosen attempt 1"
     },
     {
       "name": "force nodes on the Simulation are explained in the details and status text",
@@ -234,42 +234,42 @@
     {
       "name": "48³ per-substep force cost is measured (solver frame times, 5-frame runs x3)",
       "ok": true,
-      "detail": "5-frame runs x3 at 48³ (110,592 cells; headless Chromium, SwiftShader VM), campfire-night with the substep count fixed, forces applied every substep: 1 substep: none 19.12 ms/frame (17.88, 19.12, 20.04); wind 5.0 30.78 (+11.66; 26.94, 30.78, 33.74); turbulence 3.0 95.6 (+76.48; 80.34, 95.6, 101.42); 2 substeps: none 63.46 ms/frame (44.8, 63.46, 70.1); wind 71.82 (+8.36; 62.56, 71.82, 78.62); turbulence 223.82 (+160.36; 187, 223.82, 251.74)"
+      "detail": "5-frame runs x3 at 48³ (110,592 cells; headless Chromium, SwiftShader VM), campfire-night with the substep count fixed, forces applied every substep: 1 substep: none 29.54 ms/frame (19.18, 38.3, 29.54); wind 5.0 48.14 (+18.6; 37.56, 48.14, 53.42); turbulence 3.0 78.14 (+48.6; 78.14, 93.54, 72.98); 2 substeps: none 66.14 ms/frame (60.34, 66.14, 82); wind 116 (+49.86; 85.38, 116, 133.4); turbulence 136.32 (+70.18; 136.32, 138.76, 135.42)"
     },
     {
       "name": "48³ per-cell force cost stays inside the budget scaled from 32³ (168.75 ms added per force per frame at up to 2 substeps)",
       "ok": true,
-      "detail": "48³ added per force per frame: wind +11.66 (1 substep), +8.36 (2 substeps); turbulence +76.48 (1 substep), +160.36 (2 substeps); scaled budget 168.75 ms (32³ budget 50 ms × (48/32)³)"
+      "detail": "48³ added per force per frame: wind +18.6 (1 substep), +49.86 (2 substeps); turbulence +48.6 (1 substep), +70.18 (2 substeps); scaled budget 168.75 ms (32³ budget 50 ms × (48/32)³)"
     },
     {
       "name": "force cost budget checks use the load guard and at most one retry",
       "ok": true,
-      "detail": "rule: load guard (8 calm timer gaps) then measure; if over budget wait 1.5 s and re-measure once; pass when the chosen attempt is inside budget; if both attempts are over budget, record slow/loaded VM (not a failure) only when the no-force base frame is inflated by at least the same factor as the worst excess; a force-only excess with a normal base frame fails; 32³: inside after 1 attempt(s), worst over factor 0.62; 48³: inside after 1 attempt(s), worst over factor 0.95; load guard waits recorded for each attempt"
+      "detail": "rule: load guard (8 calm timer gaps) then measure; if over budget wait 1.5 s and re-measure once; pass when the chosen attempt is inside budget; if both attempts are over budget, record slow/loaded VM (not a failure) only when the no-force base frame is inflated by at least the same factor as the worst excess; a force-only excess with a normal base frame fails; 32³: inside after 1 attempt(s), worst over factor 0.69; 48³: inside after 1 attempt(s), worst over factor 0.42; load guard waits recorded for each attempt"
     },
     {
       "name": "retry branch: attempt 1 over budget with the slow-VM seam, 1.5 s wait, guard and clean retry inside budget",
       "ok": true,
-      "detail": "logs:   load guard (forced retry 32³ attempt 1): waited 9 ms, max gap 4.2 ms, calm 8 |   force cost forced retry 32³: attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once |   load guard (forced retry 32³ attempt 2): waited 9 ms, max gap 4.2 ms, calm 8 |   force cost forced retry 32³: retry-inside after 2 attempt(s), chosen attempt 2"
+      "detail": "logs:   load guard (forced retry 32³ attempt 1): waited 8 ms, max gap 4.1 ms, calm 8 |   force cost forced retry 32³: attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once |   load guard (forced retry 32³ attempt 2): waited 8 ms, max gap 4.1 ms, calm 8 |   force cost forced retry 32³: retry-inside after 2 attempt(s), chosen attempt 2"
     },
     {
       "name": "slow-VM branch: both attempts over budget with the slow-VM seam, base frame inflated at least as much, classified slow-vm (not a failure)",
       "ok": true,
-      "detail": "logs:   load guard (forced slow-vm 32³ attempt 1): waited 9 ms, max gap 4.2 ms, calm 8 |   force cost forced slow-vm 32³: attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once |   load guard (forced slow-vm 32³ attempt 2): waited 9 ms, max gap 4.3 ms, calm 8 |   force cost forced slow-vm 32³: slow-vm after 2 attempt(s), chosen attempt 1"
+      "detail": "logs:   load guard (forced slow-vm 32³ attempt 1): waited 8 ms, max gap 4.1 ms, calm 8 |   force cost forced slow-vm 32³: attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once |   load guard (forced slow-vm 32³ attempt 2): waited 8 ms, max gap 4.1 ms, calm 8 |   force cost forced slow-vm 32³: slow-vm after 2 attempt(s), chosen attempt 1"
     },
     {
       "name": "force-only excess with a normal base frame classifies over-budget and would fail",
       "ok": true,
-      "detail": "logs:   load guard (forced force-only 32³ attempt 1): waited 8 ms, max gap 4.3 ms, calm 8 |   force cost forced force-only 32³: attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once |   load guard (forced force-only 32³ attempt 2): waited 8 ms, max gap 4.2 ms, calm 8 |   force cost forced force-only 32³: over-budget after 2 attempt(s), chosen attempt 1"
+      "detail": "logs:   load guard (forced force-only 32³ attempt 1): waited 8 ms, max gap 4 ms, calm 8 |   force cost forced force-only 32³: attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once |   load guard (forced force-only 32³ attempt 2): waited 8 ms, max gap 4 ms, calm 8 |   force cost forced force-only 32³: over-budget after 2 attempt(s), chosen attempt 1"
     },
     {
       "name": "footer guard line shows the last check run's report values: attempt count, retry yes/no, worst factor vs budget, forced proof",
       "ok": true,
-      "detail": "\"Force-cost guard, last check run 2026-12-26T18:55:45.240Z, v0.39.0-web.1: 32³ 1 attempt, no retry, worst factor 0.30 of budget (14.88 of 50 ms); 48³ 1 attempt, no retry, worst factor 0.49 of budget (82.26 of 168.75 ms). forced proof: retry ran with chosen attempt 2 (retry-inside, pass true); slow-vm slow-vm (pass true); force-only excess over-budget (pass false).\""
+      "detail": "\"Force-cost guard, last check run 2026-12-26T20:27:00.542Z, v0.40.0-web.1: 32³ 1 attempt, no retry, worst factor 0.84 of budget (41.85 of 50 ms); 48³ 2 attempts, retry ran, worst factor 1.23 of budget (207.40 of 168.75 ms). forced proof: retry ran with chosen attempt 2 (retry-inside, pass true); slow-vm slow-vm (pass true); force-only excess over-budget (pass false).\""
     },
     {
       "name": "status dialog shows the same report-derived guard line",
       "ok": true,
-      "detail": "\"Force-cost guard, last check run 2026-12-26T18:55:45.240Z, v0.39.0-web.1: 32³ 1 attempt, no retry, worst factor 0.30 of budget (14.88 of 50 ms); 48³ 1 attempt, no retry, worst fact\""
+      "detail": "\"Force-cost guard, last check run 2026-12-26T20:27:00.542Z, v0.40.0-web.1: 32³ 1 attempt, no retry, worst factor 0.84 of budget (41.85 of 50 ms); 48³ 2 attempts, retry ran, worst fa\""
     },
     {
       "name": "candle-study timeline keys evaluate and reach the renderer and solver",
@@ -439,7 +439,7 @@
     {
       "name": "the Curves button opens the curve editor with one row per animated channel and the curve sampled from the real timeline",
       "ok": true,
-      "detail": "panel hidden=false, expanded=true; rows render.exposure(3 keys, 2.52..3.08), sim.turbulence(3 keys, 0.82..1.38); key hits 6; 404 samples in 6.3 ms on 722×132; key list rows 45, 80, 110; \"2 channels · 6 keys · draw 6.3 ms\""
+      "detail": "panel hidden=false, expanded=true; rows render.exposure(3 keys, 2.52..3.08), sim.turbulence(3 keys, 0.82..1.38); key hits 6; 404 samples in 4.7 ms on 722×132; key list rows 45, 80, 110; \"2 channels · 6 keys · draw 4.7 ms\""
     },
     {
       "name": "the curve editor at 1440 px has no sideways scroll and no clipped text",
@@ -518,8 +518,8 @@
     },
     {
       "name": "right-clicking an empty row offers Paste for that row, disables key actions, and Escape closes the menu",
-      "ok": false,
-      "detail": "row sim.turbulence frame null; items copy(off), paste, delete(off), interp:linear(off), interp:smooth(off), interp:step(off), interp:bezier(off); closed false"
+      "ok": true,
+      "detail": "row sim.turbulence frame null; items copy(off), paste, delete(off), interp:linear(off), interp:smooth(off), interp:step(off), interp:bezier(off); closed true"
     },
     {
       "name": "clicking a curve key selects it and Ctrl+C copies it",
@@ -533,12 +533,12 @@
     },
     {
       "name": "the timeline menu adds a Particle Emitter key with Add key, and the curve editor, key list and ticks show it",
-      "ok": false,
-      "detail": "keys 10@0.25; curve rows particle.fuel:Particle fuel:1; key list \"Particle fuel LinearSmoothStepBezier Go\"; ticks particle.fuel@10@particles"
+      "ok": true,
+      "detail": "keys 10@0.25; curve rows particle.fuel:Particle fuel:1; key list \"Particle fuel LinearSmoothStepBezier Go | 10,0.25\"; ticks particle.fuel@10@particles"
     },
     {
-      "name": "particle.fuel and burst.fuel keys each act on their own source, and stopping both removes all injection",
-      "ok": false,
+      "name": "particle.fuel and burst.fuel keys each act on their own source, and stopping both stops all fuel injection (density 0; heat still sets temperature)",
+      "ok": true,
       "detail": "2 frames density 84.88 (temp 253.48); particle.fuel 0 → 20.41; burst.fuel 0 → 64.48; both 0 → 0 (temp 253.48)"
     },
     {
@@ -555,6 +555,31 @@
       "name": "desktop page has no console errors",
       "ok": true,
       "detail": ""
+    },
+    {
+      "name": "the page runs the solver in a Web Worker by default, and ?worker=0 keeps the main-thread path",
+      "ok": true,
+      "detail": "default page worker; worker page worker; ?worker=0 page main; console errors 0"
+    },
+    {
+      "name": "scrubbing 48 frames at 32³ blocks the main thread briefly with the worker, and for the whole replay on the main thread",
+      "ok": true,
+      "detail": "32³ seek 48 frames: longest main-thread gap 377.9 ms (main thread) vs 9.9 ms (worker); wall 377.9 vs 352.4 ms; timer ticks 2 vs 86"
+    },
+    {
+      "name": "scrubbing to frame 60 at 48³ keeps the page responsive with the worker",
+      "ok": true,
+      "detail": "48³ seek to frame 60: longest main-thread gap 1933.2 ms (main thread) vs 6.5 ms (worker); wall 1933.2 vs 1841 ms"
+    },
+    {
+      "name": "one solver step blocks the main thread only for the worker round trip; the solve cost matches the main-thread run",
+      "ok": true,
+      "detail": "32³ one step: solver 8.8 ms (main thread) vs 7.1 ms (worker); longest main-thread gap 8.9 ms vs 4.7 ms"
+    },
+    {
+      "name": "the grid picker offers 56³ and 64³, and a 64³ frame steps in the worker without blocking the main thread",
+      "ok": true,
+      "detail": "grid options 24/32/40/48/56/64 (main thread page) and 24/32/40/48/56/64 (worker page); 64³ one step: solver 123.8 ms (main thread) with longest main-thread gap 123.9 ms vs solver 98.3 ms (worker) with longest main-thread gap 4.5 ms; worker 64³ fields density 264.7"
     },
     {
       "name": "desktop 1440 layout: no sideways scroll, no clipped or off-screen text (dark and light)",
@@ -611,9 +636,9 @@
       "res": 32,
       "cells": 32768,
       "wasmBytes": 1817525,
-      "version": "0.39.0-web.1",
-      "coreVersion": "0.39.0",
-      "commit": "82a6098",
+      "version": "0.40.0-web.1",
+      "coreVersion": "0.40.0",
+      "commit": "ccb3410",
       "wasmSha256": "556e951cc9781622f80e6e5ce825e51f5bbd50102546fed35a54cb0d58a465f4"
     },
     "campfire": {
@@ -650,10 +675,10 @@
       "p0": {
         "w": 48,
         "h": 32,
-        "mean": 28.34,
-        "max": 43,
-        "brightPixels": 113,
-        "warmPixels": 0,
+        "mean": 29.62,
+        "max": 158,
+        "brightPixels": 157,
+        "warmPixels": 15,
         "total": 1536,
         "canvasWidth": 536,
         "canvasHeight": 279
@@ -669,19 +694,19 @@
         "canvasWidth": 536,
         "canvasHeight": 279
       },
-      "stepMs": 9.1,
-      "renderMs": 0.8,
+      "stepMs": 9.54,
+      "renderMs": 0.7,
       "substeps": 1,
       "frame32": {
-        "solveMs": 10.94,
-        "drawMs": 402.59,
-        "frameMs": 413.5
+        "solveMs": 6.59,
+        "drawMs": 140.64,
+        "frameMs": 147.2
       }
     },
     "playback32": {
-      "fps": 3,
-      "frameMs": 218,
-      "stepMs": 11.4,
+      "fps": 7,
+      "frameMs": 134,
+      "stepMs": 11,
       "quality": "auto",
       "software": true
     },
@@ -786,7 +811,7 @@
         "resolution": 32,
         "quality": "auto",
         "app": "openember-web",
-        "appVersion": "0.39.0-web.1"
+        "appVersion": "0.40.0-web.1"
       }
     },
     "exportPng": {
@@ -809,7 +834,7 @@
     },
     "exportClip": {
       "name": "campfire-night-clip-2s-536x279.webm",
-      "bytes": 4528
+      "bytes": 7838
     },
     "graphEdit": {
       "before": 18,
@@ -871,7 +896,7 @@
           "particle.fuel:Particle fuel:1"
         ],
         "listRows": [
-          "Particle fuel LinearSmoothStepBezier Go"
+          "Particle fuel LinearSmoothStepBezier Go | 10,0.25"
         ],
         "ticks": [
           "particle.fuel@10@particles"
@@ -914,7 +939,7 @@
         "densitySum": 116.58,
         "temperatureMax": 2.84,
         "speedMax": 1.1,
-        "stepMs": 8.52,
+        "stepMs": 9.03,
         "substeps": 1,
         "adaptive": true,
         "probeMean": 31.17,
@@ -930,7 +955,7 @@
         "densitySum": 14.17,
         "temperatureMax": 2.238,
         "speedMax": 0.976,
-        "stepMs": 10.91,
+        "stepMs": 7.03,
         "substeps": 1,
         "adaptive": true,
         "probeMean": 11.08,
@@ -946,7 +971,7 @@
         "densitySum": 26.41,
         "temperatureMax": 2.831,
         "speedMax": 2.251,
-        "stepMs": 12.07,
+        "stepMs": 11.42,
         "substeps": 2,
         "adaptive": true,
         "probeMean": 30.84,
@@ -962,7 +987,7 @@
         "densitySum": 782.74,
         "temperatureMax": 0.393,
         "speedMax": 1.484,
-        "stepMs": 12.3,
+        "stepMs": 6.75,
         "substeps": 1,
         "adaptive": true,
         "probeMean": 35.97,
@@ -978,7 +1003,7 @@
         "densitySum": 1599.12,
         "temperatureMax": 2.705,
         "speedMax": 3.398,
-        "stepMs": 12.4,
+        "stepMs": 16.68,
         "substeps": 2,
         "adaptive": true,
         "probeMean": 40.35,
@@ -991,15 +1016,15 @@
         "nodes": 4,
         "emitters": 1,
         "res": 32,
-        "densitySum": 1019.65,
-        "temperatureMax": 2.29,
-        "speedMax": 3.016,
-        "stepMs": 17.93,
+        "densitySum": 1019.15,
+        "temperatureMax": 2.206,
+        "speedMax": 3.055,
+        "stepMs": 21.68,
         "substeps": 2,
         "adaptive": true,
-        "probeMean": 23.56,
-        "brightPixels": 166,
-        "warmPixels": 101,
+        "probeMean": 23.79,
+        "brightPixels": 170,
+        "warmPixels": 103,
         "emission": 0.46
       },
       {
@@ -1007,15 +1032,15 @@
         "nodes": 4,
         "emitters": 1,
         "res": 32,
-        "densitySum": 417.5,
-        "temperatureMax": 2.859,
-        "speedMax": 4.003,
-        "stepMs": 11.2,
+        "densitySum": 434.51,
+        "temperatureMax": 2.845,
+        "speedMax": 3.989,
+        "stepMs": 16.88,
         "substeps": 2,
         "adaptive": true,
-        "probeMean": 35.88,
-        "brightPixels": 187,
-        "warmPixels": 26,
+        "probeMean": 36.15,
+        "brightPixels": 191,
+        "warmPixels": 29,
         "emission": 1.7
       },
       {
@@ -1023,14 +1048,14 @@
         "nodes": 4,
         "emitters": 1,
         "res": 32,
-        "densitySum": 2006.05,
+        "densitySum": 2048.08,
         "temperatureMax": 0.448,
-        "speedMax": 1.581,
-        "stepMs": 10.9,
+        "speedMax": 1.587,
+        "stepMs": 9.38,
         "substeps": 1,
         "adaptive": true,
-        "probeMean": 28.33,
-        "brightPixels": 140,
+        "probeMean": 28.49,
+        "brightPixels": 144,
         "warmPixels": 0,
         "emission": 0
       },
@@ -1040,9 +1065,9 @@
         "emitters": 1,
         "res": 32,
         "densitySum": 0.67,
-        "temperatureMax": 0.475,
-        "speedMax": 0.914,
-        "stepMs": 8.47,
+        "temperatureMax": 0.479,
+        "speedMax": 0.874,
+        "stepMs": 11.57,
         "substeps": 1,
         "adaptive": true,
         "probeMean": 27.48,
@@ -1052,47 +1077,47 @@
       }
     ],
     "forces": {
-      "baseMs": 6.96,
-      "windMs": 9.27,
-      "turbulenceMs": 21.08,
-      "windDeltaMs": 2.31,
-      "turbulenceDeltaMs": 14.12,
+      "baseMs": 7.84,
+      "windMs": 14.14,
+      "turbulenceMs": 37.14,
+      "windDeltaMs": 6.3,
+      "turbulenceDeltaMs": 29.3,
       "baseSamples": [
-        11.87,
-        6.69,
-        6.96
+        6.96,
+        7.84,
+        11.19
       ],
       "windSamples": [
-        11.34,
-        9.27,
-        8.22
+        14.14,
+        15.53,
+        10.73
       ],
       "turbulenceSamples": [
-        30.61,
-        21.08,
-        20.28
+        29.64,
+        37.14,
+        39.21
       ],
       "fixedSubsteps": {
         "substeps1": {
-          "baseMs": 6.96,
-          "windMs": 9.27,
-          "turbulenceMs": 21.08,
-          "windDeltaMs": 2.31,
-          "turbulenceDeltaMs": 14.12,
+          "baseMs": 7.84,
+          "windMs": 14.14,
+          "turbulenceMs": 37.14,
+          "windDeltaMs": 6.3,
+          "turbulenceDeltaMs": 29.3,
           "baseSamples": [
-            11.87,
-            6.69,
-            6.96
+            6.96,
+            7.84,
+            11.19
           ],
           "windSamples": [
-            11.34,
-            9.27,
-            8.22
+            14.14,
+            15.53,
+            10.73
           ],
           "turbulenceSamples": [
-            30.61,
-            21.08,
-            20.28
+            29.64,
+            37.14,
+            39.21
           ],
           "frames": 10,
           "runs": 3,
@@ -1110,25 +1135,25 @@
           ]
         },
         "substeps2": {
-          "baseMs": 34.66,
-          "windMs": 34.75,
-          "turbulenceMs": 65.82,
-          "windDeltaMs": 0.09,
-          "turbulenceDeltaMs": 31.16,
+          "baseMs": 23.83,
+          "windMs": 32.55,
+          "turbulenceMs": 58.29,
+          "windDeltaMs": 8.72,
+          "turbulenceDeltaMs": 34.46,
           "baseSamples": [
-            26.78,
-            34.66,
-            38.73
+            20.02,
+            26.1,
+            23.83
           ],
           "windSamples": [
-            60.92,
-            34.75,
-            28.36
+            36.18,
+            26.88,
+            32.55
           ],
           "turbulenceSamples": [
-            65.82,
-            69.3,
-            48.6
+            58.29,
+            57.79,
+            66.91
           ],
           "frames": 10,
           "runs": 3,
@@ -1229,25 +1254,25 @@
       ],
       "cost48": {
         "substeps1": {
-          "baseMs": 19.12,
-          "windMs": 30.78,
-          "turbulenceMs": 95.6,
-          "windDeltaMs": 11.66,
-          "turbulenceDeltaMs": 76.48,
+          "baseMs": 29.54,
+          "windMs": 48.14,
+          "turbulenceMs": 78.14,
+          "windDeltaMs": 18.6,
+          "turbulenceDeltaMs": 48.6,
           "baseSamples": [
-            17.88,
-            19.12,
-            20.04
+            19.18,
+            38.3,
+            29.54
           ],
           "windSamples": [
-            26.94,
-            30.78,
-            33.74
+            37.56,
+            48.14,
+            53.42
           ],
           "turbulenceSamples": [
-            80.34,
-            95.6,
-            101.42
+            78.14,
+            93.54,
+            72.98
           ],
           "frames": 5,
           "runs": 3,
@@ -1265,25 +1290,25 @@
           ]
         },
         "substeps2": {
-          "baseMs": 63.46,
-          "windMs": 71.82,
-          "turbulenceMs": 223.82,
-          "windDeltaMs": 8.36,
-          "turbulenceDeltaMs": 160.36,
+          "baseMs": 66.14,
+          "windMs": 116,
+          "turbulenceMs": 136.32,
+          "windDeltaMs": 49.86,
+          "turbulenceDeltaMs": 70.18,
           "baseSamples": [
-            44.8,
-            63.46,
-            70.1
+            60.34,
+            66.14,
+            82
           ],
           "windSamples": [
-            62.56,
-            71.82,
-            78.62
+            85.38,
+            116,
+            133.4
           ],
           "turbulenceSamples": [
-            187,
-            223.82,
-            251.74
+            136.32,
+            138.76,
+            135.42
           ],
           "frames": 5,
           "runs": 3,
@@ -1311,25 +1336,25 @@
               "attempt": 1,
               "table": {
                 "substeps1": {
-                  "baseMs": 6.96,
-                  "windMs": 9.27,
-                  "turbulenceMs": 21.08,
-                  "windDeltaMs": 2.31,
-                  "turbulenceDeltaMs": 14.12,
+                  "baseMs": 7.84,
+                  "windMs": 14.14,
+                  "turbulenceMs": 37.14,
+                  "windDeltaMs": 6.3,
+                  "turbulenceDeltaMs": 29.3,
                   "baseSamples": [
-                    11.87,
-                    6.69,
-                    6.96
+                    6.96,
+                    7.84,
+                    11.19
                   ],
                   "windSamples": [
-                    11.34,
-                    9.27,
-                    8.22
+                    14.14,
+                    15.53,
+                    10.73
                   ],
                   "turbulenceSamples": [
-                    30.61,
-                    21.08,
-                    20.28
+                    29.64,
+                    37.14,
+                    39.21
                   ],
                   "frames": 10,
                   "runs": 3,
@@ -1347,25 +1372,25 @@
                   ]
                 },
                 "substeps2": {
-                  "baseMs": 34.66,
-                  "windMs": 34.75,
-                  "turbulenceMs": 65.82,
-                  "windDeltaMs": 0.09,
-                  "turbulenceDeltaMs": 31.16,
+                  "baseMs": 23.83,
+                  "windMs": 32.55,
+                  "turbulenceMs": 58.29,
+                  "windDeltaMs": 8.72,
+                  "turbulenceDeltaMs": 34.46,
                   "baseSamples": [
-                    26.78,
-                    34.66,
-                    38.73
+                    20.02,
+                    26.1,
+                    23.83
                   ],
                   "windSamples": [
-                    60.92,
-                    34.75,
-                    28.36
+                    36.18,
+                    26.88,
+                    32.55
                   ],
                   "turbulenceSamples": [
-                    65.82,
-                    69.3,
-                    48.6
+                    58.29,
+                    57.79,
+                    66.91
                   ],
                   "frames": 10,
                   "runs": 3,
@@ -1389,40 +1414,40 @@
                   {
                     "substeps": 1,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 14.12,
-                    "overFactor": 0.28,
-                    "baseMs": 6.96,
-                    "baseFactor": 0.9,
+                    "worstDeltaMs": 29.3,
+                    "overFactor": 0.59,
+                    "baseMs": 7.84,
+                    "baseFactor": 1.02,
                     "inside": true,
                     "loadEvidence": false
                   },
                   {
                     "substeps": 2,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 31.16,
-                    "overFactor": 0.62,
-                    "baseMs": 34.66,
-                    "baseFactor": 2.1,
+                    "worstDeltaMs": 34.46,
+                    "overFactor": 0.69,
+                    "baseMs": 23.83,
+                    "baseFactor": 1.44,
                     "inside": true,
                     "loadEvidence": false
                   }
                 ],
-                "worstOverFactor": 0.62,
+                "worstOverFactor": 0.69,
                 "inside": true,
                 "loadEvidence": false
               },
               "guard": {
-                "waitedMs": 8,
-                "maxGapMs": 4.2,
+                "waitedMs": 9,
+                "maxGapMs": 4.7,
                 "samples": [
                   0.1,
                   0,
                   0,
                   0,
+                  0.1,
                   0,
-                  0,
-                  4.2,
-                  4.1
+                  4.1,
+                  4.7
                 ],
                 "calm": 8
               }
@@ -1437,25 +1462,25 @@
               "attempt": 1,
               "table": {
                 "substeps1": {
-                  "baseMs": 19.12,
-                  "windMs": 30.78,
-                  "turbulenceMs": 95.6,
-                  "windDeltaMs": 11.66,
-                  "turbulenceDeltaMs": 76.48,
+                  "baseMs": 29.54,
+                  "windMs": 48.14,
+                  "turbulenceMs": 78.14,
+                  "windDeltaMs": 18.6,
+                  "turbulenceDeltaMs": 48.6,
                   "baseSamples": [
-                    17.88,
-                    19.12,
-                    20.04
+                    19.18,
+                    38.3,
+                    29.54
                   ],
                   "windSamples": [
-                    26.94,
-                    30.78,
-                    33.74
+                    37.56,
+                    48.14,
+                    53.42
                   ],
                   "turbulenceSamples": [
-                    80.34,
-                    95.6,
-                    101.42
+                    78.14,
+                    93.54,
+                    72.98
                   ],
                   "frames": 5,
                   "runs": 3,
@@ -1473,25 +1498,25 @@
                   ]
                 },
                 "substeps2": {
-                  "baseMs": 63.46,
-                  "windMs": 71.82,
-                  "turbulenceMs": 223.82,
-                  "windDeltaMs": 8.36,
-                  "turbulenceDeltaMs": 160.36,
+                  "baseMs": 66.14,
+                  "windMs": 116,
+                  "turbulenceMs": 136.32,
+                  "windDeltaMs": 49.86,
+                  "turbulenceDeltaMs": 70.18,
                   "baseSamples": [
-                    44.8,
-                    63.46,
-                    70.1
+                    60.34,
+                    66.14,
+                    82
                   ],
                   "windSamples": [
-                    62.56,
-                    71.82,
-                    78.62
+                    85.38,
+                    116,
+                    133.4
                   ],
                   "turbulenceSamples": [
-                    187,
-                    223.82,
-                    251.74
+                    136.32,
+                    138.76,
+                    135.42
                   ],
                   "frames": 5,
                   "runs": 3,
@@ -1515,40 +1540,40 @@
                   {
                     "substeps": 1,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 76.48,
-                    "overFactor": 0.45,
-                    "baseMs": 19.12,
-                    "baseFactor": 0.99,
+                    "worstDeltaMs": 48.6,
+                    "overFactor": 0.29,
+                    "baseMs": 29.54,
+                    "baseFactor": 1.53,
                     "inside": true,
                     "loadEvidence": false
                   },
                   {
                     "substeps": 2,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 160.36,
-                    "overFactor": 0.95,
-                    "baseMs": 63.46,
-                    "baseFactor": 1.36,
+                    "worstDeltaMs": 70.18,
+                    "overFactor": 0.42,
+                    "baseMs": 66.14,
+                    "baseFactor": 1.42,
                     "inside": true,
                     "loadEvidence": false
                   }
                 ],
-                "worstOverFactor": 0.95,
+                "worstOverFactor": 0.42,
                 "inside": true,
                 "loadEvidence": false
               },
               "guard": {
-                "waitedMs": 15,
-                "maxGapMs": 6.5,
+                "waitedMs": 16,
+                "maxGapMs": 7.3,
                 "samples": [
-                  6.5,
-                  0.1,
+                  7.3,
                   0,
                   0,
                   0,
                   0,
-                  4.1,
-                  4.2
+                  0,
+                  4.2,
+                  4
                 ],
                 "calm": 8
               }
@@ -1570,7 +1595,7 @@
       "guardProof": {
         "forcedBy": {
           "load": "slow-VM seam: the proof table (measured force deltas; no-force base frames anchored to the clean reference 7.7 / 16.5 ms) with base and force frame times scaled uniformly x4, the same state as a VM 4x slower",
-          "budget": "measured clean proof worst force delta 36.44 ms; lowered budget 54.66 ms (1.5 x worst)",
+          "budget": "measured clean proof worst force delta 39.1 ms; lowered budget 58.65 ms (1.5 x worst)",
           "retry": "attempt 1 uses the x4 slow-VM seam (over budget); then the 1.5 s wait and guard run; attempt 2 is the real clean table (inside)",
           "slowVm": "both attempts use the x4 slow-VM seam",
           "forceOnly": "seam: real clean proof table with force-added frame times multiplied x4, base frame unchanged, same lowered budget"
@@ -1578,24 +1603,24 @@
         "cleanProof": {
           "substeps1": {
             "baseMs": 7.7,
-            "windMs": 12.22,
-            "turbulenceMs": 44.14,
-            "windDeltaMs": 4.52,
-            "turbulenceDeltaMs": 36.44,
+            "windMs": 19.9,
+            "turbulenceMs": 34.34,
+            "windDeltaMs": 12.2,
+            "turbulenceDeltaMs": 26.64,
             "baseSamples": [
-              6.08,
-              5.68,
-              6.4
+              5.5,
+              7.14,
+              6.9
             ],
             "windSamples": [
-              8.96,
-              10.6,
-              12.84
+              11.82,
+              21.18,
+              19.1
             ],
             "turbulenceSamples": [
-              28.78,
-              42.52,
-              43.22
+              21.7,
+              33.54,
+              34.6
             ],
             "frames": 5,
             "runs": 3,
@@ -1611,29 +1636,29 @@
               1,
               1
             ],
-            "measuredBaseMs": 6.08,
+            "measuredBaseMs": 6.9,
             "baseAnchoredToRefMs": 7.7
           },
           "substeps2": {
             "baseMs": 16.5,
-            "windMs": 25.48,
-            "turbulenceMs": 38.34,
-            "windDeltaMs": 8.98,
-            "turbulenceDeltaMs": 21.84,
+            "windMs": 32.58,
+            "turbulenceMs": 55.6,
+            "windDeltaMs": 16.08,
+            "turbulenceDeltaMs": 39.1,
             "baseSamples": [
-              12.66,
-              20,
-              15.9
+              14.32,
+              21.5,
+              18.44
             ],
             "windSamples": [
-              22.06,
-              24.88,
-              26.08
+              27.34,
+              40.66,
+              34.52
             ],
             "turbulenceSamples": [
-              35.68,
-              37.74,
-              41.72
+              49.06,
+              57.54,
+              62.5
             ],
             "frames": 5,
             "runs": 3,
@@ -1649,16 +1674,16 @@
               2,
               2
             ],
-            "measuredBaseMs": 15.9,
+            "measuredBaseMs": 18.44,
             "baseAnchoredToRefMs": 16.5
           }
         },
         "measuredProofBasesMs": {
-          "1": 6.08,
-          "2": 15.9
+          "1": 6.9,
+          "2": 18.44
         },
-        "cleanWorstDeltaMs": 36.44,
-        "budgetMs": 54.66,
+        "cleanWorstDeltaMs": 39.1,
+        "budgetMs": 58.65,
         "slowVmFactor": 4,
         "retryInside": {
           "outcome": "retry-inside",
@@ -1670,24 +1695,24 @@
               "table": {
                 "substeps1": {
                   "baseMs": 30.8,
-                  "windMs": 48.88,
-                  "turbulenceMs": 176.56,
-                  "windDeltaMs": 18.08,
-                  "turbulenceDeltaMs": 145.76,
+                  "windMs": 79.6,
+                  "turbulenceMs": 137.36,
+                  "windDeltaMs": 48.8,
+                  "turbulenceDeltaMs": 106.56,
                   "baseSamples": [
-                    6.08,
-                    5.68,
-                    6.4
+                    5.5,
+                    7.14,
+                    6.9
                   ],
                   "windSamples": [
-                    8.96,
-                    10.6,
-                    12.84
+                    11.82,
+                    21.18,
+                    19.1
                   ],
                   "turbulenceSamples": [
-                    28.78,
-                    42.52,
-                    43.22
+                    21.7,
+                    33.54,
+                    34.6
                   ],
                   "frames": 5,
                   "runs": 3,
@@ -1703,29 +1728,29 @@
                     1,
                     1
                   ],
-                  "measuredBaseMs": 6.08,
+                  "measuredBaseMs": 6.9,
                   "baseAnchoredToRefMs": 7.7
                 },
                 "substeps2": {
                   "baseMs": 66,
-                  "windMs": 101.92,
-                  "turbulenceMs": 153.36,
-                  "windDeltaMs": 35.92,
-                  "turbulenceDeltaMs": 87.36,
+                  "windMs": 130.32,
+                  "turbulenceMs": 222.4,
+                  "windDeltaMs": 64.32,
+                  "turbulenceDeltaMs": 156.4,
                   "baseSamples": [
-                    12.66,
-                    20,
-                    15.9
+                    14.32,
+                    21.5,
+                    18.44
                   ],
                   "windSamples": [
-                    22.06,
-                    24.88,
-                    26.08
+                    27.34,
+                    40.66,
+                    34.52
                   ],
                   "turbulenceSamples": [
-                    35.68,
-                    37.74,
-                    41.72
+                    49.06,
+                    57.54,
+                    62.5
                   ],
                   "frames": 5,
                   "runs": 3,
@@ -1741,18 +1766,18 @@
                     2,
                     2
                   ],
-                  "measuredBaseMs": 15.9,
+                  "measuredBaseMs": 18.44,
                   "baseAnchoredToRefMs": 16.5
                 }
               },
               "verdict": {
-                "budgetMs": 54.66,
+                "budgetMs": 58.65,
                 "rows": [
                   {
                     "substeps": 1,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 145.76,
-                    "overFactor": 2.67,
+                    "worstDeltaMs": 106.56,
+                    "overFactor": 1.82,
                     "baseMs": 30.8,
                     "baseFactor": 4,
                     "inside": false,
@@ -1761,8 +1786,8 @@
                   {
                     "substeps": 2,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 87.36,
-                    "overFactor": 1.6,
+                    "worstDeltaMs": 156.4,
+                    "overFactor": 2.67,
                     "baseMs": 66,
                     "baseFactor": 4,
                     "inside": false,
@@ -1774,17 +1799,17 @@
                 "loadEvidence": true
               },
               "guard": {
-                "waitedMs": 9,
-                "maxGapMs": 4.2,
+                "waitedMs": 8,
+                "maxGapMs": 4.1,
                 "samples": [
-                  0.3,
+                  0.1,
                   0.1,
                   0,
                   0,
                   0,
                   0,
                   4.1,
-                  4.2
+                  4.1
                 ],
                 "calm": 8
               }
@@ -1794,24 +1819,24 @@
               "table": {
                 "substeps1": {
                   "baseMs": 7.7,
-                  "windMs": 12.22,
-                  "turbulenceMs": 44.14,
-                  "windDeltaMs": 4.52,
-                  "turbulenceDeltaMs": 36.44,
+                  "windMs": 19.9,
+                  "turbulenceMs": 34.34,
+                  "windDeltaMs": 12.2,
+                  "turbulenceDeltaMs": 26.64,
                   "baseSamples": [
-                    6.08,
-                    5.68,
-                    6.4
+                    5.5,
+                    7.14,
+                    6.9
                   ],
                   "windSamples": [
-                    8.96,
-                    10.6,
-                    12.84
+                    11.82,
+                    21.18,
+                    19.1
                   ],
                   "turbulenceSamples": [
-                    28.78,
-                    42.52,
-                    43.22
+                    21.7,
+                    33.54,
+                    34.6
                   ],
                   "frames": 5,
                   "runs": 3,
@@ -1827,29 +1852,29 @@
                     1,
                     1
                   ],
-                  "measuredBaseMs": 6.08,
+                  "measuredBaseMs": 6.9,
                   "baseAnchoredToRefMs": 7.7
                 },
                 "substeps2": {
                   "baseMs": 16.5,
-                  "windMs": 25.48,
-                  "turbulenceMs": 38.34,
-                  "windDeltaMs": 8.98,
-                  "turbulenceDeltaMs": 21.84,
+                  "windMs": 32.58,
+                  "turbulenceMs": 55.6,
+                  "windDeltaMs": 16.08,
+                  "turbulenceDeltaMs": 39.1,
                   "baseSamples": [
-                    12.66,
-                    20,
-                    15.9
+                    14.32,
+                    21.5,
+                    18.44
                   ],
                   "windSamples": [
-                    22.06,
-                    24.88,
-                    26.08
+                    27.34,
+                    40.66,
+                    34.52
                   ],
                   "turbulenceSamples": [
-                    35.68,
-                    37.74,
-                    41.72
+                    49.06,
+                    57.54,
+                    62.5
                   ],
                   "frames": 5,
                   "runs": 3,
@@ -1865,18 +1890,18 @@
                     2,
                     2
                   ],
-                  "measuredBaseMs": 15.9,
+                  "measuredBaseMs": 18.44,
                   "baseAnchoredToRefMs": 16.5
                 }
               },
               "verdict": {
-                "budgetMs": 54.66,
+                "budgetMs": 58.65,
                 "rows": [
                   {
                     "substeps": 1,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 36.44,
-                    "overFactor": 0.67,
+                    "worstDeltaMs": 26.64,
+                    "overFactor": 0.45,
                     "baseMs": 7.7,
                     "baseFactor": 1,
                     "inside": true,
@@ -1885,8 +1910,8 @@
                   {
                     "substeps": 2,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 21.84,
-                    "overFactor": 0.4,
+                    "worstDeltaMs": 39.1,
+                    "overFactor": 0.67,
                     "baseMs": 16.5,
                     "baseFactor": 1,
                     "inside": true,
@@ -1898,26 +1923,26 @@
                 "loadEvidence": false
               },
               "guard": {
-                "waitedMs": 9,
-                "maxGapMs": 4.2,
+                "waitedMs": 8,
+                "maxGapMs": 4.1,
                 "samples": [
-                  0,
-                  0,
-                  0,
-                  0,
-                  0,
                   0.1,
-                  4.2,
-                  4.2
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  4,
+                  4.1
                 ],
                 "calm": 8
               }
             }
           ],
           "logs": [
-            "  load guard (forced retry 32³ attempt 1): waited 9 ms, max gap 4.2 ms, calm 8",
+            "  load guard (forced retry 32³ attempt 1): waited 8 ms, max gap 4.1 ms, calm 8",
             "  force cost forced retry 32³: attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once",
-            "  load guard (forced retry 32³ attempt 2): waited 9 ms, max gap 4.2 ms, calm 8",
+            "  load guard (forced retry 32³ attempt 2): waited 8 ms, max gap 4.1 ms, calm 8",
             "  force cost forced retry 32³: retry-inside after 2 attempt(s), chosen attempt 2"
           ]
         },
@@ -1931,24 +1956,24 @@
               "table": {
                 "substeps1": {
                   "baseMs": 30.8,
-                  "windMs": 48.88,
-                  "turbulenceMs": 176.56,
-                  "windDeltaMs": 18.08,
-                  "turbulenceDeltaMs": 145.76,
+                  "windMs": 79.6,
+                  "turbulenceMs": 137.36,
+                  "windDeltaMs": 48.8,
+                  "turbulenceDeltaMs": 106.56,
                   "baseSamples": [
-                    6.08,
-                    5.68,
-                    6.4
+                    5.5,
+                    7.14,
+                    6.9
                   ],
                   "windSamples": [
-                    8.96,
-                    10.6,
-                    12.84
+                    11.82,
+                    21.18,
+                    19.1
                   ],
                   "turbulenceSamples": [
-                    28.78,
-                    42.52,
-                    43.22
+                    21.7,
+                    33.54,
+                    34.6
                   ],
                   "frames": 5,
                   "runs": 3,
@@ -1964,29 +1989,29 @@
                     1,
                     1
                   ],
-                  "measuredBaseMs": 6.08,
+                  "measuredBaseMs": 6.9,
                   "baseAnchoredToRefMs": 7.7
                 },
                 "substeps2": {
                   "baseMs": 66,
-                  "windMs": 101.92,
-                  "turbulenceMs": 153.36,
-                  "windDeltaMs": 35.92,
-                  "turbulenceDeltaMs": 87.36,
+                  "windMs": 130.32,
+                  "turbulenceMs": 222.4,
+                  "windDeltaMs": 64.32,
+                  "turbulenceDeltaMs": 156.4,
                   "baseSamples": [
-                    12.66,
-                    20,
-                    15.9
+                    14.32,
+                    21.5,
+                    18.44
                   ],
                   "windSamples": [
-                    22.06,
-                    24.88,
-                    26.08
+                    27.34,
+                    40.66,
+                    34.52
                   ],
                   "turbulenceSamples": [
-                    35.68,
-                    37.74,
-                    41.72
+                    49.06,
+                    57.54,
+                    62.5
                   ],
                   "frames": 5,
                   "runs": 3,
@@ -2002,18 +2027,18 @@
                     2,
                     2
                   ],
-                  "measuredBaseMs": 15.9,
+                  "measuredBaseMs": 18.44,
                   "baseAnchoredToRefMs": 16.5
                 }
               },
               "verdict": {
-                "budgetMs": 54.66,
+                "budgetMs": 58.65,
                 "rows": [
                   {
                     "substeps": 1,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 145.76,
-                    "overFactor": 2.67,
+                    "worstDeltaMs": 106.56,
+                    "overFactor": 1.82,
                     "baseMs": 30.8,
                     "baseFactor": 4,
                     "inside": false,
@@ -2022,8 +2047,8 @@
                   {
                     "substeps": 2,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 87.36,
-                    "overFactor": 1.6,
+                    "worstDeltaMs": 156.4,
+                    "overFactor": 2.67,
                     "baseMs": 66,
                     "baseFactor": 4,
                     "inside": false,
@@ -2035,17 +2060,17 @@
                 "loadEvidence": true
               },
               "guard": {
-                "waitedMs": 9,
-                "maxGapMs": 4.2,
+                "waitedMs": 8,
+                "maxGapMs": 4.1,
                 "samples": [
                   0.1,
-                  0.1,
                   0,
                   0,
                   0,
                   0,
-                  4.2,
-                  4.2
+                  0,
+                  4,
+                  4.1
                 ],
                 "calm": 8
               }
@@ -2055,24 +2080,24 @@
               "table": {
                 "substeps1": {
                   "baseMs": 30.8,
-                  "windMs": 48.88,
-                  "turbulenceMs": 176.56,
-                  "windDeltaMs": 18.08,
-                  "turbulenceDeltaMs": 145.76,
+                  "windMs": 79.6,
+                  "turbulenceMs": 137.36,
+                  "windDeltaMs": 48.8,
+                  "turbulenceDeltaMs": 106.56,
                   "baseSamples": [
-                    6.08,
-                    5.68,
-                    6.4
+                    5.5,
+                    7.14,
+                    6.9
                   ],
                   "windSamples": [
-                    8.96,
-                    10.6,
-                    12.84
+                    11.82,
+                    21.18,
+                    19.1
                   ],
                   "turbulenceSamples": [
-                    28.78,
-                    42.52,
-                    43.22
+                    21.7,
+                    33.54,
+                    34.6
                   ],
                   "frames": 5,
                   "runs": 3,
@@ -2088,29 +2113,29 @@
                     1,
                     1
                   ],
-                  "measuredBaseMs": 6.08,
+                  "measuredBaseMs": 6.9,
                   "baseAnchoredToRefMs": 7.7
                 },
                 "substeps2": {
                   "baseMs": 66,
-                  "windMs": 101.92,
-                  "turbulenceMs": 153.36,
-                  "windDeltaMs": 35.92,
-                  "turbulenceDeltaMs": 87.36,
+                  "windMs": 130.32,
+                  "turbulenceMs": 222.4,
+                  "windDeltaMs": 64.32,
+                  "turbulenceDeltaMs": 156.4,
                   "baseSamples": [
-                    12.66,
-                    20,
-                    15.9
+                    14.32,
+                    21.5,
+                    18.44
                   ],
                   "windSamples": [
-                    22.06,
-                    24.88,
-                    26.08
+                    27.34,
+                    40.66,
+                    34.52
                   ],
                   "turbulenceSamples": [
-                    35.68,
-                    37.74,
-                    41.72
+                    49.06,
+                    57.54,
+                    62.5
                   ],
                   "frames": 5,
                   "runs": 3,
@@ -2126,18 +2151,18 @@
                     2,
                     2
                   ],
-                  "measuredBaseMs": 15.9,
+                  "measuredBaseMs": 18.44,
                   "baseAnchoredToRefMs": 16.5
                 }
               },
               "verdict": {
-                "budgetMs": 54.66,
+                "budgetMs": 58.65,
                 "rows": [
                   {
                     "substeps": 1,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 145.76,
-                    "overFactor": 2.67,
+                    "worstDeltaMs": 106.56,
+                    "overFactor": 1.82,
                     "baseMs": 30.8,
                     "baseFactor": 4,
                     "inside": false,
@@ -2146,8 +2171,8 @@
                   {
                     "substeps": 2,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 87.36,
-                    "overFactor": 1.6,
+                    "worstDeltaMs": 156.4,
+                    "overFactor": 2.67,
                     "baseMs": 66,
                     "baseFactor": 4,
                     "inside": false,
@@ -2159,26 +2184,26 @@
                 "loadEvidence": true
               },
               "guard": {
-                "waitedMs": 9,
-                "maxGapMs": 4.3,
+                "waitedMs": 8,
+                "maxGapMs": 4.1,
                 "samples": [
                   0,
-                  0.1,
+                  0,
                   0,
                   0,
                   0,
                   0,
                   4.1,
-                  4.3
+                  4.1
                 ],
                 "calm": 8
               }
             }
           ],
           "logs": [
-            "  load guard (forced slow-vm 32³ attempt 1): waited 9 ms, max gap 4.2 ms, calm 8",
+            "  load guard (forced slow-vm 32³ attempt 1): waited 8 ms, max gap 4.1 ms, calm 8",
             "  force cost forced slow-vm 32³: attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once",
-            "  load guard (forced slow-vm 32³ attempt 2): waited 9 ms, max gap 4.3 ms, calm 8",
+            "  load guard (forced slow-vm 32³ attempt 2): waited 8 ms, max gap 4.1 ms, calm 8",
             "  force cost forced slow-vm 32³: slow-vm after 2 attempt(s), chosen attempt 1"
           ]
         },
@@ -2192,24 +2217,24 @@
               "table": {
                 "substeps1": {
                   "baseMs": 7.7,
-                  "windMs": 25.78,
-                  "turbulenceMs": 153.46,
-                  "windDeltaMs": 18.08,
-                  "turbulenceDeltaMs": 145.76,
+                  "windMs": 56.5,
+                  "turbulenceMs": 114.26,
+                  "windDeltaMs": 48.8,
+                  "turbulenceDeltaMs": 106.56,
                   "baseSamples": [
-                    6.08,
-                    5.68,
-                    6.4
+                    5.5,
+                    7.14,
+                    6.9
                   ],
                   "windSamples": [
-                    8.96,
-                    10.6,
-                    12.84
+                    11.82,
+                    21.18,
+                    19.1
                   ],
                   "turbulenceSamples": [
-                    28.78,
-                    42.52,
-                    43.22
+                    21.7,
+                    33.54,
+                    34.6
                   ],
                   "frames": 5,
                   "runs": 3,
@@ -2225,29 +2250,29 @@
                     1,
                     1
                   ],
-                  "measuredBaseMs": 6.08,
+                  "measuredBaseMs": 6.9,
                   "baseAnchoredToRefMs": 7.7
                 },
                 "substeps2": {
                   "baseMs": 16.5,
-                  "windMs": 52.42,
-                  "turbulenceMs": 103.86,
-                  "windDeltaMs": 35.92,
-                  "turbulenceDeltaMs": 87.36,
+                  "windMs": 80.82,
+                  "turbulenceMs": 172.9,
+                  "windDeltaMs": 64.32,
+                  "turbulenceDeltaMs": 156.4,
                   "baseSamples": [
-                    12.66,
-                    20,
-                    15.9
+                    14.32,
+                    21.5,
+                    18.44
                   ],
                   "windSamples": [
-                    22.06,
-                    24.88,
-                    26.08
+                    27.34,
+                    40.66,
+                    34.52
                   ],
                   "turbulenceSamples": [
-                    35.68,
-                    37.74,
-                    41.72
+                    49.06,
+                    57.54,
+                    62.5
                   ],
                   "frames": 5,
                   "runs": 3,
@@ -2263,18 +2288,18 @@
                     2,
                     2
                   ],
-                  "measuredBaseMs": 15.9,
+                  "measuredBaseMs": 18.44,
                   "baseAnchoredToRefMs": 16.5
                 }
               },
               "verdict": {
-                "budgetMs": 54.66,
+                "budgetMs": 58.65,
                 "rows": [
                   {
                     "substeps": 1,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 145.76,
-                    "overFactor": 2.67,
+                    "worstDeltaMs": 106.56,
+                    "overFactor": 1.82,
                     "baseMs": 7.7,
                     "baseFactor": 1,
                     "inside": false,
@@ -2283,8 +2308,8 @@
                   {
                     "substeps": 2,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 87.36,
-                    "overFactor": 1.6,
+                    "worstDeltaMs": 156.4,
+                    "overFactor": 2.67,
                     "baseMs": 16.5,
                     "baseFactor": 1,
                     "inside": false,
@@ -2297,16 +2322,16 @@
               },
               "guard": {
                 "waitedMs": 8,
-                "maxGapMs": 4.3,
+                "maxGapMs": 4,
                 "samples": [
                   0,
+                  0.1,
                   0,
                   0,
                   0,
                   0,
-                  0,
-                  4.3,
-                  4.1
+                  4,
+                  4
                 ],
                 "calm": 8
               }
@@ -2316,24 +2341,24 @@
               "table": {
                 "substeps1": {
                   "baseMs": 7.7,
-                  "windMs": 25.78,
-                  "turbulenceMs": 153.46,
-                  "windDeltaMs": 18.08,
-                  "turbulenceDeltaMs": 145.76,
+                  "windMs": 56.5,
+                  "turbulenceMs": 114.26,
+                  "windDeltaMs": 48.8,
+                  "turbulenceDeltaMs": 106.56,
                   "baseSamples": [
-                    6.08,
-                    5.68,
-                    6.4
+                    5.5,
+                    7.14,
+                    6.9
                   ],
                   "windSamples": [
-                    8.96,
-                    10.6,
-                    12.84
+                    11.82,
+                    21.18,
+                    19.1
                   ],
                   "turbulenceSamples": [
-                    28.78,
-                    42.52,
-                    43.22
+                    21.7,
+                    33.54,
+                    34.6
                   ],
                   "frames": 5,
                   "runs": 3,
@@ -2349,29 +2374,29 @@
                     1,
                     1
                   ],
-                  "measuredBaseMs": 6.08,
+                  "measuredBaseMs": 6.9,
                   "baseAnchoredToRefMs": 7.7
                 },
                 "substeps2": {
                   "baseMs": 16.5,
-                  "windMs": 52.42,
-                  "turbulenceMs": 103.86,
-                  "windDeltaMs": 35.92,
-                  "turbulenceDeltaMs": 87.36,
+                  "windMs": 80.82,
+                  "turbulenceMs": 172.9,
+                  "windDeltaMs": 64.32,
+                  "turbulenceDeltaMs": 156.4,
                   "baseSamples": [
-                    12.66,
-                    20,
-                    15.9
+                    14.32,
+                    21.5,
+                    18.44
                   ],
                   "windSamples": [
-                    22.06,
-                    24.88,
-                    26.08
+                    27.34,
+                    40.66,
+                    34.52
                   ],
                   "turbulenceSamples": [
-                    35.68,
-                    37.74,
-                    41.72
+                    49.06,
+                    57.54,
+                    62.5
                   ],
                   "frames": 5,
                   "runs": 3,
@@ -2387,18 +2412,18 @@
                     2,
                     2
                   ],
-                  "measuredBaseMs": 15.9,
+                  "measuredBaseMs": 18.44,
                   "baseAnchoredToRefMs": 16.5
                 }
               },
               "verdict": {
-                "budgetMs": 54.66,
+                "budgetMs": 58.65,
                 "rows": [
                   {
                     "substeps": 1,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 145.76,
-                    "overFactor": 2.67,
+                    "worstDeltaMs": 106.56,
+                    "overFactor": 1.82,
                     "baseMs": 7.7,
                     "baseFactor": 1,
                     "inside": false,
@@ -2407,8 +2432,8 @@
                   {
                     "substeps": 2,
                     "worstKind": "turbulence",
-                    "worstDeltaMs": 87.36,
-                    "overFactor": 1.6,
+                    "worstDeltaMs": 156.4,
+                    "overFactor": 2.67,
                     "baseMs": 16.5,
                     "baseFactor": 1,
                     "inside": false,
@@ -2421,35 +2446,35 @@
               },
               "guard": {
                 "waitedMs": 8,
-                "maxGapMs": 4.2,
+                "maxGapMs": 4,
                 "samples": [
+                  0,
+                  0,
                   0.1,
                   0,
                   0,
                   0,
-                  0,
-                  0,
-                  4.1,
-                  4.2
+                  4,
+                  4
                 ],
                 "calm": 8
               }
             }
           ],
           "logs": [
-            "  load guard (forced force-only 32³ attempt 1): waited 8 ms, max gap 4.3 ms, calm 8",
+            "  load guard (forced force-only 32³ attempt 1): waited 8 ms, max gap 4 ms, calm 8",
             "  force cost forced force-only 32³: attempt 1 over budget (worst over factor 2.67), waiting 1500 ms then re-measuring once",
-            "  load guard (forced force-only 32³ attempt 2): waited 8 ms, max gap 4.2 ms, calm 8",
+            "  load guard (forced force-only 32³ attempt 2): waited 8 ms, max gap 4 ms, calm 8",
             "  force cost forced force-only 32³: over-budget after 2 attempt(s), chosen attempt 1"
           ]
         }
       }
     },
     "guardLine": {
-      "foot": "Force-cost guard, last check run 2026-12-26T18:55:45.240Z, v0.39.0-web.1: 32³ 1 attempt, no retry, worst factor 0.30 of budget (14.88 of 50 ms); 48³ 1 attempt, no retry, worst factor 0.49 of budget (82.26 of 168.75 ms). forced proof: retry ran with chosen attempt 2 (retry-inside, pass true); slow-vm slow-vm (pass true); force-only excess over-budget (pass false).",
+      "foot": "Force-cost guard, last check run 2026-12-26T20:27:00.542Z, v0.40.0-web.1: 32³ 1 attempt, no retry, worst factor 0.84 of budget (41.85 of 50 ms); 48³ 2 attempts, retry ran, worst factor 1.23 of budget (207.40 of 168.75 ms). forced proof: retry ran with chosen attempt 2 (retry-inside, pass true); slow-vm slow-vm (pass true); force-only excess over-budget (pass false).",
       "report": {
-        "checkedAt": "2026-12-26T18:55:45.240Z",
-        "version": "0.39.0-web.1",
+        "checkedAt": "2026-12-26T20:27:00.542Z",
+        "version": "0.40.0-web.1",
         "guard": {
           "32": {
             "attempts": 1,
@@ -2457,26 +2482,26 @@
             "outcome": "inside",
             "chosenAttempt": 1,
             "budgetMs": 50,
-            "worstOverFactor": 0.3,
-            "worstDeltaMs": 14.88,
+            "worstOverFactor": 0.84,
+            "worstDeltaMs": 41.85,
             "worstKind": "turbulence",
             "inside": true
           },
           "48": {
-            "attempts": 1,
-            "retry": false,
-            "outcome": "inside",
-            "chosenAttempt": 1,
+            "attempts": 2,
+            "retry": true,
+            "outcome": "slow-vm",
+            "chosenAttempt": 2,
             "budgetMs": 168.75,
-            "worstOverFactor": 0.49,
-            "worstDeltaMs": 82.26,
+            "worstOverFactor": 1.23,
+            "worstDeltaMs": 207.4,
             "worstKind": "turbulence",
-            "inside": true
+            "inside": false
           }
         },
         "proof": {
-          "budgetMs": 37.95,
-          "cleanWorstDeltaMs": 25.3,
+          "budgetMs": 132.18,
+          "cleanWorstDeltaMs": 88.12,
           "slowVmFactor": 4,
           "retryInside": {
             "outcome": "retry-inside",
@@ -3729,7 +3754,7 @@
             ]
           }
         ],
-        "drawMs": 6.3,
+        "drawMs": 4.7,
         "samples": 404,
         "w": 722,
         "h": 132,
@@ -3738,7 +3763,7 @@
           80,
           110
         ],
-        "read": "2 channels · 6 keys · draw 6.3 ms",
+        "read": "2 channels · 6 keys · draw 4.7 ms",
         "hidden": false,
         "expanded": "true"
       },
@@ -5094,7 +5119,7 @@
             }
           ]
         },
-        "closed": false
+        "closed": true
       },
       "keyboardCopy": {
         "selected": {
@@ -5128,6 +5153,152 @@
       ],
       "darkBg": "rgb(13, 17, 23)",
       "lightBg": "rgb(255, 255, 255)"
+    },
+    "worker": {
+      "before": {
+        "label": "main thread",
+        "mode": "main",
+        "grids": [
+          24,
+          32,
+          40,
+          48,
+          56,
+          64
+        ],
+        "seek32": {
+          "action": "seek",
+          "frames": 48,
+          "maxGapMs": 377.9,
+          "wallMs": 377.9,
+          "ticks": 2,
+          "solveMs": null,
+          "frame": 48,
+          "res": 32,
+          "cells": 32768,
+          "mode": "main",
+          "densitySum": 208.2
+        },
+        "steps32": {
+          "action": "step",
+          "frames": 1,
+          "maxGapMs": 8.9,
+          "wallMs": 8.9,
+          "ticks": 2,
+          "solveMs": 8.8,
+          "frame": 46,
+          "res": 32,
+          "cells": 32768,
+          "mode": "main",
+          "densitySum": 201.49
+        },
+        "seek48": {
+          "action": "seek",
+          "frames": 60,
+          "maxGapMs": 1933.2,
+          "wallMs": 1933.2,
+          "ticks": 2,
+          "solveMs": null,
+          "frame": 60,
+          "res": 48,
+          "cells": 110592,
+          "mode": "main",
+          "densitySum": 969.18
+        },
+        "step64": {
+          "action": "step",
+          "frames": 1,
+          "maxGapMs": 123.9,
+          "wallMs": 123.9,
+          "ticks": 2,
+          "solveMs": 123.8,
+          "frame": 1,
+          "res": 64,
+          "cells": 262144,
+          "mode": "main",
+          "densitySum": 264.7
+        },
+        "st64": {
+          "res": 64,
+          "cells": 262144,
+          "frame": 1,
+          "mode": "main",
+          "stepMs": 37.37
+        },
+        "errors": []
+      },
+      "after": {
+        "label": "worker",
+        "mode": "worker",
+        "grids": [
+          24,
+          32,
+          40,
+          48,
+          56,
+          64
+        ],
+        "seek32": {
+          "action": "seek",
+          "frames": 48,
+          "maxGapMs": 9.9,
+          "wallMs": 352.4,
+          "ticks": 86,
+          "solveMs": null,
+          "frame": 48,
+          "res": 32,
+          "cells": 32768,
+          "mode": "worker",
+          "densitySum": 208.2
+        },
+        "steps32": {
+          "action": "step",
+          "frames": 1,
+          "maxGapMs": 4.7,
+          "wallMs": 8.8,
+          "ticks": 2,
+          "solveMs": 7.1,
+          "frame": 46,
+          "res": 32,
+          "cells": 32768,
+          "mode": "worker",
+          "densitySum": 201.49
+        },
+        "seek48": {
+          "action": "seek",
+          "frames": 60,
+          "maxGapMs": 6.5,
+          "wallMs": 1841,
+          "ticks": 460,
+          "solveMs": null,
+          "frame": 60,
+          "res": 48,
+          "cells": 110592,
+          "mode": "worker",
+          "densitySum": 969.18
+        },
+        "step64": {
+          "action": "step",
+          "frames": 1,
+          "maxGapMs": 4.5,
+          "wallMs": 103.5,
+          "ticks": 26,
+          "solveMs": 98.3,
+          "frame": 1,
+          "res": 64,
+          "cells": 262144,
+          "mode": "worker",
+          "densitySum": 264.7
+        },
+        "st64": {
+          "res": 64,
+          "cells": 262144,
+          "frame": 1,
+          "mode": "worker",
+          "stepMs": 34.34
+        },
+        "errors": []
+      }
     },
     "shotDesktop": {
       "probe": {
@@ -5351,7 +5522,7 @@
         "canvasWidth": 536,
         "canvasHeight": 279
       },
-      "banner": "v0.39.0-web.1 · CPU reference solver in Rust/WASM · 32³ grid · WebGL 1 fallback · software GL"
+      "banner": "v0.40.0-web.1 · CPU reference solver in Rust/WASM, Web Worker · 32³ grid · WebGL 1 fallback · software GL"
     },
     "screenshots": [
       "desktop-dark-1440.png",

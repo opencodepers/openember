@@ -272,6 +272,28 @@ machine and backend give byte-identical PNG frames.
 - `crates/openember-cli/tests/timeline.rs` checks `key edit`, `key remove`,
   `key list` handles, `timeline show`/`timeline edit` and the JSON fields.
 
+## Browser curve keys, menu and Particle / Burst keys (0.40.0-web.1)
+
+The browser build (core 0.40.0, tag `web-v0.40.0-web.1`) adds key copy/paste
+(Copy/Paste buttons, Ctrl+C / Ctrl+V, right-click menu) with an in-page
+clipboard for one key (value, interpolation, `handle_in` / `handle_out`),
+pasting at the playhead on the selected parameter and replacing a key already
+on that frame as one undo step; a right-click menu on the curve canvas (Copy
+key, Paste at frame N, Delete key, Linear/Smooth/Bezier/Step with a check mark
+on the current interpolation; empty rows offer Paste and disable key actions;
+Escape closes it); a **Particle / Burst** timeline scope with `particle.fuel`,
+`particle.rate`, `particle.heat`, `particle.weight`, `burst.fuel`,
+`burst.heat`, `burst.weight`, applied by the WASM solver (`EmitterKind`,
+`apply_emitter_keys` writes the injected source fields for Particle Emitter
+and Burst nodes). Measured: Paste at frame 80 replaced 3.0 linear with 2.6
+bezier (`handle_out` [13.75, 0.273]) and undo restored it; menu Linear on 60,
+menu Delete → keys 45/80/110, undo → 45/60/80/110; 2 frames from reset at 32³:
+density 84.88 base, `particle.fuel` 0 → 20.41, `burst.fuel` 0 → 64.48, both 0
+→ 0 (heat still sets temperature 253.48), both heat 0 → 0, both weight 0 →
+density 0 and temp 0. No curve zoom/pan or loop-mark drag handles; the key
+list covers the selected parameter only; heat sets temperature independent of
+fuel. Check: 123/123; see [docs/releases/web-0.40.0-web.1.md](releases/web-0.40.0-web.1.md).
+
 ## Browser curve editor (0.39.0-web.1)
 
 The web build (core 0.39.0, tag `web-v0.39.0-web.1`, rebased onto upstream v0.39.0 `1b1b217`) reads and writes the same
@@ -285,7 +307,8 @@ selected parameter's keys, Snap with a snap step, and Loop in / Loop out /
 Clear loop with shading on the timeline and playback wrap. It has no key
 copy/paste, right-click menu, curve zoom/pan or loop-mark drag handles; the
 key list covers the selected parameter only; Particle Emitter and Burst keys
-are still not applied in the browser. Measured browser numbers and the 106/106
+are not applied in the browser (all added in 0.40.0-web.1 below). Measured
+browser numbers and the 106/106
 check are in [docs/releases/web-0.39.0-web.1.md](releases/web-0.39.0-web.1.md);
 the desktop curve editor above has the right-click menu, zoom/pan and
 per-node key list.

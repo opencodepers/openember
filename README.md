@@ -59,9 +59,10 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > key stepping, a fullscreen timeline and `key edit`, `key remove`,
 > `timeline show` and `timeline edit` in the CLI and MCP), the v0.39.0 profiler
 > and solver performance release, the v0.40.0 oscillators, modulators and
-> parameter overrides release, and the browser build (0.39.0-web.1) that runs
-> the CPU reference solver in WebAssembly with a WebGL 2 volume viewport, a
-> timeline with keyframes and a curve editor.
+> parameter overrides release, and the browser build (0.40.0-web.1) that runs
+> the CPU reference solver in WebAssembly in a Web Worker with a WebGL 2 volume
+> viewport, a timeline with keyframes, curve keys with copy/paste and a
+> right-click menu, Particle Emitter and Burst keys, and grids up to 64³.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window in the Primer dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_primer_interactive_dark_1600x1200.png)
@@ -83,9 +84,11 @@ build steps: [web/README.md](web/README.md).
 
 It is not a video or a mock. The simulation runs the repository's own CPU
 reference solver (`openember-core`) and graph compiler (`openember-graph`),
-compiled to WebAssembly (1,816,200 bytes, 1,773.6 KB built on the 0.39.0 core
-here; 1,816,073 bytes from the Pages workflow; numbers in
-[docs/releases/web-0.39.0-web.1.md](docs/releases/web-0.39.0-web.1.md)). The viewport raymarches density,
+compiled to WebAssembly (1,817,525 bytes, 1,774.9 KB built on the 0.40.0 core
+here; numbers in
+[docs/releases/web-0.40.0-web.1.md](docs/releases/web-0.40.0-web.1.md)). The
+solver runs in a Web Worker by default (`?worker=0` keeps the old main-thread
+path). The viewport raymarches density,
 temperature and fuel in WebGL 2 with RGBA16F 3D textures, blackbody emission,
 smoke self-shadow and ACES tone map, and falls back to WebGL 1 with 8-bit
 slice atlases (`?gl=1` forces it).
@@ -95,35 +98,42 @@ slice atlases (`?gl=1` forces it).
 - **Editing:** node graph (drag, zoom, fit, add a linked Shape + Emitter, delete,
   drag wires) and the real parameter rows of Simulation, Emitter, Shape and
   Render nodes. Look changes come from the Render node inside the project.
-- **Timeline and curves:** keyframes for volume, Emitter and Shape
-  parameters (Linear, Smooth, Step, Bezier) that save in `.ember`; the
-  **Curves** panel draws one row per animated channel with draggable keys,
-  draggable Bezier handles, double-click add key and a key list; snap step,
-  loop area with playback wrap, undo/redo, and loop shading on the timeline.
+- **Timeline and curves:** keyframes for volume, Emitter, Shape, Particle
+  Emitter and Burst parameters (Linear, Smooth, Step, Bezier) that save in
+  `.ember`; the **Curves** panel draws one row per animated channel with
+  draggable keys, draggable Bezier handles, double-click add key and a key
+  list; copy/paste one key (Copy/Paste buttons, Ctrl+C/V, right-click menu)
+  and a right-click menu on the curve canvas (Copy, Paste, Delete,
+  interpolation); snap step, loop area with playback wrap, undo/redo, and
+  loop shading on the timeline.
 - **Forces, particles and views:** all nine Force kinds on the volume and
   particle sprites on WebGL 2; Render, Density, Temperature and Velocity views;
   orbit and zoom camera.
 - **Export:** PNG frame (up to 1920 × 1080), 4 × 4 flipbook PNG, viewport clip
   through MediaRecorder, and `.ember` project save and open checked by the
   repository's project reader.
-- **Grid:** 24³, 32³, 40³ or 48³ (32³ on desktop, 24³ on a phone by default;
-  32,768 cells at 32³). Render quality Auto/Low/Medium/High.
+- **Solver in a Web Worker:** playback, scrubbing and field packing run off
+  the page's main thread; a 48-frame scrub at 32³ blocks the main thread for
+  9.9 ms instead of 377.9 ms, and 60 frames at 48³ for 6.5 ms instead of
+  1933.2 ms (check run on this VM). Upload + draw stay on the main thread.
+- **Grid:** 24³, 32³, 40³, 48³, 56³ or 64³ (32³ on desktop, 24³ on a phone by
+  default; 32,768 cells at 32³; 56³ and 64³ are slow). Render quality
+  Auto/Low/Medium/High.
 
 The **Status** button in the app states what works, what is missing against
 the desktop app and what is not tested yet. Missing here: the wgpu GPU solver
 (128³–768³), the v0.37.0 desktop render features (volumetric light, density
-self-shadow, motion blur, bloom, tone mapping), key copy/paste and curve
-zoom/pan in the curve editor, drag handles on the loop marks, Particle
-Emitter and Burst timeline keys, EXR and VDB, MP4 through ffmpeg, zipped PNG
+self-shadow, motion blur, bloom, tone mapping), curve zoom/pan in the curve
+editor, drag handles on the loop marks, EXR and VDB, MP4 through ffmpeg, zipped PNG
 sequences, render farm, MCP server, keymap editor, and node kinds other than
 Simulation, Emitter/Particle Emitter/Burst, Shape, Render, Collider, Cylinder
 Collider and Mask. Not tested on a hardware GPU, iOS Safari, Firefox or a
 physical phone.
 
 `node web/scripts/check-web.mjs` drives headless Chromium with real pointer,
-keyboard and file events: 106 checks, all passing — screenshots and the JSON
+keyboard and file events: 123 checks, all passing — screenshots and the JSON
 report are in [web/checks/](web/checks/report.json). See
-[docs/releases/web-0.39.0-web.1.md](docs/releases/web-0.39.0-web.1.md) for the
+[docs/releases/web-0.40.0-web.1.md](docs/releases/web-0.40.0-web.1.md) for the
 numbers from this machine and [web/README.md](web/README.md) for the build,
 the measured solver cost and the limits.
 

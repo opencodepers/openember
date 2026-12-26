@@ -2,6 +2,74 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.40.0-web.1] — 2026-12-26
+
+Web release on the 0.40.0 core (upstream `v0.40.0` / `41b4846`, merged to
+`b6f2d9f`). Live at <https://opencodepers.github.io/openember/> (tag
+`web-v0.40.0-web.1`). The CPU reference solver runs in WebAssembly, now in a
+Web Worker; no GPU solver is claimed. Check: **123/123** (106 before; new
+curve menu/clipboard checks, Particle/Burst key checks and Web Worker
+checks), report checkedAt 2026-12-26T20:31:23.875Z, version 0.40.0-web.1, core
+0.40.0, report build commit `ccb3410`. WASM: 1,817,525 bytes (1,774.9 KB),
+SHA-256 `556e951cc9781622f80e6e5ce825e51f5bbd50102546fed35a54cb0d58a465f4`.
+
+### Added
+
+- **Solver in a Web Worker** (`web/src/solver-worker.js`,
+  `web/src/solver-client.js`): playback, scrubbing, reset, project load/update
+  and field packing run in a module Web Worker with transferred float buffers;
+  the page keeps its engine for validation, timeline curves and sprites.
+  `?worker=0` selects the old main-thread stepping; browsers without module
+  workers fall back to the main thread. `status().solver` shows the mode,
+  worker solve ms and error.
+- **Bigger grids:** 24³, 32³, 40³, 48³, 56³ and 64³ (was 24³–48³). 56³ and 64³
+  are slow and their upload + draw still run on the main thread.
+- **Curve key copy and paste:** Copy/Paste buttons, Ctrl+C / Ctrl+V and the
+  right-click menu; one key (value, interpolation, handles) in an in-page
+  clipboard, pasted at the playhead on the selected parameter, replacing a key
+  already there; one undo step.
+- **Right-click curve menu:** Copy key, Paste at frame N, Delete key and
+  Linear/Smooth/Bezier/Step with a check mark on the current interpolation;
+  empty rows offer Paste and disable key actions; Escape closes it.
+- **Particle Emitter and Burst keys:** timeline scope Particle / Burst with
+  `particle.fuel`, `particle.rate`, `particle.heat`, `particle.weight`,
+  `burst.fuel`, `burst.heat`, `burst.weight`; the WASM solver (`EmitterKind`,
+  `apply_emitter_keys`) writes the injected source fields for both node kinds.
+
+### Fixed
+
+- Worker seek uses an absolute target with the worker's own frame counter, so a
+  playback step in flight cannot shift the frame; `status().loading` is true
+  while a project loads into the worker; `api.renderNow()` clears
+  `renderDirty`.
+
+### Measured (before = `?worker=0`, after = worker; same run)
+
+- 32³ scrub to frame 48 (48 frames): longest main-thread block 377.9 ms →
+  **9.9 ms** (wall 377.9 → 352.4 ms).
+- 48³ scrub to frame 60 (60 frames): 1933.2 ms → **6.5 ms** (wall 1933.2 →
+  1841.0 ms).
+- One solver step at 32³: 8.8 ms solve / 8.9 ms block → 7.1 ms solve /
+  **4.7 ms** block. At 64³: 123.8 ms / 123.9 ms → 98.3 ms / **4.5 ms**.
+- Worst frame is still the software-GL draw: 32³ one frame = 6.59 ms solve +
+  140.64 ms upload + draw = 147.2 ms; playing: frame 134 ms, step 11 ms, 7 fps
+  (software GL, auto quality). Hardware GPU not tested.
+- 32³ force table: base 7.84 / wind +6.30 / turbulence +29.30 ms (1 substep);
+  48³ recorded slow-vm (2 attempts, worst 207.40 of 168.75 ms); forced guard
+  proof passed all branches. Guard line embedded in the page:
+  `Force-cost guard, last check run 2026-12-26T20:27:00.542Z, v0.40.0-web.1:
+  32³ 1 attempt, no retry, worst factor 0.84 of budget (41.85 of 50 ms);
+  48³ 2 attempts, retry ran, worst factor 1.23 of budget (207.40 of 168.75
+  ms)...`
+- Particle / Burst keys (2 frames): density 84.88 base; particle.fuel 0 →
+  20.41; burst.fuel 0 → 64.48; both 0 → 0 (heat still sets temperature);
+  both heat 0 → temp 0; both weight 0 → density 0, temp 0.
+- Curve menu: Paste at 80 replaced 3.0 linear with 2.6 bezier (handle_out
+  [13.75, 0.273]), undo restored; menu Linear on 60, Delete → 45/80/110,
+  undo → 45/60/80/110.
+
+Full note: `docs/releases/web-0.40.0-web.1.md`. PRs #13 and #14.
+
 ## [0.40.0] — 2026-12-26
 
 OpenEmber 0.40.0 is the oscillators, modulators and parameter overrides

@@ -8,11 +8,12 @@
 import { icon } from "./icons.js";
 import { loadEngine } from "./wasm.js";
 import { VolumeRenderer } from "./renderer.js";
+import { createSolverClient } from "./solver-client.js";
 
 const NODE_W = 156;
 const NODE_H = 56;
 const SHAPE_KINDS = ["box", "sphere", "cylinder", "cone", "torus", "plane", "capsule"];
-const RESOLUTIONS = [24, 32, 40, 48];
+const RESOLUTIONS = [24, 32, 40, 48, 56, 64];
 const ACCEPTED_RES = RESOLUTIONS;
 const QUALITY_NAMES = ["auto", "low", "medium", "high"];
 const THEMES = ["dark", "light", "auto"];
@@ -106,6 +107,11 @@ const DEFAULT_EMITTER = {
 
 const state = {
   engine: null,
+  // Solver Web Worker (web/src/solver-worker.js). When enabled, step, seek,
+  // reset and field packing run there; state.engine stays the project/timeline
+  // engine for synchronous calls.
+  solver: { enabled: false, client: null, payload: null, stats: null, error: null, stepPending: false, wrapPending: false, lastSolveMs: 0, lastStepDone: 0 },
+  forceCalls: 0,
   renderer: null,
   build: { version: "dev", coreVersion: "", commit: "", builtAt: "", wasmBytes: 0 },
   checkReport: null,
@@ -150,6 +156,7 @@ const state = {
   sceneNote: "",
   presetId: null,
   ready: false,
+  loading: false,
   autoplay: true,
   mobilePanel: "details",
   toastTimer: 0,
@@ -399,7 +406,7 @@ function detailsForRender(node) {
     get: () => String(state.web.resolution),
     set: (v) => { state.web.resolution = clamp(Number(v) || 32, 8, 64); syncWeb(); },
   });
-  h += selectHtml(rid, "Grid resolution", RESOLUTIONS.map((r) => ({ value: r, label: `${r}³ (${r * r * r > 60000 ? "slowest" : r === 24 ? "fastest" : r === 32 ? "default" : `${(r * r * r).toLocaleString("en-US")} cells`})` })), state.web.resolution, "Cells per axis of the 3D grid. Changing it restarts the run.");
+  h += selectHtml(rid, "Grid resolution", RESOLUTIONS.map((r) => ({ value: r, label: `${r}³ (${r === 24 ? "fastest" : r === 32 ? "default" : `${(r * r * r).toLocaleString("en-US")} cells${r >= 48 ? " · slow" : ""}`})` })), state.web.resolution, "Cells per axis of the 3D grid. Changing it restarts the run.");
   const qid = addBinding({
     kind: "select", label: "Render quality", rerender: false,
     get: () => state.web.quality,
@@ -486,18 +493,27 @@ function restoreSnapshot(snap) {
 function applyProject() {
   const json = projectForEngine();
   try {
-    if (state.engine.res() !== state.web.resolution) {
+    const resChanged = state.engine.res() !== state.web.resolution;
+    if (resChanged) {
       state.engine.loadProject(json, state.web.resolution);
       state.frame = 0;
       state.substeps = 0;
       state.renderer?.clearVolume();
     } else {
       state.engine.updateProject(json);
-      state.frame = state.engine.frame();
     }
     state.fieldsDirty = true;
     state.renderDirty = true;
     state.lastRenderAt = 0;
+    if (state.solver.enabled) {
+      if (resChanged) {
+        state.solver.stats = zeroStats();
+        state.solver.payload = null;
+        solverPost("load", { json, res: state.web.resolution }).then(() => updateReadout()).catch((err) => workerFailed(err));
+      } else {
+        solverPost("update", { json }).catch((err) => workerFailed(err));
+      }
+    }
     return null;
   } catch (err) {
     return err.message || String(err);
@@ -827,15 +843,60 @@ function resizeCanvas() {
   state.renderDirty = true;
   state.lastRenderAt = 0;
 }
+function zeroStats() {
+  return { cells: state.engine?.cells?.() || 0, densitySum: 0, densityMax: 0, temperatureSum: 0, temperatureMax: 0, fuelSum: 0, speedSum: 0, speedMax: 0 };
+}
+// ---------- solver Web Worker ----------
+function solverRaw() { return Boolean(state.renderer && state.renderer.api === "webgl1"); }
+function solverPost(cmd, args = {}) {
+  if (!state.solver.enabled || !state.solver.client) return Promise.resolve(null);
+  return state.solver.client.call(cmd, { raw: solverRaw(), ...args }).then((r) => adoptSolverReply(r));
+}
+function workerFailed(err) {
+  if (state.solver.enabled) {
+    state.solver.enabled = false;
+    state.solver.stepPending = false;
+    state.solver.wrapPending = false;
+  }
+  state.solver.error = String((err && err.message) || err);
+  state.busy = false;
+  state.fieldsDirty = true;
+  showToast("Solver worker stopped, using the main thread: " + shortError(state.solver.error), "error");
+}
+function adoptSolverReply(r) {
+  if (!r) return null;
+  state.frame = r.frame;
+  state.substeps = r.substeps || 0;
+  state.forceCalls = r.forceCalls || 0;
+  if (r.steps > 0 && Number.isFinite(r.solveMs)) {
+    const ms = r.solveMs / r.steps;
+    state.solver.lastSolveMs = ms;
+    state.stepMs = state.stepMs ? state.stepMs * 0.75 + ms * 0.25 : ms;
+  }
+  if (r.stats) state.solver.stats = r.stats;
+  if (r.packed) {
+    state.solver.payload = { kind: "webgl2", res: r.packed.res, cells: r.packed.cells, fields: r.packed.fields, velocity: r.packed.velocity };
+    state.fieldsDirty = true;
+  } else if (r.raw) {
+    state.solver.payload = { kind: "webgl1", res: r.raw.res, cells: r.raw.cells, density: r.raw.density, temperature: r.raw.temperature, velocity: r.raw.velocity, fuel: r.raw.fuel };
+    state.fieldsDirty = true;
+  }
+  state.renderDirty = true;
+  state.lastRenderAt = 0;
+  return r;
+}
 function fieldPayload() {
-  // WebGL 2 takes RGBA buffers packed inside wasm; GL1 still needs the raw fields.
+  // WebGL 2 takes RGBA buffers packed inside the solver (worker or main);
+  // WebGL 1 needs the separate fields.
+  if (state.solver.enabled) return state.solver.payload;
   return state.renderer && state.renderer.api === "webgl2" ? state.engine.packed() : state.engine.fields();
 }
 function drawNow(time) {
   if (!state.renderer || !state.engine) return;
   const t0 = performance.now();
   if (state.fieldsDirty) {
-    state.renderer.upload(fieldPayload());
+    const payload = fieldPayload();
+    if (payload) state.renderer.upload(payload);
     state.fieldsDirty = false;
   }
   const q = qualityFor();
@@ -850,6 +911,19 @@ function drawNow(time) {
   state.renderMs = state.renderMs ? state.renderMs * 0.75 + ms * 0.25 : ms;
 }
 function stepSim(n = 1) {
+  if (state.solver.enabled) {
+    return solverPost("step", { n, fields: true }).then((r) => {
+      if (!r) return state.frame;
+      state.lastRenderAt = 0;
+      updateReadout();
+      return state.frame;
+    }).catch((err) => {
+      setPlaying(false);
+      state.solver.stepPending = false;
+      showToast("The solver stopped: " + shortError(err.message), "error");
+      return state.frame;
+    });
+  }
   const t0 = performance.now();
   try {
     state.engine.step(n);
@@ -878,14 +952,45 @@ function tick(ts) {
     if (tl && state.frame >= loopEnd) {
       if (tl.looping) {
         const loopStart = loop ? loop[0] : 0;
-        try { state.engine.reset(); if (loopStart > 0) state.engine.step(loopStart); } catch (err) { /* keep the last frame */ }
-        state.renderer?.clearVolume();
-        state.frame = loopStart;
-        state.substeps = state.engine.lastSubsteps();
-        state.fieldsDirty = true;
-        state.renderDirty = true;
+        if (state.solver.enabled) {
+          if (!state.solver.wrapPending) {
+            state.solver.wrapPending = true;
+            solverPost("seek", { reset: true, target: loopStart }).then((r) => {
+              state.solver.wrapPending = false;
+              if (r) { state.renderer?.clearVolume(); state.fieldsDirty = true; state.renderDirty = true; state.lastRenderAt = 0; }
+            }).catch((err) => { state.solver.wrapPending = false; workerFailed(err); });
+          }
+        } else {
+          try { state.engine.reset(); if (loopStart > 0) state.engine.step(loopStart); } catch (err) { /* keep the last frame */ }
+          state.renderer?.clearVolume();
+          state.frame = loopStart;
+          state.substeps = state.engine.lastSubsteps();
+          state.fieldsDirty = true;
+          state.renderDirty = true;
+        }
       } else {
         setPlaying(false);
+      }
+    } else if (state.solver.enabled) {
+      // Playback in worker mode: one step request at a time; the page stays
+      // free while the worker solves and only uploads + draws the reply.
+      if (!state.solver.stepPending) {
+        state.solver.stepPending = true;
+        solverPost("step", { n: 1, fields: true }).then((r) => {
+          state.solver.stepPending = false;
+          if (!r || !state.playing) return;
+          state.lastRenderAt = 0;
+          const done = performance.now();
+          const frameMs = Math.max(1, done - (state.solver.lastStepDone || done));
+          state.solver.lastStepDone = done;
+          state.fpsAccum.frames++;
+          state.fpsAccum.ms += frameMs;
+          if (state.fpsAccum.ms >= 500) {
+            state.fps = (state.fpsAccum.frames * 1000) / state.fpsAccum.ms;
+            state.fpsAccum = { frames: 0, ms: 0 };
+          }
+          state.frameMs = state.frameMs ? state.frameMs * 0.8 + frameMs * 0.2 : frameMs;
+        }).catch((err) => { state.solver.stepPending = false; setPlaying(false); workerFailed(err); });
       }
     } else {
       stepSim(1);
@@ -949,7 +1054,7 @@ function updateChrome() {
   const api = state.renderer?.api;
   const setText = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
   setText("build-id", `v${state.build.version} · ${state.build.commit || "local"}`);
-  const parts = [`v${state.build.version}`, "CPU reference solver in Rust/WASM", `${res}³ grid`];
+  const parts = [`v${state.build.version}`, state.solver.enabled ? "CPU reference solver in Rust/WASM, Web Worker" : "CPU reference solver in Rust/WASM, main thread", `${res}³ grid`];
   if (api) parts.push(api === "webgl2" ? "WebGL 2" : "WebGL 1 fallback");
   if (state.renderer?.software) parts.push("software GL");
   setText("banner-text", parts.join(" · "));
@@ -1899,6 +2004,24 @@ function seekFrame(target) {
   const start = tl ? tl.start : 0;
   const end = tl ? tl.end : 100000;
   const frame = clamp(Math.round(Number(target) || 0), start, end);
+  if (state.solver.enabled) {
+    // Scrubbing runs in the worker: reset + replay when moving back, step the
+    // difference when moving forward. The main thread only posts and waits.
+    const cur = state.frame || 0;
+    if (frame === cur) { updateReadout(); updateTimelineUi(true); return Promise.resolve(frame); }
+    state.busy = true;
+    return solverPost("seek", { target: frame }).then((r) => {
+      state.busy = false;
+      if (r) { state.fieldsDirty = true; state.lastRenderAt = 0; }
+      updateReadout();
+      updateTimelineUi(true);
+      return state.frame;
+    }).catch((err) => {
+      state.busy = false;
+      workerFailed(err);
+      return state.frame;
+    });
+  }
   const cur = state.engine.frame();
   state.busy = true;
   try {
@@ -1932,7 +2055,7 @@ function setPlaying(on) {
   const label = $("#play-label"); const ic = $("#play-icon");
   if (label) label.textContent = state.playing ? "Pause" : "Play";
   if (ic) ic.innerHTML = icon(state.playing ? "pause" : "play", 16);
-  if (state.playing) { state.fpsAccum = { frames: 0, ms: 0 }; state.fps = 0; } else { state.fps = 0; }
+  if (state.playing) { state.fpsAccum = { frames: 0, ms: 0 }; state.fps = 0; state.solver.lastStepDone = performance.now(); } else { state.fps = 0; }
   state.lastRenderAt = 0;
   updateReadout();
 }
@@ -1951,6 +2074,16 @@ function stepButton() {
 function resetSim() {
   if (!state.engine || state.busy) return;
   pause();
+  if (state.solver.enabled) {
+    state.frame = 0; state.substeps = 0; state.forceCalls = 0; state.stepMs = 0; state.renderMs = 0; state.frameMs = 0;
+    state.solver.stats = zeroStats();
+    state.solver.payload = null;
+    state.renderer?.clearVolume();
+    state.fieldsDirty = false; state.renderDirty = true; state.lastRenderAt = 0;
+    solverPost("reset", {}).then((r) => { if (r) { state.frame = r.frame; state.substeps = 0; state.forceCalls = 0; } updateReadout(); }).catch((err) => workerFailed(err));
+    updateReadout();
+    return;
+  }
   try { state.engine.reset(); } catch (err) { showToast("Reset failed: " + shortError(err.message), "error"); return; }
   state.frame = 0; state.substeps = 0; state.stepMs = 0; state.renderMs = 0; state.frameMs = 0;
   state.renderer?.clearVolume();
@@ -2048,6 +2181,7 @@ async function adoptProject(project, { presetId = null, description = "", title 
   const res = normalizeResolution(project.web?.resolution ?? defaultResolution());
   const quality = QUALITY_NAMES.includes(project.web?.quality) ? project.web.quality : "auto";
   pause();
+  state.loading = true;
   state.engine.loadProject(JSON.stringify(project), res);
   state.project = project;
   state.web = { version: 1, resolution: res, quality };
@@ -2063,6 +2197,18 @@ async function adoptProject(project, { presetId = null, description = "", title 
   const docDesc = project.document.description ? String(project.document.description) : "";
   state.sceneNote = description || docDesc || "";
   state.renderer?.clearVolume();
+  if (state.solver.enabled) {
+    // Load the same project into the solver worker and wait for its frame 0
+    // (empty fields + zero stats) before the scene is reported as loaded.
+    try {
+      state.solver.stats = zeroStats();
+      state.solver.payload = null;
+      await solverPost("load", { json: JSON.stringify(project), res });
+      state.frame = 0; state.substeps = 0; state.forceCalls = 0;
+    } catch (err) {
+      workerFailed(err);
+    }
+  }
   const sel = $("#preset-select");
   if (presetId) {
     if (!Array.from(sel.options).some((o) => o.value === presetId)) {
@@ -2082,6 +2228,7 @@ async function adoptProject(project, { presetId = null, description = "", title 
   renderDetails();
   updateChrome();
   updateTimelineUi(true);
+  state.loading = false;
   if (state.autoplay) setPlaying(true);
 }
 async function loadPreset(id) {
@@ -2101,6 +2248,7 @@ async function loadPreset(id) {
     }
     showToast(`Loaded ${state.sceneTitle}.`);
   } catch (err) {
+    state.loading = false;
     showToast("Could not load the scene: " + shortError(err.message), "error");
     const sel = $("#preset-select");
     if (state.presetId) sel.value = state.presetId;
@@ -2118,6 +2266,7 @@ async function openProjectFromFile(file) {
     await adoptProject(project, { presetId: null, title: project.document.name || file.name, description: project.document.description || "" });
     showToast(`Opened ${file.name}.`);
   } catch (err) {
+    state.loading = false;
     showToast("Could not open the project: " + shortError(err.message), "error");
   }
 }
@@ -2177,11 +2326,15 @@ async function exportFlipbook(stride) {
       state.renderer.render({ camera: state.camera, look: lookFromRender(), view: state.view, steps: 96, shadowSteps: 3, time: 0 });
       ctx.drawImage(canvasEl, (i % cols) * tileW, Math.floor(i / cols) * tileH, tileW, tileH);
       if (i < cols * rows - 1) {
-        state.engine.step(stride);
-        state.frame = state.engine.frame();
+        if (state.solver.enabled) {
+          await solverPost("step", { n: stride, fields: true });
+        } else {
+          state.engine.step(stride);
+          state.frame = state.engine.frame();
+          state.substeps = state.engine.lastSubsteps();
+        }
       }
     }
-    state.substeps = state.engine.lastSubsteps();
     state.fieldsDirty = true;
     const blob = await canvasToBlob(sheet, "image/png");
     downloadBlob(blob, `${docName()}-flipbook-4x4-f${String(startFrame).padStart(4, "0")}-to-f${String(state.frame).padStart(4, "0")}.png`);
@@ -2261,7 +2414,7 @@ function renderStatus() {
       <span class="Label ${st.software ? "Label--attention" : "Label--success"}">${st.api === "webgl2" ? "WebGL 2" : "WebGL 1 fallback"}${st.software ? " · software GL" : ""}</span>
     </div>
     <dl class="oe-status-kv">
-      <dt>Solver</dt><dd>openember-core ${esc(state.build.coreVersion)} CPU reference solver + openember-graph ${esc(state.build.coreVersion)} compiler, Rust → WebAssembly (${Math.round((state.build.wasmBytes || 0) / 1024)} KB)</dd>
+      <dt>Solver</dt><dd>openember-core ${esc(state.build.coreVersion)} CPU reference solver + openember-graph ${esc(state.build.coreVersion)} compiler, Rust → WebAssembly (${Math.round((state.build.wasmBytes || 0) / 1024)} KB); ${st.solver.mode === "worker" ? "playback, scrubbing and field packing run in a Web Worker" : "stepping runs on the page's main thread"}${st.solver.error ? ` (worker fallback: ${esc(st.solver.error)})` : ""}</dd>
       <dt>Renderer</dt><dd>${st.api === "webgl2" ? "WebGL 2, RGBA16F 3D textures, raymarch with smoke self-shadow" : "WebGL 1 fallback, 8-bit slice atlases, fixed 44 steps, two shadow taps"}${st.gpu ? ` · ${esc(st.gpu)}` : ""}</dd>
       <dt>Grid now</dt><dd>${st.res}³ = ${(st.cells || 0).toLocaleString("en-US")} cells · quality ${esc(st.quality)}</dd>
       <dt>Page</dt><dd>https://opencodepers.github.io/openember/</dd>
@@ -2273,6 +2426,7 @@ function renderStatus() {
         <li>Force nodes on the Simulation node act on the smoke volume on the CPU fields: all nine kinds with the channel mask, box falloff, Shape/Mask region cut and mask-chain strength scale, applied in every substep after advection (the GPU force pass runs in the same place). Particle Sparks' wind Force also shapes its sprites. This CPU cost is measured in the check.</li>
         <li>Timeline: the scrub bar moves to any frame in the range. The Key menu groups Volume (Exposure, Emission, Buoyancy, Turbulence, Vorticity), every Emitter node (Fuel, Rate ×, Temperature, Blend weight) and every Shape node (x/y/z position, pitch/yaw/roll, scale, density, temperature, velocity); selecting an Emitter or Shape in the graph opens its parameters. Add key / Update key / Remove key, the Linear/Smooth/Bezier/Step menu, and the solver, injector and renderer read the keys every frame. Drag a key marker sideways to move its frame and up/down to change its value; click a key to select it, then Delete or Remove key deletes it, or type an exact frame in the Frame field. A tick rail above the lane shows one tick per key for every parameter in the selected group; click a tick to select that key. Emitter and Shape keys use the desktop's shared paths (one key drives that parameter on every Emitter or Shape node). Keys save and reopen with the project; playback stops at the range end and looping restarts at the loop-in frame when a loop area is set, or at frame 0 otherwise.</li>
         <li>Curve editor (button Curves or the backtick key): one Primer panel under the timeline with one row per animated channel, the sampled curve from the real Rust timeline, frame grid, playhead and loop shading. Drag a key sideways for its frame and up or down for its value (snapped to the snap step), double-click a row to add a key there, and drag the round handles of Bezier keys on the selected parameter. Reset handles returns the selected Bezier key to automatic handles. The key list table edits the selected parameter's keys: frame, value, interpolation, Jump (Go) and Delete. Right-click a curve row (or a key) for Copy key, Paste at the playhead, Delete key and Linear, Smooth, Bezier or Step; the Copy and Paste buttons and Ctrl+C / Ctrl+V do the same, and Paste puts the copied key's value, interpolation and handles on the selected parameter at the playhead (replacing a key already there). Particle Emitter and Burst params are keyed too (Particle / Burst scope: particle.fuel, particle.rate, particle.heat, particle.weight; burst.fuel, burst.heat, burst.weight). Snap is on by default with an optional snap step in frames; Loop in, Loop out and Clear loop set the playback loop area. Every curve edit is one undo step and saves in .ember.</li>
+        <li>Solver in a Web Worker: playback steps, timeline scrubs and field packing run the WebAssembly solver in a Web Worker, so the page stays responsive while it solves; grids up to 64³ are offered (56³ and 64³ are slow). The page's WebGL upload and draw still run on the main thread. <code>?worker=0</code> forces the old main-thread stepping.</li>
         <li>Particle sprites: the CPU puff flight of <code>openember-graph</code> (emission, forces, colliders, bounds) places sprites each frame, and the WebGL 2 renderer draws them as camera-facing radial cards over the volume (blend modes translucent, additive and translucent additive). The <em>Particle Sparks</em> preset shows it; WebGL 1 does not draw the sprite pass.</li>
         <li>Eight sample scenes, the Particle Sparks CPU particle scene and the built-in new plume. Node graph: drag nodes, add a linked Shape + Emitter, draw a wire, select and delete. Parameter editing with undo and redo.</li>
         <li>Views: Render, Density, Temperature and Velocity. Orbit and zoom camera. WebGL 2 first, WebGL 1 fallback.</li>
@@ -2280,14 +2434,14 @@ function renderStatus() {
         <li>PNG frame up to 1920 × 1080, 4 × 4 flipbook PNG, viewport clip (${mime ? esc(mime.split(";")[0]) : "not supported in this browser"}), and .ember project save and open checked by the repo's project reader.</li>
       </ul></div>
       <div class="oe-status-card"><h3>${icon("x-circle", 14)} Missing against the desktop app</h3><ul>
-        <li>The wgpu GPU solver: desktop grids run 128³ to 768³; this page runs the CPU reference solver at 24³ to 48³ (the wrapper accepts up to 64³). No multi-grid.</li>
+        <li>The wgpu GPU solver: desktop grids run 128³ to 768³; this page runs the CPU reference solver at 24³ to 64³ (24³ to 48³ are practical; 56³ and 64³ are slow, and their upload + draw still happen on the page's main thread). No multi-grid. Particle sprites are computed on the page's main thread from the project, not in the worker.</li>
         <li>The CPU force pass runs once per substep with the substep dt, like the GPU solver. The desktop CPU fallback does not run graph forces on the volume at all; this is a web-side CPU port.</li>
         <li>The sprite card shader is simpler than the desktop render pass (radial falloff, approximate tone map, no depth occlusion against the volume), and WebGL 1 skips sprites.</li>
         <li>Curve copy and paste handle one key at a time and use an in-page clipboard (not the OS clipboard); Paste replaces a key already on the target frame. No drag handles on the loop marks (loop in/out come from the buttons), and the key list shows the selected parameter's keys only. Emitter, Shape, Particle Emitter and Burst keys are shared paths, so one key drives that parameter on every node of that kind; for Particle Emitters only fuel, rate, heat and weight are keyed, and for Bursts only fuel, heat and weight (count, lifetime and burst time are not keyed). No curve zoom or pan (each row fits the timeline range and its key values).</li>
         <li>No EXR, OpenVDB, OBJ mesh import, MP4 through ffmpeg, zipped PNG sequence, Blender bridge, render farm, MCP server, keymap editor, project manager or the other 30-plus node kinds.</li>
       </ul></div>
       <div class="oe-status-card"><h3>${icon("alert", 14)} Not tested yet</h3><ul>
-        <li>A physical phone, iOS Safari, Firefox and a hardware GPU. Checks run in headless Chromium at 1440 px and 390 px, dark and light, WebGL 2 and the WebGL 1 fallback.</li>
+        <li>A physical phone, iOS Safari, Firefox and a hardware GPU. Checks run in headless Chromium at 1440 px and 390 px, dark and light, WebGL 2 and the WebGL 1 fallback; the Web Worker uses module worker syntax (covered in Chromium; the main-thread fallback is covered with <code>?worker=0</code>).</li>
         <li>Speed on a mid-range phone is not measured. The step cost shown in the viewport is measured live on your device.</li>
       </ul></div>
       <div class="oe-status-card"><h3>${icon("info", 14)} How it is checked</h3><ul>
@@ -2385,6 +2539,7 @@ function probeCanvas() {
   return { w: 48, h: 32, mean: +(sum / n).toFixed(2), max, brightPixels: bright, warmPixels: warm, total: n, canvasWidth: c.width, canvasHeight: c.height };
 }
 function fieldStats() {
+  if (state.solver.enabled) return state.solver.stats || zeroStats();
   if (!state.engine || !state.engine.res()) return null;
   const f = state.engine.fields();
   let dSum = 0, tSum = 0, fSum = 0, dMax = 0, tMax = 0, vSum = 0, vMax = 0;
@@ -2406,7 +2561,7 @@ const api = {
   ready: null,
   version: () => state.build.version,
   status: () => ({
-    ready: state.ready, preset: state.presetId, docName: state.project?.document?.name || "",
+    ready: state.ready, loading: state.loading, preset: state.presetId, docName: state.project?.document?.name || "",
     frame: state.frame, playing: state.playing, view: state.view,
     res: state.engine?.res?.() || 0, cells: state.engine?.cells?.() || 0,
     api: state.renderer?.api || "none", software: Boolean(state.renderer?.software), gpu: state.renderer?.gpuName || "",
@@ -2414,7 +2569,8 @@ const api = {
     selected: state.selected ? { ...state.selected } : null,
     nodes: graph()?.nodes.length || 0, links: graph()?.links.length || 0, emitters: emitterNodes().length,
     substeps: state.substeps || 0, stepMs: +(state.stepMs || 0).toFixed(2), renderMs: +(state.renderMs || 0).toFixed(1), frameMs: +(state.frameMs || 0).toFixed(1), quality: state.web.quality,
-    theme: state.theme, camera: { ...state.camera }, build: state.build, sprites: state.spriteCount || 0, volumeForces: state.engine?.volumeForces?.() || 0, forceCalls: state.engine?.forceCalls?.() || 0,
+    theme: state.theme, camera: { ...state.camera }, build: state.build, sprites: state.spriteCount || 0, volumeForces: state.engine?.volumeForces?.() || 0, forceCalls: state.solver.enabled ? (state.forceCalls || 0) : (state.engine?.forceCalls?.() || 0),
+    solver: { mode: state.solver.enabled ? "worker" : "main", error: state.solver.error || null, lastSolveMs: state.solver.lastSolveMs ? +state.solver.lastSolveMs.toFixed(2) : null, busy: Boolean(state.busy || state.solver.stepPending || state.solver.wrapPending) },
     guardLine: guardLineText(), checkReport: state.checkReport,
     sim: (() => { const s = simNode(); return s ? { buoyancy: s.buoyancy, turbulence: s.turbulence, vorticity: s.vorticity_confinement, gravity: s.gravity, wind: s.wind, pressure_iterations: s.pressure_iterations, substeps: s.substeps, adaptive_substeps: s.adaptive_substeps } : null; })(),
   }),
@@ -2481,8 +2637,24 @@ const api = {
     return applyEdit(() => timelineSetInterpolation(path, f, kind), { rerender: true });
   },
   look: lookFromRender,
-  renderNow: () => { state.busy = false; if (state.fieldsDirty) { state.renderer.upload(fieldPayload()); state.fieldsDirty = false; } drawNow(0); return probeCanvas(); },
-  stepFrames: (n = 1) => { pause(); stepSim(n); state.lastRenderAt = 0; updateReadout(); return state.frame; },
+  renderNow: () => { state.busy = false; if (state.fieldsDirty) { const payload = fieldPayload(); if (payload) state.renderer.upload(payload); state.fieldsDirty = false; } drawNow(0); state.renderDirty = false; return probeCanvas(); },
+  stepFrames: async (n = 1) => {
+    pause();
+    if (state.solver.enabled) { await stepSim(n); state.lastRenderAt = 0; updateReadout(); return state.frame; }
+    stepSim(n); state.lastRenderAt = 0; updateReadout(); return state.frame;
+  },
+  // One solver step timed by whoever runs the solver (worker solve time, or
+  // the main-thread call when the worker is off). Used by the cost checks.
+  stepTimed: async (n = 1) => {
+    pause();
+    if (state.solver.enabled) {
+      await stepSim(n);
+      return { frame: state.frame, solveMs: state.solver.lastSolveMs, steps: n, mode: "worker" };
+    }
+    const t0 = performance.now();
+    stepSim(n);
+    return { frame: state.frame, solveMs: (performance.now() - t0) / Math.max(1, n), steps: n, mode: "main" };
+  },
   setResolution: (r) => { applyEdit(() => { state.web.resolution = normalizeResolution(r); syncWeb(); }); return state.engine?.res?.() || 0; },
   selectNode: (id) => selectNode(Number(id)),
   loadPreset,
@@ -3013,6 +3185,20 @@ async function init() {
     state.presets = Array.isArray(presetsRes) ? presetsRes : [];
     state.engine = engine;
     populatePresets();
+    // Solver Web Worker: stepping, scrubbing and packing run off the main
+    // thread. ?worker=0 keeps the synchronous main-thread path (the check uses
+    // it to measure the before/after difference).
+    if (params.get("worker") !== "0" && typeof Worker !== "undefined") {
+      try {
+        const client = createSolverClient();
+        const info = await client.call("init", { url: new URL("openember_web.wasm", location.href).href });
+        state.solver = { ...state.solver, enabled: true, client, workerWasmBytes: info.wasmBytes };
+      } catch (err) {
+        state.solver = { ...state.solver, enabled: false, error: String((err && err.message) || err) };
+      }
+    } else if (typeof Worker === "undefined") {
+      state.solver.error = "this browser has no Web Workers";
+    }
 
     // Renderer (WebGL 2 first, WebGL 1 fallback).
     try {
