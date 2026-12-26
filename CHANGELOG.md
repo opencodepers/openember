@@ -33,10 +33,9 @@ density self-shadow, motion blur, bloom, tone mapping) stay desktop-only.
   version 0.37.0-web.2.
 - Local release wasm: 1,768,145 bytes (1,727 KB), SHA-256
   `403f64d62a5e8e360450832ad28c8475a4a3e4a0ce0c7f3134239ff37c7417fb`
-  (0.37.0 core; unchanged, no Rust change). The live Pages build size is
-  recorded after deploy (0.37.0-web.1 live was 1,768,028 bytes, SHA-256
-  `3005295ad5f74d1c4a0c628be1cbd94ada5a8b9d1580507004a05ac4ec57cb4a`, CI
-  Pages toolchain; no Rust change).
+  (0.37.0 core; unchanged, no Rust change). The live Pages build is 1,768,028 bytes (SHA-256
+  `3005295ad5f74d1c4a0c628be1cbd94ada5a8b9d1580507004a05ac4ec57cb4a`, CI Pages toolchain;
+  same as 0.37.0-web.1; no Rust change).
 
 ### Measured in the check (solver frame times, setup named; VM idle)
 
