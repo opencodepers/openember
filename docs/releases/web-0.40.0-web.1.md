@@ -68,12 +68,13 @@ after):
   frame 134 ms, step 11 ms, 7 fps, 32³, software GL auto quality. Upload and
   draw (and sprites) stay on the main thread, so the worker removes the solver
   and packing block, not the draw block. A hardware GPU is not tested here.
-- 32³ force tables: 1 substep base 7.84 / wind +6.30 / turbulence +29.30 ms
-  (measured with the worker's own solver clock via `stepTimed`). The 48³ table
-  recorded `slow-vm` after 2 attempts (worst +207.40 of 168.75 ms budget, over
-  factor 1.23; the no-force base frame was inflated by at least the same factor
-  so the check passes by the rule); forced guard proof passed all three branches
-  (retry-inside, slow-vm, over-budget = pass false).
+- 32³ force tables: 1 substep base 7.84 / wind +6.30 / turbulence +29.30 ms;
+  48³: 1 substep base 29.54 / wind +18.60 / turbulence +48.60 ms (measured with
+  the worker's own solver clock via `stepTimed`). Both tables were inside the
+  budget after 1 attempt (32³ worst 34.46 of 50 ms = 0.69; 48³ worst 70.18 of
+  168.75 ms = 0.42; forced guard proof passed all three branches: retry-inside,
+  slow-vm, over-budget = pass false). The footer line on the live page shows
+  those numbers (footer guard line, checkedAt 2026-12-26T20:31:23.875Z).
 - Curves: Paste at frame 80 replaced the key (3.0 linear → 2.6 bezier,
   handle_out `[13.75, 0.273]`, toast "replaced the key there"), undo restored
   3.0 linear; menu Linear on key 60, then menu Delete → keys 45/80/110,
@@ -86,7 +87,20 @@ after):
 - WASM: local release build 1,817,525 bytes (1,774.9 KB), SHA-256
   `556e951cc9781622f80e6e5ce825e51f5bbd50102546fed35a54cb0d58a465f4` (core
   0.40.0; includes the Particle/Burst key handling; the worker loads a second
-  instance of the same file and the browser cache serves it).
+  instance of the same file and the browser cache serves it). Live Pages build
+  (CI toolchain, deployed 2026-12-26T20:57:22.525Z from `d56ae8b`):
+  1,873,053 bytes (1,829.2 KB), SHA-256
+  `fb332f8b23645af5c282a553df29da606d3d5e16d8a762e280ccdd7d70d4b5ca`; the CI
+  Web check passed 123/123 on that build. The CI toolchain build is 55,528
+  bytes larger than the local one.
+- Live page check at 1440 and 390 px (2026-12-26): header `v0.40.0-web.1 ·
+  d56ae8b`, Web Worker active, live 48-frame scrub probe at 32³ reached frame
+  48 with a 4.1 ms longest main-thread gap (23.7 ms wall), right-click on key 45
+  of `render.exposure` in Candle Study opened the menu (Copy key, Paste at
+  playhead off, Delete key, Linear with the current mark, Smooth, Step, Bezier)
+  and Escape closed it, Particle Sparks shows the Particle / Burst scope with 4
+  options, the footer guard line equals the committed report's line, no
+  sideways scroll at 1440 or 390, no console errors.
 
 ## Limits
 
