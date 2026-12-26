@@ -13,10 +13,9 @@ with WebGL.
   It exposes a plain C ABI (`oe_load_project`, `oe_update_project`, `oe_step`,
   `oe_pack`, `oe_sprites`, `oe_timeline_value`, `oe_volume_force_count`,
   `oe_force_calls`, `oe_density_ptr`, …) and needs no wasm-bindgen. The local
-  release build is 1,764,130 bytes (1,723 KB), SHA-256
-  `f16f054787cbdc41d47efdda827a3d9100f03c0a6da6b25f1c2350640a5b71dd`
-  (unchanged from 0.34.0-web.2); the live Pages build is
-  1,763,991 bytes (SHA-256 `9446295533fe31e7b5d3846f2511c2fae4e3a2aaa07be964b3b3bc51a39c35b7`).
+  release build is 1,764,128 bytes (1,723 KB), SHA-256
+  `4d7dd9eddeab3fb2f1181e85e6bc848608606dbae5ab88a48e1a6f6bafba37dc`
+  (0.35.0 core); the live Pages build size is recorded after deploy.
 - **Forces and timeline:** `crates/openember-web/src/volume_forces.rs` is a
   CPU port of the GPU solver's `force.wgsl` pass for graph Force nodes on the
   smoke volume. It runs every substep, called from
@@ -162,39 +161,44 @@ of the samples shown.
 
 | Substeps | Setup | Frame | Added by the force | Samples |
 | --- | --- | --- | --- | --- |
-| 1 | No Force node | 7.78 ms | — | 6.23, 7.78, 8.24 |
-| 1 | Full-domain wind, strength 5.0, volume mode | 10.72 ms | +2.94 ms | 12.60, 10.72, 9.21 |
-| 1 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 23.45 ms | +15.67 ms | 22.36, 24.07, 23.45 |
-| 2 | No Force node | 16.54 ms | — | 15.25, 16.54, 16.98 |
-| 2 | Full-domain wind, strength 5.0, volume mode | 21.13 ms | +4.59 ms | 28.83, 21.13, 17.92 |
-| 2 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 47.33 ms | +30.79 ms | 47.30, 49.97, 47.33 |
+| 1 | No Force node | 7.98 ms | — | 6.64, 7.98, 8.41 |
+| 1 | Full-domain wind, strength 5.0, volume mode | 10.86 ms | +2.88 ms | 13.47, 10.86, 9.29 |
+| 1 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 24.24 ms | +16.26 ms | 23.13, 24.65, 24.24 |
+| 2 | No Force node | 16.96 ms | — | 15.80, 16.96, 17.45 |
+| 2 | Full-domain wind, strength 5.0, volume mode | 21.79 ms | +4.83 ms | 29.81, 21.79, 18.33 |
+| 2 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 47.97 ms | +31.01 ms | 47.97, 50.12, 46.89 |
 
 48³ (110,592 cells), 3 runs × 5 frames:
 
 | Substeps | Setup | Frame | Added by the force | Samples |
 | --- | --- | --- | --- | --- |
-| 1 | No Force node | 19.16 ms | — | 18.60, 19.16, 21.24 |
-| 1 | Full-domain wind, strength 5.0, volume mode | 37.02 ms | +17.86 ms | 31.00, 37.02, 41.80 |
-| 1 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 68.98 ms | +49.82 ms | 62.88, 68.98, 74.32 |
-| 2 | No Force node | 46.70 ms | — | 40.02, 46.70, 49.58 |
-| 2 | Full-domain wind, strength 5.0, volume mode | 86.60 ms | +39.90 ms | 71.18, 86.60, 96.44 |
-| 2 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 150.12 ms | +103.42 ms | 136.02, 150.12, 152.58 |
+| 1 | No Force node | 21.92 ms | — | 25.52, 19.56, 21.92 |
+| 1 | Full-domain wind, strength 5.0, volume mode | 37.70 ms | +15.78 ms | 31.02, 37.70, 42.18 |
+| 1 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 74.58 ms | +52.66 ms | 65.38, 74.58, 79.34 |
+| 2 | No Force node | 48.64 ms | — | 42.42, 48.64, 50.36 |
+| 2 | Full-domain wind, strength 5.0, volume mode | 90.12 ms | +41.48 ms | 73.76, 90.12, 100.54 |
+| 2 | Full-domain turbulence, strength 3.0, 2 octaves, both mode | 149.68 ms | +101.04 ms | 139.56, 149.68, 159.02 |
 
 The force pass runs every substep, so its cost grows with the substep count.
 The 32³ budget is under 50 ms added per force per frame at up to 2 substeps
-(worst measured 30.79 ms). The 48³ budget is the same per-cell budget scaled
+(worst measured 31.01 ms). The 48³ budget is the same per-cell budget scaled
 by the cell ratio: 50 ms × (48/32)³ = 168.75 ms; the worst measured add is
-103.42 ms (turbulence at 2 substeps), inside the budget. Measured 48³/32³
-ratios on this run: base frame 2.46× (19.16 / 7.78 ms), turbulence added cost
-3.18× at 1 substep (49.82 / 15.67 ms) and 3.36× at 2 substeps (103.42 /
-30.79 ms), against 3.375× cells; wind deltas move more with VM load. These
-are solver frame times from `web/checks/report.json`, 0.34.0-web.3 on the
-0.34.0 core. A run during heavy parallel VM load read 48³ turbulence +202.70 ms
-at 2 substeps (over the 168.75 ms budget) and was not kept; this clean rerun
-passed. An earlier clean run of 0.34.0-web.2 read 32³ 7.68 / 10.99 (+3.31) /
-23.50 (+15.82) ms at 1 substep and 16.54 / 21.21 (+4.67) / 48.86 (+32.32) ms
-at 2 substeps, and 48³ 19.52 / 37.12 (+17.60) / 71.74 (+52.22) ms at
-1 substep and 46.80 / 89.98 (+43.18) / 149.78 (+102.98) ms at 2 substeps. A force box smaller than
+101.04 ms (turbulence at 2 substeps), inside the budget. Measured 48³/32³
+ratios on this run: base frame 2.75× (21.92 / 7.98 ms), turbulence added cost 3.24× at 1 substep (52.66 / 16.26 ms) and 3.26× at 2 substeps (101.04 / 31.01 ms), against 3.375× cells; wind deltas move more with VM load. These are solver frame times from `web/checks/report.json`,
+0.35.0-web.2 on the 0.35.0 core. Load guard (0.35.0-web.2): 32³ waited 9 ms (max timer gap 4.3 ms), 48³ waited 19 ms (max gap 10.3 ms); both tables were inside budget on attempt 1 (worst over factors 0.62 and 0.60), so no retry was needed. A run during heavy
+parallel VM load read 48³ turbulence +202.70 ms at 2 substeps (over the
+168.75 ms budget); that run is what the guard and one-retry rule below are
+for. Earlier clean runs (0.34.0 core): 0.34.0-web.3 read 32³ 7.78 / 10.72 (+2.94) / 23.45
+(+15.67) ms at 1 substep and 16.54 / 21.13 (+4.59) / 47.33 (+30.79) ms at
+2 substeps, and 48³ 19.16 / 37.02 (+17.86) / 68.98 (+49.82) ms at 1 substep
+and 46.70 / 86.60 (+39.90) / 150.12 (+103.42) ms at 2 substeps; 0.34.0-web.2
+read 32³ 7.68 / 10.99 (+3.31) / 23.50 (+15.82) and 16.54 / 21.21 (+4.67) /
+48.86 (+32.32), and 48³ 19.52 / 37.12 (+17.60) / 71.74 (+52.22) and
+46.80 / 89.98 (+43.18) / 149.78 (+102.98).
+
+**Force-cost budget rule:** each table runs a load guard first: it waits until eight `setTimeout(0)` gaps in a row are under 20 ms (or 4 s pass), so a busy VM settles before the runs start. If a force adds more than the budget, the check waits 1.5 s, runs the guard again and re-measures the whole table once. The better attempt is the recorded table. When an attempt is inside budget the check passes. If both attempts are over budget, the run is recorded as a slow/loaded VM and does not fail, but only when the no-force base frame is inflated by at least the same factor as the worst excess over budget (base frame divided by the clean-run reference: 32³ 7.7 / 16.5 ms, 48³ 19.3 / 46.7 ms). A force-only excess over budget with a normal base frame still fails. Both attempts, the guard waits and the verdicts are kept in `web/checks/report.json` under `numbers.forces.guard`.
+
+A force box smaller than
 the domain visits only the cells inside it; Particle Sparks' 1 m wind box
 covers about 13% of the cells.
 
@@ -264,7 +268,7 @@ exact frame entry with clamp, duplicate refusal and undo/redo, Emitter and
 Shape node parameters, ticks and keys reaching the injected fields, keyed
 solver and rendered look changes, `.ember` save/open with keys, interpolation,
 value moves, typed frames and moved keys, and undo of key edits:
-**89/89 checks pass**. It exits non-zero if any
+**90/90 checks pass**. The force-cost tables apply the load guard and one-retry rule above; the extra check line records each table's outcome and attempt count. It exits non-zero if any
 check fails.
 
 ## Continuous integration and Pages

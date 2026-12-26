@@ -2,6 +2,46 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.35.0-web.2] — 2026-12-26
+
+**OpenEmber Web: force-cost budget check with load guard and one retry** at
+<https://opencodepers.github.io/openember/> (tag `web-v0.35.0-web.2`). Built
+on the 0.35.0 core. The CPU reference solver still runs in WebAssembly; no GPU
+solver is claimed. No core or wasm change in this version.
+
+### Changed
+
+- **Force-cost budget rule:** each force-cost table runs a load guard first
+  (wait until eight `setTimeout(0)` gaps in a row are under 20 ms, or 4 s
+  pass). If a force adds more than the budget, the check waits 1.5 s, runs the
+  guard again and re-measures the whole table once. The better attempt is
+  recorded. If both attempts are over budget, the run is recorded as a
+  slow/loaded VM and the check does not fail, but only when the no-force base
+  frame is inflated by at least the same factor as the worst excess over
+  budget (base frame divided by the clean-run reference: 32³ 7.7 / 16.5 ms,
+  48³ 19.3 / 46.7 ms). A force-only excess with a normal base frame still
+  fails. Both attempts, guard gaps and verdicts are in
+  `web/checks/report.json` under `numbers.forces.guard`. Applies to both the
+  32³ and 48³ tables.
+- **Check:** 90/90, adding one reporting check for the guard and retry rule
+  (outcome, attempt count, chosen attempt and worst over factor per table).
+- Local release wasm: 1,764,128 bytes (1,723 KB), SHA-256
+  `4d7dd9eddeab3fb2f1181e85e6bc848608606dbae5ab88a48e1a6f6bafba37dc`
+  (0.35.0 core). The live Pages build size is recorded after
+  deploy.
+
+### Measured in the check (solver frame times, setup named)
+
+32³ (32,768 cells), 3 runs × 10 frames: 1 substep no force 7.98 ms (6.64, 7.98, 8.41); wind 5.0 10.86 (+2.88; 13.47, 10.86, 9.29); turbulence 3.0, 2 octaves 24.24 (+16.26; 23.13, 24.65, 24.24). 2 substeps: no force 16.96 ms (15.80, 16.96, 17.45); wind 21.79 (+4.83; 29.81, 21.79, 18.33); turbulence 47.97 (+31.01; 47.97, 50.12, 46.89). 48³ (110,592 cells), 3 runs × 5 frames: 1 substep no force 21.92 ms (25.52, 19.56, 21.92); wind 37.70 (+15.78; 31.02, 37.70, 42.18); turbulence 74.58 (+52.66; 65.38, 74.58, 79.34). 2 substeps: no force 48.64 ms (42.42, 48.64, 50.36); wind 90.12 (+41.48; 73.76, 90.12, 100.54); turbulence 149.68 (+101.04; 139.56, 149.68, 159.02). Budgets: 32³ under 50 ms added per force per frame at up to 2 substeps (worst 31.01); 48³ scaled per-cell budget 168.75 ms (worst 101.04). Ratios 48³/32³: base 2.75× (21.92 / 7.98 ms), turbulence added 3.24× at 1 substep (52.66 / 16.26 ms) and 3.26× at 2 substeps (101.04 / 31.01 ms) vs 3.375× cells. Load guard: 32³ waited 9 ms (max gap 4.3 ms, calm 8), 48³ waited 19 ms (max gap 10.3 ms, calm 8); both tables inside budget on attempt 1 (no retry), worst over factors 0.62 and 0.60. A run during heavy parallel VM
+load read 48³ turbulence +202.70 ms at 2 substeps (over the 168.75 ms
+budget); this rule is for that case. Earlier clean runs: 0.34.0-web.3 read
+32³ 7.78 / 10.72 (+2.94) / 23.45 (+15.67) at 1 substep and 16.54 / 21.13
+(+4.59) / 47.33 (+30.79) at 2; 48³ 19.16 / 37.02 (+17.86) / 68.98 (+49.82)
+at 1 and 46.70 / 86.60 (+39.90) / 150.12 (+103.42) at 2. 0.34.0-web.2 read
+32³ 7.68 / 10.99 (+3.31) / 23.50 (+15.82) and 16.54 / 21.21 (+4.67) / 48.86
+(+32.32); 48³ 19.52 / 37.12 (+17.60) / 71.74 (+52.22) and 46.80 / 89.98
+(+43.18) / 149.78 (+102.98).
+
 ## [0.35.0] — 2026-12-26
 
 OpenEmber 0.35.0 makes the app a workbench for finding and opening work, in
