@@ -5,9 +5,8 @@
 //! Red-black passes touch one colour at a time, so a slab split is safe and
 //! deterministic: every cell writes only its own output.
 
-use std::sync::OnceLock;
-
 use super::Dims;
+use super::pool::Pool;
 
 /// Largest divergence, in grid units, that the solver accepts.
 const MAX_DIVERGENCE: f32 = 1.0e4;
@@ -72,14 +71,23 @@ pub(crate) fn project_with_relax(
     iterations: u32,
     relax: f32,
     k: f32,
+    pool: &Pool,
 ) {
     let coarse_sweeps = if iterations <= 2 { 1 } else { SWEEPS };
-    compute_divergence(velocity, grid_velocity, divergence, d, k);
+    compute_divergence(velocity, grid_velocity, divergence, d, k, pool);
     levels[0].pressure.fill(0.0);
-    vcycle(levels, 0, divergence, SWEEPS, coarse_sweeps, relax);
-    subtract_gradient(velocity, grid_velocity, &levels[0].pressure, d, 1.0 / k);
+    vcycle(levels, 0, divergence, SWEEPS, coarse_sweeps, relax, pool);
+    subtract_gradient(
+        velocity,
+        grid_velocity,
+        &levels[0].pressure,
+        d,
+        1.0 / k,
+        pool,
+    );
 }
 
+#[allow(clippy::too_many_arguments)]
 fn vcycle(
     levels: &mut [PressureLevel],
     level: usize,
@@ -87,6 +95,7 @@ fn vcycle(
     root_sweeps: u32,
     coarse_sweeps: u32,
     relax: f32,
+    pool: &Pool,
 ) {
     let last = levels.len() - 1;
     let sweeps = if level == 0 {
@@ -101,7 +110,7 @@ fn vcycle(
             next,
             ..
         } = &mut levels[0];
-        smooth(pressure, next, divergence, *dims, sweeps, relax);
+        smooth(pressure, next, divergence, *dims, sweeps, relax, pool);
     } else {
         let PressureLevel {
             dims,
@@ -109,7 +118,7 @@ fn vcycle(
             next,
             rhs,
         } = &mut levels[level];
-        smooth(pressure, next, rhs, *dims, sweeps, relax);
+        smooth(pressure, next, rhs, *dims, sweeps, relax, pool);
     }
 
     if level < last {
@@ -123,6 +132,7 @@ fn vcycle(
                 &mut rest[0].rhs,
                 &fine.dims,
                 &rest[0].dims,
+                pool,
             );
         }
         levels[level + 1].pressure.fill(0.0);
@@ -133,6 +143,7 @@ fn vcycle(
             root_sweeps,
             coarse_sweeps,
             relax,
+            pool,
         );
         {
             let (current, rest) = levels.split_at_mut(level + 1);
@@ -143,6 +154,7 @@ fn vcycle(
                 &coarse.pressure,
                 &fine.dims,
                 &coarse.dims,
+                pool,
             );
         }
     }
@@ -154,7 +166,7 @@ fn vcycle(
             next,
             ..
         } = &mut levels[0];
-        smooth(pressure, next, divergence, *dims, sweeps, relax);
+        smooth(pressure, next, divergence, *dims, sweeps, relax, pool);
     } else {
         let PressureLevel {
             dims,
@@ -162,17 +174,25 @@ fn vcycle(
             next,
             rhs,
         } = &mut levels[level];
-        smooth(pressure, next, rhs, *dims, sweeps, relax);
+        smooth(pressure, next, rhs, *dims, sweeps, relax, pool);
     }
 }
 
 #[allow(clippy::too_many_arguments)]
-fn smooth(pressure: &mut [f32], next: &mut [f32], rhs: &[f32], d: Dims, sweeps: u32, relax: f32) {
+fn smooth(
+    pressure: &mut [f32],
+    next: &mut [f32],
+    rhs: &[f32],
+    d: Dims,
+    sweeps: u32,
+    relax: f32,
+    pool: &Pool,
+) {
     for sweep in 0..sweeps {
         if sweep.is_multiple_of(2) {
-            jacobi(pressure, next, rhs, &d, relax);
+            jacobi(pressure, next, rhs, &d, relax, pool);
         } else {
-            jacobi(next, pressure, rhs, &d, relax);
+            jacobi(next, pressure, rhs, &d, relax, pool);
         }
     }
 }
@@ -183,8 +203,9 @@ fn compute_divergence(
     divergence: &mut [f32],
     d: &Dims,
     k: f32,
+    pool: &Pool,
 ) {
-    parallel_rows2(d, w, divergence, |z_start, w, divergence| {
+    parallel_rows2(d, w, divergence, pool, |z_start, w, divergence| {
         let rows = w.len() / d.sz;
         for local in 0..rows {
             let z = z_start + local;
@@ -228,14 +249,14 @@ fn compute_divergence(
 
 /// Red-black Jacobi: each colour writes only its own cells and reads the old
 /// pressure, so two colours fill the next buffer without a race.
-fn jacobi(pressure: &[f32], next: &mut [f32], rhs: &[f32], d: &Dims, relax: f32) {
+fn jacobi(pressure: &[f32], next: &mut [f32], rhs: &[f32], d: &Dims, relax: f32, pool: &Pool) {
     // A relaxation below one keeps the sweep from overshooting; one is the
     // plain sweep. Pick the inner loop once per call instead of per cell; the
     // arithmetic is the same either way.
     if relax < 1.0 {
-        jacobi_impl::<true>(pressure, next, rhs, d, relax);
+        jacobi_impl::<true>(pressure, next, rhs, d, relax, pool);
     } else {
-        jacobi_impl::<false>(pressure, next, rhs, d, relax);
+        jacobi_impl::<false>(pressure, next, rhs, d, relax, pool);
     }
 }
 
@@ -246,22 +267,26 @@ fn jacobi_impl<const RELAXED: bool>(
     rhs: &[f32],
     d: &Dims,
     relax: f32,
+    pool: &Pool,
 ) {
     let (nx, ny, nz) = (d.nx, d.ny, d.nz);
     let (sy, sz) = (d.sy, d.sz);
-    for color in 0..2u32 {
-        parallel_rows(d, next, |z_start, out| {
-            let rows = out.len() / sz;
-            for local in 0..rows {
-                let z = z_start + local;
-                let row = local * sz;
-                for y in 0..ny {
-                    let start = ((color as usize) ^ ((y + z) & 1)) & 1;
-                    let base = row + y * sy;
-                    // Neighbours are read from the whole-grid pressure and
-                    // right-hand side, so index those with the global z.
-                    let global = z * sz + y * sy;
-                    let has_y_plus = y + 1 < ny;
+    // Both colours read the old pressure and write disjoint cells of `next`,
+    // so one slab loop fills both and pays one dispatch per sweep.
+    parallel_rows(d, next, pool, |z_start, out| {
+        let rows = out.len() / sz;
+        for local in 0..rows {
+            let z = z_start + local;
+            let row = local * sz;
+            for y in 0..ny {
+                let base = row + y * sy;
+                // Neighbours are read from the whole-grid pressure and
+                // right-hand side, so index those with the global z.
+                let global = z * sz + y * sy;
+                let has_y_plus = y + 1 < ny;
+                let start_red = ((y + z) & 1) & 1;
+                for color in 0..2usize {
+                    let start = start_red ^ color;
                     for x in (start..nx).step_by(2) {
                         let i = global + x;
                         let xm = if x > 0 { i - 1 } else { i };
@@ -289,12 +314,19 @@ fn jacobi_impl<const RELAXED: bool>(
                     }
                 }
             }
-        });
-    }
+        }
+    });
 }
 
-fn restrict_residual(pressure: &[f32], rhs: &[f32], coarse: &mut [f32], d: &Dims, c: &Dims) {
-    parallel_rows(c, coarse, |z_start, out| {
+fn restrict_residual(
+    pressure: &[f32],
+    rhs: &[f32],
+    coarse: &mut [f32],
+    d: &Dims,
+    c: &Dims,
+    pool: &Pool,
+) {
+    parallel_rows(c, coarse, pool, |z_start, out| {
         let rows = out.len() / c.sz;
         for local in 0..rows {
             let cz = z_start + local;
@@ -347,7 +379,7 @@ fn restrict_residual(pressure: &[f32], rhs: &[f32], coarse: &mut [f32], d: &Dims
     });
 }
 
-fn prolong_add(pressure: &mut [f32], coarse: &[f32], d: &Dims, c: &Dims) {
+fn prolong_add(pressure: &mut [f32], coarse: &[f32], d: &Dims, c: &Dims, pool: &Pool) {
     // The interpolation weights depend only on the axis, so build the three
     // tables once per call instead of per cell.
     let weights = |count: usize, target: usize| -> Vec<(usize, usize, f32)> {
@@ -366,7 +398,7 @@ fn prolong_add(pressure: &mut [f32], coarse: &[f32], d: &Dims, c: &Dims) {
     let wx = weights(c.nx, d.nx);
     let wy = weights(c.ny, d.ny);
     let wz = weights(c.nz, d.nz);
-    parallel_rows(d, pressure, |z_start, out| {
+    parallel_rows(d, pressure, pool, |z_start, out| {
         let rows = out.len() / d.sz;
         let (sy, sz) = (d.sy, d.sz);
         for local in 0..rows {
@@ -406,8 +438,9 @@ fn subtract_gradient(
     pressure: &[f32],
     d: &Dims,
     inverse: f32,
+    pool: &Pool,
 ) {
-    parallel_rows(d, velocity, |z_start, out| {
+    parallel_rows(d, velocity, pool, |z_start, out| {
         let rows = out.len() / d.sz;
         for local in 0..rows {
             let z = z_start + local;
@@ -450,34 +483,26 @@ fn subtract_gradient(
     });
 }
 
-fn thread_count() -> usize {
-    static COUNT: OnceLock<usize> = OnceLock::new();
-    *COUNT.get_or_init(|| {
-        std::thread::available_parallelism()
-            .map_or(1, |value| value.get())
-            .min(4)
-    })
-}
-
 /// Runs `body` over contiguous z slabs. Every slab writes a disjoint range of
 /// `out`, so the result does not depend on the thread count.
 fn parallel_rows<T: Copy + Default + Send>(
     d: &Dims,
     out: &mut [T],
+    pool: &Pool,
     body: impl Fn(usize, &mut [T]) + Sync,
 ) {
-    let threads = thread_count();
-    if threads == 1 || d.cells() < 64 * 64 * 64 {
+    let threads = pool.threads();
+    if threads <= 1 || d.cells() < 4096 || d.nz < 2 {
         body(0, out);
         return;
     }
-    let rows = d.nz.div_ceil(threads);
-    std::thread::scope(|scope| {
-        for (index, slab) in out.chunks_mut(rows * d.sz).enumerate() {
-            let body = &body;
-            scope.spawn(move || body(index * rows, slab));
-        }
-    });
+    let rows = d.nz.div_ceil(threads.saturating_mul(4)).max(1);
+    let mut jobs: Vec<Box<dyn FnOnce() + Send + '_>> = Vec::new();
+    for (index, slab) in out.chunks_mut(rows * d.sz).enumerate() {
+        let body = &body;
+        jobs.push(Box::new(move || body(index * rows, slab)));
+    }
+    pool.run(jobs);
 }
 
 /// The same split for two outputs that share one z-slab range.
@@ -485,22 +510,24 @@ fn parallel_rows2<A: Copy + Default + Send, B: Copy + Default + Send>(
     d: &Dims,
     first: &mut [A],
     second: &mut [B],
+    pool: &Pool,
     body: impl Fn(usize, &mut [A], &mut [B]) + Sync,
 ) {
-    let threads = thread_count();
-    if threads == 1 || d.cells() < 64 * 64 * 64 {
+    let threads = pool.threads();
+    if threads <= 1 || d.cells() < 4096 || d.nz < 2 {
         body(0, first, second);
         return;
     }
-    let rows = d.nz.div_ceil(threads);
-    std::thread::scope(|scope| {
-        let mut first = first.chunks_mut(rows * d.sz);
-        let mut second = second.chunks_mut(rows * d.sz);
-        let mut index = 0;
-        while let (Some(a), Some(b)) = (first.next(), second.next()) {
-            let body = &body;
-            scope.spawn(move || body(index * rows, a, b));
-            index += 1;
-        }
-    });
+    let rows = d.nz.div_ceil(threads.saturating_mul(4)).max(1);
+    let mut jobs: Vec<Box<dyn FnOnce() + Send + '_>> = Vec::new();
+    let mut first_chunks = first.chunks_mut(rows * d.sz);
+    let mut second_chunks = second.chunks_mut(rows * d.sz);
+    let mut index = 0usize;
+    while let (Some(a), Some(b)) = (first_chunks.next(), second_chunks.next()) {
+        let body = &body;
+        let start = index * rows;
+        jobs.push(Box::new(move || body(start, a, b)));
+        index += 1;
+    }
+    pool.run(jobs);
 }

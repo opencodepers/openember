@@ -13,6 +13,7 @@ pub(crate) fn menu_bar(
     library_open: &mut bool,
     shortcuts_open: &mut bool,
     preferences_open: &mut bool,
+    statistics_open: &mut bool,
     variations_open: &mut bool,
     keys: &crate::shortcuts::KeyMap,
     default_project_folder: &str,
@@ -117,6 +118,11 @@ pub(crate) fn menu_bar(
             }
             if ui.button("Preferences…").clicked() {
                 *preferences_open = true;
+                ui.close();
+            }
+            ui.separator();
+            if ui.button("Statistics…").clicked() {
+                *statistics_open = true;
                 ui.close();
             }
         });

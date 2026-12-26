@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "release": "0.33.0",
+  "date": "2026-12-26",
+  "host": "uw5bp8rgty",
+  "cpu": "4 vCPU (AMD Ryzen 7 3800X), 15 GiB RAM",
+  "gpu_adapter": "llvmpipe (LLVM 20.1.2, 256 bits) | Mesa 25.2.8 lavapipe software Vulkan",
+  "workload": "openember benchmark --matrix, seeded explosion, fixed 8 substeps, release build",
+  "cpu_before": {
+    "threads": 4,
+    "ms_per_step": {
+      "32": 40.396,
+      "64": 233.71,
+      "128": 1727.021
+    }
+  },
+  "cpu_after": {
+    "threads": 4,
+    "ms_per_step": {
+      "32": 17.962,
+      "64": 98.937,
+      "128": 828.999
+    }
+  },
+  "cpu_speedup": {
+    "32": 2.25,
+    "64": 2.36,
+    "128": 2.08
+  },
+  "cpu_thread_scaling_after_ms_per_step": {
+    "32": {
+      "1": 32.739,
+      "2": 26.554,
+      "4": 14.225
+    },
+    "64": {
+      "1": 243.146,
+      "2": 170.576,
+      "4": 120.607
+    },
+    "128": {
+      "1": 2003.156,
+      "2": 1449.72,
+      "4": 991.704
+    }
+  },
+  "gpu_software_before_ms_per_step": {
+    "32": 71.7,
+    "64": 437.0,
+    "128": 2836.5
+  },
+  "gpu_software_after_ms_per_step": {
+    "32": 83.8,
+    "64": 391.9,
+    "128": 2393.6
+  },
+  "gpu_note": "Software Vulkan on a shared VM; 32\u00b3 solver path is unchanged yet measured slower within host noise. No hardware GPU timing is claimed.",
+  "golden_look_hash": "0x48a7b2e9b41e16c4",
+  "sums_32": {
+    "density": 2392.1367,
+    "velocity": -44307.55
+  },
+  "accuracy": "Default 32\u00b3 sums unchanged (openember-gpu tests/options.rs prints density 2392.1367 velocity -44307.55); golden 372-float look hash test passes unchanged."
+}

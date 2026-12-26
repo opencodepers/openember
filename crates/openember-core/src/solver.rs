@@ -15,4 +15,10 @@ pub trait Solver {
     fn last_substeps(&self) -> u32 {
         1
     }
+
+    /// Worker threads this solver runs its passes on. A GPU solver reports
+    /// one submission queue; the CPU solver reports its worker count.
+    fn threads(&self) -> u32 {
+        1
+    }
 }

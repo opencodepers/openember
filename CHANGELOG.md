@@ -2,6 +2,50 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.33.0] — 2026-12-26
+
+OpenEmber 0.33.0 is a measured speed release. The CPU reference solver gets a
+persistent worker pool, every grid pass parallelises over z slabs, the pressure
+solve stops spawning scoped threads on every red/black sweep, turbulence uses
+one `sin_cos` per cell, and a thread budget is exposed to the CLI, the app and
+the Statistics window. On the same host (`uw5bp8rgty`) the CPU solver at 4
+threads is 2.36× faster per step at 64³ and 2.08× faster at 128³ than v0.32.0
+(32³ 2.25×). The golden 372-float look hash `0x48a7b2e9b41e16c4` and the 32³
+sums `2392.1367 / -44307.55` are unchanged. No hardware GPU timing is claimed:
+the VM has software Vulkan only.
+
+### Added
+
+- **Statistics window** (Edit → Statistics…, `--view statistics`): Primer
+  window with Octicons showing the live measured step time (mean of the last
+  30 steps), slowest step, grid size, solver threads, substeps, throughput,
+  frame time and solver name. Fresh 1440×900 dark/light captures are
+  `assets/screenshots/ui_primer_statistics_{dark,light}_1440x900.png`.
+- **CPU thread budget**: `OPENEMBER_THREADS` / `--threads 1..64` (`CpuSolver::
+  with_threads`), reported through `Solver::threads()`.
+- **CLI benchmark options**: `--backend auto|cpu|gpu`, `--threads N`, `--out
+  file.json`; benchmark JSON now includes `threads`.
+- **Benchmark regression test** (`crates/openember-cli/tests/benchmark.rs`):
+  measures 32³ at 1, 2 and 4 workers and writes JSON to
+  `OPENEMBER_BENCHMARK_JSON`; CI uploads it as the `benchmark-regression`
+  artifact.
+- **Determinism tests**: same-seed/same-thread bit identity and 1/2/4-worker
+  bit identity for the CPU solver.
+
+### Changed
+
+- **CPU solver speed**: persistent worker pool (`cpu/pool.rs`), parallel
+  advection, forces, curl/vorticity/confinement, turbulence, sub-grid
+  turbulence, divergence, red-black Jacobi (both colours per dispatch),
+  restriction, prolongation and gradient subtraction.
+- **Pressure solve**: reused pool workers replace per-call scoped threads.
+- **GPU projection**: coarse-first projection now starts at 64³ (was 256³);
+  32³ stays on the old V-cycle. Software-Vulkan measurements are noisy and no
+  GPU speedup is claimed.
+- **Docs**: profile and before/after tables in `docs/benchmarks/v0.33.0.md`
+  and `docs/benchmarks/v0.33.0.json`; release notes in
+  `docs/releases/v0.33.0.md`.
+- Version 0.33.0; web package 0.33.0-web.1. No website content changed.
 ## [0.32.0-web.2] — 2026-12-26
 
 **OpenEmber Web: per-substep volume forces, every Force kind checked, and
@@ -116,7 +160,6 @@ unchanged; the new 48 look floats are appended after index 372 (full
 - `BlendSettings` adds `smoke`, `temperature` and `age` switches (default true)
   and `blend.wgsl` takes 48 parameter bytes; old `Blend` node look is unchanged.
 - Version 0.32.0; web package 0.32.0-web.1.
-=======
 ## [0.31.0-web.2] — 2026-12-26
 
 **OpenEmber Web: Force nodes on the volume solver and a keyframe timeline**

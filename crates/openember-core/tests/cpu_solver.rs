@@ -571,3 +571,64 @@ fn slabs_stay_finite_on_a_multithreaded_grid() {
     assert!(all_finite(&volume));
     assert!(total(&volume.density) > 0.0);
 }
+
+/// Runs the same seeded box with a chosen worker count and returns every field.
+fn threaded_run(threads: usize, steps: usize) -> (Volume, Vec<f32>) {
+    let grid = make_grid(48, 2.16 / 48.0);
+    let mut solver = CpuSolver::with_threads(grid, threads).expect("solver builds");
+    assert_eq!(solver.threads(), threads);
+    let mut volume = make_volume(&grid);
+    seed_block(&mut volume, &grid, 20..28, 10..16, 20..28, 1.0, 2.0);
+    let params = SimParams {
+        substeps: 1,
+        adaptive_substeps: false,
+        dt: 1.0 / 60.0,
+        buoyancy: 1.0,
+        vorticity: 0.6,
+        turbulence: 0.5,
+        turbulence_seed: 0x9E37_79B9,
+        pressure_iterations: 8,
+        ..SimParams::default()
+    };
+    for _ in 0..steps {
+        solver.step(&mut volume, &params).expect("step");
+    }
+    (volume, solver.fuel().to_vec())
+}
+
+fn assert_volumes_identical(left: &Volume, right: &Volume, left_fuel: &[f32], right_fuel: &[f32]) {
+    for (index, (a, b)) in left.density.iter().zip(&right.density).enumerate() {
+        assert_eq!(a.to_bits(), b.to_bits(), "density bit {index} differs");
+    }
+    for (index, (a, b)) in left.temperature.iter().zip(&right.temperature).enumerate() {
+        assert_eq!(a.to_bits(), b.to_bits(), "temperature bit {index} differs");
+    }
+    for (index, (a, b)) in left.velocity.iter().zip(&right.velocity).enumerate() {
+        for component in 0..3 {
+            assert_eq!(
+                a[component].to_bits(),
+                b[component].to_bits(),
+                "velocity bit {index}.{component} differs"
+            );
+        }
+    }
+    for (index, (a, b)) in left_fuel.iter().zip(right_fuel).enumerate() {
+        assert_eq!(a.to_bits(), b.to_bits(), "fuel bit {index} differs");
+    }
+}
+
+#[test]
+fn same_seed_and_thread_count_is_bit_identical() {
+    let (first, first_fuel) = threaded_run(4, 3);
+    let (second, second_fuel) = threaded_run(4, 3);
+    assert_volumes_identical(&first, &second, &first_fuel, &second_fuel);
+}
+
+#[test]
+fn worker_count_does_not_change_the_result_bits() {
+    let (one, one_fuel) = threaded_run(1, 3);
+    let (two, two_fuel) = threaded_run(2, 3);
+    let (four, four_fuel) = threaded_run(4, 3);
+    assert_volumes_identical(&one, &two, &one_fuel, &two_fuel);
+    assert_volumes_identical(&one, &four, &one_fuel, &four_fuel);
+}

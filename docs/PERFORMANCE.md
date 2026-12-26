@@ -77,6 +77,34 @@ Grids below 256³ (including the 32³, 64³ and 128³ parity tests and the 128³
 preview scenes) keep the old path and the same numbers. Grids 256³ and up use
 a different pressure approximation; the 128³ previews are unchanged.
 
+## CPU solver speed release, v0.32.0 → v0.33.0 (host `uw5bp8rgty`)
+
+Machine: cloud VM host `uw5bp8rgty`, 4 vCPU (AMD Ryzen 7 3800X), 15 GiB RAM,
+Ubuntu 24.04, no hardware GPU. Vulkan is software only: `llvmpipe (LLVM
+20.1.2, 256 bits)`, Mesa 25.2.8 lavapipe. The profile and the full method are
+in [docs/benchmarks/v0.33.0.md](benchmarks/v0.33.0.md).
+
+Workload: the seeded benchmark explosion, fixed 8 substeps, release build.
+The CPU reference solver gained a persistent worker pool across all grid passes,
+pressure solves reuse workers instead of spawning scoped threads per sweep,
+turbulence uses one `sin_cos` per cell, and `OPENEMBER_THREADS`/`--threads`
+selects 1..64 workers. Same-session before/after at 4 threads:
+
+| Grid | v0.32.0 ms/step | v0.33.0 ms/step | Speedup |
+| --- | ---: | ---: | ---: |
+| 32³ | 40.40 | 17.96 | **2.25×** |
+| 64³ | 233.71 | 98.94 | **2.36×** |
+| 128³ | 1727.02 | 829.00 | **2.08×** |
+
+v0.33.0 thread scaling (1 / 2 / 4 threads): 32³ 32.74 / 26.55 / 14.23 ms,
+64³ 243.15 / 170.58 / 120.61 ms, 128³ 2003.16 / 1449.72 / 991.70 ms. The
+shared VM is noisy; these are one same-session measurement, raw JSON in
+`docs/benchmarks/v0.33.0.json`. The GPU path moved coarse-first projection to
+64³ and above, but software-Vulkan timings (32³ 71.7 → 83.8 ms on unchanged
+code, 64³ 437.0 → 391.9 ms, 128³ 2836.5 → 2393.6 ms) vary too much to claim a
+GPU speedup; no hardware GPU number is claimed. The golden 372-float look hash
+`0x48a7b2e9b41e16c4` and the 32³ sums `2392.1367 / -44307.55` are unchanged.
+
 ## Solver A/B on 256³, v0.25.0 → v0.26.0 (software Vulkan)
 
 Machine: cloud VM host `nzbbxdksu8`, 4 vCPU (Intel Xeon E-2386G, 3.50 GHz

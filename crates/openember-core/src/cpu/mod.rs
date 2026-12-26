@@ -27,11 +27,13 @@
 mod advect;
 mod forces;
 mod noise;
+mod pool;
 mod pressure;
 mod solids;
 mod subgrid;
 
 use crate::{ColliderSolid, Grid, SimError, SimParams, Solver, Volume};
+use pool::{Pool, default_threads};
 use pressure::PressureLevel;
 
 /// Fraction of the remaining fuel that burns per second.
@@ -121,6 +123,8 @@ pub struct CpuSolver {
     scratch: Scratch,
     /// Solids the flow cannot enter. Empty until the app sets them.
     solids: Vec<ColliderSolid>,
+    /// Persistent workers for the z-slab passes.
+    pool: Pool,
 }
 
 impl CpuSolver {
@@ -135,8 +139,14 @@ impl CpuSolver {
         &self.solids
     }
 
-    /// Builds a solver for `grid` and allocates all work buffers.
+    /// Builds a solver for `grid`, using `OPENEMBER_THREADS` when set and
+    /// otherwise the machine's available parallelism.
     pub fn new(grid: Grid) -> Result<Self, SimError> {
+        Self::with_threads(grid, default_threads())
+    }
+
+    /// Builds a solver for `grid` with an explicit worker count.
+    pub fn with_threads(grid: Grid, threads: usize) -> Result<Self, SimError> {
         if grid.size.contains(&0) {
             return Err(SimError::EmptyGrid { size: grid.size });
         }
@@ -174,12 +184,18 @@ impl CpuSolver {
             },
             last_substeps: 1,
             time: 0.0,
+            pool: Pool::new(threads),
         })
     }
 
     /// The grid this solver was built for.
     pub fn grid(&self) -> Grid {
         self.grid
+    }
+
+    /// Worker threads the solver runs its passes on.
+    pub fn threads(&self) -> usize {
+        self.pool.threads()
     }
 
     /// The internal fuel field, one entry per cell.
@@ -302,6 +318,7 @@ impl CpuSolver {
             &mut self.scratch.fuel,
             k,
             p.mac_cormack,
+            &self.pool,
         );
         std::mem::swap(&mut vol.velocity, &mut self.scratch.velocity);
         std::mem::swap(&mut vol.density, &mut self.scratch.density);
@@ -318,6 +335,7 @@ impl CpuSolver {
                 p.subgrid_strength,
                 p.subgrid_scale,
                 dt,
+                &self.pool,
             );
             apply_velocity_boundaries(&mut vol.velocity, &dims);
         }
@@ -328,7 +346,14 @@ impl CpuSolver {
             hook(vol, dt);
         }
 
-        forces::buoyancy_and_gravity(&mut vol.velocity, &vol.temperature, &dims, p, dt);
+        forces::buoyancy_and_gravity(
+            &mut vol.velocity,
+            &vol.temperature,
+            &dims,
+            p,
+            dt,
+            &self.pool,
+        );
         if p.vorticity != 0.0 || p.confinement != 0.0 {
             forces::curl(
                 &vol.velocity,
@@ -336,6 +361,7 @@ impl CpuSolver {
                 &mut self.scratch.curl_magnitude,
                 &dims,
                 cell,
+                &self.pool,
             );
             if p.vorticity != 0.0 {
                 forces::vorticity_confinement(
@@ -346,6 +372,7 @@ impl CpuSolver {
                     cell,
                     p.vorticity,
                     dt,
+                    &self.pool,
                 );
             }
             if p.confinement != 0.0 {
@@ -357,6 +384,7 @@ impl CpuSolver {
                     cell,
                     p.confinement,
                     dt,
+                    &self.pool,
                 );
             }
         }
@@ -368,10 +396,10 @@ impl CpuSolver {
                 dt,
                 &dims,
                 self.time,
+                &self.pool,
             );
         }
         apply_velocity_boundaries(&mut vol.velocity, &dims);
-
         pressure::project_with_relax(
             &mut vol.velocity,
             &mut self.scratch.grid_velocity,
@@ -381,9 +409,9 @@ impl CpuSolver {
             p.pressure_iterations,
             p.projection_relax,
             k,
+            &self.pool,
         );
         apply_velocity_boundaries(&mut vol.velocity, &dims);
-
         open_top_outflow(
             &mut vol.density,
             &mut vol.temperature,
@@ -494,6 +522,10 @@ impl Solver for CpuSolver {
 
     fn step(&mut self, vol: &mut Volume, p: &SimParams) -> Result<(), SimError> {
         self.step_inner(vol, p, None)
+    }
+
+    fn threads(&self) -> u32 {
+        self.pool.threads() as u32
     }
 }
 

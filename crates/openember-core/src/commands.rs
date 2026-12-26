@@ -581,6 +581,24 @@ pub const COMMANDS: &[CommandSpec] = &[
                 default: Some("10"),
                 help: "Timed steps after one warmup step.",
             },
+            FlagSpec {
+                name: "--backend",
+                kind: Some(ArgKind::Text),
+                default: Some("auto"),
+                help: "Solver backend: auto, gpu or cpu.",
+            },
+            FlagSpec {
+                name: "--threads",
+                kind: Some(ArgKind::UInt),
+                default: None,
+                help: "CPU solver worker threads (1 to 64; default from the machine).",
+            },
+            FlagSpec {
+                name: "--out",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: "Write the benchmark JSON result to this file as well.",
+            },
         ],
     },
 ];

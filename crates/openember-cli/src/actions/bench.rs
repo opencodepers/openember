@@ -16,7 +16,32 @@ pub fn benchmark(parsed: &Parsed) -> Result<Output, CliError> {
     if parsed.switch("--matrix") {
         return benchmark_matrix();
     }
-    let (mut backend, res) = sim::select(parsed.number("--res"), parsed.switch("--allow-large"))?;
+    let requested = parsed.number("--res");
+    let allow_large = parsed.switch("--allow-large");
+    let (mut backend, res) = match parsed.flag("--backend").unwrap_or("auto") {
+        "auto" => sim::select(requested, allow_large)?,
+        "cpu" => sim::cpu_select(requested, allow_large)?,
+        "gpu" => sim::select(requested, allow_large)?,
+        other => {
+            return Err(CliError::usage(format!(
+                "--backend must be auto, gpu or cpu, got {other:?}"
+            )));
+        }
+    };
+    if let Some(threads) = parsed.flag("--threads") {
+        let threads: usize = threads
+            .parse()
+            .map_err(|_| CliError::usage("--threads must be a whole number from 1 to 64"))?;
+        if !(1..=64).contains(&threads) {
+            return Err(CliError::usage("--threads must be from 1 to 64"));
+        }
+        if backend.name == "gpu" {
+            return Err(CliError::usage(
+                "--threads applies to the CPU solver; add --backend cpu",
+            ));
+        }
+        backend.threads = Some(threads);
+    }
     let grid = sim::grid(res);
     let mut engine = sim::engine(&mut backend, grid)?;
     let steps = parsed.number("--steps").max(1);
@@ -73,6 +98,7 @@ pub fn benchmark(parsed: &Parsed) -> Result<Output, CliError> {
         json!(params.adaptive_substeps),
     );
     fields.insert("device_only".to_owned(), json!(device_only));
+    fields.insert("threads".to_owned(), json!(engine.threads()));
     fields.insert("host".to_owned(), json!(host_name()));
     fields.insert(
         "hardware_gpu".to_owned(),
@@ -83,6 +109,12 @@ pub fn benchmark(parsed: &Parsed) -> Result<Output, CliError> {
                 .is_some_and(|adapter| adapter.device_type != "Cpu")
         ),
     );
+    if let Some(path) = parsed.flag("--out") {
+        let text = serde_json::to_string_pretty(&value)
+            .map_err(|error| CliError::new("io", error.to_string()))?;
+        std::fs::write(path, format!("{text}\n"))
+            .map_err(|error| CliError::new("io", format!("{path}: {error}")))?;
+    }
     Ok(Output { text, value })
 }
 
@@ -123,6 +155,7 @@ fn benchmark_matrix() -> Result<Output, CliError> {
             }
             let per_step = start.elapsed().as_secs_f64() * 1.0e3 / f64::from(timed);
             let used = engine.last_substeps();
+            let threads = engine.threads();
             text.push_str(&format!(
                 "{res:>3}  {substeps:>7}  {used:>4}  {:<7}  {per_step:.1}\n",
                 backend.name
@@ -136,6 +169,7 @@ fn benchmark_matrix() -> Result<Output, CliError> {
                 "backend": backend.name,
                 "device": backend.device,
                 "fallback": backend.fallback,
+                "threads": threads,
             }));
         }
     }

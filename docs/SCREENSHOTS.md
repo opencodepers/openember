@@ -68,6 +68,12 @@ taken on a Linux cloud VM with no hardware GPU.
 
 ## What the pictures show
 
+- **v0.33.0 captures:** the Statistics window (Edit → Statistics…) showing the
+  live measured step time, slowest step, grid size 64 × 64 × 64, solver threads
+  (`1 (GPU queue)` on the GPU solver under lavapipe), substeps, throughput,
+  frame time and solver name, with the Campfire Night sample at `OPENEMBER_GRID=64`:
+  `ui_primer_statistics_dark_1440x900.png` and
+  `ui_primer_statistics_light_1440x900.png`.
 - **v0.32.0 captures:** the split `Volume Processing: Blur` Post Process tab
   (mode, motion blur intensity, per-channel styles, sharpen/dilate arrays and
   softness), `Volume Processing: Remap` Post Modulation tab (source, noise,
@@ -116,6 +122,16 @@ taken on a Linux cloud VM with no hardware GPU.
   Blend weight row and remain in `assets/screenshots/`.
 
 ## How they were captured
+
+v0.33.0 captures (headless, no display server, release build):
+
+```sh
+export VK_ICD_FILENAMES=/tmp/vkroot/root/usr/share/vulkan/icd.d/lvp_icd.json
+export LD_LIBRARY_PATH=/tmp/vkroot/root/usr/lib/x86_64-linux-gnu
+export OPENEMBER_GRID=64
+./target/release/openember --ui-shot assets/screenshots/ui_primer_statistics_dark_1440x900.png --size 1440x900 --view statistics
+OPENEMBER_LIGHT=1 ./target/release/openember --ui-shot assets/screenshots/ui_primer_statistics_light_1440x900.png --size 1440x900 --view statistics
+```
 
 v0.32.0 captures (headless, no display server, release build):
 

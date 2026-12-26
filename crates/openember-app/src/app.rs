@@ -129,6 +129,8 @@ pub(crate) struct State {
     pub(crate) adaptive: crate::stats::Adaptive,
     /// True while the stats overlay is on.
     pub(crate) show_stats: bool,
+    /// True while the Statistics window is open.
+    pub(crate) statistics_open: bool,
     /// One key map for the whole app, with the EmberGen bindings.
     pub(crate) keys: crate::shortcuts::KeyMap,
     /// The Keybindings window.
@@ -382,6 +384,8 @@ pub(crate) enum ShotView {
     VolumeBlend,
     /// The 0.32.0 Mesh Import Mask tab with the velocity gate on.
     MeshMaskVelocity,
+    /// The 0.33.0 Statistics window with live step time, grid and threads.
+    Statistics,
 }
 
 /// What one drawn frame asked the app to do.

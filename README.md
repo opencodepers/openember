@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.32.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.32.0)
+[![Release](https://img.shields.io/badge/release-v0.33.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.33.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.32.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.33.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -40,8 +40,10 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > the v0.32.0 EmberGen-style split Volume Processing nodes (Blur, Remap,
 > Transform, Blend) beside the kept merged nodes, a mesh mask Velocity gate,
 > verified OpenVDB read-back in Blender 4.5.3 LTS and a VDB sample pack,
-> and the browser build (0.32.0-web.1) that runs the CPU reference solver in
-> WebAssembly with a WebGL 2 volume viewport.
+> the v0.33.0 measured speed release (persistent CPU worker pool, all CPU grid
+> passes parallel over z slabs, live Statistics window), and the browser build
+> (0.33.0-web.1) that runs the CPU reference solver in WebAssembly with a
+> WebGL 2 volume viewport.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window in the Primer dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_primer_interactive_dark_1600x1200.png)
@@ -101,10 +103,10 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-v0.32.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.32.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
-| `openember-v0.32.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-0.32.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.31.0` tag |
+| `openember-v0.33.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.33.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
+| `openember-v0.33.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-0.33.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.33.0` tag |
 
 Windows, macOS and Linux builds are attached to the release, each with a
 `.sha256` file, next to the source archive and a `SHA256SUMS` file that lists
@@ -158,6 +160,7 @@ cargo test --workspace
 - **Linked Shape particle spawns, 0.28.0.** A Particle Emitter now births its puffs from the Shape node wired into its Shape pin: any primitive (Box, Sphere, Cylinder, Cone, Torus, Plane, Capsule) or resolved mesh surface, with the shape's position, rotation and scale, on the surface or in the volume per Spawn on surface. Without a linked Shape the old Spawn shape fallback runs unchanged. The Shape tab shows the linked Shape's name and hides the unused fallback rows.
 - **Force Mode and full particle force math, 0.28.0.** Every Force node has EmberGen's **Mode** row: **volume**, **particles** or **volume and particles** (default; old files read as both). The solver skips particles-only forces and the particle flight skips volume-only forces. Line, Toroidal, Vector Field and Vorticles now run the solver's real math on puffs (segment and ring falloff, fixed seeded value-noise direction, seeded hashed vorticles). See [docs/PARTICLES.md](docs/PARTICLES.md).
 - **Live channel preview, 0.28.0.** The Preview tab shows live front max projections of the solver volume as Density, Temperature and Velocity tiles beside the export card, with channel toggles and the measured maximum of each channel. New screenshots: `assets/screenshots/ui_primer_preview_dark_1600x1200.png` and `ui_primer_preview_light_1600x1200.png`.
+- **Measured speed and Statistics window, 0.33.0.** The CPU reference solver uses a persistent worker pool across every grid pass (advection, forces, curl/vorticity/confinement, turbulence, sub-grid, divergence, red-black Jacobi with both colours per dispatch, restriction, prolongation and gradient subtraction) and one `sin_cos` per turbulence cell. On host `uw5bp8rgty` (4 vCPU AMD Ryzen 7 3800X, software Vulkan) at 4 threads and fixed 8 substeps, per-step time is 2.36× faster at 64³ (233.71 → 98.94 ms) and 2.08× faster at 128³ (1727.02 → 829.00 ms) than v0.32.0; 32³ is 2.25× (40.40 → 17.96 ms). Thread scaling (1/2/4): 64³ 243.15 / 170.58 / 120.61 ms, 128³ 2003.16 / 1449.72 / 991.70 ms. Golden look hash `0x48a7b2e9b41e16c4` and 32³ sums `2392.1367 / -44307.55` are unchanged. New Edit → Statistics… window shows live measured step time, grid size, threads and more; captures `assets/screenshots/ui_primer_statistics_{dark,light}_1440x900.png`. CLI: `benchmark --backend cpu --threads N --out file.json`; CI records the benchmark regression JSON. No hardware GPU timing is claimed. See [docs/releases/v0.33.0.md](docs/releases/v0.33.0.md).
 - **Split Volume Processing nodes and mesh velocity gate, 0.32.0.** The merged Blur, Remap, Transform and Blend nodes stay as they were; four new EmberGen-style nodes labelled `Volume Processing: Blur`, `Remap`, `Transform` and `Blend` carry the full Post Process, Post Modulation, Transform + Slicing Mask, and Blend mode/channel parameter sets, drive the solver look and viewport, and save in `.ember`. Mesh masks gain a **Velocity gate** (`mask_velocity`, default on) so Mask velocity X/Y/Z gate injected velocity per axis. Portable Blender 4.5.3 LTS, portable OpenVDB 14.0.0 Python and the built-in reader agree on `samples/vdb/` and a 300³ density/temperature/velocity export. Golden 372-float look hash and 32³ sums unchanged; the 48 new look floats are appended after index 372. See [docs/releases/v0.32.0.md](docs/releases/v0.32.0.md).
 - **Mesh Import animation and viewport rendering, 0.31.0.** Mesh Import and Import share `MeshFlowParams`: OBJ frame sequences (`{frame}` or `_0000` suffix), Loop/Once/PingPong playback at fps, rate and offset, current-frame compilation into emitters and colliders, lambert-shaded viewport rendering with wireframe, colour and opacity, and channel masks gating emission density and temperature. The OpenEmber-only Wind, Vortex and Drag forces show their full General/Transform rows, drive solver kinds 1/2/3 and particle flight, draw arrow, ring and box hints in the viewport and round-trip `.ember`. Collider adds Open face/side, Normal, Thickness, Gravity and Mesh file/scale/inside; Simulation subset rows are closed with tests. Golden look hash and 32³ sums unchanged; no speed claim. See [docs/releases/v0.31.0.md](docs/releases/v0.31.0.md).
 - **Wider node parity and `node` command, 0.30.0.** Volume Shade gains its full eight-tab parameter set on the node; Camera gains Transform (Position, Target) and Backplate (plate, top/bottom colours, gradient); Emitter gains Pressure/Pressure falloff (radial push in the solver) and Visuals (Show shape, Visual scale, Display color). Every parameter is settable in the node panel and by the new generic `node list|get|set` CLI and MCP command, and saved in `.ember`. Rows still open with reasons are in [docs/ROADMAP.md](docs/ROADMAP.md).

@@ -160,6 +160,10 @@ impl State {
             ShotView::VolumeTransform => app.shot_volume_processing("transform"),
             ShotView::VolumeBlend => app.shot_volume_processing("blend"),
             ShotView::MeshMaskVelocity => app.shot_mesh_mask_velocity(),
+            ShotView::Statistics => {
+                app.statistics_open = true;
+                app.show_stats = false;
+            }
             ShotView::Oscillator => {
                 app.shot_node("oscillator_breath", "oscillator", |kind| {
                     matches!(
@@ -1165,6 +1169,7 @@ impl State {
             stats: crate::stats::Stats::default(),
             adaptive: crate::stats::Adaptive::default(),
             show_stats: std::env::var("OPENEMBER_STATS").is_ok(),
+            statistics_open: false,
             picked_resolution,
             particle_count: 0,
             library,

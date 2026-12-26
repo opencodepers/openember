@@ -77,6 +77,7 @@ mod shortcuts;
 mod sprite_map;
 mod start_state;
 mod startup;
+mod statistics;
 mod stats;
 mod stats_overlay;
 mod stats_run;

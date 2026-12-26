@@ -7,6 +7,7 @@ on:
 env:
   CARGO_TERM_COLOR: always
   OPENEMBER_CPU: "1"
+  OPENEMBER_BENCHMARK_JSON: ${{ github.workspace }}/benchmark-regression.json
   # Tests that need a GPU adapter are opt-in: each one returns early unless
   # OPENEMBER_GPU_TESTS=1 is set. They are gate-able this way because a hosted
   # Windows or macOS runner has no Vulkan or Metal adapter, so those tests
@@ -71,6 +72,12 @@ jobs:
           OPENEMBER_GPU_TESTS: "1"
       - name: Headless CLI end-to-end
         run: cargo test -p openember-cli --test e2e
+      - name: Upload the benchmark regression record
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-regression
+          path: benchmark-regression.json
       - run: cargo build --release
 
   web:

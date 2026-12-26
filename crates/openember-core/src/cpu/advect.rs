@@ -4,6 +4,7 @@
 //! grid coordinates and interpolation weights are computed once per cell.
 
 use super::Dims;
+use super::pool::Pool;
 
 /// Advects all fields by one substep.
 #[allow(clippy::too_many_arguments)]
@@ -20,63 +21,99 @@ pub(crate) fn advect(
     out_fuel: &mut [f32],
     k: f32,
     mac_cormack: bool,
+    pool: &Pool,
 ) {
-    for z in 0..d.nz {
-        for y in 0..d.ny {
-            for x in 0..d.nx {
-                let i = d.index(x, y, z);
-                let v = velocity[i];
-                let back = [
-                    x as f32 - v[0] * k,
-                    y as f32 - v[1] * k,
-                    z as f32 - v[2] * k,
-                ];
-
-                if mac_cormack {
-                    let (first, low, high) = sample_vector_limited(velocity, d, back);
-                    let rewind = [
-                        back[0] + first[0] * k,
-                        back[1] + first[1] * k,
-                        back[2] + first[2] * k,
-                    ];
-                    let second = sample_vector(velocity, d, rewind);
-                    out_velocity[i] = [
-                        (first[0] + 0.5 * (v[0] - second[0])).clamp(low[0], high[0]),
-                        (first[1] + 0.5 * (v[1] - second[1])).clamp(low[1], high[1]),
-                        (first[2] + 0.5 * (v[2] - second[2])).clamp(low[2], high[2]),
+    let work = |z_start: usize,
+                out_velocity: &mut [[f32; 3]],
+                out_density: &mut [f32],
+                out_temperature: &mut [f32],
+                out_fuel: &mut [f32]| {
+        let rows = out_density.len() / d.sz;
+        for local in 0..rows {
+            let z = z_start + local;
+            for y in 0..d.ny {
+                for x in 0..d.nx {
+                    let i = d.index(x, y, z);
+                    let o = local * d.sz + y * d.sy + x;
+                    let v = velocity[i];
+                    let back = [
+                        x as f32 - v[0] * k,
+                        y as f32 - v[1] * k,
+                        z as f32 - v[2] * k,
                     ];
 
-                    let (rho, low, high) = sample_scalar_limited(density, d, back);
-                    let rho_second = sample_scalar(density, d, rewind);
-                    out_density[i] = (rho + 0.5 * (density[i] - rho_second)).clamp(low, high);
+                    if mac_cormack {
+                        let (first, low, high) = sample_vector_limited(velocity, d, back);
+                        let rewind = [
+                            back[0] + first[0] * k,
+                            back[1] + first[1] * k,
+                            back[2] + first[2] * k,
+                        ];
+                        let second = sample_vector(velocity, d, rewind);
+                        out_velocity[o] = [
+                            (first[0] + 0.5 * (v[0] - second[0])).clamp(low[0], high[0]),
+                            (first[1] + 0.5 * (v[1] - second[1])).clamp(low[1], high[1]),
+                            (first[2] + 0.5 * (v[2] - second[2])).clamp(low[2], high[2]),
+                        ];
 
-                    let (heat, low, high) = sample_scalar_limited(temperature, d, back);
-                    let heat_second = sample_scalar(temperature, d, rewind);
-                    out_temperature[i] =
-                        (heat + 0.5 * (temperature[i] - heat_second)).clamp(low, high);
+                        let (rho, low, high) = sample_scalar_limited(density, d, back);
+                        let rho_second = sample_scalar(density, d, rewind);
+                        out_density[o] = (rho + 0.5 * (density[i] - rho_second)).clamp(low, high);
 
-                    if fuel_active {
-                        let (mass, low, high) = sample_scalar_limited(fuel, d, back);
-                        let mass_second = sample_scalar(fuel, d, rewind);
-                        out_fuel[i] = (mass + 0.5 * (fuel[i] - mass_second)).clamp(low, high);
-                    }
-                } else {
-                    let (base, upper, t) = cell_coordinates(back, d);
-                    let index = d.index(base[0], base[1], base[2]);
-                    let ox = upper[0] - base[0];
-                    let oy = (upper[1] - base[1]) * d.sy;
-                    let oz = (upper[2] - base[2]) * d.sz;
+                        let (heat, low, high) = sample_scalar_limited(temperature, d, back);
+                        let heat_second = sample_scalar(temperature, d, rewind);
+                        out_temperature[o] =
+                            (heat + 0.5 * (temperature[i] - heat_second)).clamp(low, high);
 
-                    out_velocity[i] = interpolate_vector(velocity, index, ox, oy, oz, t);
-                    out_density[i] = interpolate(density, index, ox, oy, oz, t);
-                    out_temperature[i] = interpolate(temperature, index, ox, oy, oz, t);
-                    if fuel_active {
-                        out_fuel[i] = interpolate(fuel, index, ox, oy, oz, t);
+                        if fuel_active {
+                            let (mass, low, high) = sample_scalar_limited(fuel, d, back);
+                            let mass_second = sample_scalar(fuel, d, rewind);
+                            out_fuel[o] = (mass + 0.5 * (fuel[i] - mass_second)).clamp(low, high);
+                        }
+                    } else {
+                        let (base, upper, t) = cell_coordinates(back, d);
+                        let index = d.index(base[0], base[1], base[2]);
+                        let ox = upper[0] - base[0];
+                        let oy = (upper[1] - base[1]) * d.sy;
+                        let oz = (upper[2] - base[2]) * d.sz;
+
+                        out_velocity[o] = interpolate_vector(velocity, index, ox, oy, oz, t);
+                        out_density[o] = interpolate(density, index, ox, oy, oz, t);
+                        out_temperature[o] = interpolate(temperature, index, ox, oy, oz, t);
+                        if fuel_active {
+                            out_fuel[o] = interpolate(fuel, index, ox, oy, oz, t);
+                        }
                     }
                 }
             }
         }
+    };
+
+    let threads = pool.threads();
+    if threads <= 1 || d.cells() < 4096 || d.nz < 2 {
+        work(0, out_velocity, out_density, out_temperature, out_fuel);
+        return;
     }
+    let rows = d.nz.div_ceil(threads.saturating_mul(4)).max(1);
+    let stride = rows * d.sz;
+    let mut jobs: Vec<Box<dyn FnOnce() + Send + '_>> = Vec::new();
+    let mut velocity_chunks = out_velocity.chunks_mut(stride);
+    let mut density_chunks = out_density.chunks_mut(stride);
+    let mut temperature_chunks = out_temperature.chunks_mut(stride);
+    let mut fuel_chunks = out_fuel.chunks_mut(stride);
+    let mut index = 0usize;
+    while let (Some(ov), Some(od), Some(ot), Some(of)) = (
+        velocity_chunks.next(),
+        density_chunks.next(),
+        temperature_chunks.next(),
+        fuel_chunks.next(),
+    ) {
+        let work = &work;
+        let z_start = index * rows;
+        jobs.push(Box::new(move || work(z_start, ov, od, ot, of)));
+        index += 1;
+    }
+    pool.run(jobs);
 }
 
 #[inline(always)]

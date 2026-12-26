@@ -23,6 +23,17 @@ impl State {
         // The status figures are read before the fields are borrowed one by one.
         let cells = self.grid.cell_count() as u64;
         let grid = self.grid;
+        let statistics_live = crate::statistics::Live {
+            step_ms: self.ui.step_ms,
+            max_step_ms: self.ui.max_step_ms,
+            frame_ms: self.ui.frame_ms,
+            cells_per_s: self.ui.cells_per_s,
+            grid: self.grid.size,
+            threads: openember_core::Solver::threads(&self.solver),
+            substeps: openember_core::Solver::last_substeps(&self.solver),
+            adapter: adapter_name.clone(),
+            gpu: true,
+        };
         let facts = crate::layout::StatusFacts {
             vram_used: Some(self.grid_memory_bytes()),
             vram_total: None,
@@ -92,6 +103,7 @@ impl State {
         let info_tab = &mut self.info_tab;
         let viewport_tab = &mut self.viewport_tab;
         let preview = &mut self.preview;
+        let statistics_open = &mut self.statistics_open;
         let mut layout_changed = false;
         let mut ui_output = openember_ui::UiOutput::default();
         let graph_rect = &mut self.graph_rect;
@@ -109,6 +121,7 @@ impl State {
                     &mut library.open,
                     &mut shortcuts_open,
                     &mut preferences_open,
+                    statistics_open,
                     &mut variations.open,
                     keys,
                     &default_project_folder,
@@ -586,6 +599,7 @@ impl State {
         let keys_changed = crate::shortcuts::window(ui.ctx(), shortcuts, &mut self.keys);
         let preferences_changed =
             crate::preferences::window(ui.ctx(), preferences_ui, &mut library.settings.preferences);
+        crate::statistics::window(ui.ctx(), statistics_open, &statistics_live);
         menu_dialog(ui.ctx(), menu);
         // The palettes sit over everything else.
         self.tracker.set_states(row_overrides);
