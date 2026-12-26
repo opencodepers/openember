@@ -95,4 +95,56 @@ const build = {
 };
 fs.writeFileSync(path.join(DIST, "build.json"), JSON.stringify(build, null, 2) + "\n");
 
+// Last browser-check report: the page shows the recorded guard numbers from
+// the same web/checks/report.json the checks write. No numbers are hardcoded.
+const checkReportPath = path.join(WEB, "checks", "report.json");
+if (fs.existsSync(checkReportPath)) {
+  const report = readJson(checkReportPath);
+  const forces = report.numbers?.forces || {};
+  const tableOf = (g) => {
+    if (!g || !Array.isArray(g.attempts) || g.attempts.length === 0) return null;
+    const chosen = g.attempts[g.chosen ?? 0] || g.attempts[0];
+    const v = chosen.verdict || {};
+    const rows = Array.isArray(v.rows) ? v.rows : [];
+    const worst = rows.reduce((best, r) => (!best || (r.worstDeltaMs || 0) > (best.worstDeltaMs || 0) ? r : best), null);
+    return {
+      attempts: g.attempts.length,
+      retry: g.attempts.length > 1,
+      outcome: g.outcome,
+      chosenAttempt: chosen.attempt ?? ((g.chosen ?? 0) + 1),
+      budgetMs: v.budgetMs,
+      worstOverFactor: v.worstOverFactor,
+      worstDeltaMs: worst ? worst.worstDeltaMs : null,
+      worstKind: worst ? worst.worstKind : null,
+      inside: v.inside,
+    };
+  };
+  const proofOf = (p) => p && Array.isArray(p.attempts) && p.attempts.length ? {
+    outcome: p.outcome,
+    pass: p.pass,
+    chosenAttempt: (p.attempts[p.chosen ?? 0] || p.attempts[0]).attempt ?? ((p.chosen ?? 0) + 1),
+    attempts: p.attempts.length,
+  } : null;
+  const proof = forces.guardProof || {};
+  const checkReport = {
+    source: "web/checks/report.json",
+    app: report.app || pkg.name,
+    checkedAt: report.checkedAt || null,
+    version: report.version || build.version,
+    coreVersion: report.coreVersion || build.coreVersion,
+    commit: report.commit || build.commit,
+    guard: { "32": tableOf(forces.guard?.["32"]), "48": tableOf(forces.guard?.["48"]) },
+    proof: {
+      budgetMs: proof.budgetMs ?? null,
+      cleanWorstDeltaMs: proof.cleanWorstDeltaMs ?? null,
+      slowVmFactor: proof.slowVmFactor ?? null,
+      retryInside: proofOf(proof.retryInside),
+      slowVm: proofOf(proof.slowVm),
+      overBudget: proofOf(proof.overBudget),
+    },
+  };
+  fs.writeFileSync(path.join(DIST, "check-report.json"), JSON.stringify(checkReport, null, 2) + "\n");
+  console.log(`Embedded check report: ${checkReport.checkedAt || "unknown time"} (guard 32³ ${checkReport.guard["32"]?.worstOverFactor ?? "?"}, 48³ ${checkReport.guard["48"]?.worstOverFactor ?? "?"})`);
+}
+
 console.log(`Built web/dist: ${index.length} presets, wasm ${(wasm.byteLength / 1024).toFixed(1)} KB, version ${build.version} (${build.commit}), core ${build.coreVersion}`);

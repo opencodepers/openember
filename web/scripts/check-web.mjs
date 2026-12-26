@@ -21,6 +21,8 @@ const CHECKS = path.resolve(here, "..", "checks");
 const WANT_SHOTS = !process.argv.includes("--no-screenshots");
 fs.mkdirSync(CHECKS, { recursive: true });
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "openember-web-check-"));
+let buildInfo = {};
+try { buildInfo = JSON.parse(fs.readFileSync(path.join(here, "..", "dist", "build.json"), "utf8")); } catch (err) { /* built page has no build.json */ }
 
 const results = [];
 const numbers = {};
@@ -426,7 +428,7 @@ try {
   const statusText = await page.locator("#status-body").innerText();
   const statusVisible = await page.locator("#modal-status").isVisible();
   await page.click('#modal-status .oe-modal-box [data-close="status"]');
-  ok("status dialog states what works, what is missing and what is untested", statusVisible && statusText.includes("What works here") && statusText.includes("Missing against the desktop app") && statusText.includes("Not tested yet") && statusText.includes("openember-core 0.36.0"),
+  ok("status dialog states what works, what is missing and what is untested", statusVisible && statusText.includes("What works here") && statusText.includes("Missing against the desktop app") && statusText.includes("Not tested yet") && statusText.includes("openember-core 0.36.0") && statusText.includes("Force-cost guard, last check run"),
     `${statusText.split("\n").length} lines`);
 
   // ---- CPU particle emitter (openember-graph puff flight) drawn as WebGL 2 sprites
@@ -850,6 +852,35 @@ try {
   ok("force-only excess with a normal base frame classifies over-budget and would fail",
     gOver.outcome === "over-budget" && gOver.pass === false && gOver.attempts.length === 2 && gOver.attempts.every((a) => a.verdict.inside === false && a.verdict.loadEvidence === false),
     `logs: ${gOver.logs.join(" | ")}`);
+
+  // ---- the page line shows the recorded guard data from the same report
+  section("Guard proof line on the page");
+  const distReport = JSON.parse(fs.readFileSync(path.join(here, "..", "dist", "check-report.json"), "utf8"));
+  const footGuard = (await page.locator("#foot-guard").textContent() || "").replace(/\s+/g, " ").trim();
+  const footGuardBox = await page.locator("#foot-guard").boundingBox();
+  const footGuardVisible = await page.locator("#foot-guard").isVisible();
+  const scanGuard = await layoutScan(page);
+  const expectTable = (key) => {
+    const t = distReport.guard?.[key];
+    if (!t) return "";
+    const ms = (v) => (typeof v === "number" ? String(+v.toFixed(2)) : "?");
+    return `${key}³ ${t.attempts} attempt${t.attempts === 1 ? "" : "s"}, ${t.retry ? "retry ran" : "no retry"}, worst factor ${Number(t.worstOverFactor).toFixed(2)} of budget (${Number(t.worstDeltaMs).toFixed(2)} of ${ms(t.budgetMs)} ms)`;
+  };
+  const exp32 = expectTable("32"), exp48 = expectTable("48");
+  const proof = distReport.proof || {};
+  const proofText = `forced proof: retry ran with chosen attempt ${proof.retryInside?.chosenAttempt} (${proof.retryInside?.outcome}, pass ${proof.retryInside?.pass}); slow-vm ${proof.slowVm?.outcome} (pass ${proof.slowVm?.pass}); force-only excess ${proof.overBudget?.outcome} (pass ${proof.overBudget?.pass})`;
+  const guardLineOk = footGuard.includes(exp32) && footGuard.includes(exp48) && footGuard.includes(proofText) && footGuard.includes(distReport.checkedAt) && footGuard.includes(distReport.version) && footGuard.startsWith("Force-cost guard, last check run ");
+  numbers.guardLine = { foot: footGuard, report: { checkedAt: distReport.checkedAt, version: distReport.version, guard: distReport.guard, proof: distReport.proof } };
+  ok("footer guard line shows the last check run's report values: attempt count, retry yes/no, worst factor vs budget, forced proof",
+    guardLineOk && footGuardVisible && footGuardBox && footGuardBox.width > 100 && scanGuard.scrollWidth <= 1440,
+    `"${footGuard}"`);
+  await page.click("#btn-status");
+  const statusGuard = (await page.locator("#status-guard-line").textContent() || "").replace(/\s+/g, " ").trim();
+  const statusGuardVisible = await page.locator("#status-guard-line").isVisible();
+  await page.click('#modal-status .oe-modal-box [data-close="status"]');
+  ok("status dialog shows the same report-derived guard line",
+    statusGuardVisible && statusGuard === footGuard,
+    `"${statusGuard.slice(0, 180)}"`);
   await page.selectOption("#preset-select", "campfire-night");
   await page.waitForFunction(() => window.__openember.status().preset === "campfire-night", null, { timeout: 30000 });
   await pause(page);
@@ -1428,6 +1459,9 @@ try {
 const passed = results.filter((r) => r.ok).length;
 const report = {
   app: "openember-web",
+  version: buildInfo.version || "",
+  coreVersion: buildInfo.coreVersion || "",
+  commit: buildInfo.commit || "",
   checkedAt: new Date().toISOString(),
   node: process.version,
   platform: `${os.platform()} ${os.arch()}`,

@@ -2,6 +2,83 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.36.0-web.3] — 2026-12-26
+
+**OpenEmber Web: the force-cost guard proof is on the page** at
+<https://opencodepers.github.io/openember/> (tag `web-v0.36.0-web.3`). Core
+`openember-core` 0.36.0 (no upstream release newer than 0.36.0; no rebase
+needed). The CPU reference solver still runs in WebAssembly; no GPU solver is
+claimed. No Rust changed: the local release wasm is unchanged (1,763,367
+bytes, 1,723 KB, SHA-256
+`30c49b3e89f91d7458c5edd9b932e1199f00be0a7ac4897e532af6e4b3ca3a85`).
+
+### Added
+
+- **Guard proof line on the page.** `web/scripts/build-web.mjs` now copies a
+  small typed slice of `web/checks/report.json` (the last check run's
+  `checkedAt`, app version, both normal guard tables and the forced proof
+  outcomes) into `web/dist/check-report.json`; the page fetches it at boot
+  and renders a small readable line in the footer (`#foot-guard`) and the
+  same line in the Status dialog under "How it is checked"
+  (`#status-guard-line`). No guard numbers are hardcoded in the page. The
+  line shows the last attempt count, whether a retry ran, the worst factor of
+  the budget with the ms delta and budget, and the forced proof outcome. The
+  check report now also records `version`, `coreVersion` and `commit` from
+  the built page.
+- **Check:** 95/95 (was 93/93). Two new checks verify the footer line and the
+  Status dialog line show exactly the values from the embedded report
+  (attempt count, retry yes/no, worst factor vs budget, forced proof); the
+  footer line must be visible and fit 1440 px. The check also verifies the
+  Status dialog text. Desktop workspace CSS now shrinks by the footer line's
+  height at 1081 px and up so the page still fits one 900 px viewport; the
+  narrow layout scrolls as before.
+- Local release wasm: 1,763,367 bytes (1,723 KB), SHA-256
+  `30c49b3e89f91d7458c5edd9b932e1199f00be0a7ac4897e532af6e4b3ca3a85`
+  (0.36.0 core). The live Pages build size is recorded after deploy
+  (0.36.0-web.2 live was 1,763,244 bytes, SHA-256
+  `c773266f0f72fff5827b9c04413e815d694b9ff9d79e37eca356c925ce21190f`; CI
+  Pages toolchain).
+
+### Measured in the check (solver frame times, setup named)
+
+32³ (32,768 cells), 3 runs × 10 frames (this run, attempt 1 passed; VM idle):
+1 substep no force 10.67 ms (10.67, 11.62, 8.42); wind 5.0 9.05 (-1.62;
+11.65, 9.05, 7.83); turbulence 3.0, 2 octaves 20.02 (+9.35; 18.51, 20.02,
+21.29). 2 substeps: no force 16.10 ms (19.49, 14.23, 16.10); wind 17.53
+(+1.43; 23.56, 17.53, 15.39); turbulence 42.61 (+26.51; 45.50, 41.89, 42.61).
+48³ (110,592 cells), 3 runs × 5 frames (attempt 1 passed; VM idle): 1 substep
+no force 19.18 ms (19.34, 17.96, 19.18); wind 30.26 (+11.08; 27.16, 30.26,
+35.70); turbulence 57.26 (+38.08; 54.98, 57.26, 61.70). 2 substeps: no force
+38.68 ms (35.58, 38.68, 44.64); wind 73.76 (+35.08; 62.68, 73.76, 80.96);
+turbulence 125.16 (+86.48; 113.14, 145.52, 125.16).
+
+Budgets: 32³ under 50 ms added per force per frame at up to 2 substeps
+(worst 26.51); 48³ scaled per-cell budget 168.75 ms (worst 86.48). Both
+inside on attempt 1 (worst over factors 0.53 and 0.51; guard waits 8 ms and
+9 ms, max gap 4.2 ms). 48³/32³ ratios this run: base 2.40× (38.68/16.10),
+turbulence added 4.07× at 1 substep (38.08/9.35) and 3.26× at 2
+(86.48/26.51), against the 3.375× cell ratio; the 1-substep wind delta read
+-1.62 ms because that tier is under 10 ms.
+
+Guard proof (seams over the 32³ table measured this run: clean base 4.98 ms
+at 1 substep and 12.70 ms at 2; 1-substep deltas +5.40 wind, +13.04
+turbulence; 2-substep +8.18 wind, +32.78 turbulence; clean worst delta
+32.78 ms, proof budget 49.17 ms = 1.5×): retry-inside pass with attempt 2
+chosen (attempt 1 ×4 slow-VM seam over 2.67, deltas 52.16 / 131.12 ms, base
+factors 2.59 / 3.08; attempt 2 inside over 0.67, deltas 13.04 / 32.78 ms,
+base factors 0.65 / 0.77; log "attempt 1 over budget (worst over factor
+2.67), waiting 1500 ms then re-measuring once" then "retry-inside after 2
+attempt(s), chosen attempt 2"); slow-vm pass, chosen attempt 1 (both over
+2.67, base factors 2.59 / 3.08; log "slow-vm after 2 attempt(s), chosen
+attempt 1"); over-budget pass false (force-only ×4: 1-substep row over 1.06,
+2-substep row over 2.67, base factors 0.65 / 0.77; log "over-budget after 2
+attempt(s), chosen attempt 1"). The guard waited 8–9 ms on every proof
+attempt; the retry waited 1500 ms. Logs and tables are in
+`web/checks/report.json` under `numbers.forces.guardProof` and
+`numbers.forces.guard`.
+The page's own live readout gives frame ms, step ms and fps for the viewer's
+machine; no general frame-rate claim is made.
+
 ## [0.36.0-web.2] — 2026-12-26
 
 **OpenEmber Web: forced proof of the retry, slow-VM and force-only guard branches** at

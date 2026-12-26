@@ -95,6 +95,7 @@ const state = {
   engine: null,
   renderer: null,
   build: { version: "dev", coreVersion: "", commit: "", builtAt: "", wasmBytes: 0 },
+  checkReport: null,
   presets: [],
   project: null,
   web: { version: 1, resolution: 32, quality: "auto" },
@@ -799,6 +800,24 @@ function updateReadout() {
   setText("stat-substeps", state.substeps ? `${state.substeps} substep${state.substeps === 1 ? "" : "s"}` : "");
 }
 
+// One small readable line from web/checks/report.json (copied into the build as
+// check-report.json by build-web.mjs): the last check run's recorded guard
+// numbers, not hardcoded prose.
+function guardLineText() {
+  const r = state.checkReport;
+  if (!r || !r.guard) return "Force-cost guard: no check report in this build.";
+  const table = (key) => {
+    const t = r.guard[key];
+    if (!t) return `${key}³ none recorded`;
+    const ms = (v) => (typeof v === "number" ? String(+v.toFixed(2)) : "?");
+    return `${key}³ ${t.attempts} attempt${t.attempts === 1 ? "" : "s"}, ${t.retry ? "retry ran" : "no retry"}, worst factor ${Number(t.worstOverFactor).toFixed(2)} of budget (${Number(t.worstDeltaMs).toFixed(2)} of ${ms(t.budgetMs)} ms)`;
+  };
+  const p = r.proof || {};
+  const proofText = p.retryInside ? `forced proof: retry ran with chosen attempt ${p.retryInside.chosenAttempt} (${p.retryInside.outcome}, pass ${p.retryInside.pass}); slow-vm ${p.slowVm?.outcome} (pass ${p.slowVm?.pass}); force-only excess ${p.overBudget?.outcome} (pass ${p.overBudget?.pass})` : "";
+  const meta = [r.checkedAt, r.version ? `v${r.version}` : ""].filter(Boolean).join(", ");
+  return `Force-cost guard, last check run ${meta}: ${table("32")}; ${table("48")}.${proofText ? " " + proofText + "." : ""}`;
+}
+
 function updateChrome() {
   const res = state.engine?.res?.() || state.web.resolution;
   const q = qualityFor();
@@ -812,6 +831,7 @@ function updateChrome() {
   setText("stat-grid", `${res}³ · ${q.label}`);
   setText("scene-note", state.sceneNote || "");
   setText("foot-note", `OpenEmber Web ${state.build.version} · solver openember-core ${state.build.coreVersion || "0.28.0"} (CPU reference, wasm32) · ${Math.round((state.build.wasmBytes || 0) / 1024)} KB WASM`);
+  setText("foot-guard", guardLineText());
   const g = graph();
   setText("graph-count", g ? `${g.nodes.length} nodes · ${g.links.length} links` : "0");
   const undoBtn = $("#btn-undo"); const redoBtn = $("#btn-redo");
@@ -1773,6 +1793,7 @@ function renderStatus() {
       <div class="oe-status-card"><h3>${icon("info", 14)} How it is checked</h3><ul>
         <li><code>node web/scripts/check-web.mjs</code> serves the built page and drives headless Chromium: loads all eight scenes, the Particle Sparks CPU particle scene and the new plume, edits solver and look parameters and checks the fields and pixels change, adds and deletes a node, undoes and redoes, plays and steps, saves and reopens a .ember project, exports a PNG frame, a flipbook and a clip, and checks layout at 1440 and 390 px, dark and light, console errors and the WebGL 1 fallback.</li>
         <li>GitHub Actions runs the same check on every push, and the browser app is deployed to GitHub Pages from the same repo.</li>
+        <li id="status-guard-line">${esc(guardLineText())}</li>
       </ul></div>
     </div>`;
 }
@@ -1894,6 +1915,7 @@ const api = {
     nodes: graph()?.nodes.length || 0, links: graph()?.links.length || 0, emitters: emitterNodes().length,
     substeps: state.substeps || 0, stepMs: +(state.stepMs || 0).toFixed(2), renderMs: +(state.renderMs || 0).toFixed(1), frameMs: +(state.frameMs || 0).toFixed(1), quality: state.web.quality,
     theme: state.theme, camera: { ...state.camera }, build: state.build, sprites: state.spriteCount || 0, volumeForces: state.engine?.volumeForces?.() || 0, forceCalls: state.engine?.forceCalls?.() || 0,
+    guardLine: guardLineText(), checkReport: state.checkReport,
     sim: (() => { const s = simNode(); return s ? { buoyancy: s.buoyancy, turbulence: s.turbulence, vorticity: s.vorticity_confinement, gravity: s.gravity, wind: s.wind, pressure_iterations: s.pressure_iterations, substeps: s.substeps, adaptive_substeps: s.adaptive_substeps } : null; })(),
   }),
   probe: probeCanvas,
@@ -2201,12 +2223,14 @@ async function init() {
 
   api.ready = (async () => {
     // Build info, presets and the engine load together.
-    const [buildRes, presetsRes, engine] = await Promise.all([
+    const [buildRes, presetsRes, checkRes, engine] = await Promise.all([
       fetch("build.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
       fetch("presets/index.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
+      fetch("check-report.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
       loadEngine("openember_web.wasm"),
     ]);
     if (buildRes) state.build = { ...state.build, ...buildRes };
+    state.checkReport = checkRes;
     state.presets = Array.isArray(presetsRes) ? presetsRes : [];
     state.engine = engine;
     populatePresets();
