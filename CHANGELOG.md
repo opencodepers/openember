@@ -44,7 +44,8 @@ solver is claimed.
   `every_force_kind_changes_the_volume`).
 - Local release wasm: 1,775,659 bytes (1,734 KB), SHA-256
   `99c4a167122fdebcee856d5f7bce75463edb86a326b5a9103bf15d82f359e7a7`.
-  The live Pages build size is recorded after deploy.
+  The live Pages build is 1,775,526 bytes, SHA-256
+  `351f9009559da278a53d2c592787bcb7cc5879a871ea9a2c7641f411745fda9c`.
 
 ### Measured in the check (32³, headless Chromium, SwiftShader software GL)
 

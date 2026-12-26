@@ -15,7 +15,8 @@ with WebGL.
   `oe_force_calls`, `oe_density_ptr`, …) and needs no wasm-bindgen. The local
   release build is 1,775,659 bytes (1,734 KB), SHA-256
   `99c4a167122fdebcee856d5f7bce75463edb86a326b5a9103bf15d82f359e7a7`; the live
-  Pages build size is recorded after deploy.
+  Pages build is 1,775,526 bytes (SHA-256
+  `351f9009559da278a53d2c592787bcb7cc5879a871ea9a2c7641f411745fda9c`).
 - **Forces and timeline:** `crates/openember-web/src/volume_forces.rs` is a
   CPU port of the GPU solver's `force.wgsl` pass for graph Force nodes on the
   smoke volume. It runs every substep, called from
