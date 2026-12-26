@@ -17,7 +17,10 @@ with WebGL.
   `9f0a1d6349f0b80aaae15fa1c3e5527c92d4062428953053ccf39f8b30956835`
   (0.39.0 core; rebuilt on the new core, no web Rust change; the wasm changed
   from 1,782,762 bytes on the 0.38.0 core because the core changed). Live
-  Pages build size is recorded in `docs/releases/web-0.39.0-web.1.md`.
+  Pages build (CI toolchain, deployed 2026-12-26T19:00:59.747Z from commit
+  `5c48bf7`): 1,816,073 bytes (1,773.5 KB), SHA-256
+  `80aaaadb3adcf39562c0c97afa64d8d81ab0489aa8f2e4d8b7ef020191fb5184` (same
+  bytes as the CI build of `1b1b217`; no Rust changed).
 - **Forces and timeline:** `crates/openember-web/src/volume_forces.rs` is a
   CPU port of the GPU solver's `force.wgsl` pass for graph Force nodes on the
   smoke volume. It runs every substep, called from

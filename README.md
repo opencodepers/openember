@@ -83,7 +83,7 @@ build steps: [web/README.md](web/README.md).
 It is not a video or a mock. The simulation runs the repository's own CPU
 reference solver (`openember-core`) and graph compiler (`openember-graph`),
 compiled to WebAssembly (1,816,200 bytes, 1,773.6 KB built on the 0.39.0 core
-here; the live Pages size is recorded in
+here; 1,816,073 bytes from the Pages workflow; numbers in
 [docs/releases/web-0.39.0-web.1.md](docs/releases/web-0.39.0-web.1.md)). The viewport raymarches density,
 temperature and fuel in WebGL 2 with RGBA16F 3D textures, blackbody emission,
 smoke self-shadow and ACES tone map, and falls back to WebGL 1 with 8-bit

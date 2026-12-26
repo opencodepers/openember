@@ -118,7 +118,14 @@ stay desktop-only.
   release wasm 1,816,200 bytes (1,773.6 KB), SHA-256
   `9f0a1d6349f0b80aaae15fa1c3e5527c92d4062428953053ccf39f8b30956835` (0.39.0
   core; changed from 1,782,762 bytes on the 0.38.0 core because the core
-  changed, not because of a web Rust edit). New screenshots
+  changed, not because of a web Rust edit). Live Pages build (CI toolchain,
+  deployed 2026-12-26T19:00:59.747Z from commit `5c48bf7`): **1,816,073
+  bytes** (1,773.5 KB), SHA-256
+  `80aaaadb3adcf39562c0c97afa64d8d81ab0489aa8f2e4d8b7ef020191fb5184`. Live
+  check at 1440 and 390 px after deploy: page ready, header
+  `v0.39.0-web.1 · 5c48bf7`, guard line equal to the line quoted below,
+  Curves opens 2 rows × 3 keys (draw 6.1 / 6.5 ms), no sideways scroll
+  (1440/1440, 390/390), no console or page errors. New screenshots
   `desktop-curves-1440.png`, `desktop-curves-light-1440.png`,
   `desktop-curves-saved-1440.png`, `phone-curves-390.png`. Earlier attempts on
   the shared 2-core VM failed only on load-sensitive timing lines (software-GL

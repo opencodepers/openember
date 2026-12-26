@@ -57,6 +57,16 @@ editor described below.
   `9f0a1d6349f0b80aaae15fa1c3e5527c92d4062428953053ccf39f8b30956835`
   (0.39.0 core; the wasm changed from 1,782,762 bytes on the 0.38.0 core
   because the core changed, not because of a web Rust edit).
+- Live Pages build (CI toolchain, deployed 2026-12-26T19:00:59.747Z from
+  commit `5c48bf7`): **1,816,073 bytes** (1,773.5 KB), SHA-256
+  `80aaaadb3adcf39562c0c97afa64d8d81ab0489aa8f2e4d8b7ef020191fb5184` (same
+  bytes as the CI build of `1b1b217`; no Rust changed).
+- Live check after deploy (real headless Chromium from this VM, 1440×900 and
+  390×844): page ready, header `v0.39.0-web.1 · 5c48bf7`, core 0.39.0, wasm
+  1,816,073 bytes; the footer guard line is exactly the text in "The page
+  line" below; **Curves** opens 2 rows (`render.exposure`, `sim.turbulence`)
+  with 3 keys each and draw 6.1 ms (1440) / 6.5 ms (390); no sideways scroll
+  (scrollWidth 1440/1440 and 390/390); no console or page errors.
 - New screenshots: `web/checks/desktop-curves-1440.png`,
   `desktop-curves-light-1440.png`, `desktop-curves-saved-1440.png` (reopened
   `.ember` with loop band and handle) and `phone-curves-390.png`.
@@ -231,7 +241,8 @@ page-line checks passed against that embedded report and `numbers.guardLine`
 in the new report records the 17:40:06 line (32³ 0.47, 23.61 of 50 ms; 48³
 0.63, 106.70 of 168.75 ms). The CI Pages build rebuilds `web/dist` from the
 committed report, so the live page shows the line above; this was verified on
-the live page after deploy.
+the live page after deploy (the footer text matched this line exactly at both
+1440 and 390 px).
 
 ## Limits
 
