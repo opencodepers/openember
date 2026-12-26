@@ -66,6 +66,43 @@ path as `render --format vdb`), `openember_to_blender.py` and
 `blender --python openember_to_blender.py`. Details are in
 [BLENDER-BRIDGE.md](BLENDER-BRIDGE.md).
 
+The `queue` command is the persistent render queue, and the app's Render queue
+window (Edit → Render queue…) reads the same job file. Jobs hold a scene (an
+`.ember` project or a Scene JSON file), a format, an output folder, a name, an
+inclusive frame range, a pixel size and an fps; the grid size is `--res` for
+Scene JSON jobs and the Render node resolution for `.ember` jobs.
+
+```sh
+openember-cli queue add scene.json --format png --start 0 --end 47 \
+  --out renders --name plume_turn --resolution 640x360 --res 32 \
+  --queue ~/.local/share/openember/queue.json --json
+openember-cli queue list --queue ~/.local/share/openember/queue.json --json
+openember-cli queue start --queue ~/.local/share/openember/queue.json --json
+openember-cli queue status --id 1 --queue ~/.local/share/openember/queue.json --json
+openember-cli queue cancel --id 1 --queue ~/.local/share/openember/queue.json --json
+```
+
+- Formats: `png` writes `<name>_0000.png` … plus `manifest.json`; `flipbook`
+  writes one PNG atlas, its `.json` sidecar and `manifest.json`; `mp4` writes
+  `<name>.mp4` through ffmpeg plus `manifest.json`. Files land in
+  `<out>/<name>/`.
+- `queue add [scene] [--format png|flipbook|mp4] [--start N] [--end N]
+  [--out folder] [--name name] [--resolution WxH] [--fps N] [--res N]
+  [--queue file] [--json]` adds a job in status `queued` and prints its id.
+- `queue start [--id N] [--queue file] [--json]` runs every queued or paused
+  job headlessly, one at a time, and exits 1 with `job_failed` and the failing
+  frame when a job fails. A cancel marker stops a running job at the next
+  frame. Jobs write their progress (current frame, frames done, elapsed,
+  remaining) to the job file after every frame.
+- `queue list` prints every job and the counts; `queue status [--id N]` reads
+  progress for one job or all jobs; `queue cancel [--id N]` cancels one job or
+  every open job.
+- The job file defaults to `$OPENEMBER_QUEUE_FILE`, then
+  `$XDG_DATA_HOME/openember/queue.json`, then
+  `~/.local/share/openember/queue.json`. A job that was `running` when the app
+  or CLI stopped loads as `paused` with an "interrupted" note, so it can be
+  resumed or retried.
+
 The `vdb` command reads and writes OpenVDB without simulating:
 `openember-cli vdb read <file.vdb> [--out volume.json] [--json]` decodes the
 float `density` and `temperature` grids and prints their metadata and
@@ -218,7 +255,9 @@ The server supports `initialize`, `tools/list`, `tools/call`,
 
 - Tools: one per `COMMANDS` entry, with the same names (including spaces), the
   `summary` as the description, and the input schema built from the typed args
-  and flags. A call is converted to table-order tokens and run through
+  and flags. The queue tools are `queue list` (list jobs), `queue add` (add a
+  job), `queue start` (run queued jobs), `queue cancel` (cancel a job) and
+  `queue status` (read progress), the same names as the CLI. A call is converted to table-order tokens and run through
   `openember_cli::execute`, the same parser and actions as the CLI. Results
   carry `version`, `ok`, `_meta.exitCode` and `structuredContent`; a failed
   tool has `isError: true` and the usual `error.code`.

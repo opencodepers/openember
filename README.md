@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.33.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.33.0)
+[![Release](https://img.shields.io/badge/release-v0.34.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.34.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.33.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.34.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -41,9 +41,10 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > Transform, Blend) beside the kept merged nodes, a mesh mask Velocity gate,
 > verified OpenVDB read-back in Blender 4.5.3 LTS and a VDB sample pack,
 > the v0.33.0 measured speed release (persistent CPU worker pool, all CPU grid
-> passes parallel over z slabs, live Statistics window), and the browser build
-> (0.33.0-web.1) that runs the CPU reference solver in WebAssembly with a
-> WebGL 2 volume viewport.
+> passes parallel over z slabs, live Statistics window), the v0.34.0 render
+> queue (app window, headless CLI and MCP tools, persistent job file, parity
+> close-out) and the browser build (0.34.0-web.1) that runs the CPU reference
+> solver in WebAssembly with a WebGL 2 volume viewport.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window in the Primer dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_primer_interactive_dark_1600x1200.png)
@@ -103,10 +104,10 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-v0.33.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.33.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
-| `openember-v0.33.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-0.33.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.33.0` tag |
+| `openember-v0.34.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.34.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
+| `openember-v0.34.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-0.34.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.34.0` tag |
 
 Windows, macOS and Linux builds are attached to the release, each with a
 `.sha256` file, next to the source archive and a `SHA256SUMS` file that lists
@@ -156,6 +157,7 @@ cargo test --workspace
 
 ## Features
 
+- **Render queue, 0.34.0.** A persistent render queue shared by the app, the CLI and MCP. Jobs hold a project or scene, an inclusive frame range, an output folder, a name, a pixel size and fps, and write PNG sequence, PNG flipbook or MP4 under `<out>/<name>/` with a manifest. Edit → Render queue… opens a Primer window with Octicons, light and dark, an empty state, progress bars, per-job Pause/Resume/Cancel/Retry and a clear failed-frame message; jobs survive a restart in a small job file. CLI and MCP share the same names: `queue add`, `queue list`, `queue start`, `queue status`, `queue cancel`, all with `--json`. The node-parity ledger closes all 13 remaining known differences (0 remain). See [docs/releases/v0.34.0.md](docs/releases/v0.34.0.md).
 - **Browser app, 0.28.0-web.1.** <https://opencodepers.github.io/openember/> runs the repo's CPU reference solver and graph compiler as WebAssembly (new `openember-web` crate) with a WebGL 2 / WebGL 1 volume viewport and the Primer workspace: all eight samples and New plume, graph and parameter editing with undo/redo, PNG frame, flipbook, clip and `.ember` save/open. See [Try it in your browser](#try-it-in-your-browser) and [web/README.md](web/README.md).
 - **Linked Shape particle spawns, 0.28.0.** A Particle Emitter now births its puffs from the Shape node wired into its Shape pin: any primitive (Box, Sphere, Cylinder, Cone, Torus, Plane, Capsule) or resolved mesh surface, with the shape's position, rotation and scale, on the surface or in the volume per Spawn on surface. Without a linked Shape the old Spawn shape fallback runs unchanged. The Shape tab shows the linked Shape's name and hides the unused fallback rows.
 - **Force Mode and full particle force math, 0.28.0.** Every Force node has EmberGen's **Mode** row: **volume**, **particles** or **volume and particles** (default; old files read as both). The solver skips particles-only forces and the particle flight skips volume-only forces. Line, Toroidal, Vector Field and Vorticles now run the solver's real math on puffs (segment and ring falloff, fixed seeded value-noise direction, seeded hashed vorticles). See [docs/PARTICLES.md](docs/PARTICLES.md).

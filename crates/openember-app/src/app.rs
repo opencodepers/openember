@@ -131,6 +131,8 @@ pub(crate) struct State {
     pub(crate) show_stats: bool,
     /// True while the Statistics window is open.
     pub(crate) statistics_open: bool,
+    /// The render queue window and its job file.
+    pub(crate) queue_ui: crate::queue_panel::QueueUi,
     /// One key map for the whole app, with the EmberGen bindings.
     pub(crate) keys: crate::shortcuts::KeyMap,
     /// The Keybindings window.
@@ -386,6 +388,12 @@ pub(crate) enum ShotView {
     MeshMaskVelocity,
     /// The 0.33.0 Statistics window with live step time, grid and threads.
     Statistics,
+    /// The 0.34.0 render queue window with finished, failed and queued jobs.
+    Queue,
+    /// The 0.34.0 render queue window with a real job running at progress.
+    QueueRunning,
+    /// The 0.34.0 render queue window with no jobs.
+    QueueEmpty,
 }
 
 /// What one drawn frame asked the app to do.

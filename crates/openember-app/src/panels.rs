@@ -104,6 +104,7 @@ impl State {
         let viewport_tab = &mut self.viewport_tab;
         let preview = &mut self.preview;
         let statistics_open = &mut self.statistics_open;
+        let mut queue_open = self.queue_ui.open;
         let mut layout_changed = false;
         let mut ui_output = openember_ui::UiOutput::default();
         let graph_rect = &mut self.graph_rect;
@@ -122,6 +123,7 @@ impl State {
                     &mut shortcuts_open,
                     &mut preferences_open,
                     statistics_open,
+                    &mut queue_open,
                     &mut variations.open,
                     keys,
                     &default_project_folder,
@@ -600,6 +602,9 @@ impl State {
         let preferences_changed =
             crate::preferences::window(ui.ctx(), preferences_ui, &mut library.settings.preferences);
         crate::statistics::window(ui.ctx(), statistics_open, &statistics_live);
+        self.queue_ui.open |= queue_open;
+        let current_project = self.document_path.clone();
+        self.queue_ui.show(ui.ctx(), current_project.as_deref());
         menu_dialog(ui.ctx(), menu);
         // The palettes sit over everything else.
         self.tracker.set_states(row_overrides);

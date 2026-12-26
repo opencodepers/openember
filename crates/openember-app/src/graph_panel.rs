@@ -523,6 +523,119 @@ mod tests {
     }
 
     #[test]
+    fn v034_closed_parity_rows_keep_their_documented_tabs() {
+        use openember_graph::params::{ForceKind, ForceParams};
+        // The 13 rows that were still known differences at v0.33.0. Each
+        // close reason in docs/PARITY.md names the OpenEmber side checked here.
+        for (kind, tabs) in [
+            (
+                NodeKind::Modulator(Default::default()),
+                &["Modulator", "Output"][..],
+            ),
+            (
+                NodeKind::ModConstant(Default::default()),
+                &["Constant", "Output"][..],
+            ),
+            (
+                NodeKind::ModCycle(Default::default()),
+                &["Cycle", "Output"][..],
+            ),
+            (
+                NodeKind::ModCombine(Default::default()),
+                &["Combine", "Output"][..],
+            ),
+            (
+                NodeKind::ModAdsr(Default::default()),
+                &["ADSR", "Output"][..],
+            ),
+            (
+                NodeKind::Oscillator(Default::default()),
+                &["Oscillator", "Output"][..],
+            ),
+            (NodeKind::GradientMap(Default::default()), &[][..]),
+            (NodeKind::ColourAdjust(Default::default()), &[][..]),
+            (NodeKind::ToneCurve(Default::default()), &[][..]),
+            (NodeKind::VdbImport(Default::default()), &["Asset"][..]),
+            (
+                NodeKind::CameraImport(Default::default()),
+                &["Asset", "Transform", "Display"][..],
+            ),
+            (
+                NodeKind::MidiImport(Default::default()),
+                &["MIDI", "Output"][..],
+            ),
+        ] {
+            assert_eq!(node_tabs(&kind), tabs, "{}", kind.label());
+        }
+        let force = |kind| {
+            node_tabs(&NodeKind::Force(ForceParams {
+                kind,
+                ..ForceParams::default()
+            }))
+            .to_vec()
+        };
+        assert_eq!(
+            force(ForceKind::Line),
+            ["General", "Transform", "Chaos", "Masking"]
+        );
+        assert_eq!(force(ForceKind::VectorField), ["Asset", "Transform"]);
+        assert_eq!(
+            force(ForceKind::Vorticles),
+            [
+                "Main",
+                "Transform",
+                "Position",
+                "Orientation",
+                "Life",
+                "Force",
+                "Size"
+            ]
+        );
+        for kind in [
+            ForceKind::Wind,
+            ForceKind::Vortex,
+            ForceKind::Drag,
+            ForceKind::Turbulence,
+            ForceKind::Toroidal,
+            ForceKind::Point,
+        ] {
+            assert_eq!(force(kind), ["General", "Transform"], "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn v034_parity_ledger_has_no_open_rows() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/PARITY.md");
+        let ledger = std::fs::read_to_string(&path).expect("docs/PARITY.md exists");
+        assert!(
+            !ledger.contains("| Known difference |"),
+            "no parity row may stay a known difference"
+        );
+        assert_eq!(ledger.matches("Closed in 0.34.0:").count(), 13);
+        for node in [
+            "| Modulator |",
+            "| Modulator: Constant |",
+            "| Modulator: Cycle |",
+            "| Modulator: Combine |",
+            "| Modulator: ADSR |",
+            "| Oscillator |",
+            "| Force |",
+            "| Gradient Map |",
+            "| Colour Adjust |",
+            "| Tone Curve |",
+            "| VDB Import |",
+            "| Camera Import |",
+            "| MIDI Import |",
+        ] {
+            let row = ledger
+                .lines()
+                .find(|line| line.starts_with(node))
+                .unwrap_or_else(|| panic!("{node} is in the ledger"));
+            assert!(row.contains("| Closed in 0.34.0 |"), "{node}");
+        }
+    }
+
+    #[test]
     fn every_node_kind_has_the_embergen_tabs() {
         assert!(
             !include_str!("graph_panel.rs").contains(concat!("No controls on this tab", " yet.")),

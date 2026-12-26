@@ -1,5 +1,18 @@
 # Screenshots from a real window
 
+`assets/screenshots/ui_primer_render_queue_dark_1440x900.png`,
+`ui_primer_render_queue_light_1440x900.png`,
+`ui_primer_render_queue_running_dark_1440x900.png` and
+`ui_primer_render_queue_empty_light_1440x900.png` (v0.34.0) are fresh headless
+UI captures at **1440x900** on Mesa lavapipe 25.2.8 software Vulkan on cloud VM
+`uw5bp8rgty` (no hardware GPU), taken with `--ui-shot --size 1440x900` and the
+`queue`, `queue-running` and `queue-empty` views. The dark and light queue
+panels show the Primer window, the Add a job form and three sample job cards
+(done, failed with its failed frame, queued) seeded for the capture. The
+running capture starts a real worker job on `assets/samples/campfire-night.ember`
+and shows live progress: frame 1, 2/72 frames done, 7.0 s elapsed and 245.3 s
+left. The empty capture shows the empty state with Start queue disabled.
+
 `assets/screenshots/ui_primer_volume_blur_{dark,light}_1440x900.png`,
 `ui_primer_volume_remap_{dark,light}_1440x900.png`,
 `ui_primer_volume_transform_{dark,light}_1440x900.png`,
@@ -122,6 +135,22 @@ taken on a Linux cloud VM with no hardware GPU.
   Blend weight row and remain in `assets/screenshots/`.
 
 ## How they were captured
+
+v0.34.0 captures (headless, no display server, release build):
+
+```sh
+export VK_ICD_FILENAMES=/tmp/vkroot/lvp.json
+export LD_LIBRARY_PATH=/tmp/vkroot/usr/lib/x86_64-linux-gnu
+export OPENEMBER_GRID=64
+./target/release/openember --ui-shot assets/screenshots/ui_primer_render_queue_dark_1440x900.png --size 1440x900 --view queue
+OPENEMBER_LIGHT=1 ./target/release/openember --ui-shot assets/screenshots/ui_primer_render_queue_light_1440x900.png --size 1440x900 --view queue
+./target/release/openember --ui-shot assets/screenshots/ui_primer_render_queue_running_dark_1440x900.png --size 1440x900 --view queue-running
+OPENEMBER_LIGHT=1 ./target/release/openember --ui-shot assets/screenshots/ui_primer_render_queue_empty_light_1440x900.png --size 1440x900 --view queue-empty
+```
+
+`--view queue` seeds done, failed and queued sample jobs in a temporary queue
+file; `--view queue-running` starts a real job on the worker and waits for two
+finished frames; `--view queue-empty` has no jobs.
 
 v0.33.0 captures (headless, no display server, release build):
 

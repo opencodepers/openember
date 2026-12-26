@@ -164,6 +164,15 @@ impl State {
                 app.statistics_open = true;
                 app.show_stats = false;
             }
+            ShotView::Queue => {
+                app.shot_queue(false, false);
+            }
+            ShotView::QueueRunning => {
+                app.shot_queue(true, false);
+            }
+            ShotView::QueueEmpty => {
+                app.shot_queue(false, true);
+            }
             ShotView::Oscillator => {
                 app.shot_node("oscillator_breath", "oscillator", |kind| {
                     matches!(
@@ -952,6 +961,27 @@ impl State {
 
     /// Opens the Export window on VDB with the extra grids of the node listed,
     /// each off, for a shot.
+    /// Prepares the render queue window for a headless capture. The running
+    /// shot starts a real job on the worker and waits for its first frames.
+    fn shot_queue(&mut self, running: bool, empty: bool) {
+        let path = std::env::temp_dir().join(format!(
+            "openember-queue-shot-{}-{}.json",
+            std::process::id(),
+            if running {
+                "run"
+            } else if empty {
+                "empty"
+            } else {
+                "jobs"
+            }
+        ));
+        let _ = std::fs::remove_file(&path);
+        self.queue_ui = crate::queue_panel::QueueUi::at_path(path);
+        let scene = std::path::PathBuf::from("assets/samples/campfire-night.ember");
+        self.queue_ui.shot_prepare(empty, running, &scene);
+        self.queue_ui.open = true;
+    }
+
     fn shot_export(&mut self) {
         self.shot_grids();
         let format = std::env::var("OPENEMBER_EXPORT")
@@ -1170,6 +1200,7 @@ impl State {
             adaptive: crate::stats::Adaptive::default(),
             show_stats: std::env::var("OPENEMBER_STATS").is_ok(),
             statistics_open: false,
+            queue_ui: crate::queue_panel::QueueUi::new(),
             picked_resolution,
             particle_count: 0,
             library,

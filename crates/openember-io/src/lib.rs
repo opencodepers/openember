@@ -6,6 +6,7 @@
 
 pub mod export;
 mod png_export;
+pub mod queue;
 mod scene;
 mod vdb;
 mod vdb_read;
@@ -18,6 +19,11 @@ pub use export::{
     ExportFailure, ExportSettings, Format, Frame, FrameSource, Outcome, Progress, export,
 };
 pub use png_export::{density_front, write_density_png, write_rgba_png, write_sheet_png};
+pub use queue::{
+    JobStatus, QUEUE_FILE_ENV, QUEUE_VERSION, QueueFile, QueueFormat, QueueJob, cancel_marker,
+    cancel_requested, clear_cancel_marker, default_queue_path, load_queue, now_ms, request_cancel,
+    save_queue,
+};
 pub use scene::{
     PRESET_NAMES, SCENE_VERSION, Scene, SceneRender, SceneSim, load_preset, load_scene,
     parse_scene, preset_path, save_scene,

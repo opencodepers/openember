@@ -2,6 +2,59 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.34.0] — 2026-12-26
+
+OpenEmber 0.34.0 adds a persistent render queue shared by the app, the CLI and
+the MCP server, and closes the node-parity ledger: all 13 known differences
+that remained at v0.33.0 are closed with a precise reason, 0 remain. The golden
+look hash `0x48a7b2e9b41e16c4` and default float hash `0x61cbcf2222d9989c` are
+unchanged.
+
+### Added
+
+- **Render queue window** (Edit → Render queue…, `--view queue`,
+  `queue-running`, `queue-empty`): Primer window with Octicons, light and dark,
+  empty state, add-job form (project, format, output folder, name, frame range,
+  resolution, fps), per-job status, progress bar with current frame / frames
+  done / elapsed / time left, Pause, Resume, Cancel, Retry, Remove and Open
+  folder. Jobs persist in a small job file; a failed job shows the failed frame
+  and message; a job running at shutdown loads as paused (interrupted).
+- **Shared job model** (`openember-io::queue`): `QueueJob`, `QueueFile`,
+  `QueueFormat` (PNG sequence, PNG flipbook, MP4), `JobStatus`, atomic
+  load/save, cancel markers, default path `$OPENEMBER_QUEUE_FILE` / XDG data
+  dir.
+- **Headless CLI queue**: `queue add`, `queue list`, `queue start`,
+  `queue status`, `queue cancel`, all with `--json`; runs `.ember` projects and
+  Scene JSON scenes with no window; progress written after every frame; exits 1
+  with `job_failed` and the failed frame.
+- **MCP queue tools** with the CLI names from the shared command table: `queue
+  add`, `queue list`, `queue start`, `queue status`, `queue cancel`.
+- **Parity ledger** `docs/PARITY.md`: the 45-node table with counts and close
+  reasons; 13 of 13 closed in 0.34.0 (0 remain), with tab and ledger tests in
+  `crates/openember-app/src/graph_panel.rs`.
+- **Tests**: `crates/openember-cli/tests/queue.rs` queues PNG sequence, PNG
+  flipbook and MP4 jobs, runs them headless and checks every expected file with
+  a valid size; `crates/openember-mcp/tests/queue.rs` drives the stdio MCP
+  server through add/list/status/start/cancel; queue model and panel tests.
+- **Screenshots**: `assets/screenshots/ui_primer_render_queue_dark_1440x900.png`,
+  `ui_primer_render_queue_light_1440x900.png`,
+  `ui_primer_render_queue_running_dark_1440x900.png` (real job at frame 1,
+  2/72 frames done, 7.0 s elapsed, 245.3 s left) and
+  `ui_primer_render_queue_empty_light_1440x900.png`.
+- **Measured on `uw5bp8rgty`** (4 vCPU AMD Ryzen 7 3800X, 15 GiB RAM, Ubuntu
+  24.04, no hardware GPU, release CLI 0.34.0, `OPENEMBER_CPU=1`, 32³ plume
+  Scene JSON, 320×180, 7 frames, medians of three runs): `queue add` overhead
+  per job 3.74 ms; queue runner overhead per job 2.18 ms; short PNG job
+  154.83 ms (job elapsed 150 ms, 13,278 bytes); short MP4 job 204.17 ms (job
+  elapsed 201 ms, 2,604 bytes). Full numbers in `docs/releases/v0.34.0.md`.
+
+### Changed
+
+- **Docs**: README, `docs/ROADMAP.md` (0.34.0 entry, checked render-queue box,
+  D group 10/10), `docs/releases/v0.34.0.md`, `docs/PARITY.md`,
+  `docs/SCREENSHOTS.md`, `docs/AI.md` (CLI and MCP queue reference).
+- Version 0.34.0; web package 0.34.0-web.1. No website content changed.
+
 ## [0.33.0] — 2026-12-26
 
 OpenEmber 0.33.0 is a measured speed release. The CPU reference solver gets a

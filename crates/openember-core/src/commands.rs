@@ -419,6 +419,144 @@ pub const COMMANDS: &[CommandSpec] = &[
         ],
     },
     CommandSpec {
+        name: "queue add",
+        summary: "Add a render job (scene, format, output folder, range, size) to the render queue file.",
+        args: &[ArgSpec {
+            name: "scene",
+            kind: ArgKind::Path,
+            required: true,
+            variadic: false,
+            default: None,
+            help: "Scene file: an .ember project or a Scene JSON file.",
+        }],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--format",
+                kind: Some(ArgKind::Text),
+                default: Some("png"),
+                help: "Output format: png (image sequence), flipbook (PNG atlas) or mp4.",
+            },
+            FlagSpec {
+                name: "--start",
+                kind: Some(ArgKind::UInt),
+                default: Some("0"),
+                help: "First frame of the job.",
+            },
+            FlagSpec {
+                name: "--end",
+                kind: Some(ArgKind::UInt),
+                default: Some("7"),
+                help: "Last frame of the job, inclusive.",
+            },
+            FlagSpec {
+                name: "--out",
+                kind: Some(ArgKind::Path),
+                default: Some("queue_out"),
+                help: "Parent output folder; files land in <out>/<name>/.",
+            },
+            FlagSpec {
+                name: "--name",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Job and run folder name; defaults to the scene file stem.",
+            },
+            FlagSpec {
+                name: "--resolution",
+                kind: Some(ArgKind::Size),
+                default: Some("320x180"),
+                help: "Image size WIDTHxHEIGHT.",
+            },
+            FlagSpec {
+                name: "--fps",
+                kind: Some(ArgKind::UInt),
+                default: Some("30"),
+                help: "Frame rate used by MP4 and recorded in the manifest.",
+            },
+            RES,
+            FlagSpec {
+                name: "--queue",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: "Queue file; defaults to OPENEMBER_QUEUE_FILE or the user data folder.",
+            },
+        ],
+    },
+    CommandSpec {
+        name: "queue list",
+        summary: "List render queue jobs with their status and progress.",
+        args: &[],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--queue",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: "Queue file; defaults to OPENEMBER_QUEUE_FILE or the user data folder.",
+            },
+        ],
+    },
+    CommandSpec {
+        name: "queue start",
+        summary: "Run queued (and paused) render queue jobs headlessly until done, failed or cancelled.",
+        args: &[],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--queue",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: "Queue file; defaults to OPENEMBER_QUEUE_FILE or the user data folder.",
+            },
+            FlagSpec {
+                name: "--id",
+                kind: Some(ArgKind::UInt),
+                default: None,
+                help: "Run only this job id.",
+            },
+        ],
+    },
+    CommandSpec {
+        name: "queue status",
+        summary: "Read render queue progress: status, current frame, frames done, elapsed and time left.",
+        args: &[],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--queue",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: "Queue file; defaults to OPENEMBER_QUEUE_FILE or the user data folder.",
+            },
+            FlagSpec {
+                name: "--id",
+                kind: Some(ArgKind::UInt),
+                default: None,
+                help: "Read only this job id.",
+            },
+        ],
+    },
+    CommandSpec {
+        name: "queue cancel",
+        summary: "Cancel queued jobs, or ask a running job to stop at the next frame.",
+        args: &[],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--queue",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: "Queue file; defaults to OPENEMBER_QUEUE_FILE or the user data folder.",
+            },
+            FlagSpec {
+                name: "--id",
+                kind: Some(ArgKind::UInt),
+                default: None,
+                help: "Cancel only this job id; without it, every open job is cancelled.",
+            },
+        ],
+    },
+    CommandSpec {
         name: "blender",
         summary: "Export an .ember project as a Blender package: a VDB sequence, an import script and a manifest.",
         args: &[ArgSpec {

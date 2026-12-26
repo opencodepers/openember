@@ -107,6 +107,9 @@ pub fn parse(args: &[String]) -> Option<Options> {
                     "volume-blend" => ShotView::VolumeBlend,
                     "mesh-mask-velocity" => ShotView::MeshMaskVelocity,
                     "statistics" => ShotView::Statistics,
+                    "queue" => ShotView::Queue,
+                    "queue-running" => ShotView::QueueRunning,
+                    "queue-empty" => ShotView::QueueEmpty,
                     other => {
                         eprintln!(
                             "openember: unknown view {other}, use viewport, graph, library, \

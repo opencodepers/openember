@@ -64,6 +64,7 @@ mod preset_source;
 mod preview_channels;
 mod project_file;
 mod project_manager;
+mod queue_panel;
 mod render_sync;
 mod render_tab;
 mod save_preset;

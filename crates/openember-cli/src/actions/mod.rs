@@ -10,6 +10,7 @@ mod emitters;
 mod export;
 mod node;
 mod presets;
+mod queue;
 mod render;
 mod render_farm;
 mod sim_cmds;
@@ -47,6 +48,11 @@ pub fn dispatch(parsed: &Parsed) -> Result<Output, CliError> {
         "export flipbook" => export::export_flipbook(parsed),
         "render still" => render::render_still(parsed),
         "render" => render_farm::render_farm(parsed),
+        "queue add" => queue::add(parsed),
+        "queue list" => queue::list(parsed),
+        "queue start" => queue::start(parsed),
+        "queue status" => queue::status(parsed),
+        "queue cancel" => queue::cancel(parsed),
         "blender" => blender::blender(parsed),
         "emitters" => emitters::emitters(parsed),
         "node" => node::node(parsed),
