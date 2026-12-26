@@ -117,7 +117,7 @@ fn curves(ui: &mut Ui, timeline: &mut Timeline, frame: u32, view: &mut TimelineU
     });
     ui.label(
         RichText::new(
-            "Drag keys to change time and value · drag round Bezier handles · right-click a row for add, delete, interpolation and fit view · Ctrl+wheel zooms, Shift+wheel pans",
+            "Drag keys to change time and value · drag round Bezier handles · wheel zooms around the pointer, Shift+wheel pans · right-click a row for add, delete, interpolation and fit view",
         )
         .size(theme::FONT_SMALL - 1.0)
         .color(theme::muted()),
@@ -480,7 +480,7 @@ fn curves(ui: &mut Ui, timeline: &mut Timeline, frame: u32, view: &mut TimelineU
             let rect = ui.max_rect();
             let t = ((pointer.x - rect.min.x) / rect.width().max(1.0)).clamp(0.0, 1.0);
             let anchor = view_start + t * view_span;
-            if zoom_held && scroll.y != 0.0 {
+            if scroll.y != 0.0 && (zoom_held || !shift_held) {
                 view.zoom_at(timeline, anchor, (scroll.y * 0.006).exp());
             } else if shift_held || scroll.x.abs() > 0.01 {
                 let delta = if scroll.x.abs() > 0.01 {
