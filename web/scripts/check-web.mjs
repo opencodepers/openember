@@ -1555,6 +1555,79 @@ try {
   ok("Loop in and Loop out set the loop area, shade it on the timeline, and looping playback wraps from loop out to loop in", curveLoop.tl.loopRange?.join(",") === "60,100" && curveLoop.tl.loopIn === 60 && curveLoop.tl.loopOut === 100 && curveLoop.bandHidden === false && curveLoop.bandWidth > 20 && /loop 60–100/.test(curveLoop.read) && curveLoop.clearDisabled === false && wrapped && curveWrapFrame.frame === 60,
     `loop range ${curveLoop.tl.loopRange?.join("–")}, band ${curveLoop.bandWidth} px, read "${curveLoop.read}"; playback from frame 99 wrapped to frame ${curveWrapFrame.frame}`);
 
+  // Drag the loop handles on the timeline: they move the start and end, snap
+  // to whole frames, and drag back to 60–100 for the save test below.
+  const loopBox = async () => page.evaluate(() => {
+    const r = document.querySelector("#tl-track").getBoundingClientRect();
+    const box = (id) => { const b = document.querySelector(id).getBoundingClientRect(); return { cx: b.left + b.width / 2, cy: b.top + b.height / 2 }; };
+    const tl = window.__openember.timeline();
+    return { ppm: r.width / Math.max(1, tl.end - tl.start), in: box("#tl-loop-in-handle"), out: box("#tl-loop-out-handle"), tl };
+  });
+  const dragLoopHandle = async (which, frames) => {
+    const b = await loopBox();
+    const pt = b[which];
+    await page.mouse.move(pt.cx, pt.cy);
+    await page.mouse.down();
+    await page.mouse.move(pt.cx + frames * b.ppm, pt.cy, { steps: 10 });
+    await page.mouse.up();
+    await page.waitForTimeout(140);
+    return page.evaluate(() => window.__openember.timeline());
+  };
+  const loopStart0 = await loopBox();
+  const loopAfterIn = await dragLoopHandle("in", 25);
+  const loopAfterOut = await dragLoopHandle("out", 12);
+  const loopDragUi = await page.evaluate(() => {
+    const band = document.querySelector("#tl-loop-band");
+    const br = band.getBoundingClientRect();
+    return { bandWidth: Math.round(br.width), read: document.querySelector("#tl-loop-read").textContent, unset: band.classList.contains("unset") };
+  });
+  // Drag both marks back to 60 and 100 so the save/reopen check sees 60–100.
+  const backIn = (loopStart0.tl.loopIn ?? loopStart0.tl.start) - (await page.evaluate(() => window.__openember.timeline().loopIn));
+  await dragLoopHandle("in", backIn);
+  const backOut = (loopStart0.tl.loopOut ?? loopStart0.tl.end) - (await page.evaluate(() => window.__openember.timeline().loopOut));
+  const loopRestored = await dragLoopHandle("out", backOut);
+  numbers.curves.loopDrag = { start: loopStart0.tl.loopRange, afterIn: loopAfterIn.loopRange, afterOut: loopAfterOut.loopRange, ui: loopDragUi, restored: loopRestored.loopRange };
+  ok("dragging the loop handles on the timeline moves the loop start and end, snaps to frames, and shades the band", loopAfterIn.loopIn > loopStart0.tl.loopIn + 18 && loopAfterIn.loopIn < loopStart0.tl.loopIn + 32 && loopAfterIn.loopOut === loopStart0.tl.loopOut && loopAfterOut.loopOut > loopAfterIn.loopOut + 8 && loopAfterOut.loopIn === loopAfterIn.loopIn && Number.isInteger(loopAfterIn.loopIn) && Number.isInteger(loopAfterOut.loopOut) && loopDragUi.unset === false && loopDragUi.bandWidth > 20 && loopRestored.loopIn === 60 && loopRestored.loopOut === 100,
+    `loop ${loopStart0.tl.loopRange.join("–")} → in dragged +25 frames → ${loopAfterIn.loopRange.join("–")} → out dragged +12 frames → ${loopAfterOut.loopRange.join("–")} → restored ${loopRestored.loopRange.join("–")}; band ${loopDragUi.bandWidth} px; "${loopDragUi.read}"`);
+
+  // Curve editor zoom and pan: wheel zooms around the pointer, Shift+wheel
+  // and dragging empty plot space pan, Reset zoom returns to the whole range.
+  const curveGeom = async () => page.evaluate(() => {
+    const a = window.__openember, c = a.curves();
+    const cv = document.querySelector("#tl-curve-canvas");
+    const r = cv.getBoundingClientRect();
+    const row = c.rows[0];
+    return { view: c.view, read: document.querySelector("#tl-curve-read").textContent, box: { x: r.left, y: r.top, w: r.width, h: r.height }, w: c.w, h: c.h, x0: c.x0, x1: c.x1, plotW: c.plotW, rowTop: row.top, rowHeight: row.height, resetDisabled: document.querySelector("#tl-curve-reset-zoom").disabled, fullSpan: a.timeline().end - a.timeline().start };
+  });
+  const curvePoint = async (g, fx, fy) => ({ x: g.box.x + (fx / g.w) * g.box.w, y: g.box.y + (fy / g.h) * g.box.h });
+  const cz0 = await curveGeom();
+  const zoomAt = await curvePoint(cz0, cz0.x0 + cz0.plotW * 0.5, cz0.rowTop + cz0.rowHeight * 0.5);
+  await page.mouse.move(zoomAt.x, zoomAt.y);
+  await page.mouse.wheel(0, -400);
+  await page.waitForTimeout(150);
+  const cz1 = await curveGeom();
+  const panShiftPt = await curvePoint(cz1, cz1.x0 + cz1.plotW * 0.6, cz1.rowTop + cz1.rowHeight * 0.6);
+  await page.mouse.move(panShiftPt.x, panShiftPt.y);
+  await page.keyboard.down("Shift");
+  await page.mouse.wheel(0, 200);
+  await page.keyboard.up("Shift");
+  await page.waitForTimeout(150);
+  const cz2 = await curveGeom();
+  const dragStart = await curvePoint(cz2, cz2.x0 + cz2.plotW * 0.35, cz2.rowTop + cz2.rowHeight - 8);
+  await page.mouse.move(dragStart.x, dragStart.y);
+  await page.mouse.down();
+  await page.mouse.move(dragStart.x + cz2.plotW * 0.25, dragStart.y, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+  const cz3 = await curveGeom();
+  await page.click("#tl-curve-reset-zoom");
+  await page.waitForTimeout(150);
+  const cz4 = await curveGeom();
+  numbers.curves.zoomPan = { initial: cz0.view, zoomed: cz1.view, shiftPan: cz2.view, dragPan: cz3.view, reset: cz4.view, readZoomed: cz1.read };
+  const spanOf = (v) => (v ? v.end - v.start : cz0.fullSpan);
+  ok("curve editor wheel zooms around the pointer, Shift+wheel and empty-plot drag pan, and Reset zoom restores the whole range", cz1.view?.zoomed === true && spanOf(cz1.view) < spanOf(cz0.view) * 0.95 && cz2.view?.zoomed === true && cz2.view.start > cz1.view.start + 1 && Math.abs(spanOf(cz2.view) - spanOf(cz1.view)) < 0.01 && cz3.view?.zoomed === true && cz3.view.start !== cz2.view.start && Math.abs(spanOf(cz3.view) - spanOf(cz2.view)) < 0.01 && cz4.view?.zoomed === false && /\bview\b/.test(cz1.read) && cz1.resetDisabled === false && cz4.resetDisabled === true,
+    `view ${JSON.stringify(cz0.view)} → wheel ${JSON.stringify(cz1.view)} (${spanOf(cz1.view).toFixed(1)} frames of ${cz0.fullSpan}) → Shift+wheel ${JSON.stringify(cz2.view)} → drag ${JSON.stringify(cz3.view)} → reset ${JSON.stringify(cz4.view)}; read "${cz1.read}"`);
+
   // Save and reopen: Bezier handles, snap step and loop area survive; the editor redraws the handles.
   await page.evaluate(() => window.__openember.seek(45));
   await page.waitForFunction(() => window.__openember.status().frame === 45, null, { timeout: 30000 });
