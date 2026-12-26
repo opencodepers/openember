@@ -315,7 +315,11 @@ fn the_blackbody_fire_has_a_hot_core_above_one_before_tonemap() {
         wgpu::TextureFormat::Rgba8UnormSrgb,
     )
     .expect("renderer");
-    renderer.set_look(LookSettings::fire());
+    // This test measures the blackbody fire's own emission before the tone
+    // map. Turn the smoke self-shadow off so it cannot dim the hot core.
+    let mut look = LookSettings::fire();
+    look.self_shadow_steps = 0;
+    renderer.set_look(look);
     renderer
         .set_volume(&gpu.device, &gpu.queue, grid, &volume)
         .expect("volume");
