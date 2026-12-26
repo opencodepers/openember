@@ -13,7 +13,7 @@ with WebGL.
   It exposes a plain C ABI (`oe_load_project`, `oe_update_project`, `oe_step`,
   `oe_pack`, `oe_density_ptr`, …) and needs no wasm-bindgen. The local release
   build is 1,615,468 bytes (1,578 KB); the live Pages build is
-  1,615,531 bytes.
+  1,615,339 bytes.
 - **Renderer:** `web/src/renderer.js` raymarches density, temperature, fuel and
   velocity. WebGL 2 uses RGBA16F 3D textures with blackbody emission, smoke
   absorption, a key-light shadow march and ACES tone map, driven by the Render
