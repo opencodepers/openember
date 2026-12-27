@@ -34,6 +34,19 @@ pub enum ExportFailure {
     },
 }
 
+/// One extra AOV image of a rendered frame, as display-referred RGBA bytes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AovImage {
+    /// Stable AOV name, for example `density` or `six-point`.
+    pub name: String,
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+    /// RGBA, 8 bits per channel.
+    pub rgba8: Vec<u8>,
+}
+
 /// One rendered frame.
 #[derive(Clone, Debug, Default)]
 pub struct Frame {
@@ -53,6 +66,8 @@ pub struct Frame {
     pub grid: Option<Grid>,
     /// The volume of every extra grid of the node, for the VDB writer.
     pub extras: Vec<ExtraVolume>,
+    /// Additional AOV images of this frame, one per requested AOV.
+    pub aovs: Vec<AovImage>,
 }
 
 /// One extra grid's volume, beside the main one.

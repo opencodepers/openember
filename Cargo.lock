@@ -1793,7 +1793,7 @@ dependencies = [
 
 [[package]]
 name = "openember-app"
-version = "0.42.0"
+version = "0.43.0"
 dependencies = [
  "bytemuck",
  "egui",
@@ -1819,7 +1819,7 @@ dependencies = [
 
 [[package]]
 name = "openember-cli"
-version = "0.42.0"
+version = "0.43.0"
 dependencies = [
  "openember-core",
  "openember-gpu",
@@ -1834,7 +1834,7 @@ dependencies = [
 
 [[package]]
 name = "openember-core"
-version = "0.42.0"
+version = "0.43.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1843,7 +1843,7 @@ dependencies = [
 
 [[package]]
 name = "openember-gpu"
-version = "0.42.0"
+version = "0.43.0"
 dependencies = [
  "bytemuck",
  "openember-core",
@@ -1855,7 +1855,7 @@ dependencies = [
 
 [[package]]
 name = "openember-graph"
-version = "0.42.0"
+version = "0.43.0"
 dependencies = [
  "openember-core",
  "openember-io",
@@ -1868,7 +1868,7 @@ dependencies = [
 
 [[package]]
 name = "openember-io"
-version = "0.42.0"
+version = "0.43.0"
 dependencies = [
  "OpenVDB-rs",
  "gif",
@@ -1881,7 +1881,7 @@ dependencies = [
 
 [[package]]
 name = "openember-library"
-version = "0.42.0"
+version = "0.43.0"
 dependencies = [
  "openember-core",
  "openember-gpu",
@@ -1895,7 +1895,7 @@ dependencies = [
 
 [[package]]
 name = "openember-look"
-version = "0.42.0"
+version = "0.43.0"
 dependencies = [
  "openember-core",
  "openember-gpu",
@@ -1907,7 +1907,7 @@ dependencies = [
 
 [[package]]
 name = "openember-mcp"
-version = "0.42.0"
+version = "0.43.0"
 dependencies = [
  "openember-cli",
  "openember-core",
@@ -1917,11 +1917,11 @@ dependencies = [
 
 [[package]]
 name = "openember-mesh"
-version = "0.42.0"
+version = "0.43.0"
 
 [[package]]
 name = "openember-render"
-version = "0.42.0"
+version = "0.43.0"
 dependencies = [
  "bytemuck",
  "glam",
@@ -1935,7 +1935,7 @@ dependencies = [
 
 [[package]]
 name = "openember-ui"
-version = "0.42.0"
+version = "0.43.0"
 dependencies = [
  "egui",
  "opencodepers-ui",
@@ -1946,7 +1946,7 @@ dependencies = [
 
 [[package]]
 name = "openember-web"
-version = "0.42.0"
+version = "0.43.0"
 dependencies = [
  "openember-core",
  "openember-graph",

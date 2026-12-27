@@ -11,6 +11,41 @@ pub const DEFAULT_AZIMUTH: f32 = -38.0;
 /// The elevation of the key light when the artist has not turned it, in degrees.
 pub const DEFAULT_ELEVATION: f32 = 46.0;
 
+/// Re-applies the fields owned by the Render node on top of a look that a
+/// scene node may have touched, so the Render Settings window always wins for
+/// its own rows.
+pub fn apply_render_settings(look: &mut LookSettings, params: &RenderParams) {
+    look.tonemap = match params.tonemap.as_str() {
+        "filmic" => 1,
+        "linear" => 2,
+        _ => 0,
+    };
+    look.exposure = params.exposure;
+    look.gamma = params.gamma;
+    look.bloom = params.bloom_strength;
+    look.bloom_threshold = params.bloom_threshold;
+    look.shadows_on = u32::from(params.shadows);
+    look.shadow_strength = params.shadow_strength;
+    look.self_shadow = u32::from(params.self_shadow);
+    look.self_shadow_strength = params.self_shadow_strength;
+    look.self_shadow_steps = params.self_shadow_steps;
+    look.smoke_absorption = params.smoke_absorption;
+    look.scatter_on = u32::from(params.scattering);
+    look.scatter_amount = params.scatter_amount;
+    look.scatter_color = params.scatter_color;
+    look.scatter_anisotropy = params.scatter_anisotropy;
+    look.light_steps = params.shadow_steps;
+    look.multiple_scattering = params.multiple_scattering;
+    look.emission_ramp_on = u32::from(params.emission_ramp_on);
+    look.emission_source = u32::from(params.emission_source == "density");
+    look.emission_ramp = params.emission_ramp;
+    look.density_ramp_on = u32::from(params.density_ramp_on);
+    look.density_ramp = params.density_ramp;
+    look.motion_blur = params.motion_blur;
+    look.motion_shutter = params.motion_shutter;
+    look.motion_samples = params.motion_samples;
+}
+
 /// The look the viewport draws for one Render node.
 ///
 /// `grade: "legacy"` turns the new look off, so the viewport draws exactly what
@@ -52,11 +87,15 @@ pub fn look_from(params: &RenderParams) -> LookSettings {
     look.smoke_absorption = params.smoke_absorption;
     look.scatter_on = u32::from(params.scattering);
     look.scatter_amount = params.scatter_amount;
+    look.scatter_color = params.scatter_color;
+    look.scatter_anisotropy = params.scatter_anisotropy;
     look.light_steps = params.shadow_steps;
     look.multiple_scattering = params.multiple_scattering;
     look.emission_ramp_on = u32::from(params.emission_ramp_on);
     look.emission_source = u32::from(params.emission_source == "density");
     look.emission_ramp = params.emission_ramp;
+    look.density_ramp_on = u32::from(params.density_ramp_on);
+    look.density_ramp = params.density_ramp;
     // Warm key from above and behind one shoulder, low cool ambient, and a cool
     // rim opposite the key.
     look.key_direction = direction_from_angles(params.light_azimuth, params.light_elevation);

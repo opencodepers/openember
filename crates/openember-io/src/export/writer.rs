@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{ExportFailure, ExportSettings, Format, Frame, exr};
+use super::{Aov, ExportFailure, ExportSettings, Format, Frame, exr, naming};
 use crate::{write_rgba_png, write_vdb_with_options};
 
 /// Extension of one format.
@@ -92,6 +92,34 @@ pub fn write_frame(
         }
     }
     Ok(vec![path.to_path_buf()])
+}
+
+/// Writes the requested AOV images of one frame beside the beauty pass, each
+/// as an 8-bit PNG. Returns the paths written, in AOV write order.
+pub fn write_aovs(
+    settings: &ExportSettings,
+    frame: &Frame,
+    folder: &Path,
+    frame_number: u32,
+) -> Result<Vec<(Aov, PathBuf)>, ExportFailure> {
+    let mut written = Vec::new();
+    for aov in settings.resolved_aovs() {
+        let Some(image) = frame.aovs.iter().find(|image| image.name == aov.name()) else {
+            return Err(ExportFailure::Frames(format!(
+                "the frame has no {} AOV image",
+                aov.name()
+            )));
+        };
+        let path = folder.join(naming::aov_file_name(
+            &settings.pattern,
+            &settings.name,
+            aov.name(),
+            frame_number,
+        ));
+        write_rgba_png(&path, image.width, image.height, &image.rgba8)?;
+        written.push((aov, path));
+    }
+    Ok(written)
 }
 
 /// Linear floats of a frame. Display bytes are raised with display gamma 2.2.

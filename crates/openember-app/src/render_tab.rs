@@ -82,10 +82,12 @@ fn row(ui: &mut egui::Ui, view: &mut ViewSettings, name: &'static str, current: 
             .on_hover_text("show this pass in the viewport");
         if response.clicked()
             && let Some(pass) = pass
-            && *current != pass
         {
-            *current = pass;
-            changed = true;
+            let shown_pass = kind.view_pass(pass);
+            if *current != shown_pass {
+                *current = shown_pass;
+                changed = true;
+            }
         }
         ui.add_space(8.0);
         egui::ComboBox::from_id_salt(("openember_pass_kind", name))
@@ -96,6 +98,9 @@ fn row(ui: &mut egui::Ui, view: &mut ViewSettings, name: &'static str, current: 
                     let item = ui.selectable_label(option == kind, option.label());
                     if item.on_hover_text(option.note()).clicked() && option != kind {
                         set_kind(view, name, option);
+                        // The dropdown picks the image now on screen, so the
+                        // viewport never shows a pass that disagrees with it.
+                        *current = option.view_pass(pass.unwrap_or(*current));
                         changed = true;
                     }
                 }

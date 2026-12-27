@@ -271,6 +271,7 @@ pub(crate) fn export_to_file(settings: &ExportSettings) -> ProjectExport {
         bit_depth: settings.bit_depth,
         vdb_compression: settings.vdb_compression.name().to_string(),
         vdb_background: settings.vdb_background,
+        aovs: settings.aovs.clone(),
     }
 }
 
@@ -296,6 +297,7 @@ pub(crate) fn export_from_file(file: &ProjectExport) -> ExportSettings {
         vdb_compression: openember_io::VdbCompression::from_name(&file.vdb_compression)
             .unwrap_or_default(),
         vdb_background: file.vdb_background,
+        aovs: file.aovs.clone(),
         pass_kinds: std::collections::BTreeMap::new(),
         // The ticked extra grids belong to the run, not to the file.
         extra_grids: Vec::new(),
@@ -328,6 +330,7 @@ mod tests {
             bit_depth: 16,
             vdb_compression: openember_io::VdbCompression::Zip,
             vdb_background: 0.5,
+            aovs: vec!["density".to_string(), "six-point".to_string()],
             ..Default::default()
         };
         // The output of each pass is the render part of the file, so the export
@@ -343,6 +346,7 @@ mod tests {
         assert_eq!(back.format, Format::ExrLayers);
         assert_eq!(back.vdb_compression, openember_io::VdbCompression::Zip);
         assert!((back.vdb_background - 0.5).abs() < 1.0e-6);
+        assert_eq!(back.aovs, ["density", "six-point"]);
         assert_eq!(back.frames(), 9, "frames 3, 5, 7, 9, 11, 13, 15, 17, 19");
     }
 
@@ -380,5 +384,51 @@ mod tests {
         // Every pass is named, so the file keeps the whole map.
         assert_eq!(back.render.pass_kinds.len(), count);
         assert!(count >= 2);
+    }
+
+    #[test]
+    fn every_pass_kind_choice_survives_save_load_and_reopen() {
+        let mut view = ViewSettings::default();
+        let choices = [
+            ("beauty", PassKind::Data),
+            ("velocity", PassKind::SixPoint),
+            ("density", PassKind::MotionVector),
+            ("pressure", PassKind::Combined),
+        ];
+        for (name, kind) in choices {
+            pass_kind::set_kind(&mut view, name, kind);
+        }
+        let project = Project {
+            render: ProjectRender {
+                pass_kinds: pass_kind::export_map(&view),
+                ..ProjectRender::default()
+            },
+            ..Project::default()
+        };
+        let path = std::env::temp_dir().join(format!(
+            "openember-pass-kinds-{}-{}.ember",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.subsec_nanos())
+                .unwrap_or(0)
+        ));
+        project.save(&path).expect("saves");
+        let back = Project::load(&path).expect("loads");
+        let _ = std::fs::remove_file(&path);
+        // Reopen puts each saved choice into a fresh view.
+        let mut reopened = ViewSettings::default();
+        for (name, kind) in &back.render.pass_kinds {
+            if let Some(kind) = PassKind::from_name(kind) {
+                pass_kind::set_kind(&mut reopened, name, kind);
+            }
+        }
+        for (name, kind) in choices {
+            assert_eq!(
+                pass_kind::kind_for(&reopened, name),
+                kind,
+                "{name} choice after save, load and reopen"
+            );
+        }
     }
 }

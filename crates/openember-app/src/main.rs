@@ -67,6 +67,7 @@ mod profiler_panel;
 mod project_file;
 mod project_manager;
 mod queue_panel;
+mod ramp_editor;
 mod render_settings_panel;
 mod render_sync;
 mod render_tab;

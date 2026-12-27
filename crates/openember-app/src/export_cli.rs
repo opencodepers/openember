@@ -131,6 +131,23 @@ pub(crate) fn apply_flags(request: &mut Request, args: &[String]) -> Result<(), 
             *field = text;
         }
     }
+    // `--aov` repeats: collect every value and expand `all` in place.
+    let mut aovs = Vec::new();
+    let mut index = 0;
+    while index < args.len() {
+        if args[index] == "--aov" {
+            let text = args
+                .get(index + 1)
+                .ok_or_else(|| "--aov needs a name or all".to_string())?;
+            aovs.push(text.clone());
+            index += 2;
+        } else {
+            index += 1;
+        }
+    }
+    if !aovs.is_empty() {
+        settings.aovs = openember_io::export::expand_aovs(&aovs)?;
+    }
     Ok(())
 }
 

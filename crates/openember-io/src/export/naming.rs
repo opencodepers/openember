@@ -47,6 +47,18 @@ fn finish(mut out: String, ext: &str) -> String {
     out
 }
 
+/// File name of one AOV frame beside the beauty pass. The extension is `png`
+/// and the AOV name is appended to the beauty stem, so `{name}_{frame:04}.{ext}`
+/// gives `plume_0000_density.png` for the density AOV.
+pub fn aov_file_name(pattern: &str, name: &str, aov: &str, frame: u32) -> String {
+    let beauty = file_name(pattern, name, frame, "png");
+    let (stem, ext) = match beauty.rsplit_once('.') {
+        Some((stem, ext)) => (stem.to_string(), ext.to_string()),
+        None => (beauty, "png".to_string()),
+    };
+    format!("{stem}_{aov}.{ext}")
+}
+
 /// The same name with another extension, for the flipbook sidecar.
 pub fn with_extension(name: &str, ext: &str) -> String {
     match name.rsplit_once('.') {

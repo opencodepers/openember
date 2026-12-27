@@ -1,5 +1,47 @@
 # Screenshots from a real window
 
+`assets/screenshots/ui_primer_pass_motion_dark_1440x900.png`,
+`ui_primer_pass_motion_light_1440x900.png`,
+`ui_primer_pass_six_dark_1440x900.png`,
+`ui_primer_pass_six_light_1440x900.png`,
+`ui_primer_gradient_dark_1440x900.png` and
+`ui_primer_gradient_light_1440x900.png` (v0.43.0) are fresh headless UI
+captures at **1440x900** on Mesa lavapipe 25.2.8 software Vulkan on cloud VM
+`uw5bp8rgty` (no hardware GPU), taken with `--ui-shot --size 1440x900` and
+`--view pass-motion`, `pass-six` and `gradient` (release build, dark and light;
+`OPENEMBER_LIGHT=1` for light). All six were viewed before release and their
+PNG metadata read back as 1440x900. No typed glyphs or emoji are used; all
+icons are Octicons SVG.
+
+The two **pass-motion** captures show the Render viewport tab on the Vortex
+Plume preset with the Render passes panel: Beauty Combined, Density Data,
+Temperature Combined, **Velocity Motion Vector** selected and Pressure
+Combined, the Velocity row accented, and the viewport showing the real motion
+vector flow of the simulation with the Motion Vector badge in the corner. The
+two **pass-six** captures show Beauty **Six Point** selected, the Six Point
+viewport button lit and the real six-axis lit volume image with its Six Point
+badge. The two **gradient** captures show the Render Settings window over Thin
+Haze with the directional volumetric light, Shadows and shadow strength,
+Density self-shadow, Scattering with scatter colour and anisotropy 0.350, and
+the scrolled Emission and density ramps section: **Emission ramp** on over
+Temperature with its four-stop purple-magenta-orange gradient bar, colour
+swatch, position field and stop buttons 1-4, and **Density ramp** on with its
+blue-grey gradient bar and its own stop controls.
+
+Capture commands:
+
+```sh
+LD_LIBRARY_PATH=/tmp/vkroot/usr/lib/x86_64-linux-gnu:/tmp/vkroot/lib/x86_64-linux-gnu \
+VK_ICD_FILENAMES=/tmp/vkroot/usr/share/vulkan/icd.d/lvp_icd.json \
+VK_DRIVER_FILES=/tmp/vkroot/usr/share/vulkan/icd.d/lvp_icd.json \
+XDG_DATA_HOME=/tmp/openember-capture-v043 \
+  /tmp/openember-target/release/openember --ui-shot \
+  assets/screenshots/ui_primer_pass_motion_dark_1440x900.png \
+  --size 1440x900 --view pass-motion
+```
+
+Repeat for `pass-six` and `gradient`, and add `OPENEMBER_LIGHT=1` for light.
+
 `assets/screenshots/ui_primer_tree_dark_1440x900.png`,
 `ui_primer_tree_light_1440x900.png`,
 `ui_primer_details_reset_dark_1440x900.png`,

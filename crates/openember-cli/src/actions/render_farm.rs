@@ -24,6 +24,7 @@ use openember_graph::{
     force_scale, mask_fields,
 };
 use openember_io::export::exr::write_exr_rgba_with_depth;
+use openember_io::export::{Aov, expand_aovs, naming};
 use openember_io::{density_front, write_rgba_png, write_vdb};
 use openember_render::{
     LookLight, LookSettings, LookVolumeLight, MAX_VOLUME_LIGHTS, Pass, RenderSettings,
@@ -48,8 +49,13 @@ const MAX_FRAMES: usize = 100_000;
 
 /// PNG pixels and, for EXR, linear float pixels.
 type ImagePixels = (Option<Vec<u8>>, Option<Vec<f32>>);
-/// Image pixels plus the volume a frame was rendered from.
-type GpuPixels = (Option<Vec<u8>>, Option<Vec<f32>>, Volume);
+/// Image pixels plus the volume a frame was rendered from, and the AOV images.
+type GpuPixels = (
+    Option<Vec<u8>>,
+    Option<Vec<f32>>,
+    Volume,
+    Vec<(Aov, Vec<u8>)>,
+);
 
 /// One supported output format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -141,6 +147,7 @@ struct Config {
     camera: Vec<CameraKey>,
     default_camera: Camera,
     camera_override: Option<u32>,
+    aovs: Vec<Aov>,
 }
 
 /// Runs the `render` command.
@@ -226,6 +233,7 @@ fn render_inner(parsed: &Parsed, grid: Option<u32>) -> Result<Output, CliError> 
         "resolution": [config.width, config.height],
         "bit_depth": config.bit_depth,
         "samples": config.samples,
+        "aovs": config.aovs.iter().map(|aov| aov.name()).collect::<Vec<_>>(),
         "files": files,
         "bytes": total_bytes,
         "backend": backend,
@@ -392,6 +400,12 @@ fn build_config(parsed: &Parsed) -> Result<Config, CliError> {
         pitch: project.render.pitch,
         zoom: project.render.zoom,
     };
+    let asked_aovs = parsed.repeated("--aov").to_vec();
+    let expanded = expand_aovs(&asked_aovs).map_err(CliError::usage)?;
+    let aovs: Vec<Aov> = expanded
+        .iter()
+        .filter_map(|name| Aov::from_name(name))
+        .collect();
 
     let config = Config {
         project_path,
@@ -410,6 +424,7 @@ fn build_config(parsed: &Parsed) -> Result<Config, CliError> {
         camera,
         default_camera,
         camera_override: None,
+        aovs,
     };
     validate_output_names(&config)?;
     Ok(config)
@@ -852,6 +867,27 @@ fn frame_path(config: &Config, frame: u32) -> PathBuf {
     config.out_dir.join(name)
 }
 
+/// The pass one AOV renders.
+fn aov_pass(aov: Aov) -> Pass {
+    match aov {
+        Aov::Density => Pass::Density,
+        Aov::Temperature => Pass::Temperature,
+        Aov::Fuel => Pass::Fuel,
+        Aov::Velocity => Pass::Velocity,
+        Aov::Pressure => Pass::Pressure,
+        Aov::SixPoint => Pass::SixPoint,
+    }
+}
+
+fn aov_frame_path(config: &Config, frame: u32, aov: &str) -> PathBuf {
+    config.out_dir.join(naming::aov_file_name(
+        &config.pattern,
+        &config.name,
+        aov,
+        frame,
+    ))
+}
+
 fn progress(json_mode: bool, line: String) {
     if json_mode {
         eprintln!("{line}");
@@ -942,7 +978,7 @@ fn run_gpu(
         let frame_started = Instant::now();
         let path = frame_path(config, target);
         let camera = camera_at(&config.camera, target, config.default_camera);
-        let (rgba8, rgba32, volume) = runner.render(config, camera)?;
+        let (rgba8, rgba32, volume, aov_images) = runner.render(config, camera)?;
         let entry = write_frame(
             config,
             target,
@@ -968,6 +1004,27 @@ fn run_gpu(
             ),
         );
         files.push(entry);
+        for (aov, pixels) in &aov_images {
+            let aov_path = aov_frame_path(config, target, aov.name());
+            if let Some(parent) = aov_path
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+            {
+                std::fs::create_dir_all(parent).map_err(|error| CliError::io(parent, error))?;
+            }
+            write_rgba_png(&aov_path, config.width, config.height, pixels).map_err(export_error)?;
+            let bytes = std::fs::metadata(&aov_path)
+                .map(|meta| meta.len())
+                .unwrap_or(0);
+            files.push(json!({
+                "frame": target,
+                "path": aov_path,
+                "bytes": bytes,
+                "width": config.width,
+                "height": config.height,
+                "aov": aov.name(),
+            }));
+        }
     }
     let elapsed = started.elapsed().as_secs_f64() * 1_000.0;
     progress(
@@ -1194,9 +1251,9 @@ impl GpuRunner {
             .solver
             .read_volume()
             .map_err(|error| CliError::new("render", error.to_string()))?;
-        let wants_image = config.format != Format::Vdb;
+        let wants_image = config.format != Format::Vdb || !config.aovs.is_empty();
         if !wants_image {
-            return Ok((None, None, volume));
+            return Ok((None, None, volume, Vec::new()));
         }
         let pressure = self
             .solver
@@ -1233,7 +1290,47 @@ impl GpuRunner {
             hdr,
         )
         .map_err(|error| CliError::new("render", error.to_string()))?;
-        Ok((Some(rgba8), radiance, volume))
+        let mut aov_images = Vec::new();
+        if !config.aovs.is_empty() {
+            // Each AOV reuses the same volume, camera and look settings and only
+            // swaps the pass, so every image matches the beauty frame.
+            self.renderer.set_age_gpu(device, self.solver.age_texture());
+            let fuel = self
+                .solver
+                .read_fuel()
+                .map_err(|error| CliError::new("render", error.to_string()))?;
+            self.renderer
+                .set_fuel(device, queue, self.grid, &fuel)
+                .map_err(|error| CliError::new("render", error.to_string()))?;
+            for aov in &config.aovs {
+                let pass = aov_pass(*aov);
+                self.look.pass = pass.id();
+                self.renderer.set_look(self.look);
+                self.renderer.set_pass(pass);
+                self.renderer.set_orbit(camera.yaw, camera.pitch);
+                self.render.zoom = camera.zoom;
+                self.renderer.clear_sprites();
+                let (pixels, _) = render_frame_to_buffer(
+                    device,
+                    queue,
+                    &mut self.renderer,
+                    config.width,
+                    config.height,
+                    &self.render,
+                    config.samples,
+                    false,
+                )
+                .map_err(|error| CliError::new("render", error.to_string()))?;
+                aov_images.push((*aov, pixels));
+            }
+            // Put the renderer back on the beauty pass for the next frame.
+            self.look.pass = self.pass.id();
+            self.renderer.set_look(self.look);
+            self.renderer.set_pass(self.pass);
+            self.renderer.set_orbit(camera.yaw, camera.pitch);
+            self.render.zoom = camera.zoom;
+        }
+        Ok((Some(rgba8), radiance, volume, aov_images))
     }
 }
 
@@ -1414,11 +1511,15 @@ fn look_from(params: &RenderParams) -> LookSettings {
     look.smoke_absorption = params.smoke_absorption;
     look.scatter_on = u32::from(params.scattering);
     look.scatter_amount = params.scatter_amount;
+    look.scatter_color = params.scatter_color;
+    look.scatter_anisotropy = params.scatter_anisotropy;
     look.light_steps = params.shadow_steps;
     look.multiple_scattering = params.multiple_scattering;
     look.emission_ramp_on = u32::from(params.emission_ramp_on);
     look.emission_source = u32::from(params.emission_source == "density");
     look.emission_ramp = params.emission_ramp;
+    look.density_ramp_on = u32::from(params.density_ramp_on);
+    look.density_ramp = params.density_ramp;
     look.key_direction = direction_from_angles(params.light_azimuth, params.light_elevation);
     look.key_color = kelvin_color(params.key_temperature);
     look.ambient = params.ambient_light.max(0.0);
@@ -1520,6 +1621,12 @@ fn look_from(params: &RenderParams) -> LookSettings {
 
 /// Runs the whole sequence on the deterministic CPU fallback.
 fn run_cpu(config: &Config, json_mode: bool, files: &mut Vec<Value>) -> Result<(), CliError> {
+    if !config.aovs.is_empty() {
+        return Err(CliError::new(
+            "render",
+            "--aov needs a GPU or software Vulkan adapter; the CPU fallback cannot render AOV passes",
+        ));
+    }
     let resolution = render_cells(config).clamp(1, sim::CPU_FALLBACK_RES);
     let grid = sim::grid(resolution);
     let solver = CpuSolver::new(grid).map_err(|error| CliError::new("sim", error.to_string()))?;

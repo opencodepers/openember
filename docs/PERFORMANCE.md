@@ -4,6 +4,73 @@ Release benchmark data for 0.30.0 (solver benchmark on `uw5bp8rgty`, real
 ffmpeg exports, chunked VDB 300³ round-trip): [docs/benchmarks/v0.30.0.md](benchmarks/v0.30.0.md)
 and [docs/benchmarks/v0.30.0.json](benchmarks/v0.30.0.json).
 
+## Render side, v0.43.0 (host `uw5bp8rgty`)
+
+Machine: cloud VM host `uw5bp8rgty`, AMD Ryzen 7 3800X 8-Core Processor
+(4 vCPU), 15 GiB RAM, Ubuntu 24.04, **no hardware GPU**. Release builds of the
+v0.42.0 tag and the v0.43.0 working tree, run from separate build directories
+on the same host. One warmup run per build, then interleaved ABBA runs (A =
+v0.42.0 before, B = v0.43.0 after) while nothing else was started by this
+session. The shared VM was busy during this session (load average about 1.8
+and up to about 3 times variation between runs of the same binary), so the
+ranges are shown next to the medians. The release changes the render side
+(passes, AOV export, render settings fields) and leaves the default solver
+path unchanged; no speedup is claimed.
+
+The v0.43.0 numbers in this session are slower and wider than the v0.42.0
+release table because of shared-VM load; compare only the before and after
+rows within this table.
+
+### Default solver before and after: CPU
+
+Fixed one substep, 4 worker threads, `--backend cpu --json`. Command shape:
+
+```sh
+OPENEMBER_CPU=1 openember-cli benchmark --backend cpu --threads 4 \
+  --res 64 --steps 20 --substeps 1 --json
+```
+
+64³, 20 steps, 8 runs each (ABBA order, 4 pairs):
+
+| Build | min ms | median ms | mean ms | max ms | raw runs (ms) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| v0.42.0 before | 36.38 | 44.12 | 46.79 | 68.25 | 37.43, 49.61, 36.69, 68.25, 54.48, 36.38, 38.63, 52.82 |
+| v0.43.0 after | 30.56 | 45.15 | 44.10 | 59.87 | 31.19, 46.06, 43.83, 59.87, 44.78, 45.52, 51.02, 30.56 |
+
+128³, 10 steps, 6 runs each (ABBA order, 3 pairs):
+
+| Build | min ms | median ms | mean ms | max ms | raw runs (ms) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| v0.42.0 before | 129.66 | 141.45 | 169.07 | 315.25 | 315.25, 155.13, 131.48, 150.66, 132.24, 129.66 |
+| v0.43.0 after | 132.78 | 150.21 | 157.48 | 196.55 | 196.55, 149.66, 150.76, 181.41, 132.78, 133.71 |
+
+The 64³ median moved +1.03 ms (+2.3%). The 128³ median moved +8.76 ms
+(+6.2%), inside the very wide before range (one 315.25 ms outlier) and the
+after spread. Both moves are inside the shared VM spread; no speedup and no
+regression is claimed.
+
+### Default solver before and after: software Vulkan
+
+The adapter is **software Vulkan**: llvmpipe (LLVM 20.1.2, 256 bits), Vulkan,
+device type Cpu, driver Mesa 25.2.8-0ubuntu0.24.04.5 through lavapipe. It is
+not a hardware GPU and no hardware-GPU number is claimed.
+
+```sh
+openember-cli benchmark --backend gpu --device --res 32 \
+  --steps 8 --substeps 1 --json
+```
+
+32³, 8 device-only steps, 8 runs each (ABBA order, 4 pairs):
+
+| Build | min ms | median ms | mean ms | max ms | raw runs (ms) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| v0.42.0 before | 8.44 | 17.99 | 18.10 | 25.65 | 19.45, 25.65, 14.29, 15.81, 16.53, 8.44, 24.94, 19.67 |
+| v0.43.0 after | 9.32 | 16.09 | 18.99 | 51.17 | 9.32, 19.30, 13.72, 9.50, 15.72, 16.77, 51.17, 16.45 |
+
+The median moved -1.90 ms (-10.6%), with strongly overlapping ranges (before
+8.44-25.65, after 9.32-51.17) and a wider after spread. No speedup is claimed.
+The captures in this release are also software Vulkan, not hardware GPU.
+
 ## Navigation and keyboard parity, v0.42.0 (host `uw5bp8rgty`)
 
 Machine: cloud VM host `uw5bp8rgty`, AMD Ryzen 7 3800X 8-Core Processor

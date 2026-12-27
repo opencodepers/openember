@@ -142,6 +142,9 @@ pub(crate) struct State {
     /// The profile record the current frame is assembling.
     pub(crate) pending_profile: Option<openember_core::FrameRecord>,
     pub(crate) render_settings_open: bool,
+    /// Capture-only scroll offset for the Render Settings panel, so the
+    /// gradient editor shot shows the ramps without scrolling by hand.
+    pub(crate) render_settings_scroll: Option<f32>,
     /// The render queue window and its job file.
     pub(crate) queue_ui: crate::queue_panel::QueueUi,
     /// One key map for the whole app, with the EmberGen bindings.
@@ -430,6 +433,12 @@ pub(crate) enum ShotView {
     /// The 0.39.0 Performance panel with a live capture, sparklines and
     /// steady-state aggregates.
     Profiler,
+    /// The v0.43.0 Render tab with the Motion Vector pass chosen.
+    PassMotion,
+    /// The v0.43.0 Render tab with the Six Point pass chosen.
+    PassSix,
+    /// The v0.43.0 Render Settings panel with both ramp gradient editors on.
+    Gradient,
 }
 
 /// What one drawn frame asked the app to do.

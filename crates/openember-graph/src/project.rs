@@ -335,6 +335,9 @@ pub struct ProjectExport {
     /// Scalar background value of a written OpenVDB grid.
     #[serde(default)]
     pub vdb_background: f32,
+    /// AOV sequences written beside the beauty pass, by stable name.
+    #[serde(default)]
+    pub aovs: Vec<String>,
 }
 
 /// Older project files have no VDB compression row; none keeps their files.
@@ -363,6 +366,7 @@ impl Default for ProjectExport {
             bit_depth: 32,
             vdb_compression: default_vdb_compression(),
             vdb_background: 0.0,
+            aovs: Vec::new(),
         }
     }
 }

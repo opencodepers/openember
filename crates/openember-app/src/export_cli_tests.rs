@@ -1,7 +1,9 @@
 //! Tests of the export flags, through the real exporter and a fake source.
 
 use super::*;
-use openember_io::export::{ExportSettings, Format, Frame, FrameSource, Progress, export};
+use openember_io::export::{
+    Aov, AovImage, ExportSettings, Format, Frame, FrameSource, Progress, export,
+};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
@@ -17,6 +19,16 @@ impl FrameSource for Fake {
             width: self.width,
             height: self.height,
             rgba8: vec![200; pixels],
+            aovs: Aov::ALL
+                .iter()
+                .enumerate()
+                .map(|(index, aov)| AovImage {
+                    name: aov.name().to_string(),
+                    width: self.width,
+                    height: self.height,
+                    rgba8: vec![((index + 1) * 37 + _index as usize) as u8; pixels],
+                })
+                .collect(),
             ..Default::default()
         })
     }
@@ -233,6 +245,195 @@ fn a_project_flag_loads_the_ember_document_and_keeps_the_run_flags() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn the_aov_flag_repeats_and_all_expands_once() {
+    let root = std::env::temp_dir().join(format!("openember-aov-flags-{}", std::process::id()));
+    let request = request(
+        "sequence",
+        &[
+            "--start",
+            "1",
+            "--end",
+            "2",
+            "--aov",
+            "velocity",
+            "--aov",
+            "six_point",
+            "--aov",
+            "all",
+            "--aov",
+            "velocity",
+        ],
+        &root,
+    );
+    assert_eq!(
+        request.settings.resolved_aovs(),
+        vec![
+            Aov::Velocity,
+            Aov::SixPoint,
+            Aov::Density,
+            Aov::Temperature,
+            Aov::Fuel,
+            Aov::Pressure,
+        ],
+        "first ask position is kept and repeats are dropped"
+    );
+    let mut bad = Request::defaults("sequence").expect("a format");
+    let error = apply_flags(&mut bad, &["--aov".to_string(), "sparkle".to_string()])
+        .expect_err("unknown AOV");
+    assert!(error.contains("sparkle"), "{error}");
+    assert!(error.contains("six-point"), "{error}");
+}
+
+#[test]
+fn aov_sequences_write_beside_the_beauty_and_are_listed_in_the_manifest() {
+    let root = std::env::temp_dir().join(format!("openember-aov-seq-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let request = request(
+        "sequence",
+        &[
+            "--start",
+            "1",
+            "--end",
+            "2",
+            "--pattern",
+            "shot_{frame:04}.png",
+            "--aov",
+            "all",
+        ],
+        &root,
+    );
+    let names = run(&request.settings);
+    for aov in Aov::ALL {
+        for frame in [1, 2] {
+            let name = format!("shot_{frame:04}_{}.png", aov.name());
+            assert!(names.contains(&name), "missing {name} in {names:?}");
+        }
+    }
+    assert!(names.contains(&"shot_0001.png".to_string()));
+    let folder = request.settings.run_folder();
+    let manifest =
+        openember_io::export::manifest::read(&folder.join("manifest.json")).expect("manifest");
+    assert_eq!(manifest.aovs.len(), Aov::ALL.len());
+    for entry in &manifest.aovs {
+        assert!(Aov::from_name(&entry.name).is_some(), "{}", entry.name);
+        assert_eq!(entry.frames, 2, "{} frames", entry.name);
+        assert_eq!(entry.paths.len(), 2, "{} paths", entry.name);
+        for path in &entry.paths {
+            assert!(folder.join(path).is_file(), "{path} exists");
+            assert!(path.contains(&entry.name), "{path} names the AOV");
+        }
+        let files: Vec<_> = manifest
+            .files
+            .iter()
+            .filter(|file| file.path == entry.paths[0] || file.path == entry.paths[1])
+            .collect();
+        assert_eq!(files.len(), 2, "AOV files are in the file list too");
+        assert!(files.iter().all(|file| file.frame.is_some()));
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn aov_files_are_byte_identical_across_two_runs_of_the_same_source() {
+    let root = std::env::temp_dir().join(format!("openember-aov-bytes-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let flags = [
+        "--start",
+        "0",
+        "--end",
+        "1",
+        "--pattern",
+        "shot_{frame:04}.png",
+        "--aov",
+        "all",
+    ];
+    let first = request("sequence", &flags, &root.join("first"));
+    let second = request("sequence", &flags, &root.join("second"));
+    run(&first.settings);
+    run(&second.settings);
+    let left = first.settings.run_folder();
+    let right = second.settings.run_folder();
+    for aov in Aov::ALL {
+        for frame in [0u32, 1] {
+            let name = openember_io::export::naming::aov_file_name(
+                &first.settings.pattern,
+                &first.settings.name,
+                aov.name(),
+                frame,
+            );
+            let a = std::fs::read(left.join(&name)).expect("first run AOV");
+            let b = std::fs::read(right.join(&name)).expect("second run AOV");
+            assert!(!a.is_empty(), "{name} is empty");
+            assert_eq!(a, b, "{name} differs between two runs");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The real scene source on the device: two exports of the same scene give
+/// byte-identical AOV sequences, and every AOV image is a real picture.
+#[test]
+fn a_scene_aov_sequences_are_byte_identical_across_two_runs() {
+    if openember_gpu::test_support::skip_without_gpu() {
+        return;
+    }
+    openember_gpu::test_support::ensure_adapter();
+    if openember_gpu::headless().is_err() {
+        println!("SKIP: no GPU adapter for the scene AOV test");
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("openember-aov-scene-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let document =
+        crate::export_util::with_grid_resolution(&openember_graph::presets::plume_document(), 32)
+            .expect("small grid");
+    let mut settings = Request::defaults("sequence")
+        .expect("sequence defaults")
+        .settings;
+    settings.start = 1;
+    settings.end = 1;
+    settings.width = 8;
+    settings.height = 8;
+    settings.quality = "low".to_string();
+    settings.name = "aovscene".to_string();
+    settings.pattern = "{name}_{frame:04}.{ext}".to_string();
+    settings.aovs = openember_io::export::expand_aovs(&["all".to_string()]).expect("all");
+    let mut bytes = Vec::new();
+    for run in ["first", "second"] {
+        let mut settings = settings.clone();
+        settings.folder = root.join(run);
+        let mut source =
+            crate::export_source::SceneSource::new(&document, &settings).expect("scene source");
+        let cancel = AtomicBool::new(false);
+        let outcome = export(&settings, &mut source, &cancel, &mut |_: Progress| {})
+            .expect("real scene export");
+        let folder = outcome.folder;
+        let manifest =
+            openember_io::export::manifest::read(&folder.join("manifest.json")).expect("manifest");
+        assert_eq!(manifest.aovs.len(), Aov::ALL.len());
+        let mut round = Vec::new();
+        for entry in &manifest.aovs {
+            assert_eq!(entry.frames, 1);
+            let path = folder.join(&entry.paths[0]);
+            let data = std::fs::read(&path).expect("AOV file");
+            assert!(data.len() > 64, "{} is a real PNG", entry.name);
+            assert!(
+                data.starts_with(&[0x89, b'P', b'N', b'G']),
+                "{} is PNG",
+                entry.name
+            );
+            round.push((entry.name.clone(), data));
+        }
+        bytes.push(round);
+    }
+    assert_eq!(
+        bytes[0], bytes[1],
+        "two runs of the same scene must write the same AOV bytes"
+    );
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]

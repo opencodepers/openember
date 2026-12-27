@@ -12,7 +12,7 @@ use openember_graph::{
     CompiledForce, Document, EmitterSource, MaskGrid, Timeline, force_scale, mask_fields,
 };
 use openember_io::export::{
-    ExportFailure, ExportSettings, ExtraVolume, Format, Frame, FrameSource,
+    Aov, AovImage, ExportFailure, ExportSettings, ExtraVolume, Format, Frame, FrameSource,
 };
 use openember_render::{
     LookSettings, Pass, RenderSettings, VolumeRenderer, pressure_scale, render_frame_to_buffer,
@@ -83,6 +83,8 @@ pub struct SceneSource {
     /// The extra grids this run writes, each with its own solver. Empty unless
     /// the run writes VDB and the export view ticked a grid.
     extras: Vec<ExtraRun>,
+    /// AOV images to render beside the beauty frame, in write order.
+    aovs: Vec<Aov>,
 }
 
 impl SceneSource {
@@ -208,6 +210,7 @@ impl SceneSource {
             wants_hdr: matches!(settings.format, Format::Exr | Format::ExrLayers),
             wants_layers: settings.format == Format::ExrLayers,
             extras,
+            aovs: settings.resolved_aovs(),
         })
     }
 
@@ -424,6 +427,11 @@ impl SceneSource {
                 volume,
             });
         }
+        let aovs = if self.aovs.is_empty() {
+            Vec::new()
+        } else {
+            self.render_aovs(&volume, target, zoom)?
+        };
         Ok(Frame {
             width: self.width,
             height: self.height,
@@ -433,6 +441,7 @@ impl SceneSource {
             volume: Some(volume),
             grid: Some(self.grid),
             extras,
+            aovs,
         })
     }
 }
@@ -500,6 +509,75 @@ impl SceneSource {
         self.renderer.set_fov_degrees(self.fov);
         self.renderer.set_pass(self.pass);
         Ok(layers)
+    }
+}
+
+impl SceneSource {
+    /// Renders each requested AOV from the CPU volume, through the same march
+    /// and camera as the beauty frame, and leaves the renderer on the run pass.
+    fn render_aovs(
+        &mut self,
+        volume: &Volume,
+        target: Option<[f32; 3]>,
+        zoom: f32,
+    ) -> Result<Vec<AovImage>, ExportFailure> {
+        let device = &self.gpu.device;
+        let queue = &self.gpu.queue;
+        self.renderer
+            .set_volume(device, queue, self.grid, volume)
+            .map_err(|error| ExportFailure::Frames(error.to_string()))?;
+        self.renderer.set_age_gpu(device, self.solver.age_texture());
+        let fuel = self
+            .solver
+            .read_fuel()
+            .map_err(|error| ExportFailure::Frames(error.to_string()))?;
+        self.renderer
+            .set_fuel(device, queue, self.grid, &fuel)
+            .map_err(|error| ExportFailure::Frames(error.to_string()))?;
+        let mut out = Vec::with_capacity(self.aovs.len());
+        for aov in &self.aovs {
+            let pass = match aov {
+                Aov::Density => Pass::Density,
+                Aov::Temperature => Pass::Temperature,
+                Aov::Fuel => Pass::Fuel,
+                Aov::Velocity => Pass::Velocity,
+                Aov::Pressure => Pass::Pressure,
+                Aov::SixPoint => Pass::SixPoint,
+            };
+            self.look.pass = pass.id();
+            self.renderer.set_look(self.look);
+            self.renderer.set_pass(pass);
+            if let Some(target) = target {
+                self.renderer.set_camera_target(target);
+            }
+            self.render.zoom = zoom;
+            let (rgba8, _) = render_frame_to_buffer(
+                device,
+                queue,
+                &mut self.renderer,
+                self.width,
+                self.height,
+                &self.render,
+                self.samples,
+                false,
+            )
+            .map_err(|error| ExportFailure::Frames(error.to_string()))?;
+            out.push(AovImage {
+                name: aov.name().to_string(),
+                width: self.width,
+                height: self.height,
+                rgba8,
+            });
+        }
+        self.look.pass = self.pass.id();
+        self.renderer.set_look(self.look);
+        self.renderer.set_fov_degrees(self.fov);
+        self.renderer.set_pass(self.pass);
+        if let Some(target) = target {
+            self.renderer.set_camera_target(target);
+        }
+        self.render.zoom = zoom;
+        Ok(out)
     }
 }
 

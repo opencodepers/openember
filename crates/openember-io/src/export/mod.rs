@@ -22,6 +22,6 @@ pub mod run;
 pub mod settings;
 mod writer;
 
-pub use frames::{ExportFailure, ExtraVolume, Frame, FrameSource, Outcome, Progress};
+pub use frames::{AovImage, ExportFailure, ExtraVolume, Frame, FrameSource, Outcome, Progress};
 pub use run::export;
-pub use settings::{ExportSettings, Format};
+pub use settings::{Aov, ExportSettings, Format, expand_aovs};

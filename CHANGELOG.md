@@ -2,6 +2,61 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.43.0] — 2026-12-27
+
+OpenEmber 0.43.0 is the render side release. The Render viewport tab gets the
+four EmberGen pass dropdowns per pass, the exporter writes AOV sequences beside
+the beauty pass, the Render Settings panel reaches EmberGen parity with shadows,
+scattering and editable emission and density ramps, and the CLI and MCP gain
+`--aov` / `aov`. Golden look hash `0x48a7b2e9b41e16c4` and full hash
+`0xef27bc9c0005b1fe` stay unchanged at defaults.
+
+### Added
+
+- **Render view pass dropdowns** (`render_tab.rs`, `pass_kind.rs`): one row per
+  pass in the Render viewport tab with the EmberGen choices Combined, Motion
+  Vector, Six Point and Data. Changing a dropdown sets the matching real
+  renderer pass immediately; each choice renders a real image of the same
+  simulation. The choice is saved in the project file and the app settings and
+  restored on save, load and reopen.
+- **AOV export** (`openember-io/src/export/*`, `export_source.rs`,
+  `render_farm.rs`): `density`, `temperature`, `fuel`, `velocity` (RGB),
+  `pressure` and `six-point` terms written as PNG sequences beside the beauty
+  pass with stable `<beauty stem>_<aov>.png` names; `--aov <name>` is
+  repeatable and `--aov all` expands to every AOV for the headless `render`
+  command and the app's `--export` flags (`OPENEMBER_EXPORT_AOVS` too);
+  `manifest.json` gains an `aovs` list with each AOV's frame count and paths,
+  and AOV files are listed with frame, size and checksum; Export window gains
+  an AOVs row saved in the project. The MCP `render` tool takes `aov` as one
+  name or an array.
+- **Render settings parity** (`RenderParams`, `LookSettings`, `look.wgsl`,
+  `render_settings_panel.rs`, `ramp_editor.rs`): shadows on/off with shadow
+  strength, self-shadow, scattering with colour and anisotropy, emission ramp
+  over temperature or density, density ramp, tonemap choice, exposure and
+  gamma. Both ramps use a four-stop gradient editor with draggable stops,
+  colour picker, position field and numbered stop buttons. New fields use
+  spare look-block lanes so defaults pack exactly as before. `render settings`
+  CLI/MCP reads and writes `scatter_color`, `scatter_anisotropy`,
+  `emission_ramp_on`, `emission_source`, `emission_ramp`, `density_ramp_on`
+  and `density_ramp`.
+- **Tests**: AOV files byte-identical across two runs of the same scene (fake
+  source and real software Vulkan scene), AOV manifest frame counts and paths,
+  `--aov` repeat and `all` expansion, the four dropdown passes non-empty and
+  distinct, density ramp/scatter colour/anisotropy changing pixels while
+  defaults stay equal, every render setting and pass choice round-tripping
+  through project save and load, and golden hashes unchanged.
+- **Docs and captures**: new `docs/RENDERING.md`; README, ROADMAP, CHANGELOG,
+  PERFORMANCE, SCREENSHOTS and `docs/releases/v0.43.0.md` updated; six 1440×900
+  software Vulkan captures (Motion Vector and Six Point dropdowns, Render
+  Settings with gradient editor, dark and light) viewed before release.
+
+### Notes
+
+- `--aov` needs a GPU or software Vulkan adapter; the no-adapter CPU fallback
+  returns a clear error instead of writing empty AOV images.
+- The capture and benchmark machine has no hardware GPU; all device numbers
+  are software Vulkan (lavapipe) and no hardware-GPU claim is made.
+
 ## [0.42.0] — 2026-12-26
 
 OpenEmber 0.42.0 is the remaining navigation and keyboard parity release. The

@@ -46,6 +46,7 @@ pub fn draw(ui: &mut Ui, s: &mut ExportSettings, sim_size: u32, extras: &[(Strin
                     }
                 });
             ui.end_row();
+            aovs(ui, s);
             format_options(ui, s, extras);
             ui.label("Pattern");
             ui.add(egui::TextEdit::singleline(&mut s.pattern).desired_width(210.0));
@@ -63,6 +64,34 @@ pub fn draw(ui: &mut Ui, s: &mut ExportSettings, sim_size: u32, extras: &[(Strin
             });
             ui.end_row();
         });
+}
+
+/// The AOV toggles: each one writes its own PNG sequence beside the beauty.
+fn aovs(ui: &mut Ui, s: &mut ExportSettings) {
+    use openember_io::export::Aov;
+    ui.label("AOVs");
+    ui.vertical(|ui| {
+        for aov in Aov::ALL {
+            let mut on = s.aovs.iter().any(|name| name == aov.name());
+            if ui
+                .checkbox(&mut on, aov.label())
+                .on_hover_text(aov.note())
+                .changed()
+            {
+                if on {
+                    s.aovs.push(aov.name().to_string());
+                } else {
+                    s.aovs.retain(|name| name != aov.name());
+                }
+            }
+        }
+        ui.label(
+            egui::RichText::new("each AOV is its own PNG sequence beside the beauty pass")
+                .size(openember_ui::theme::FONT_SMALL)
+                .color(openember_ui::theme::muted()),
+        );
+    });
+    ui.end_row();
 }
 
 /// The size, with the square presets and a free pair of numbers.

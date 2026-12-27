@@ -21,9 +21,9 @@ pub use buffer::{render_frame_to_buffer, render_to_buffer};
 pub mod sprites;
 pub use look::{
     LOOK_FLOATS, LookLight, LookSettings, LookVolumeLight, MAX_LIGHTS, MAX_VOLUME_LIGHTS,
-    RAMP_POINTS, VolumeLook, blackbody_color, blackbody_ramp, bloom_weight, direction_from_angles,
-    ember_ramp, emission_at, emission_stops, fire_ramp, kelvin_color, primary_steps, ramp_by_name,
-    ramp_is_blackbody, sky_colour, smoke_ramp,
+    RAMP_POINTS, VolumeLook, blackbody_color, blackbody_ramp, bloom_weight, density_stops,
+    direction_from_angles, ember_ramp, emission_at, emission_stops, fire_ramp, kelvin_color,
+    primary_steps, ramp_by_name, ramp_is_blackbody, sky_colour, smoke_ramp,
 };
 pub use noise::source_noise;
 pub use pass::Pass;
@@ -1302,9 +1302,13 @@ impl VolumeRenderer {
                 });
             }
         }
+        // Switching back from a live GPU volume must rebuild the internal
+        // textures: the GPU path binds the solver textures without replacing
+        // them, so a same-size grid would otherwise keep the 1x1 initial pair.
+        let was_external = self.external_volume.is_some();
         self.external_volume = None;
         self.volume_bind_group_dirty = true;
-        if grid.size != self.grid.size {
+        if grid.size != self.grid.size || was_external {
             self.density = field_texture(device, "density", grid.size);
             self.temperature = field_texture(device, "temperature", grid.size);
             self.volume_bind_group = make_volume_bind_group(

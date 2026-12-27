@@ -545,3 +545,60 @@ fn the_solver_fuel_field_feeds_the_fuel_texture_and_pass() {
         "the solver fuel texture did not reach the Fuel pass"
     );
 }
+
+/// v0.43.0 render parity rows reach the pixels: the density ramp, the scatter
+/// colour and the anisotropy each change the same frame, and their defaults
+/// keep the old image.
+#[test]
+fn density_ramp_scatter_colour_and_anisotropy_change_the_frame() {
+    if openember_gpu::test_support::skip_without_gpu() {
+        return;
+    }
+    openember_gpu::test_support::ensure_adapter();
+    let gpu = match openember_gpu::headless() {
+        Ok(gpu) => gpu,
+        Err(error) => {
+            println!("SKIP: no GPU adapter: {error}");
+            return;
+        }
+    };
+    let scene = scene(1.5, 1.0, 0.5);
+    let base = shoot(&gpu, graded(), Pass::Beauty, &scene, &[]);
+    // White scatter, zero anisotropy and no ramps pack as the default look.
+    let mut same = graded();
+    same.scatter_color = [1.0, 1.0, 1.0];
+    same.scatter_anisotropy = 0.0;
+    same.density_ramp_on = 0;
+    let again = shoot(&gpu, same, Pass::Beauty, &scene, &[]);
+    assert_eq!(base, again, "the default rows must not move a pixel");
+
+    let mut ramp = graded();
+    ramp.density_ramp_on = 1;
+    ramp.density_ramp = [
+        [0.9, 0.1, 0.1, 0.0],
+        [0.1, 0.9, 0.2, 0.35],
+        [0.1, 0.2, 0.9, 0.70],
+        [1.0, 1.0, 1.0, 1.0],
+    ];
+    let lit = shoot(&gpu, ramp, Pass::Beauty, &scene, &[]);
+    assert!(
+        differing(&base, &lit) > 32,
+        "the density ramp did not reach the pixels"
+    );
+
+    let mut tint = graded();
+    tint.scatter_color = [0.1, 0.5, 1.0];
+    let lit = shoot(&gpu, tint, Pass::Beauty, &scene, &[]);
+    assert!(
+        differing(&base, &lit) > 32,
+        "the scatter colour did not reach the pixels"
+    );
+
+    let mut phase = graded();
+    phase.scatter_anisotropy = 0.7;
+    let lit = shoot(&gpu, phase, Pass::Beauty, &scene, &[]);
+    assert!(
+        differing(&base, &lit) > 32,
+        "the anisotropy did not reach the pixels"
+    );
+}

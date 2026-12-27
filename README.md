@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.42.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.42.0)
+[![Release](https://img.shields.io/badge/release-v0.43.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.43.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.42.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.43.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -60,7 +60,7 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > `timeline show` and `timeline edit` in the CLI and MCP), the v0.39.0 profiler
 > and solver performance release, the v0.40.0 oscillators, modulators and
 > parameter overrides release, the v0.41.0 export variations and solver tuning
-> parity release, the v0.42.0 navigation and keyboard parity release, and the browser build (0.40.0-web.1) that runs the CPU
+> parity release, the v0.42.0 navigation and keyboard parity release, the v0.43.0 render side release (per-pass view dropdowns, AOV export, shadows/scattering/ramp render settings with gradient editors, `--aov` in the CLI and MCP), and the browser build (0.40.0-web.1) that runs the CPU
 > reference solver in WebAssembly in a Web Worker with a WebGL 2 volume
 > viewport, a timeline with keyframes, curve keys with copy/paste and a
 > right-click menu, Particle Emitter and Burst keys, and grids up to 64³.
@@ -145,10 +145,10 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-v0.42.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.42.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
-| `openember-v0.42.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-0.42.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.42.0` tag |
+| `openember-v0.43.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.43.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
+| `openember-v0.43.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-0.43.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.43.0` tag |
 
 Windows, macOS and Linux builds are attached to the release, each with a
 `.sha256` file, next to the source archive and a `SHA256SUMS` file that lists
@@ -284,6 +284,37 @@ captures:
 ![A lit render of the Campfire Ring preset with a Volumetric Light shining through the smoke, dark theme](assets/screenshots/ui_primer_lit_render_dark_1440x900.png)
 
 ![The same lit render in the light theme](assets/screenshots/ui_primer_lit_render_light_1440x900.png)
+
+## The render side (0.43.0)
+
+Version 0.43.0 is the render side release. Every pass row in the **Render**
+viewport tab has the EmberGen dropdown: **Combined**, **Motion Vector**, **Six
+Point** and **Data**. The choice applies to that tab only, draws a real image
+of the same simulation, and survives save, load and reopen. The exporter writes
+AOV sequences beside the beauty pass for `density`, `temperature`, `fuel`,
+`velocity` (RGB), `pressure` and `six-point` terms; `--aov <name>` repeats,
+`--aov all` asks for every one, the MCP `render` tool has the same `aov`
+argument, and `manifest.json` lists each AOV with its frame count and paths.
+
+The **Render Settings** panel now matches EmberGen: shadows on/off with shadow
+strength, self-shadow, scattering with colour and anisotropy, an emission ramp
+mapped over temperature or density, a density ramp, and tone mapping with
+tonemap choice, exposure and gamma. Both ramps use a small gradient editor
+with four draggable stops, colour picker and position field. Defaults keep the
+golden look hash `0x48a7b2e9b41e16c4` and full hash `0xef27bc9c0005b1fe`
+unchanged. Full reference: [docs/RENDERING.md](docs/RENDERING.md).
+
+![The Render tab pass dropdown on Motion Vector, dark theme](assets/screenshots/ui_primer_pass_motion_dark_1440x900.png)
+
+![The Render tab pass dropdown on Motion Vector, light theme](assets/screenshots/ui_primer_pass_motion_light_1440x900.png)
+
+![The Render tab pass dropdown on Six Point, dark theme](assets/screenshots/ui_primer_pass_six_dark_1440x900.png)
+
+![The Render tab pass dropdown on Six Point, light theme](assets/screenshots/ui_primer_pass_six_light_1440x900.png)
+
+![The Render Settings panel with the emission and density gradient editors, dark theme](assets/screenshots/ui_primer_gradient_dark_1440x900.png)
+
+![The Render Settings panel with the emission and density gradient editors, light theme](assets/screenshots/ui_primer_gradient_light_1440x900.png)
 
 ## Navigation and keyboard parity (0.42.0)
 

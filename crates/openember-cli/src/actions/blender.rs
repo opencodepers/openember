@@ -83,6 +83,7 @@ pub fn blender(parsed: &Parsed) -> Result<Output, CliError> {
         spec: render_spec,
         args: Vec::new(),
         flags,
+        repeated: BTreeMap::new(),
     };
     let rendered = match res {
         Some(grid) => render_farm::render_with_grid(&render_parsed, grid)?,

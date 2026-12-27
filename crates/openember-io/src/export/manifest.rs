@@ -25,6 +25,17 @@ pub struct ManifestFile {
     pub checksum: String,
 }
 
+/// One AOV sequence written beside the beauty pass.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ManifestAov {
+    /// Stable AOV name, for example `density`.
+    pub name: String,
+    /// Number of frames written for this AOV.
+    pub frames: u32,
+    /// Paths relative to the run folder, in frame order.
+    pub paths: Vec<String>,
+}
+
 /// The manifest written at the end of a run.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Manifest {
@@ -68,6 +79,9 @@ pub struct Manifest {
     pub mp4_skipped: bool,
     /// Every file, in write order.
     pub files: Vec<ManifestFile>,
+    /// AOV sequences written beside the beauty pass. Empty when none were asked.
+    #[serde(default)]
+    pub aovs: Vec<ManifestAov>,
 }
 
 impl Manifest {
@@ -98,6 +112,7 @@ impl Manifest {
             cancelled,
             mp4_skipped,
             files: files.to_vec(),
+            aovs: Vec::new(),
         }
     }
 }
@@ -141,6 +156,10 @@ pub fn describe(
         .unwrap_or_default();
     let frame = numbers.iter().copied().find(|frame| {
         naming::file_name(&settings.pattern, &settings.name, *frame, &extension) == file_name
+            || settings.resolved_aovs().into_iter().any(|aov| {
+                naming::aov_file_name(&settings.pattern, &settings.name, aov.name(), *frame)
+                    == file_name
+            })
     });
     Ok(ManifestFile {
         path: relative(path, &settings.run_folder()),

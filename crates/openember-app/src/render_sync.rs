@@ -36,6 +36,8 @@ pub fn look_to_params(params: &mut RenderParams, look: &LookSettings) -> bool {
     params.smoke_absorption = look.smoke_absorption;
     params.scattering = look.scatter_on > 0;
     params.scatter_amount = look.scatter_amount;
+    params.scatter_color = look.scatter_color;
+    params.scatter_anisotropy = look.scatter_anisotropy;
     params.shadow_steps = look.light_steps;
     params.self_shadow_steps = look.self_shadow_steps;
     params.motion_blur = look.motion_blur;
@@ -48,6 +50,8 @@ pub fn look_to_params(params: &mut RenderParams, look: &LookSettings) -> bool {
         "temperature".to_string()
     };
     params.emission_ramp = look.emission_ramp;
+    params.density_ramp_on = look.density_ramp_on > 0;
+    params.density_ramp = look.density_ramp;
     params.tonemap = match look.tonemap {
         1 => "filmic",
         2 => "linear",
@@ -167,6 +171,31 @@ pub fn store_into_document(document: &mut Document, look: &LookSettings) -> bool
     look_to_params(params, look)
 }
 
+/// Mirrors the Render node's emission ramp into every Volume Shade node.
+///
+/// The Shade node carries the same emission ramp rows, and the look applies
+/// the Shade node after the Render node; keeping both in step means an edit in
+/// Render Settings shows in the viewport and survives the next painted frame.
+pub fn sync_emission_ramp_to_shade(document: &mut Document, render: &RenderParams) {
+    let ids: Vec<_> = document
+        .graph
+        .nodes()
+        .iter()
+        .filter(|node| matches!(node.kind, NodeKind::VolumeShade(_)))
+        .map(|node| node.id)
+        .collect();
+    for id in ids {
+        let Some(node) = document.graph.node_mut(id) else {
+            continue;
+        };
+        if let NodeKind::VolumeShade(shade) = &mut node.kind {
+            shade.emission_ramp_on = render.emission_ramp_on;
+            shade.emission_source = render.emission_source.clone();
+            shade.emission_ramp = render.emission_ramp;
+        }
+    }
+}
+
 /// Writes the headless render tier into the Render node. True when it changed.
 pub fn store_render_resolution(document: &mut Document, resolution: u32) -> bool {
     let Some(id) = render_node(document) else {
@@ -236,6 +265,10 @@ mod tests {
         assert_eq!(params.light_azimuth, DEFAULT_AZIMUTH);
         assert_eq!(params.light_elevation, DEFAULT_ELEVATION);
         assert_eq!(params.emission_ramp, openember_render::emission_stops());
+        assert_eq!(params.scatter_color, [1.0, 1.0, 1.0]);
+        assert_eq!(params.scatter_anisotropy, 0.0);
+        assert!(!params.density_ramp_on);
+        assert_eq!(params.density_ramp, openember_render::density_stops());
     }
 
     #[test]
@@ -255,6 +288,10 @@ mod tests {
         params.emission_ramp_on = true;
         params.emission_source = "density".to_string();
         params.emission_ramp[1] = [0.2, 0.4, 0.9, 0.4];
+        params.scatter_color = [0.3, 0.6, 0.9];
+        params.scatter_anisotropy = 0.45;
+        params.density_ramp_on = true;
+        params.density_ramp[2] = [0.5, 0.2, 0.7, 0.65];
         params.light_azimuth = 120.0;
         params.light_elevation = 20.0;
 
@@ -284,6 +321,10 @@ mod tests {
         assert!(params.emission_ramp_on);
         assert_eq!(params.emission_source, "density");
         assert_eq!(params.emission_ramp[1], [0.2, 0.4, 0.9, 0.4]);
+        assert_eq!(params.scatter_color, [0.3, 0.6, 0.9]);
+        assert_eq!(params.scatter_anisotropy, 0.45);
+        assert!(params.density_ramp_on);
+        assert_eq!(params.density_ramp[2], [0.5, 0.2, 0.7, 0.65]);
         assert_eq!(params.light_azimuth, 120.0);
         assert_eq!(params.light_elevation, 20.0);
     }
@@ -313,6 +354,10 @@ mod tests {
         look.emission_ramp_on = 1;
         look.emission_source = 1;
         look.emission_ramp[2] = [0.1, 0.9, 0.2, 0.8];
+        look.scatter_color = [0.7, 0.8, 0.9];
+        look.scatter_anisotropy = -0.25;
+        look.density_ramp_on = 1;
+        look.density_ramp[1] = [0.3, 0.4, 0.5, 0.3];
         look.key_direction = direction_from_angles(30.0, 10.0);
         look.gamma = 1.7;
         look.exposure = 0.5;
@@ -336,6 +381,10 @@ mod tests {
         assert_eq!(reloaded.emission_ramp_on, 1);
         assert_eq!(reloaded.emission_source, 1);
         assert_eq!(reloaded.emission_ramp[2], [0.1, 0.9, 0.2, 0.8]);
+        assert_eq!(reloaded.scatter_color, [0.7, 0.8, 0.9]);
+        assert!((reloaded.scatter_anisotropy + 0.25).abs() < 1.0e-6);
+        assert_eq!(reloaded.density_ramp_on, 1);
+        assert_eq!(reloaded.density_ramp[1], [0.3, 0.4, 0.5, 0.3]);
         assert!((reloaded.gamma - 1.7).abs() < 1.0e-6);
         assert!((reloaded.exposure - 0.5).abs() < 1.0e-6);
         assert_eq!(reloaded.tonemap, 1);

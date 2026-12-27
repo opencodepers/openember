@@ -378,6 +378,9 @@ impl State {
             ShotView::BurstSpot => app.shot_burst_spot(),
             ShotView::NodeTabs => app.shot_node_tabs(),
             ShotView::Fuel => app.shot_fuel(),
+            ShotView::PassMotion => app.shot_pass(crate::pass_kind::PassKind::MotionVector),
+            ShotView::PassSix => app.shot_pass(crate::pass_kind::PassKind::SixPoint),
+            ShotView::Gradient => app.shot_gradient(),
             ShotView::Variations => {
                 if std::env::var("OPENEMBER_PRESET").is_err() {
                     let _ = app.open_library_preset("vortex_plume");
@@ -688,6 +691,77 @@ impl State {
         self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
         self.canvas_needs_fit = true;
         self.rebuild_grids();
+    }
+
+    /// The v0.43.0 pass dropdown shot: the Render tab open with one pass kind
+    /// chosen, and the viewport showing that kind's real image.
+    fn shot_pass(&mut self, kind: crate::pass_kind::PassKind) {
+        self.shot_node("vortex_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Render(_))
+        });
+        self.viewport_tab = crate::app::ViewportTab::Render;
+        let view = &mut self.library.settings.view;
+        if kind == crate::pass_kind::PassKind::MotionVector {
+            crate::pass_kind::set_kind(view, "beauty", crate::pass_kind::PassKind::Combined);
+            crate::pass_kind::set_kind(view, "velocity", kind);
+            crate::pass_kind::set_kind(view, "density", crate::pass_kind::PassKind::Data);
+            self.pass = openember_render::Pass::Velocity;
+        } else {
+            crate::pass_kind::set_kind(view, "beauty", kind);
+            crate::pass_kind::set_kind(view, "velocity", crate::pass_kind::PassKind::MotionVector);
+            crate::pass_kind::set_kind(view, "density", crate::pass_kind::PassKind::Data);
+            self.pass = openember_render::Pass::SixPoint;
+        }
+        self.ui.playing = false;
+    }
+
+    /// The v0.43.0 gradient editor shot: the Render Settings panel with both
+    /// ramps on and the emission ramp set to a bright, readable gradient.
+    fn shot_gradient(&mut self) {
+        self.shot_render_settings(true);
+        let render_id = self
+            .document
+            .graph
+            .nodes()
+            .iter()
+            .find(|node| matches!(node.kind, openember_graph::NodeKind::Render(_)))
+            .map(|node| node.id);
+        if let Some(render_id) = render_id
+            && let Some(node) = self.document.graph.node_mut(render_id)
+            && let openember_graph::NodeKind::Render(params) = &mut node.kind
+        {
+            params.emission_ramp_on = true;
+            params.emission_source = "temperature".to_string();
+            params.emission_ramp = [
+                [0.06, 0.02, 0.32, 0.0],
+                [0.90, 0.16, 0.62, 0.34],
+                [1.0, 0.55, 0.18, 0.68],
+                [1.0, 0.96, 0.86, 1.0],
+            ];
+            params.density_ramp_on = true;
+            params.density_ramp = [
+                [0.08, 0.10, 0.16, 0.0],
+                [0.20, 0.46, 0.66, 0.35],
+                [0.72, 0.82, 0.86, 0.70],
+                [1.0, 0.99, 0.96, 1.0],
+            ];
+            params.scatter_color = [0.92, 0.96, 1.0];
+            params.scatter_anisotropy = 0.35;
+        }
+        if let Some(render_id) = render_id
+            && let Some(openember_graph::NodeKind::Render(params)) =
+                self.document.graph.node(render_id).map(|node| &node.kind)
+        {
+            let render = params.clone();
+            crate::render_sync::sync_emission_ramp_to_shade(&mut self.document, &render);
+            let mut look = crate::look_map::look_from(&render);
+            crate::scene_map::apply(&self.document.graph, &mut look);
+            crate::look_map::apply_render_settings(&mut look, &render);
+            self.ui.look = look;
+        }
+        self.render_settings_open = true;
+        self.render_settings_scroll = Some(240.0);
+        self.ui.playing = false;
     }
 
     /// Opens the 0.16.0 Burst + Spot light example with the Node Details tabs
@@ -1567,6 +1641,7 @@ impl State {
             last_ui_ms: 0.0,
             pending_profile: None,
             render_settings_open: false,
+            render_settings_scroll: None,
             queue_ui: crate::queue_panel::QueueUi::new(),
             picked_resolution,
             particle_count: 0,

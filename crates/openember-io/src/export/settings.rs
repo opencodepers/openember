@@ -85,6 +85,117 @@ impl Format {
     }
 }
 
+/// One additional beauty-channel pass written beside the beauty sequence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Aov {
+    /// Density field as a greyscale image.
+    Density,
+    /// Temperature field as a greyscale image.
+    Temperature,
+    /// Fuel field as a greyscale image.
+    Fuel,
+    /// Flow velocity as red, green and blue.
+    Velocity,
+    /// Pressure field of the projection solve.
+    Pressure,
+    /// Six-point lighting terms as red, green and blue pairs.
+    SixPoint,
+}
+
+impl Aov {
+    /// Every AOV, in write order.
+    pub const ALL: [Self; 6] = [
+        Self::Density,
+        Self::Temperature,
+        Self::Fuel,
+        Self::Velocity,
+        Self::Pressure,
+        Self::SixPoint,
+    ];
+
+    /// Stable name used on the command line, in the manifest and in file names.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Density => "density",
+            Self::Temperature => "temperature",
+            Self::Fuel => "fuel",
+            Self::Velocity => "velocity",
+            Self::Pressure => "pressure",
+            Self::SixPoint => "six-point",
+        }
+    }
+
+    /// Name shown in the interface.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Density => "Density",
+            Self::Temperature => "Temperature",
+            Self::Fuel => "Fuel",
+            Self::Velocity => "Velocity (RGB)",
+            Self::Pressure => "Pressure",
+            Self::SixPoint => "Six Point terms",
+        }
+    }
+
+    /// One line about the channels of the image.
+    pub fn note(self) -> &'static str {
+        match self {
+            Self::Density => "density field, one channel copied to RGB",
+            Self::Temperature => "temperature field, one channel copied to RGB",
+            Self::Fuel => "fuel field, one channel copied to RGB",
+            Self::Velocity => "flow velocity: red is X, green is Y, blue is Z",
+            Self::Pressure => "pressure field of the projection solve",
+            Self::SixPoint => {
+                "six point lighting terms: red top/bottom, green left/right, blue back/front"
+            }
+        }
+    }
+
+    /// Parses [`Aov::name`]. `six_point` is accepted as an alias.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "density" => Some(Self::Density),
+            "temperature" => Some(Self::Temperature),
+            "fuel" => Some(Self::Fuel),
+            "velocity" => Some(Self::Velocity),
+            "pressure" => Some(Self::Pressure),
+            "six-point" | "six_point" => Some(Self::SixPoint),
+            _ => None,
+        }
+    }
+}
+
+/// Expands `--aov` arguments into stable AOV names in write order. `all` stands
+/// for every AOV; repeats are removed and the first asking position is kept.
+pub fn expand_aovs(names: &[String]) -> Result<Vec<String>, String> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in names {
+        for part in raw
+            .split(',')
+            .map(str::trim)
+            .filter(|part| !part.is_empty())
+        {
+            if part.eq_ignore_ascii_case("all") {
+                for aov in Aov::ALL {
+                    if !out.iter().any(|name| name == aov.name()) {
+                        out.push(aov.name().to_string());
+                    }
+                }
+                continue;
+            }
+            let aov = Aov::from_name(part).ok_or_else(|| {
+                format!(
+                    "unknown AOV {part:?}; use density, temperature, fuel, velocity, pressure, six-point or all"
+                )
+            })?;
+            if !out.iter().any(|name| name == aov.name()) {
+                out.push(aov.name().to_string());
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Every setting of one run.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExportSettings {
@@ -127,6 +238,8 @@ pub struct ExportSettings {
     /// `velocity` to `motion-vector`. A pass that is not here keeps the kind
     /// its name gives it, so a velocity pass still writes motion vectors.
     pub pass_kinds: std::collections::BTreeMap<String, String>,
+    /// Additional AOVs written beside the beauty pass, by stable name.
+    pub aovs: Vec<String>,
     /// OpenVDB write compression: none, zip or blosc.
     pub vdb_compression: crate::VdbCompression,
     /// Scalar background value of a written OpenVDB grid.
@@ -154,6 +267,7 @@ impl Default for ExportSettings {
             bit_depth: 32,
             pass_kinds: std::collections::BTreeMap::new(),
             extra_grids: Vec::new(),
+            aovs: Vec::new(),
             vdb_compression: crate::VdbCompression::None,
             vdb_background: 0.0,
         }
@@ -161,6 +275,26 @@ impl Default for ExportSettings {
 }
 
 impl ExportSettings {
+    /// The AOVs this run writes, expanded and in write order. Unknown names
+    /// are reported by [`ExportSettings::validate`].
+    pub fn resolved_aovs(&self) -> Vec<Aov> {
+        let mut out = Vec::new();
+        for raw in &self.aovs {
+            if raw.eq_ignore_ascii_case("all") {
+                for aov in Aov::ALL {
+                    if !out.contains(&aov) {
+                        out.push(aov);
+                    }
+                }
+            } else if let Some(aov) = Aov::from_name(raw)
+                && !out.contains(&aov)
+            {
+                out.push(aov);
+            }
+        }
+        out
+    }
+
     /// Numbers of the frames this run writes.
     pub fn frame_numbers(&self) -> Vec<u32> {
         if self.end < self.start {
@@ -186,6 +320,13 @@ impl ExportSettings {
                 "the end frame {} is before the start frame {}",
                 self.end, self.start
             )));
+        }
+        for raw in &self.aovs {
+            if !raw.eq_ignore_ascii_case("all") && Aov::from_name(raw).is_none() {
+                return Err(ExportFailure::Settings(format!(
+                    "unknown AOV {raw:?}; use density, temperature, fuel, velocity, pressure, six-point or all"
+                )));
+            }
         }
         if self.width == 0 || self.height == 0 {
             return Err(ExportFailure::Settings(

@@ -105,6 +105,11 @@ pub struct RenderParams {
     pub scattering: bool,
     /// Multiplier on the scattered light.
     pub scatter_amount: f32,
+    /// Colour of the light the smoke scatters, usually white.
+    pub scatter_color: [f32; 3],
+    /// Forward/backward scattering anisotropy, -1 to 1. Zero is the
+    /// symmetric phase the look shipped with.
+    pub scatter_anisotropy: f32,
     /// Steps of the short light march, 0 picks them from the quality setting.
     pub shadow_steps: u32,
     /// Cheap steps of the density self-shadow march; 0 turns it off.
@@ -119,6 +124,10 @@ pub struct RenderParams {
     /// stops match `openember_render::emission_stops`; this crate does not
     /// depend on the renderer, so they are written out here.
     pub emission_ramp: [[f32; 4]; 4],
+    /// True colours the smoke with [`Self::density_ramp`] over its density.
+    pub density_ramp_on: bool,
+    /// Density control points as `[r, g, b, position]`, position 0 to 1.
+    pub density_ramp: [[f32; 4]; 4],
     /// Angle around the up axis of the key light, in degrees.
     pub light_azimuth: f32,
     /// Angle of the key light above the ground, in degrees.
@@ -288,6 +297,8 @@ impl Default for RenderParams {
             smoke_absorption: 2.0,
             scattering: true,
             scatter_amount: 1.0,
+            scatter_color: [1.0, 1.0, 1.0],
+            scatter_anisotropy: 0.0,
             shadow_steps: 40,
             self_shadow_steps: 8,
             emission_ramp_on: false,
@@ -297,6 +308,13 @@ impl Default for RenderParams {
                 [1.0, 0.28, 0.05, 0.35],
                 [1.0, 0.62, 0.18, 0.70],
                 [1.0, 0.95, 0.85, 1.0],
+            ],
+            density_ramp_on: false,
+            density_ramp: [
+                [0.06, 0.07, 0.09, 0.0],
+                [0.42, 0.46, 0.52, 0.35],
+                [0.82, 0.85, 0.90, 0.70],
+                [1.0, 1.0, 1.0, 1.0],
             ],
             light_azimuth: -38.0,
             light_elevation: 46.0,

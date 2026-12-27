@@ -343,6 +343,11 @@ pub struct LookSettings {
     pub scatter_on: u32,
     /// Multiplier on the scattered light.
     pub scatter_amount: f32,
+    /// Colour of the light the smoke scatters; white leaves the albedo alone.
+    pub scatter_color: [f32; 3],
+    /// Forward/backward scattering anisotropy, -1 to 1. Zero keeps the
+    /// symmetric phase the look shipped with.
+    pub scatter_anisotropy: f32,
     /// Steps of the short light march, 0 picks them from the quality.
     pub light_steps: u32,
     /// True colours the emission with [`LookSettings::emission_ramp`].
@@ -351,6 +356,10 @@ pub struct LookSettings {
     pub emission_source: u32,
     /// Emission control points as `[r, g, b, position]`, position 0 to 1.
     pub emission_ramp: [[f32; 4]; RAMP_POINTS],
+    /// True colours the smoke from [`LookSettings::density_ramp`].
+    pub density_ramp_on: u32,
+    /// Density control points as `[r, g, b, position]`, position 0 to 1.
+    pub density_ramp: [[f32; 4]; RAMP_POINTS],
     // ---- Scene node: the grade of the frame ----
     /// Colour vibrance, 0 leaves the colours alone.
     pub vibrance: f32,
@@ -635,6 +644,17 @@ pub fn emission_stops() -> [[f32; 4]; RAMP_POINTS] {
     ]
 }
 
+/// The density ramp the render settings ship with: thin smoke dark and cool,
+/// dense smoke pale and neutral.
+pub fn density_stops() -> [[f32; 4]; RAMP_POINTS] {
+    [
+        [0.06, 0.07, 0.09, 0.0],
+        [0.42, 0.46, 0.52, 0.35],
+        [0.82, 0.85, 0.90, 0.70],
+        [1.0, 1.0, 1.0, 1.0],
+    ]
+}
+
 /// The linear sRGB colour of a blackbody light at `kelvin`, normalised so the
 /// brightest channel is one. Warm 2200 to 3200 K keys and cool 6500 to 8000 K
 /// rims use this.
@@ -790,10 +810,14 @@ impl LookSettings {
             smoke_absorption: 0.0,
             scatter_on: 1,
             scatter_amount: 1.0,
+            scatter_color: [1.0, 1.0, 1.0],
+            scatter_anisotropy: 0.0,
             light_steps: 0,
             emission_ramp_on: 0,
             emission_source: 0,
             emission_ramp: emission_stops(),
+            density_ramp_on: 0,
+            density_ramp: density_stops(),
             vibrance: 0.0,
             brightness: 1.0,
             saturation: 1.0,
@@ -999,10 +1023,14 @@ impl LookSettings {
             smoke_absorption: 2.0,
             scatter_on: 1,
             scatter_amount: 1.0,
+            scatter_color: [1.0, 1.0, 1.0],
+            scatter_anisotropy: 0.0,
             light_steps: 40,
             emission_ramp_on: 0,
             emission_source: 0,
             emission_ramp: emission_stops(),
+            density_ramp_on: 0,
+            density_ramp: density_stops(),
             vibrance: 0.0,
             brightness: 1.0,
             saturation: 1.0,
@@ -1312,6 +1340,12 @@ impl LookSettings {
         out[147] = self.smoke_absorption.max(0.0);
         out[163] = f32::from(u8::from(self.scatter_on > 0));
         out[167] = self.scatter_amount.max(0.0);
+        // Scattering colour as a tint offset from white and the anisotropy,
+        // in spare lanes of the frozen block so the default hash is unchanged.
+        out[341] = self.scatter_color[0] - 1.0;
+        out[342] = self.scatter_color[1] - 1.0;
+        out[343] = self.scatter_color[2] - 1.0;
+        out[334] = self.scatter_anisotropy.clamp(-1.0, 1.0);
         out[103] = self.light_steps.min(256) as f32;
         out[168] = f32::from(u8::from(self.emission_ramp_on > 0));
         out[169] = self.emission_source as f32;
@@ -1319,6 +1353,27 @@ impl LookSettings {
             let base = 172 + index * 4;
             out[base..base + 4].copy_from_slice(stop);
         }
+        // Density ramp: off writes zeros so the default hash holds, on packs the
+        // four stops into spare lanes of the frozen uniform block.
+        out[339] = f32::from(u8::from(self.density_ramp_on > 0));
+        let density = if self.density_ramp_on > 0 {
+            self.density_ramp
+        } else {
+            [[0.0; 4]; RAMP_POINTS]
+        };
+        out[288..292].copy_from_slice(&density[0]);
+        out[221] = density[1][0];
+        out[222] = density[1][1];
+        out[223] = density[1][2];
+        out[230] = density[1][3];
+        out[231] = density[2][0];
+        out[237] = density[2][1];
+        out[238] = density[2][2];
+        out[239] = density[2][3];
+        out[247] = density[3][0];
+        out[251] = density[3][1];
+        out[269] = density[3][2];
+        out[270] = density[3][3];
         // The scene grade and the output rows follow the ramp.
         out[188] = self.vibrance;
         out[189] = self.brightness.max(0.0);

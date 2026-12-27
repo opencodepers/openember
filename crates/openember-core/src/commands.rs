@@ -785,6 +785,12 @@ pub const COMMANDS: &[CommandSpec] = &[
                 default: None,
                 help: "Accumulated samples per png or exr frame (default 8).",
             },
+            FlagSpec {
+                name: "--aov",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "AOV sequence to write beside the beauty pass: density, temperature, fuel, velocity, pressure, six-point, or all. Repeat the flag to ask for several.",
+            },
         ],
     },
     CommandSpec {

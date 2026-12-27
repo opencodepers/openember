@@ -79,6 +79,16 @@ fn schema(kind: ArgKind, help: &str, default: Option<&str>) -> Value {
 }
 
 fn flag_schema(flag: &FlagSpec) -> Value {
+    if flag.name == "--aov" {
+        // `--aov` repeats: one name or an array of names, including `all`.
+        return json!({
+            "oneOf": [
+                {"type": "string"},
+                {"type": "array", "items": {"type": "string"}},
+            ],
+            "description": flag.help,
+        });
+    }
     match flag.kind {
         Some(kind) => schema(kind, flag.help, flag.default),
         None => json!({"type": "boolean", "description": flag.help}),
@@ -250,8 +260,17 @@ fn tokens(
                 }
             },
             Some(kind) => {
-                tokens.push(flag.name.to_owned());
-                tokens.push(scalar(value, kind, key)?);
+                if let Value::Array(values) = value
+                    && flag.name == "--aov"
+                {
+                    for item in values {
+                        tokens.push(flag.name.to_owned());
+                        tokens.push(scalar(item, kind, key)?);
+                    }
+                } else {
+                    tokens.push(flag.name.to_owned());
+                    tokens.push(scalar(value, kind, key)?);
+                }
             }
         }
     }

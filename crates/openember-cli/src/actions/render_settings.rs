@@ -157,12 +157,27 @@ fn apply_render(params: &mut RenderParams, key: &str, value: &str) -> Result<(),
         "self_shadow_steps" => params.self_shadow_steps = whole(key, value)?,
         "scattering" => params.scattering = boolean(key, value)?,
         "scatter_amount" => params.scatter_amount = number(key, value)?,
+        "scatter_color" => params.scatter_color = vector(key, value)?,
+        "scatter_anisotropy" => params.scatter_anisotropy = number(key, value)?,
+        "emission_ramp_on" => params.emission_ramp_on = boolean(key, value)?,
+        "emission_source" => {
+            let source = value.to_ascii_lowercase();
+            if !matches!(source.as_str(), "temperature" | "density") {
+                return Err(CliError::usage(
+                    "emission_source needs temperature or density",
+                ));
+            }
+            params.emission_source = source;
+        }
+        "emission_ramp" => params.emission_ramp = ramp(key, value)?,
+        "density_ramp_on" => params.density_ramp_on = boolean(key, value)?,
+        "density_ramp" => params.density_ramp = ramp(key, value)?,
         "motion_blur" => params.motion_blur = number(key, value)?,
         "motion_shutter" => params.motion_shutter = number(key, value)?,
         "motion_samples" => params.motion_samples = whole(key, value)?,
         _ => {
             return Err(CliError::usage(format!(
-                "unknown render settings field {key:?}; use exposure, gamma, tonemap, bloom_strength, bloom_threshold, bloom_radius, shadows, shadow_strength, self_shadow, self_shadow_strength, shadow_steps, self_shadow_steps, scattering, scatter_amount, motion_blur, motion_shutter, motion_samples or a volume_light.* field"
+                "unknown render settings field {key:?}; use exposure, gamma, tonemap, bloom_strength, bloom_threshold, bloom_radius, shadows, shadow_strength, self_shadow, self_shadow_strength, shadow_steps, self_shadow_steps, scattering, scatter_amount, scatter_color, scatter_anisotropy, emission_ramp_on, emission_source, emission_ramp, density_ramp_on, density_ramp, motion_blur, motion_shutter, motion_samples or a volume_light.* field"
             )));
         }
     }
@@ -244,6 +259,41 @@ fn vector(key: &str, value: &str) -> Result<[f32; 3], CliError> {
     ])
 }
 
+/// Four control points as `r,g,b,pos;r,g,b,pos;r,g,b,pos;r,g,b,pos`.
+fn ramp(key: &str, value: &str) -> Result<[[f32; 4]; 4], CliError> {
+    let parts: Vec<&str> = value
+        .split(';')
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .collect();
+    if parts.len() != 4 {
+        return Err(CliError::usage(format!(
+            "{key} needs four stops as r,g,b,pos;r,g,b,pos;r,g,b,pos;r,g,b,pos"
+        )));
+    }
+    let mut stops = [[0.0f32; 4]; 4];
+    for (index, part) in parts.iter().enumerate() {
+        let channels: Vec<f32> = part
+            .split(',')
+            .map(|channel| channel.trim().parse::<f32>())
+            .collect::<Result<_, _>>()
+            .map_err(|_| CliError::usage(format!("{key} stop {} needs four numbers", index + 1)))?;
+        if channels.len() != 4 || channels.iter().any(|channel| !channel.is_finite()) {
+            return Err(CliError::usage(format!(
+                "{key} stop {} needs four finite numbers",
+                index + 1
+            )));
+        }
+        stops[index] = [
+            channels[0],
+            channels[1],
+            channels[2],
+            channels[3].clamp(0.0, 1.0),
+        ];
+    }
+    Ok(stops)
+}
+
 fn colour(key: &str, value: &str) -> Result<[f32; 3], CliError> {
     let colour = vector(key, value)?;
     for channel in colour {
@@ -270,6 +320,13 @@ fn render_json(params: &RenderParams) -> Value {
         "self_shadow_steps": params.self_shadow_steps,
         "scattering": params.scattering,
         "scatter_amount": params.scatter_amount,
+        "scatter_color": params.scatter_color,
+        "scatter_anisotropy": params.scatter_anisotropy,
+        "emission_ramp_on": params.emission_ramp_on,
+        "emission_source": params.emission_source,
+        "emission_ramp": params.emission_ramp,
+        "density_ramp_on": params.density_ramp_on,
+        "density_ramp": params.density_ramp,
         "motion_blur": params.motion_blur,
         "motion_shutter": params.motion_shutter,
         "motion_samples": params.motion_samples,
@@ -314,6 +371,35 @@ fn render_text(
         ("self_shadow_steps", params.self_shadow_steps.to_string()),
         ("scattering", params.scattering.to_string()),
         ("scatter_amount", params.scatter_amount.to_string()),
+        (
+            "scatter_color",
+            format!(
+                "{}, {}, {}",
+                params.scatter_color[0], params.scatter_color[1], params.scatter_color[2]
+            ),
+        ),
+        ("scatter_anisotropy", params.scatter_anisotropy.to_string()),
+        ("emission_ramp_on", params.emission_ramp_on.to_string()),
+        ("emission_source", params.emission_source.clone()),
+        (
+            "emission_ramp",
+            params
+                .emission_ramp
+                .iter()
+                .map(|stop| format!("{},{},{},{}", stop[0], stop[1], stop[2], stop[3]))
+                .collect::<Vec<_>>()
+                .join(";"),
+        ),
+        ("density_ramp_on", params.density_ramp_on.to_string()),
+        (
+            "density_ramp",
+            params
+                .density_ramp
+                .iter()
+                .map(|stop| format!("{},{},{},{}", stop[0], stop[1], stop[2], stop[3]))
+                .collect::<Vec<_>>()
+                .join(";"),
+        ),
         ("motion_blur", params.motion_blur.to_string()),
         ("motion_shutter", params.motion_shutter.to_string()),
         ("motion_samples", params.motion_samples.to_string()),

@@ -248,6 +248,56 @@ fn look_scatter_gain() -> f32 {
     return look_scatter_amount();
 }
 
+// Scattering colour, stored as an offset from white in spare lanes.
+fn look_scatter_tint() -> vec3<f32> {
+    return vec3<f32>(1.0) + look.look_extra.yzw;
+}
+
+// Phase of one scattering sample. Zero anisotropy keeps the exact symmetric
+// curve the look shipped with; a non-zero value bends it forward or backward
+// with a Henyey-Greenstein lobe.
+fn look_scatter_phase(cosine: f32) -> f32 {
+    let base = 0.55 + 0.45 * max(cosine, 0.0);
+    let g = clamp(look.fuel_b.z, -0.95, 0.95);
+    if (abs(g) < 1.0e-5) {
+        return base;
+    }
+    let lobe = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * cosine, 1.0e-4), 1.5);
+    return base * lobe;
+}
+
+// True colours the smoke with the density ramp.
+fn look_density_ramp_on() -> bool {
+    return look.fuel_c.w > 0.5;
+}
+
+// One of the four density stops, from the spare lanes of the block.
+fn look_density_stop(index: i32) -> vec4<f32> {
+    if (index == 0) {
+        return look.smoke_pad;
+    }
+    if (index == 1) {
+        return vec4<f32>(look.output_f.y, look.output_f.z, look.output_f.w, look.shade_b.z);
+    }
+    if (index == 2) {
+        return vec4<f32>(look.shade_b.w, look.scatter_b.y, look.scatter_b.z, look.scatter_b.w);
+    }
+    return vec4<f32>(look.ao_b.w, look.ao_tint.w, look.flames_d.y, look.flames_d.z);
+}
+
+// The density ramp at `position`, 0 at the first stop and 1 at the last.
+fn look_density_ramp(position: f32) -> vec3<f32> {
+    var colour = look_density_stop(0).rgb;
+    for (var i = 1; i < 4; i = i + 1) {
+        let point = look_density_stop(i);
+        let previous = look_density_stop(i - 1).w;
+        let span = max(point.w - previous, 1.0e-5);
+        let t = clamp((position - previous) / span, 0.0, 1.0);
+        colour = colour + (point.rgb - colour) * t;
+    }
+    return colour;
+}
+
 // Steps of the short light march, or `fallback` when the row is on auto.
 fn look_light_steps(fallback: f32) -> f32 {
     let picked = look.pass_info.w;
@@ -578,6 +628,9 @@ fn look_soot_mix(temperature: f32, density: f32) -> f32 {
 
 // The smoke material at one sample.
 fn look_smoke_albedo(temperature: f32, density: f32) -> vec3<f32> {
+    if (look_density_ramp_on()) {
+        return look_density_ramp(clamp(density / 2.0, 0.0, 1.0));
+    }
     if (look.shade_tint.a > 0.5) {
         return look.shade_tint.rgb;
     }

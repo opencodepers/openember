@@ -141,6 +141,16 @@ impl PassKind {
         }
     }
 
+    /// The real renderer pass this choice shows for a pass row. Combined keeps
+    /// the pass the row names, so a row without a kind of its own still shows
+    /// its native image; the other kinds show the pass they name.
+    pub fn view_pass(self, native: Pass) -> Pass {
+        match self {
+            Self::Combined => native,
+            other => other.pass(),
+        }
+    }
+
     /// The kind a pass shows when nothing else is chosen.
     ///
     /// The passes without a kind of their own, such as pressure or matte, show
@@ -246,6 +256,13 @@ mod tests {
         assert_eq!(PassKind::SixPoint.pass(), Pass::SixPoint);
         assert_eq!(PassKind::Data.pass(), Pass::Density);
         assert_eq!(PassKind::Combined.pass(), Pass::Beauty);
+        assert_eq!(PassKind::Combined.view_pass(Pass::Velocity), Pass::Velocity);
+        assert_eq!(
+            PassKind::MotionVector.view_pass(Pass::Beauty),
+            Pass::Velocity
+        );
+        assert_eq!(PassKind::SixPoint.view_pass(Pass::Beauty), Pass::SixPoint);
+        assert_eq!(PassKind::Data.view_pass(Pass::Beauty), Pass::Density);
     }
 
     #[test]

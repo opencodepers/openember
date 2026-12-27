@@ -13,6 +13,7 @@ use openember_ui::theme;
 pub fn window(
     ctx: &egui::Context,
     open: &mut bool,
+    scroll_offset: Option<f32>,
     document: &mut Document,
     look: &mut LookSettings,
 ) -> bool {
@@ -55,15 +56,21 @@ pub fn window(
                 _ => None,
             });
 
-            egui::ScrollArea::vertical()
+            let mut scroll = egui::ScrollArea::vertical()
                 .max_height(790.0)
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    ui_changed |= volumetric_light_section(ui, document, render_id, &mut volume);
-                    ui_changed |= self_shadow_section(ui, &mut render);
-                    ui_changed |= motion_blur_section(ui, &mut render);
-                    ui_changed |= tone_section(ui, &mut render);
-                });
+                .auto_shrink([false, true]);
+            if let Some(offset) = scroll_offset {
+                scroll = scroll.vertical_scroll_offset(offset);
+            }
+            scroll.show(ui, |ui| {
+                ui_changed |= volumetric_light_section(ui, document, render_id, &mut volume);
+                ui_changed |= shadow_section(ui, &mut render);
+                ui_changed |= self_shadow_section(ui, &mut render);
+                ui_changed |= scattering_section(ui, &mut render);
+                ui_changed |= ramps_section(ui, &mut render);
+                ui_changed |= motion_blur_section(ui, &mut render);
+                ui_changed |= tone_section(ui, &mut render);
+            });
 
             if ui_changed {
                 if let Some(node) = document.graph.node_mut(render_id)
@@ -76,8 +83,10 @@ pub fn window(
                 {
                     node.kind = NodeKind::VolumeLight(params.clone());
                 }
+                crate::render_sync::sync_emission_ramp_to_shade(document, &render);
                 *look = crate::look_map::look_from(&render);
                 crate::scene_map::apply(&document.graph, look);
+                crate::look_map::apply_render_settings(look, &render);
                 changed = true;
             }
         });
@@ -109,7 +118,7 @@ fn header(ui: &mut Ui) {
     });
     ui.label(
         RichText::new(
-            "Volumetric light, density self-shadow, motion blur, tone mapping and bloom. One shared setting drives the viewport and the exporter.",
+            "Volumetric light, shadows, scattering, emission and density ramps, motion blur, tone mapping and bloom. One shared setting drives the viewport and the exporter.",
         )
         .size(theme::FONT_SMALL)
         .color(theme::muted()),
@@ -346,6 +355,109 @@ fn volumetric_light_section(
             changed = true;
         }
     }
+    changed
+}
+
+fn shadow_section(ui: &mut Ui, params: &mut RenderParams) -> bool {
+    section(
+        ui,
+        "sun",
+        "Shadows",
+        "the key light casts a shadow through the smoke",
+    );
+    let mut changed = false;
+    let mut on = params.shadows;
+    let mut strength = params.shadow_strength;
+    if pair(
+        ui,
+        |ui| bool_row(ui, "Shadows", &mut on),
+        |ui| number_row(ui, "Shadow strength", &mut strength, 0.01, 0.0..=4.0),
+    ) {
+        params.shadows = on;
+        params.shadow_strength = strength;
+        changed = true;
+    }
+    changed
+}
+
+fn scattering_section(ui: &mut Ui, params: &mut RenderParams) -> bool {
+    section(
+        ui,
+        "eye",
+        "Scattering",
+        "colour and direction of the light the smoke scatters",
+    );
+    let mut changed = false;
+    let mut on = params.scattering;
+    let mut amount = params.scatter_amount;
+    if pair(
+        ui,
+        |ui| bool_row(ui, "Scattering", &mut on),
+        |ui| number_row(ui, "Scatter amount", &mut amount, 0.01, 0.0..=4.0),
+    ) {
+        params.scattering = on;
+        params.scatter_amount = amount;
+        changed = true;
+    }
+    let mut colour = params.scatter_color;
+    let mut anisotropy = params.scatter_anisotropy;
+    if pair(
+        ui,
+        |ui| color_row(ui, "Scatter colour", &mut colour),
+        |ui| number_row(ui, "Anisotropy", &mut anisotropy, 0.005, -0.99..=0.99),
+    ) {
+        params.scatter_color = colour;
+        params.scatter_anisotropy = anisotropy;
+        changed = true;
+    }
+    changed
+}
+
+fn ramps_section(ui: &mut Ui, params: &mut RenderParams) -> bool {
+    section(
+        ui,
+        "sliders",
+        "Emission and density ramps",
+        "emission colour over temperature or density, smoke colour over density",
+    );
+    let mut changed = false;
+    let mut emission_on = params.emission_ramp_on;
+    if bool_row(ui, "Emission ramp", &mut emission_on) {
+        params.emission_ramp_on = emission_on;
+        changed = true;
+    }
+    ui.horizontal(|ui| {
+        ui.add_enabled_ui(params.emission_ramp_on, |ui| {
+            ui.label(
+                RichText::new("Mapped over")
+                    .size(theme::FONT_LABEL)
+                    .color(theme::muted()),
+            );
+            let mut toggled = false;
+            for (label, key) in [("Temperature", "temperature"), ("Density", "density")] {
+                let active = params.emission_source == key;
+                if ui.selectable_label(active, label).clicked() && !active {
+                    params.emission_source = key.to_string();
+                    toggled = true;
+                }
+            }
+            if toggled {
+                changed = true;
+            }
+        });
+    });
+    ui.add_enabled_ui(params.emission_ramp_on, |ui| {
+        changed |= crate::ramp_editor::gradient(ui, "emission_ramp", &mut params.emission_ramp);
+    });
+    ui.add_space(4.0);
+    let mut density_on = params.density_ramp_on;
+    if bool_row(ui, "Density ramp", &mut density_on) {
+        params.density_ramp_on = density_on;
+        changed = true;
+    }
+    ui.add_enabled_ui(params.density_ramp_on, |ui| {
+        changed |= crate::ramp_editor::gradient(ui, "density_ramp", &mut params.density_ramp);
+    });
     changed
 }
 

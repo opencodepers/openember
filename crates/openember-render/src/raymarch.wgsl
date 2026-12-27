@@ -1341,7 +1341,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     }
                     shadow = look_ms_lift(look_volume_shadow(look_shade_shadow(clamp(shadow, 0.0, 1.0))));
                 }
-                let phase = 0.55 + 0.45 * max(dot(direction, light), 0.0);
+                let phase = look_scatter_phase(dot(direction, light));
                 if (mode != 0u) {
                     let weight = transmittance * alpha;
                     optical = optical + weight;
@@ -1372,7 +1372,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     let front = exp(-sample_density(point + vec3<f32>(0.0, 0.0, reach)) * 8.0);
                     let six = vec3<f32>(top - 0.5 * bottom, left - 0.5 * right, back - 0.5 * front);
                     let lit = max(six, vec3<f32>(0.0)) * 2.0;
-                    let smoke = look_albedo() * lit * phase;
+                    let smoke = look_albedo() * lit * phase * look_scatter_tint();
                     scattered = scattered + transmittance * alpha * smoke;
                     hit_depth = min(hit_depth, t);
                 } else if (mode == 8u) {
@@ -1391,7 +1391,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         lit = lit + cool * (29.0 * rim_vis * rim_vis * rim_vis * rim_phase * rim_skin);
                     }
                     let smoke = look_smoke_albedo(temperature, density) * lit * phase * gain * look_scatter() * look_scatter_gain()
-                        * density_self_shadow(point, jitter);
+                        * look_scatter_tint() * density_self_shadow(point, jitter);
                     var emission = vec3<f32>(0.0);
                     if (look_on()) {
                         emission = look_colour_at(temperature, density, point)
@@ -1432,6 +1432,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         * phase
                         * look_scatter()
                         * look_scatter_gain()
+                        * look_scatter_tint()
                         * look_scatter_power(1.0, density, point, extent)
                         * look_powder(density, shadow)
                         * select(0.0, 1.0, look_render_smoke())
@@ -1491,7 +1492,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         1.0,
                         camera.sky.w > 0.5,
                     );
-                    let smoke = look_albedo() * lit * phase * look_scatter() * look_scatter_gain();
+                    let smoke = look_albedo() * lit * phase * look_scatter() * look_scatter_gain() * look_scatter_tint();
                     scattered = scattered + transmittance * alpha * smoke;
 
                     let fire = smoothstep(camera.settings.w, camera.settings.w + 2.0, temperature);

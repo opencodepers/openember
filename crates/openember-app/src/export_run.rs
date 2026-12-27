@@ -158,6 +158,17 @@ impl Request {
         if let Some(resolution) = number("OPENEMBER_EXPORT_RESOLUTION") {
             request.resolution = Some(resolution.max(2));
         }
+        if let Ok(aovs) = std::env::var("OPENEMBER_EXPORT_AOVS")
+            && !aovs.trim().is_empty()
+        {
+            let parts: Vec<String> = aovs
+                .split([',', ' ', ';'])
+                .map(str::trim)
+                .filter(|part| !part.is_empty())
+                .map(str::to_owned)
+                .collect();
+            settings.aovs = openember_io::export::expand_aovs(&parts)?;
+        }
         if let Ok(path) = std::env::var("OPENEMBER_EXPORT_PROJECT")
             && !path.is_empty()
         {

@@ -14,6 +14,9 @@ pub struct Parsed {
     pub args: Vec<String>,
     /// Flags, including table defaults; booleans appear only when set.
     pub flags: BTreeMap<&'static str, String>,
+    /// Every explicit value of a flag in command-line order, for repeatable
+    /// flags such as `--aov`. Defaults are not included.
+    pub repeated: BTreeMap<&'static str, Vec<String>>,
 }
 
 impl Parsed {
@@ -37,6 +40,11 @@ impl Parsed {
     /// A boolean flag.
     pub fn switch(&self, name: &str) -> bool {
         self.flags.contains_key(name)
+    }
+
+    /// Every explicit value of a repeatable flag, in command-line order.
+    pub fn repeated(&self, name: &str) -> &[String] {
+        self.repeated.get(name).map(Vec::as_slice).unwrap_or(&[])
     }
 }
 
@@ -71,6 +79,7 @@ pub fn parse(argv: &[String]) -> Result<Parsed, CliError> {
     let mut rest = argv[used..].iter();
     let mut args = Vec::new();
     let mut flags = BTreeMap::new();
+    let mut repeated: BTreeMap<&'static str, Vec<String>> = BTreeMap::new();
     let mut positional = 0usize;
 
     while let Some(token) = rest.next() {
@@ -98,6 +107,7 @@ pub fn parse(argv: &[String]) -> Result<Parsed, CliError> {
                         .ok_or_else(|| CliError::usage(format!("{name} needs a value")))?,
                 };
                 check_value(flag, &value)?;
+                repeated.entry(flag.name).or_default().push(value.clone());
                 flags.insert(flag.name, value);
             } else {
                 if inline.is_some() {
@@ -140,7 +150,12 @@ pub fn parse(argv: &[String]) -> Result<Parsed, CliError> {
         }
     }
 
-    Ok(Parsed { spec, args, flags })
+    Ok(Parsed {
+        spec,
+        args,
+        flags,
+        repeated,
+    })
 }
 
 fn check_arg(arg: &openember_core::ArgSpec, value: &str) -> Result<(), CliError> {

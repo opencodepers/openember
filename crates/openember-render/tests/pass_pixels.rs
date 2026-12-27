@@ -178,3 +178,49 @@ fn each_pass_writes_its_own_pixels() {
         }
     }
 }
+
+/// The four Render view dropdowns (Combined, Motion Vector, Six Point, Data)
+/// each show a real, non-empty image of the same simulation, and no two agree.
+/// The mapping mirrors `PassKind::view_pass`: Combined keeps the native pass,
+/// the other kinds show Velocity, SixPoint and Density.
+#[test]
+fn the_four_dropdown_passes_render_non_empty_distinct_images() {
+    if openember_gpu::test_support::skip_without_gpu() {
+        return;
+    }
+    openember_gpu::test_support::ensure_adapter();
+    let gpu = match openember_gpu::headless() {
+        Ok(gpu) => gpu,
+        Err(error) => {
+            println!("SKIP: no GPU adapter: {error}");
+            return;
+        }
+    };
+    let dropdowns = [
+        ("Combined", Pass::Beauty),
+        ("Motion Vector", Pass::Velocity),
+        ("Six Point", Pass::SixPoint),
+        ("Data", Pass::Density),
+    ];
+    let images: Vec<(&str, Vec<u8>)> = dropdowns
+        .iter()
+        .map(|(label, pass)| (*label, frame(&gpu, *pass)))
+        .collect();
+    for (label, pixels) in &images {
+        assert_eq!(pixels.len(), 64 * 64 * 4, "{label} size");
+        assert!(pixels.iter().any(|&value| value > 0), "{label} is empty");
+        assert!(
+            pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|pixel| pixel[3] == 255),
+            "{label} has no opaque pixel"
+        );
+    }
+    for (index, (label, left)) in images.iter().enumerate() {
+        for (other, right) in images.iter().skip(index + 1) {
+            assert_ne!(left, right, "{label} and {other} wrote the same image");
+        }
+    }
+}

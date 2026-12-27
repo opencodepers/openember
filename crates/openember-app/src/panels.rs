@@ -736,6 +736,7 @@ impl State {
         crate::render_settings_panel::window(
             ui.ctx(),
             render_settings_open,
+            self.render_settings_scroll,
             document,
             &mut ui_state.look,
         );
