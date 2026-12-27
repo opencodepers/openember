@@ -2,6 +2,45 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.48.0-web.1] — 2026-12-27
+
+The web build on the 0.48.0 core (tag `web-v0.48.0-web.1`). Desktop and web
+together: the desktop solver performance pass (0.48.0, PR #30, merged
+`0578384`) is now exposed and measurable in the browser.
+
+### Added
+
+- Status dialog card **Solver facts and benchmark (0.48.0)**: the desktop
+  facts measured on 2026-12-27 on `ca68ikfvwm` (GPU accounting 88.0 bytes a
+  cell at 128³, was 112.8 on v0.47.0; 512³ 11,806,343,168 bytes = 11.00 GB
+  device plus 2.50 GB host volume = 14,490,697,728 bytes = 13.50 GB; 768³
+  39,846,408,192 bytes = 37.11 GB; CPU 128³ 8 runs × 3 steps 1/2/4 threads
+  **173.06 / 101.47 / 74.94 ms/step**, 1.70× and 2.31×, with the 2- and
+  4-thread ranges overlapping).
+- **Benchmark solver here** button and `window.__openember.benchmarkSolver({runs, steps})`:
+  the Web Worker command `benchmark` runs the page's own wasm CPU solver and
+  returns `runs`, `steps`, `grid`, `cells`, `backend: "wasm-cpu"`, `threads: 1`,
+  `median_ms_per_step`, `min_ms_per_step`, `max_ms_per_step`,
+  `mean_ms_per_step` and `run_ms_per_step`, the same field names as
+  `openember benchmark --runs N --json`. On this run: 32³, 8 runs × 3 steps,
+  median 15.817 ms/step.
+- **Copy hardware report** button and `window.__openember.hardwareReport()`:
+  build, wasm SHA-256, WebGL adapter string, grid, last benchmark and the
+  desktop facts; for the hardware-GPU data request in `docs/PERFORMANCE.md`.
+- wasm rebuilt on the 0.48.0 core: local release build 2,028,022 bytes
+  (1,980.5 KB), SHA-256 `632d44fc8fc8f98de843921fa96bd8933fcf75461723c239fe78c01ad4826e78`; live Pages build from
+  `752770d`, deployed 2026-12-27T18:07:02Z: 2,027,829 bytes, SHA-256
+  `c373cb25e193f2b16fa0378c04fdf9dfaf9d73610a40d53e9de3d249c275ad7d`.
+- Check **135/135** (`web/checks/report.json`, checkedAt
+  `2026-12-27T17:39:31.866Z`), including four new checks: solver facts shown and equal
+  to `docs/PERFORMANCE.md`, `benchmarkSolver({runs: 4, steps: 2})` JSON shape
+  and frame advance, the Status button measuring 8 runs × 3 steps, and the
+  hardware report fields. Live page check at 1440 and 390 px after the Pages
+  deploy: Live page check at 1440 and 390 px (headless Chromium, software GL, 2026-12-27 18:07 UTC): the header read `OpenEmber Web v0.48.0-web.1 · 752770d`, 11 scene options (10 presets plus New plume), no sideways scroll (1440/1440, 390/390) and no console errors; Twin Domain stepped 2 domains in order [1, 0]; the facts card showed 88.0 bytes a cell, 11,806,343,168 bytes / 11.00 GB, 2.50 GB host, 13.50 GB total, 39,846,408,192 bytes / 37.11 GB and 173.06 / 101.47 / 74.94 ms at 1/2/4 threads (host `ca68ikfvwm`); **Benchmark solver here** changed the line from “No benchmark in this page yet.” to “Benchmark here: 32³, 8 runs × 3 steps, 1 wasm worker thread: median 34.117 ms/step, min 27.533, max 45.967, mean 35.225.”; `hardwareReport()` returned `openember-web-hardware-report`, version 0.48.0-web.1, core 0.48.0, commit `752770d`, wasm 2,027,829 bytes, SHA-256 `c373cb25e193f2b16fa0378c04fdf9dfaf9d73610a40d53e9de3d249c275ad7d`, api `webgl2`, adapter `ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)`, mode `worker`, threads 1, grid 32, benchmark median 34.117 ms/step, desktop host `ca68ikfvwm`; on 390 px the facts card was present, no sideways scroll and no console errors..
+- Docs: `docs/releases/web-0.48.0-web.1.md`, `docs/measurements/0.48.0-web.1.md`,
+  README, ROADMAP, `docs/PERFORMANCE.md` (re-measured `ca68ikfvwm` numbers and
+  "How to send hardware GPU data") and `web/README.md`.
+
 ## [0.48.0] — 2026-12-27
 
 OpenEmber 0.48.0 is the solver performance pass. It profiles the CPU reference

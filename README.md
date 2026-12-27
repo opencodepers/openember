@@ -60,7 +60,7 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > `timeline show` and `timeline edit` in the CLI and MCP), the v0.39.0 profiler
 > and solver performance release, the v0.40.0 oscillators, modulators and
 > parameter overrides release, the v0.41.0 export variations and solver tuning
-> parity release, the v0.42.0 navigation and keyboard parity release, the v0.43.0 render side release (per-pass view dropdowns, AOV export, shadows/scattering/ramp render settings with gradient editors, `--aov` in the CLI and MCP), the v0.44.0 dynamic simulation release (ordered simulation domains with per-domain grids, bounds, step scale, substeps, projection preset, enabled toggle and blend mode, a viewport domain picker, `domains list` and `domains set` in the CLI and MCP, and measured CPU throughput work), the v0.45.0 solver tuning release (Fast/Balanced/Quality projection presets, a clamped pressure iteration slider and number field, the MacCormack scheme dropdown with its limited step, seeded multi-octave curl-noise sub-grid turbulence, every control per domain and in `.ember`, the CLI and MCP, with new solver golden hashes), the v0.46.0 render settings and AOV release (Render settings, lighting, scattering, variable emission ramps, Reinhard colour mapping, ten named AOV EXR layers, CLI and MCP), the v0.47.0 particle system parity release (static mesh OBJ triangle collision with viewport wire shape, sprite lighting and shadows with **Sprite shadows** and **Shadow strength**, per-emitter freeze/unfreeze speed thresholds in the UI, `.ember`, Export Particles stream and CLI `export particles`), the v0.48.0 solver performance pass (row-sliced pressure Jacobi, 88.0 bytes/cell accounting, 1/2/4-thread scaling, `benchmark --grid --runs` with machine/device/median/range and Performance panel solver rows), and the browser build (0.47.0-web.1, on the 0.47.0 core: dynamic simulation domains, Render tone map, Gamma and AOV passes; `docs/releases/web-0.47.0-web.1.md`) that runs the CPU
+> parity release, the v0.42.0 navigation and keyboard parity release, the v0.43.0 render side release (per-pass view dropdowns, AOV export, shadows/scattering/ramp render settings with gradient editors, `--aov` in the CLI and MCP), the v0.44.0 dynamic simulation release (ordered simulation domains with per-domain grids, bounds, step scale, substeps, projection preset, enabled toggle and blend mode, a viewport domain picker, `domains list` and `domains set` in the CLI and MCP, and measured CPU throughput work), the v0.45.0 solver tuning release (Fast/Balanced/Quality projection presets, a clamped pressure iteration slider and number field, the MacCormack scheme dropdown with its limited step, seeded multi-octave curl-noise sub-grid turbulence, every control per domain and in `.ember`, the CLI and MCP, with new solver golden hashes), the v0.46.0 render settings and AOV release (Render settings, lighting, scattering, variable emission ramps, Reinhard colour mapping, ten named AOV EXR layers, CLI and MCP), the v0.47.0 particle system parity release (static mesh OBJ triangle collision with viewport wire shape, sprite lighting and shadows with **Sprite shadows** and **Shadow strength**, per-emitter freeze/unfreeze speed thresholds in the UI, `.ember`, Export Particles stream and CLI `export particles`), the v0.48.0 solver performance pass (row-sliced pressure Jacobi, 88.0 bytes/cell accounting, 1/2/4-thread scaling, `benchmark --grid --runs` with machine/device/median/range and Performance panel solver rows), and the browser build (0.48.0-web.1, on the 0.48.0 core: solver memory facts, a live solver benchmark and a hardware report in the Status dialog, next to dynamic simulation domains, Render tone map, Gamma and AOV passes; `docs/releases/web-0.48.0-web.1.md`) that runs the CPU
 > reference solver in WebAssembly in a Web Worker with a WebGL 2 volume
 > viewport, a timeline with keyframes, curve keys with copy/paste and a
 > right-click menu, Particle Emitter and Burst keys, and grids up to 64³.
@@ -85,11 +85,10 @@ build steps: [web/README.md](web/README.md).
 
 It is not a video or a mock. The simulation runs the repository's own CPU
 reference solver (`openember-core`) and graph compiler (`openember-graph`),
-compiled to WebAssembly (2,026,992 bytes, 1,979.5 KB built on the 0.47.0 core
-here, SHA-256 `dc50ab989c3f4a05b318b25bb89edc6bb071afb0c16c5c5ca4c1f2dffa38edfb`;
-the live Pages build is 2,026,803 bytes, 1,979.3 KB, SHA-256
-`c1f59d4941cf626008ad0bb76bdb3a148312eecc33ff644dec2a142664268084`; numbers in
-[docs/releases/web-0.47.0-web.1.md](docs/releases/web-0.47.0-web.1.md)). The
+compiled to WebAssembly (2,028,022 bytes, 1,980.5 KB built on the 0.48.0
+core here, SHA-256 `632d44fc8fc8f98de843921fa96bd8933fcf75461723c239fe78c01ad4826e78`; the live Pages build is
+2,027,829 bytes, 1,980.3 KB, SHA-256 `c373cb25e193f2b16fa0378c04fdf9dfaf9d73610a40d53e9de3d249c275ad7d`; numbers in
+[docs/releases/web-0.48.0-web.1.md](docs/releases/web-0.48.0-web.1.md)). The
 solver runs in a Web Worker by default (`?worker=0` keeps the old main-thread
 path). The viewport raymarches density,
 temperature and velocity in WebGL 2 with RGBA16F 3D textures, blackbody
@@ -125,6 +124,16 @@ slice atlases (`?gl=1` forces it).
 - **Export:** PNG frame (up to 1920 × 1080), 4 × 4 flipbook PNG, viewport clip
   through MediaRecorder, and `.ember` project save and open checked by the
   repository's project reader.
+- **Solver facts and benchmark (0.48.0):** the **Status** dialog shows the
+  desktop solver facts measured on 2026-12-27 (`ca68ikfvwm`: 88.0 bytes a cell
+  GPU accounting, 512³ 11.00 GB device + 2.50 GB host = 13.50 GB, 768³
+  37.11 GB, 128³ CPU 1/2/4 threads 173.06 / 101.47 / 74.94 ms per step), a
+  **Benchmark solver here** button that runs the page's own wasm solver
+  8 runs × 3 steps at the current grid and reports median, min and max ms per
+  step in the same JSON shape as `openember benchmark --runs N --json`
+  (`window.__openember.benchmarkSolver`), and **Copy hardware report**
+  (`window.__openember.hardwareReport()`) with the build, wasm SHA-256, WebGL
+  adapter string, grid and last benchmark.
 - **Solver in a Web Worker:** playback, scrubbing and field packing run off
   the page's main thread; a 48-frame scrub at 32³ blocks the main thread for
   9.9 ms instead of 377.9 ms, and 60 frames at 48³ for 6.5 ms instead of
@@ -147,9 +156,9 @@ Collider and Mask. Not tested on a hardware GPU, iOS Safari, Firefox or a
 physical phone.
 
 `node web/scripts/check-web.mjs` drives headless Chromium with real pointer,
-keyboard and file events: 131 checks, all passing — screenshots and the JSON
+keyboard and file events: 135 checks, all passing — screenshots and the JSON
 report are in [web/checks/](web/checks/report.json). See
-[docs/releases/web-0.47.0-web.1.md](docs/releases/web-0.47.0-web.1.md) for the
+[docs/releases/web-0.48.0-web.1.md](docs/releases/web-0.48.0-web.1.md) for the
 numbers from this machine and [web/README.md](web/README.md) for the build,
 the measured solver cost and the limits. The 0.40.0-web.1 numbers are kept in
 [docs/releases/web-0.40.0-web.1.md](docs/releases/web-0.40.0-web.1.md).
@@ -333,6 +342,14 @@ hardware GPU):
 - **Performance panel.** The existing Performance panel (J) now shows Grid,
   Threads, Bytes a cell and 512³ solver memory above the step-time breakdown
   table, with Octicon SVG icons only and Primer light/dark tokens.
+- **Re-measured for 0.48.0-web.1 on `ca68ikfvwm` (2026-12-27, 4 vCPU, 15 GiB,
+  no hardware GPU):** the memory test printed 112.8 (v0.47.0 tag) and 88.0
+  bytes a cell (v0.48.0; 512³ 11,806,343,168 bytes, 768³ 39,846,408,192 bytes,
+  512³ + host 14,490,697,728 bytes); `benchmark --backend cpu --threads
+  <1|2|4> --grid 128 --runs 8 --steps 3 --substeps 1 --json` gave medians
+  173.06 / 101.47 / 74.94 ms/step (1.70× and 2.31×; 2- and 4-thread ranges
+  overlap). The web Status dialog shows these numbers, and the hardware data
+  guide is in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 ABBA release runs on `uw5bp8rgty` overlapped on all three workloads (CPU 64³
 39.93 → 43.48 ms, CPU 128³ 220.87 → 194.94 ms, software Vulkan 32³ 18.01 →

@@ -13,13 +13,11 @@ with WebGL.
   It exposes a plain C ABI (`oe_load_project`, `oe_update_project`, `oe_step`,
   `oe_pack`, `oe_sprites`, `oe_timeline_value`, `oe_volume_force_count`,
   `oe_force_calls`, `oe_density_ptr`, …) and needs no wasm-bindgen. The local
-  0.47.0-web.1 release build is 2,026,992 bytes (1,979.5 KB), SHA-256
-  `dc50ab989c3f4a05b318b25bb89edc6bb071afb0c16c5c5ca4c1f2dffa38edfb`
-  (0.47.0 core; includes the domain runtime and its exports in
-  `openember-web`). Live Pages build (CI toolchain, deployed 2026-12-27T15:56:30Z
-  from `693d6e6`): 2,026,803 bytes (1,979.3 KB), SHA-256
-  `c1f59d4941cf626008ad0bb76bdb3a148312eecc33ff644dec2a142664268084`. The 0.40.0-web.1 figures are kept in
-  `docs/releases/web-0.40.0-web.1.md`.
+  0.48.0-web.1 release build is 2,028,022 bytes (1,980.5 KB), SHA-256
+  `632d44fc8fc8f98de843921fa96bd8933fcf75461723c239fe78c01ad4826e78` (0.48.0 core). Live Pages build (CI toolchain, deployed
+  2026-12-27T18:07:02Z from `752770d`): 2,027,829 bytes (1,980.3 KB),
+  SHA-256 `c373cb25e193f2b16fa0378c04fdf9dfaf9d73610a40d53e9de3d249c275ad7d`. The 0.47.0-web.1 figures are kept in
+  `docs/releases/web-0.47.0-web.1.md`.
 - **Solver in a Web Worker** (`web/src/solver-worker.js`,
   `web/src/solver-client.js`): playback steps, scrubs, reset, project
   load/update and field packing (RGBA for WebGL 2, raw fields for WebGL 1) run
@@ -28,6 +26,16 @@ with WebGL.
   validation, timeline curves, sprites). `?worker=0` selects the old
   main-thread stepping; the check measures both on the same machine (see
   "Worker solver" below).
+- **Solver facts, benchmark and hardware report (0.48.0):** the Status dialog
+  shows the desktop solver facts measured on 2026-12-27 on `ca68ikfvwm`
+  (88.0 bytes a cell GPU accounting, 512³ 11.00 GB device + 2.50 GB host =
+  13.50 GB, 768³ 37.11 GB, 128³ CPU 1/2/4-thread medians 173.06 / 101.47 /
+  74.94 ms), a **Benchmark solver here** button that runs the page's own wasm
+  solver 8 runs × 3 steps at the current grid (`window.__openember.benchmarkSolver`,
+  worker command `benchmark`; JSON fields match `openember benchmark --runs N
+  --json`), and **Copy hardware report** (`window.__openember.hardwareReport()`)
+  with build, wasm SHA-256, WebGL adapter string, grid, last benchmark and the
+  desktop facts. Check results are in `docs/measurements/0.48.0-web.1.md`.
 - **Forces and timeline:** `crates/openember-web/src/volume_forces.rs` is a
   CPU port of the GPU solver's `force.wgsl` pass for graph Force nodes on the
   smoke volume. It runs every substep, called from
