@@ -20,9 +20,9 @@ const QUALITY_NAMES = ["auto", "low", "medium", "high"];
 // four tone maps and the AOV passes the CPU fields can show.
 const TONEMAPS = ["aces", "linear", "reinhard", "filmic"];
 const TONEMAP_LABELS = { aces: "ACES", linear: "Linear", reinhard: "Reinhard", filmic: "Filmic" };
-const AOVS = ["beauty", "emission", "density", "temperature", "fuel", "velocity", "depth"];
-const AOV_LABELS = { beauty: "Beauty (view tab)", emission: "Emission", density: "Density", temperature: "Temperature", fuel: "Fuel", velocity: "Velocity", depth: "Depth" };
-const AOV_MODES = { emission: 5, density: 1, temperature: 2, fuel: 4, velocity: 3, depth: 6 };
+const AOVS = ["beauty", "emission", "density", "temperature", "velocity", "depth"];
+const AOV_LABELS = { beauty: "Beauty (view tab)", emission: "Emission", density: "Density", temperature: "Temperature", velocity: "Velocity", depth: "Depth" };
+const AOV_MODES = { emission: 4, density: 1, temperature: 2, velocity: 3, depth: 5 };
 const AOV_TABS = { beauty: 0, density: 1, temperature: 2, velocity: 3 };
 const THEMES = ["dark", "light", "auto"];
 // Parameters the timeline can key in the browser. The paths are the same
@@ -445,7 +445,7 @@ function detailsForRender(node) {
     get: () => state.web.aov,
     set: (v) => setAov(v),
   });
-  h += selectHtml(aid, "AOV", AOVS.map((a) => ({ value: a, label: AOV_LABELS[a] })), state.web.aov, "Render pass shown in the viewport and written by the PNG and flipbook exports. Fuel needs a single-domain project: the multi-domain composite carries density, temperature and velocity only. Normal, Motion Vector, Shadow and Scattering AOVs need the desktop GPU renderer.");
+  h += selectHtml(aid, "AOV", AOVS.map((a) => ({ value: a, label: AOV_LABELS[a] })), state.web.aov, "Render pass shown in the viewport and written by the PNG and flipbook exports. Fuel, Normal, Motion Vector, Shadow and Scattering AOVs are not drawn in the browser: the page injects emitter fuel straight as temperature and density and has no separate fuel field, and the last four need the desktop GPU renderer.");
   const dnodes = domainNodes();
   if (dnodes.length > 1) {
     const did = addBinding({
@@ -2553,7 +2553,7 @@ function renderStatus() {
         <li>Solver in a Web Worker: playback steps, timeline scrubs and field packing run the WebAssembly solver in a Web Worker, so the page stays responsive while it solves; grids up to 64³ are offered (56³ and 64³ are slow). The page's WebGL upload and draw still run on the main thread. <code>?worker=0</code> forces the old main-thread stepping.</li>
         <li>Particle sprites: the CPU puff flight of <code>openember-graph</code> (emission, forces, colliders, bounds) places sprites each frame, and the WebGL 2 renderer draws them as camera-facing radial cards over the volume (blend modes translucent, additive and translucent additive). The <em>Particle Sparks</em> preset shows it; WebGL 1 does not draw the sprite pass.</li>
         <li>Dynamic simulation domains: every domain of the Simulation node (name, resolution, substeps, projection preset, blend mode, bounds) runs in its own grid, cheapest first, and blends into the composite. The Domain view picker in the Simulation node shows Composite, one domain alone or the Boxes; the choice saves in the project under <code>web.domainView</code>. The Twin Domain preset is a 32³ Main domain plus a 16³ Add Embers domain.</li>
-        <li>Render settings and AOVs: tone map (ACES, Linear, Reinhard, Filmic) and Gamma in the Render tab; AOV passes Beauty, Emission, Density, Temperature, Fuel, Velocity and Depth in the viewport and in PNG and flipbook exports. Fuel uses the single-grid fuel field; a multi-domain composite carries density, temperature and velocity only, so Fuel is blank there. Normal, Motion Vector, Shadow and Scattering AOVs are not drawn in the browser, and WebGL 1 falls back to Render for Emission, Fuel and Depth. The settings save in the project under <code>web</code>.</li>
+        <li>Render settings and AOVs: tone map (ACES, Linear, Reinhard, Filmic) and Gamma in the Render tab; AOV passes Beauty, Emission, Density, Temperature, Velocity and Depth in the viewport and in PNG and flipbook exports. Fuel is not drawn: the page injects emitter fuel straight as temperature and density and has no separate fuel field. Normal, Motion Vector, Shadow and Scattering AOVs are not drawn in the browser either, and WebGL 1 falls back to Render for Emission and Depth. The settings save in the project under <code>web</code>.</li>
         <li>Nine sample scenes, the Particle Sparks CPU particle scene, the Twin Domain scene and the built-in new plume. Node graph: drag nodes, add a linked Shape + Emitter, draw a wire, select and delete. Parameter editing with undo and redo.</li>
         <li>Views: Render, Density, Temperature and Velocity, plus the Emission, Fuel and Depth AOV passes. Orbit and zoom camera. WebGL 2 first, WebGL 1 fallback.</li>
         <li>No GPU (software GL): Auto lowers the raymarch to 24 steps, one shadow tap and a half-resolution buffer, and shows solver milliseconds, frame milliseconds and frames per second in the status line. The 3D view still runs on the CPU.</li>
@@ -2564,7 +2564,7 @@ function renderStatus() {
         <li>The CPU force pass runs once per substep with the substep dt, like the GPU solver. The desktop CPU fallback does not run graph forces on the volume at all; this is a web-side CPU port.</li>
         <li>The sprite card shader is simpler than the desktop render pass (radial falloff, approximate tone map, no depth occlusion against the volume), and WebGL 1 skips sprites.</li>
         <li>Curve copy and paste handle one key at a time and use an in-page clipboard (not the OS clipboard); Paste replaces a key already on the target frame. No drag handles on the loop marks (loop in/out come from the buttons), and the key list shows the selected parameter's keys only. Emitter, Shape, Particle Emitter and Burst keys are shared paths, so one key drives that parameter on every node of that kind; for Particle Emitters only fuel, rate, heat and weight are keyed, and for Bursts only fuel, heat and weight (count, lifetime and burst time are not keyed). No curve zoom or pan (each row fits the timeline range and its key values).</li>
-        <li>Render AOVs: Normal, Motion Vector, Shadow and Scattering need the desktop GPU renderer and are not drawn here. The browser renders one domain grid full-screen at 24³ to 64³ and steps the domains on the CPU; the desktop GPU solver runs 128³ to 768³.</li>
+        <li>Render AOVs: Fuel, Normal, Motion Vector, Shadow and Scattering are not drawn here. The page injects emitter fuel straight as temperature and density, so it has no separate fuel field, and the other four need the desktop GPU renderer. The browser renders one domain grid full-screen at 24³ to 64³ and steps the domains on the CPU; the desktop GPU solver runs 128³ to 768³.</li>
         <li>No EXR, OpenVDB, OBJ mesh import, MP4 through ffmpeg, zipped PNG sequence, Blender bridge, render farm, MCP server, keymap editor, project manager or the other 30-plus node kinds.</li>
       </ul></div>
       <div class="oe-status-card"><h3>${icon("alert", 14)} Not tested yet</h3><ul>

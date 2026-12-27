@@ -497,25 +497,16 @@ try {
   ok("domain view picker: Composite, Main, Embers and Boxes give different images from the worker", Boolean(domainSelect) && domainLabels.length === 4 && domainLabels[0].includes("Composite") && domainLabels[1].includes("Main") && domainLabels[2].includes("Embers") && domainLabels[3].includes("Boxes") && mainProbe.brightPixels > 5 && embersProbe.brightPixels > 5 && boxesProbe.brightPixels === 0 && (compositeProbe.mean !== mainProbe.mean || compositeProbe.warmPixels !== mainProbe.warmPixels),
     `options ${domainLabels.join(" / ")}; bright pixels composite ${compositeProbe.brightPixels} (mean ${compositeProbe.mean}), Main ${mainProbe.brightPixels} (${mainProbe.mean}), Embers ${embersProbe.brightPixels} (${embersProbe.mean}), Boxes ${boxesProbe.brightPixels} (${boxesProbe.mean})`);
   await viewProbe("0");
-  // Fuel uses the single-grid fuel field; the multi-domain composite carries
-  // density, temperature and velocity only, so switch to a single-domain scene.
-  await page.selectOption("#preset-select", "fireball");
-  await page.waitForFunction(() => { const s = window.__openember.status(); return !s.loading && s.preset === "fireball"; }, null, { timeout: 30000 });
-  const fireRenderId = JSON.parse(fs.readFileSync(path.join(here, "..", "dist", "presets", "fireball.ember"), "utf8")).document.graph.nodes.find((n) => n.type === "render").id;
-  await page.evaluate((id) => window.__openember.selectNode(id), fireRenderId);
-  await pause(page);
-  await page.evaluate(() => window.__openember.stepFrames(14));
   const aovSelect = await selectByLabel("AOV");
   const toneSelect = await selectByLabel("Tone map");
   const aovLabels = aovSelect ? await page.locator(`#${aovSelect} option`).allTextContents() : [];
   const setAov = async (value) => { await page.selectOption(`#${aovSelect}`, value); await page.waitForTimeout(120); return page.evaluate(() => window.__openember.renderNow()); };
   const emissionProbe = await setAov("emission");
-  const fuelProbe = await setAov("fuel");
   const depthProbe = await setAov("depth");
   const beautyProbe = await setAov("beauty");
   const aovState = await page.evaluate(() => window.__openember.status());
-  ok("AOV passes: Emission, Fuel and Depth draw different images and Beauty returns to the Render view", aovLabels.length === 7 && emissionProbe.brightPixels > 0 && fuelProbe.brightPixels > 0 && depthProbe.brightPixels > 0 && emissionProbe.mean !== fuelProbe.mean && fuelProbe.mean !== depthProbe.mean && beautyProbe.mean !== emissionProbe.mean && aovState.aov === "beauty" && aovState.view === 0,
-    `passes ${aovLabels.join(", ")}; mean emission ${emissionProbe.mean}, fuel ${fuelProbe.mean}, depth ${depthProbe.mean}, beauty ${beautyProbe.mean}; bright ${emissionProbe.brightPixels}/${fuelProbe.brightPixels}/${depthProbe.brightPixels}`);
+  ok("AOV passes: Emission and Depth draw different images and Beauty returns to the Render view", aovLabels.length === 6 && emissionProbe.brightPixels > 0 && depthProbe.brightPixels > 0 && emissionProbe.mean !== depthProbe.mean && beautyProbe.mean !== emissionProbe.mean && aovState.aov === "beauty" && aovState.view === 0,
+    `passes ${aovLabels.join(", ")}; mean emission ${emissionProbe.mean}, depth ${depthProbe.mean}, beauty ${beautyProbe.mean}; bright ${emissionProbe.brightPixels}/${depthProbe.brightPixels}`);
   await page.selectOption(`#${toneSelect}`, "filmic");
   await page.waitForTimeout(100);
   const filmicProbe = await page.evaluate(() => window.__openember.renderNow());
@@ -540,7 +531,7 @@ try {
   ok("gamma: the Gamma slider changes the Render image and saves the value", gammaSet && gammaState.web.gamma === 1.4 && gammaProbe.mean !== acesProbe.mean && gammaProbe.mean < acesProbe.mean,
     `mean gamma 1.4 ${gammaProbe.mean} vs gamma 2.2 ${acesProbe.mean} (lower gamma darkens the image), saved ${gammaState.web.gamma}`);
   numbers.domains = { count: dStat.domains.count, order: dStat.domains.order, stepped: dStat.domains.stepped, compositeBright: compositeProbe.brightPixels, compositeMean: compositeProbe.mean, mainBright: mainProbe.brightPixels, mainMean: mainProbe.mean, embersBright: embersProbe.brightPixels, embersMean: embersProbe.mean, boxesBright: boxesProbe.brightPixels, boxesMean: boxesProbe.mean };
-  numbers.renderSettings = { aovs: aovLabels, emissionMean: emissionProbe.mean, fuelMean: fuelProbe.mean, depthMean: depthProbe.mean, beautyMean: beautyProbe.mean, filmicMean: filmicProbe.mean, acesMean: acesProbe.mean, gamma14Mean: gammaProbe.mean };
+  numbers.renderSettings = { aovs: aovLabels, emissionMean: emissionProbe.mean, depthMean: depthProbe.mean, beautyMean: beautyProbe.mean, filmicMean: filmicProbe.mean, acesMean: acesProbe.mean, gamma14Mean: gammaProbe.mean };
 
   // ---- all scenes + new plume
   section("Scenes");

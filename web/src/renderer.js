@@ -264,19 +264,6 @@ void main() {
         T *= 1.0 - a * 0.6;
       }
     } else if (uMode == 4) {
-      // Fuel AOV: blue to orange by fuel density.
-      for (int i = 0; i < 160; i++) {
-        if (i >= uSteps) break;
-        float t = tS + (float(i) + jitter) * dt;
-        vec3 p = ro + rd * t;
-        vec3 uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
-        float fuel = max(texture(uFields, uv).b, 0.0);
-        float a = 1.0 - exp(-fuel * dt * 24.0);
-        vec3 c = mix(vec3(0.06, 0.22, 0.86), vec3(0.96, 0.50, 0.10), clamp(fuel * 0.55, 0.0, 1.0));
-        acc += T * c * a * 1.9;
-        T *= 1.0 - a;
-      }
-    } else if (uMode == 5) {
       // Emission AOV: the flame's own light, with no smoke or background.
       for (int i = 0; i < 160; i++) {
         if (i >= uSteps) break;
