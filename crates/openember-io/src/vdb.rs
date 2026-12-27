@@ -86,6 +86,220 @@ impl std::fmt::Display for VdbCompression {
     }
 }
 
+/// One simulation field that a VDB export can write as a grid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum VdbField {
+    /// Smoke density, a 32-bit float fog-volume grid named `density`.
+    Density,
+    /// Temperature, a 32-bit float fog-volume grid named `temperature`.
+    Temperature,
+    /// Unburnt fuel, a 32-bit float fog-volume grid named `fuel`.
+    Fuel,
+    /// Flow velocity, a 32-bit vector grid named `velocity`.
+    Velocity,
+}
+
+impl VdbField {
+    /// Every field in canonical write order: density, temperature, fuel, velocity.
+    pub const ALL: [Self; 4] = [Self::Density, Self::Temperature, Self::Fuel, Self::Velocity];
+
+    /// Stable grid and command-line name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Density => "density",
+            Self::Temperature => "temperature",
+            Self::Fuel => "fuel",
+            Self::Velocity => "velocity",
+        }
+    }
+
+    /// Parses [`VdbField::name`], ignoring case.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "density" => Some(Self::Density),
+            "temperature" => Some(Self::Temperature),
+            "fuel" => Some(Self::Fuel),
+            "velocity" => Some(Self::Velocity),
+            _ => None,
+        }
+    }
+}
+
+/// Parses a comma-separated field list such as `density,temperature,fuel`.
+/// `all` selects every field. The result is in canonical write order with no
+/// duplicates.
+pub fn parse_vdb_fields(text: &str) -> Result<Vec<VdbField>, String> {
+    let mut selected = Vec::new();
+    for raw in text
+        .split(',')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+    {
+        if raw.eq_ignore_ascii_case("all") {
+            selected.extend(VdbField::ALL);
+            continue;
+        }
+        let field = VdbField::from_name(raw).ok_or_else(|| {
+            format!("unknown VDB field {raw:?}; use density, temperature, fuel, velocity or all")
+        })?;
+        selected.push(field);
+    }
+    selected.sort();
+    selected.dedup();
+    if selected.is_empty() {
+        return Err(
+            "select at least one VDB field: density, temperature, fuel or velocity".to_string(),
+        );
+    }
+    Ok(selected)
+}
+
+/// Values for the fields of one VDB file. Every selected field slice must hold
+/// one value per cell of `grid`. Unselected fields may be empty.
+pub struct VdbFieldData<'a> {
+    /// Fields to write, one grid each, in canonical order.
+    pub fields: &'a [VdbField],
+    /// Density per cell.
+    pub density: &'a [f32],
+    /// Temperature per cell.
+    pub temperature: &'a [f32],
+    /// Fuel per cell.
+    pub fuel: &'a [f32],
+    /// Velocity per cell.
+    pub velocity: &'a [[f32; 3]],
+}
+
+/// Writes selected fields into one OpenVDB file, one grid per field, with the
+/// grid's voxel size recorded as a uniform affine transform. Density, temperature
+/// and fuel are 32-bit float fog-volume grids; velocity is a 32-bit vector grid.
+///
+/// No field selection is written twice. The compact byte layout is kept only
+/// for the historical uncompressed density+temperature file up to 128^3.
+pub fn write_vdb_with_fields(
+    path: &Path,
+    grid: &Grid,
+    data: &VdbFieldData<'_>,
+    background: f32,
+    compression: VdbCompression,
+) -> Result<(), ExportError> {
+    validate_fields(grid, data, background)?;
+    check_limits(grid.size)?;
+    let fields = canonical_fields(data.fields);
+    create_parent(path)?;
+    if fields == [VdbField::Density, VdbField::Temperature]
+        && compression == VdbCompression::None
+        && grid.size.iter().all(|&n| n <= MAX_SIZE)
+    {
+        let bytes = encode_compact(grid, data.density, data.temperature, background)?;
+        return fs::write(path, &bytes).map_err(|source| ExportError::Write {
+            path: path.to_path_buf(),
+            source,
+        });
+    }
+    let grids = build_grids(grid, &fields, data, background, compression);
+    write_grids_file(path, &grids, compression)
+}
+
+/// Canonical field order without duplicates.
+pub fn canonical_fields(fields: &[VdbField]) -> Vec<VdbField> {
+    let mut out = fields.to_vec();
+    out.sort();
+    out.dedup();
+    out
+}
+
+fn validate_fields(
+    grid: &Grid,
+    data: &VdbFieldData<'_>,
+    background: f32,
+) -> Result<(), ExportError> {
+    if grid.size.contains(&0) {
+        return Err(ExportError::EmptyGrid { size: grid.size });
+    }
+    if !background.is_finite() {
+        return Err(ExportError::VdbEncode {
+            message: "background must be a finite number".to_string(),
+        });
+    }
+    let fields = canonical_fields(data.fields);
+    if fields.is_empty() {
+        return Err(ExportError::VdbEncode {
+            message: "select at least one VDB field".to_string(),
+        });
+    }
+    let expected = grid.cell_count();
+    for field in fields {
+        let found = match field {
+            VdbField::Density => data.density.len(),
+            VdbField::Temperature => data.temperature.len(),
+            VdbField::Fuel => data.fuel.len(),
+            VdbField::Velocity => data.velocity.len(),
+        };
+        if found != expected {
+            return Err(ExportError::DimensionMismatch { expected, found });
+        }
+    }
+    Ok(())
+}
+
+fn build_grids(
+    grid: &Grid,
+    fields: &[VdbField],
+    data: &VdbFieldData<'_>,
+    background: f32,
+    compression: VdbCompression,
+) -> Vec<AnyGrid> {
+    let [nx, ny, nz] = grid.size;
+    let scalar_class = scalar_class(compression);
+    let mut grids: Vec<AnyGrid> = Vec::new();
+    for field in fields {
+        let coord =
+            |x: u32, y: u32, z: u32| OpenVDB_rs::math::Coord::new(x as i32, y as i32, z as i32);
+        match field {
+            VdbField::Velocity => {
+                let mut velocity = new_velocity_grid(grid);
+                for z in 0..nz {
+                    for y in 0..ny {
+                        for x in 0..nx {
+                            let index = (x + nx * (y + ny * z)) as usize;
+                            let value = data.velocity[index];
+                            if value != [0.0; 3] {
+                                velocity.set_value(
+                                    &coord(x, y, z),
+                                    Vec3::new(value[0], value[1], value[2]),
+                                );
+                            }
+                        }
+                    }
+                }
+                grids.push(velocity.into());
+            }
+            scalar => {
+                let (name, values) = match scalar {
+                    VdbField::Density => ("density", data.density),
+                    VdbField::Temperature => ("temperature", data.temperature),
+                    VdbField::Fuel => ("fuel", data.fuel),
+                    VdbField::Velocity => unreachable!("handled above"),
+                };
+                let mut out = new_scalar_grid(name, grid, background, compression, scalar_class);
+                for z in 0..nz {
+                    for y in 0..ny {
+                        for x in 0..nx {
+                            let index = (x + nx * (y + ny * z)) as usize;
+                            let value = values[index];
+                            if value != background {
+                                out.set_value(&coord(x, y, z), value);
+                            }
+                        }
+                    }
+                }
+                grids.push(out.into());
+            }
+        }
+    }
+    grids
+}
+
 /// Writes density and temperature to `path` with a zero background.
 pub fn write_vdb(path: &Path, grid: &Grid, volume: &Volume) -> Result<(), ExportError> {
     write_vdb_with_background(path, grid, volume, 0.0)
@@ -249,47 +463,18 @@ fn dense_grids(
     compression: VdbCompression,
     has_velocity: bool,
 ) -> Vec<AnyGrid> {
-    let [nx, ny, nz] = grid.size;
-    let scalar_class = scalar_class(compression);
-    let mut density = new_scalar_grid("density", grid, background, compression, scalar_class);
-    let mut temperature =
-        new_scalar_grid("temperature", grid, background, compression, scalar_class);
-    for z in 0..nz {
-        for y in 0..ny {
-            for x in 0..nx {
-                let index = (x + nx * (y + ny * z)) as usize;
-                let coord = OpenVDB_rs::math::Coord::new(x as i32, y as i32, z as i32);
-                let d = volume.density[index];
-                if d != background {
-                    density.set_value(&coord, d);
-                }
-                let t = volume.temperature[index];
-                if t != background {
-                    temperature.set_value(&coord, t);
-                }
-            }
-        }
-    }
-    let mut grids: Vec<AnyGrid> = vec![density.into(), temperature.into()];
+    let mut fields = vec![VdbField::Density, VdbField::Temperature];
     if has_velocity {
-        let mut velocity = new_velocity_grid(grid);
-        for z in 0..nz {
-            for y in 0..ny {
-                for x in 0..nx {
-                    let index = (x + nx * (y + ny * z)) as usize;
-                    let value = volume.velocity[index];
-                    if value != [0.0; 3] {
-                        velocity.set_value(
-                            &OpenVDB_rs::math::Coord::new(x as i32, y as i32, z as i32),
-                            Vec3::new(value[0], value[1], value[2]),
-                        );
-                    }
-                }
-            }
-        }
-        grids.push(velocity.into());
+        fields.push(VdbField::Velocity);
     }
-    grids
+    let data = VdbFieldData {
+        fields: &fields,
+        density: &volume.density,
+        temperature: &volume.temperature,
+        fuel: &[],
+        velocity: &volume.velocity,
+    };
+    build_grids(grid, &fields, &data, background, compression)
 }
 
 /// OpenVDB never applies Zip to fog-volume grids. Keep the fog-volume class

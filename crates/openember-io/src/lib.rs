@@ -30,8 +30,9 @@ pub use scene::{
     parse_scene, preset_path, save_scene,
 };
 pub use vdb::{
-    MAX_AXIS as VDB_MAX_AXIS, VdbCompression, VdbExporter, VdbSlabWriter, encode_vdb,
-    encode_vdb_with_options, write_vdb, write_vdb_with_background, write_vdb_with_options,
+    MAX_AXIS as VDB_MAX_AXIS, VdbCompression, VdbExporter, VdbField, VdbFieldData, VdbSlabWriter,
+    canonical_fields, encode_vdb, encode_vdb_with_options, parse_vdb_fields, write_vdb,
+    write_vdb_with_background, write_vdb_with_fields, write_vdb_with_options,
 };
 pub use vdb_read::{VdbGridInfo, VdbLevelSet, VdbVolume, decode_vdb, read_vdb};
 

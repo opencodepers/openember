@@ -271,6 +271,11 @@ pub(crate) fn export_to_file(settings: &ExportSettings) -> ProjectExport {
         bit_depth: settings.bit_depth,
         vdb_compression: settings.vdb_compression.name().to_string(),
         vdb_background: settings.vdb_background,
+        vdb_fields: settings
+            .vdb_fields
+            .iter()
+            .map(|field| field.name().to_string())
+            .collect(),
         aovs: settings.aovs.clone(),
     }
 }
@@ -297,6 +302,13 @@ pub(crate) fn export_from_file(file: &ProjectExport) -> ExportSettings {
         vdb_compression: openember_io::VdbCompression::from_name(&file.vdb_compression)
             .unwrap_or_default(),
         vdb_background: file.vdb_background,
+        vdb_fields: openember_io::canonical_fields(
+            &file
+                .vdb_fields
+                .iter()
+                .filter_map(|name| openember_io::VdbField::from_name(name))
+                .collect::<Vec<_>>(),
+        ),
         aovs: file.aovs.clone(),
         pass_kinds: std::collections::BTreeMap::new(),
         // The ticked extra grids belong to the run, not to the file.
@@ -348,6 +360,37 @@ mod tests {
         assert!((back.vdb_background - 0.5).abs() < 1.0e-6);
         assert_eq!(back.aovs, ["density", "six-point"]);
         assert_eq!(back.frames(), 9, "frames 3, 5, 7, 9, 11, 13, 15, 17, 19");
+    }
+
+    #[test]
+    fn vdb_fields_round_trip_and_old_projects_default_to_all_four() {
+        let mut settings = ExportSettings {
+            format: Format::Vdb,
+            folder: "out".into(),
+            vdb_fields: vec![
+                openember_io::VdbField::Density,
+                openember_io::VdbField::Fuel,
+            ],
+            ..Default::default()
+        };
+        let file = export_to_file(&settings);
+        assert_eq!(file.vdb_fields, ["density", "fuel"]);
+        assert_eq!(export_from_file(&file).vdb_fields, settings.vdb_fields);
+
+        // A project saved before v0.49 has no vdb_fields row: all four grids.
+        let old = ProjectExport::default();
+        let mut json = serde_json::to_value(&old).expect("project export JSON");
+        json.as_object_mut().unwrap().remove("vdb_fields");
+        let parsed: ProjectExport = serde_json::from_value(json).expect("old file");
+        assert_eq!(
+            parsed.vdb_fields,
+            ["density", "temperature", "fuel", "velocity"]
+        );
+        // An empty field list stays empty and is refused by validation.
+        settings.vdb_fields.clear();
+        let empty = export_from_file(&export_to_file(&settings));
+        assert!(empty.vdb_fields.is_empty());
+        assert!(empty.validate().is_err());
     }
 
     #[test]

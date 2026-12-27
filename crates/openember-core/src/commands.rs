@@ -286,7 +286,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     },
     CommandSpec {
         name: "export vdb",
-        summary: "Simulate a scene and write density and temperature to one OpenVDB file.",
+        summary: "Simulate a scene and write selected fields as one OpenVDB file per frame, one grid per field.",
         args: &[ArgSpec {
             name: "scene",
             kind: ArgKind::Path,
@@ -300,22 +300,85 @@ pub const COMMANDS: &[CommandSpec] = &[
             FlagSpec {
                 name: "--out",
                 kind: Some(ArgKind::Path),
-                default: Some("plume.vdb"),
-                help: "Destination VDB file.",
+                default: Some("out"),
+                help: "Destination folder such as out/, or a single .vdb file for the last frame.",
             },
             FlagSpec {
                 name: "--frames",
-                kind: Some(ArgKind::UInt),
-                default: Some("120"),
-                help: "Simulation steps before export.",
+                kind: Some(ArgKind::Text),
+                default: Some("0..0"),
+                help: "Inclusive frame range such as 0..120; one number N means 0..N.",
+            },
+            FlagSpec {
+                name: "--fields",
+                kind: Some(ArgKind::Text),
+                default: Some("density,temperature,fuel,velocity"),
+                help: "Comma-separated grids to write: density, temperature, fuel, velocity (or all).",
+            },
+            FlagSpec {
+                name: "--compression",
+                kind: Some(ArgKind::Text),
+                default: Some("none"),
+                help: "VDB compression: none, zip or blosc (default none).",
             },
             RES,
             ALLOW_LARGE,
         ],
     },
     CommandSpec {
+        name: "import vdb",
+        summary: "Read an OpenVDB file as a source node, or inspect its grids and source range without a project.",
+        args: &[ArgSpec {
+            name: "file",
+            kind: ArgKind::Path,
+            required: true,
+            variadic: false,
+            default: None,
+            help: "OpenVDB file to import.",
+        }],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--project",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: "Project file (.ember) to add a VDB Import source node to.",
+            },
+            FlagSpec {
+                name: "--out",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: "Destination project file; defaults to --project.",
+            },
+            FlagSpec {
+                name: "--source",
+                kind: Some(ArgKind::Text),
+                default: Some("density"),
+                help: "Field the imported scalar grid seeds: density or temperature.",
+            },
+            FlagSpec {
+                name: "--scale",
+                kind: Some(ArgKind::Text),
+                default: Some("1"),
+                help: "Placement scale of the imported grid (default 1).",
+            },
+            FlagSpec {
+                name: "--threshold",
+                kind: Some(ArgKind::Text),
+                default: Some("0"),
+                help: "Cells under this value stay out (default 0).",
+            },
+            FlagSpec {
+                name: "--offset",
+                kind: Some(ArgKind::Text),
+                default: Some("0,0,0"),
+                help: "Position offset in metres, as x,y,z (default 0,0,0).",
+            },
+        ],
+    },
+    CommandSpec {
         name: "vdb",
-        summary: "Read density, temperature, velocity and level-set grids from an OpenVDB file, or write volume JSON to OpenVDB.",
+        summary: "Read density, temperature, fuel, velocity and level-set grids from an OpenVDB file, or write volume JSON to OpenVDB.",
         args: &[
             ArgSpec {
                 name: "action",

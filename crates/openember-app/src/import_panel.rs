@@ -39,6 +39,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
             }
             if params.use_volume {
                 ui.horizontal(|ui| {
+                    openember_ui::icons::icon(ui, "upload", 14.0, theme::notice());
                     ui.label(
                         RichText::new("Volume path")
                             .size(theme::FONT_LABEL)
@@ -50,6 +51,45 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
                     {
                         changed = true;
                         reload = true;
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new("Volume source")
+                            .size(theme::FONT_LABEL)
+                            .color(theme::muted()),
+                    );
+                    for source in openember_graph::VdbSource::ALL {
+                        let active = params.volume.source == source;
+                        openember_ui::icons::icon(
+                            ui,
+                            if source == openember_graph::VdbSource::Density {
+                                "flame"
+                            } else {
+                                "beaker"
+                            },
+                            14.0,
+                            if active {
+                                theme::accent()
+                            } else {
+                                theme::muted()
+                            },
+                        );
+                        if ui
+                            .selectable_label(active, source.label())
+                            .on_hover_text(format!(
+                                "read the {} grid and seed the simulation's {} field",
+                                source.grid_name(),
+                                source.name()
+                            ))
+                            .clicked()
+                            && !active
+                        {
+                            params.volume.source = source;
+                            changed = true;
+                            reload = true;
+                        }
+                        ui.add_space(theme::SPACE_8);
                     }
                 });
             }
@@ -152,10 +192,11 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
                 if params.volume.size[0] > 0 {
                     ui.label(
                         RichText::new(format!(
-                            "{}×{}×{} cells · {:.3} to {:.3}",
+                            "{}×{}×{} cells · {} {:.3} to {:.3}",
                             params.volume.size[0],
                             params.volume.size[1],
                             params.volume.size[2],
+                            params.volume.source.name(),
                             params.volume.minimum,
                             params.volume.maximum
                         ))

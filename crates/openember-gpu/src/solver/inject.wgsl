@@ -28,6 +28,7 @@ const STRIDE: u32 = 6u;
 @group(1) @binding(14) var<storage, read_write> vz: array<f32>;
 @group(1) @binding(15) var<storage, read_write> rho: array<f32>;
 @group(1) @binding(16) var<storage, read_write> temp: array<f32>;
+@group(1) @binding(17) var<storage, read_write> fuel: array<f32>;
 @group(1) @binding(36) var<storage, read> source: array<f32>;
 
 
@@ -58,7 +59,11 @@ fn inject_fields(@builtin(global_invocation_id) gid: vec3<u32>) {
     let s = (gid.x + u.size.x * (gid.y + u.size.y * gid.z)) * STRIDE;
 
     let w = clamp(source[s + 5u], 0.0, 1.0);
-    rho[cell_address(i)] = mix(rho[cell_address(i)], source[s], w);
+    let density_target = source[s];
+    rho[cell_address(i)] = mix(rho[cell_address(i)], density_target, w);
+    // The source's fuel sets its density target; keep the live fuel field in
+    // step so fuel is advected and can be read back or exported as a grid.
+    fuel[cell_address(i)] = mix(fuel[cell_address(i)], density_target, w);
     temp[cell_address(i)] = mix(temp[cell_address(i)], source[s + 1u], w);
     vx[cell_address(i)] = mix(vx[cell_address(i)], source[s + 2u], w);
     vy[cell_address(i)] = mix(vy[cell_address(i)], source[s + 3u], w);

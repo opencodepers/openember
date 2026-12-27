@@ -302,6 +302,10 @@ pub struct ExportSettings {
     pub vdb_compression: crate::VdbCompression,
     /// Scalar background value of a written OpenVDB grid.
     pub vdb_background: f32,
+    /// Simulation fields written as grids in one OpenVDB file, one grid per
+    /// field: density, temperature, fuel and velocity. Every field is written
+    /// by default; a VDB run refuses an empty list.
+    pub vdb_fields: Vec<crate::VdbField>,
 }
 
 impl Default for ExportSettings {
@@ -328,6 +332,7 @@ impl Default for ExportSettings {
             aovs: Vec::new(),
             vdb_compression: crate::VdbCompression::None,
             vdb_background: 0.0,
+            vdb_fields: crate::VdbField::ALL.to_vec(),
         }
     }
 }
@@ -417,11 +422,31 @@ impl ExportSettings {
                 self.rows
             )));
         }
+        if self.format == Format::Vdb && self.vdb_fields.is_empty() {
+            return Err(ExportFailure::Settings(
+                "select at least one VDB field: density, temperature, fuel or velocity".into(),
+            ));
+        }
+        if self.format == Format::Vdb {
+            for field in &self.vdb_fields {
+                if !crate::VdbField::ALL.contains(field) {
+                    return Err(ExportFailure::Settings(format!(
+                        "unknown VDB field {:?}",
+                        field.name()
+                    )));
+                }
+            }
+        }
         Ok(())
     }
 
-    /// The run folder: the output folder plus the scene name.
+    /// The run folder. A VDB run writes its files directly into the chosen
+    /// destination folder; other formats use a run folder named after the run.
     pub fn run_folder(&self) -> PathBuf {
-        self.folder.join(&self.name)
+        if self.format == Format::Vdb {
+            self.folder.clone()
+        } else {
+            self.folder.join(&self.name)
+        }
     }
 }

@@ -383,6 +383,12 @@ pub(crate) enum ShotView {
     Grade,
     /// The Export window on VDB, with the extra grids of the node listed.
     Export,
+    /// The v0.49.0 Export window on VDB with field checkboxes and frame range.
+    VdbExport,
+    /// The v0.49.0 VDB Import node with its density/temperature source control.
+    VdbImport,
+    /// The v0.49.0 imported VDB volume shown in the viewport.
+    VdbViewport,
     /// The Simulation details projection rows: the three presets, the
     /// relaxation and the sub-grid turbulence.
     Quality,

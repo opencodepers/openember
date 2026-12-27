@@ -25,17 +25,32 @@ pub(crate) struct VolumeGrid {
     pub cell_size: f32,
     /// Density per cell, x-major.
     pub density: Vec<f32>,
+    /// Temperature per cell from a real OpenVDB file, x-major. `None` when
+    /// the file has no temperature grid or is a legacy VDB-lite container.
+    pub temperature: Option<Vec<f32>>,
 }
 
 impl VolumeGrid {
     /// Smallest density in the file.
+    #[cfg(test)]
     pub fn minimum(&self) -> f32 {
         self.density.iter().copied().fold(f32::INFINITY, f32::min)
     }
 
     /// Largest density in the file.
+    #[cfg(test)]
     pub fn maximum(&self) -> f32 {
         self.density.iter().copied().fold(0.0f32, f32::max)
+    }
+
+    /// Values of the grid this import source reads: density or temperature.
+    /// `None` when the file has no temperature grid and temperature is asked
+    /// for, or for a source this importer does not map to a scalar field.
+    pub fn values_for(&self, source: openember_graph::VdbSource) -> Option<&[f32]> {
+        match source {
+            openember_graph::VdbSource::Density => Some(&self.density),
+            openember_graph::VdbSource::Temperature => self.temperature.as_deref(),
+        }
     }
 
     /// Writes the cells that pass `threshold` into a volume of `grid_size`,
@@ -43,6 +58,7 @@ impl VolumeGrid {
     ///
     /// `offset` is in metres from the centre of the box. A cell the file does
     /// not cover is left alone.
+    #[allow(dead_code)]
     pub fn write_into(
         &self,
         density: &mut [f32],
@@ -52,11 +68,36 @@ impl VolumeGrid {
         threshold: f32,
         offset: [f32; 3],
     ) {
+        self.write_values_into(
+            &self.density,
+            density,
+            grid_size,
+            cell_size,
+            scale,
+            threshold,
+            offset,
+        );
+    }
+
+    /// Writes one scalar field of the file into `out` with the placement and
+    /// threshold rules of [`VolumeGrid::write_into`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn write_values_into(
+        &self,
+        values: &[f32],
+        out: &mut [f32],
+        grid_size: [u32; 3],
+        cell_size: f32,
+        scale: f32,
+        threshold: f32,
+        offset: [f32; 3],
+    ) -> bool {
         let scale = if scale.is_finite() && scale > 0.0 {
             scale
         } else {
             1.0
         };
+        let before = out.iter().copied().fold(0.0f32, f32::max);
         let box_extent = [
             grid_size[0] as f32 * cell_size,
             grid_size[1] as f32 * cell_size,
@@ -94,16 +135,19 @@ impl VolumeGrid {
                     ];
                     let index = source[0]
                         + self.size[0] as usize * (source[1] + self.size[1] as usize * source[2]);
-                    let value = self.density[index];
+                    let Some(&value) = values.get(index) else {
+                        continue;
+                    };
                     if value < threshold {
                         continue;
                     }
                     let target = x as usize
                         + grid_size[0] as usize * (y as usize + grid_size[1] as usize * z as usize);
-                    density[target] = density[target].max(value);
+                    out[target] = out[target].max(value);
                 }
             }
         }
+        out.iter().copied().fold(0.0f32, f32::max) > before
     }
 }
 
@@ -168,6 +212,10 @@ pub(crate) fn read_volume(path: &Path) -> Result<VolumeGrid, String> {
             size: decoded.grid.size,
             cell_size: decoded.grid.cell_size,
             density: decoded.volume.density,
+            temperature: decoded
+                .temperature
+                .as_ref()
+                .map(|_| decoded.volume.temperature),
         });
     }
     if bytes.len() < 24 {
@@ -231,6 +279,7 @@ pub(crate) fn read_volume(path: &Path) -> Result<VolumeGrid, String> {
         size,
         cell_size,
         density,
+        temperature: None,
     })
 }
 
@@ -238,9 +287,11 @@ pub(crate) fn read_volume(path: &Path) -> Result<VolumeGrid, String> {
 pub(crate) struct VolumeSeed {
     /// The grid as it was read.
     pub grid: VolumeGrid,
+    /// Which simulation field the imported scalar grid feeds.
+    pub source: openember_graph::VdbSource,
     /// How much of the file goes into the box.
     pub scale: f32,
-    /// Cells under this density stay out.
+    /// Cells under this threshold stay out.
     pub threshold: f32,
     /// Where the grid sits, in metres from the centre of the box.
     pub offset: [f32; 3],
@@ -262,6 +313,7 @@ pub(crate) fn volume_seed(document: &Document, root: &Path) -> Option<VolumeSeed
     let grid = read_volume(&resolve(root, &found.path)).ok()?;
     Some(VolumeSeed {
         grid,
+        source: found.source,
         scale: found.scale,
         threshold: found.threshold,
         offset: found.offset,
@@ -287,21 +339,42 @@ pub(crate) fn take_reload(document: &mut Document) -> bool {
 }
 
 /// Fills `density` from `seed`. True when any cell was written.
-pub(crate) fn seed_density(
-    seed: &VolumeSeed,
-    grid: openember_core::Grid,
-    density: &mut [f32],
-) -> bool {
-    let before = density.iter().copied().fold(0.0f32, f32::max);
-    seed.grid.write_into(
-        density,
-        grid.size,
-        grid.cell_size,
-        seed.scale,
-        seed.threshold,
-        seed.offset,
-    );
-    density.iter().copied().fold(0.0f32, f32::max) > before
+/// Seeds the simulation field the import node chose: density or temperature.
+/// Returns `None` when the file has no grid for that source or every value is
+/// under the threshold.
+pub(crate) fn seed_source(seed: &VolumeSeed, grid: openember_core::Grid) -> Option<Vec<f32>> {
+    let values = seed.grid.values_for(seed.source)?;
+    let mut out = vec![0.0f32; grid.cell_count()];
+    seed.grid
+        .write_values_into(
+            values,
+            &mut out,
+            grid.size,
+            grid.cell_size,
+            seed.scale,
+            seed.threshold,
+            seed.offset,
+        )
+        .then_some(out)
+}
+
+/// Smallest and largest value of one scalar field of a file.
+pub(crate) fn source_range(
+    grid: &VolumeGrid,
+    source: openember_graph::VdbSource,
+    path: &Path,
+) -> Result<(f32, f32), String> {
+    let Some(values) = grid.values_for(source) else {
+        return Err(format!(
+            "volume {} has no {} grid; choose a file with a 32-bit float {} grid",
+            path.display(),
+            source.grid_name(),
+            source.grid_name()
+        ));
+    };
+    let min = values.iter().copied().fold(f32::INFINITY, f32::min);
+    let max = values.iter().copied().fold(0.0f32, f32::max);
+    Ok((if min.is_finite() { min } else { 0.0 }, max))
 }
 
 /// Writes a VDB-lite file. Used by the tests and by the sample asset.
@@ -429,11 +502,13 @@ pub(crate) fn load_all(document: &mut Document, root: &Path) {
                     continue;
                 }
                 let path = resolve(root, &params.path);
-                match read_volume(&path) {
-                    Ok(grid) => {
+                match read_volume(&path)
+                    .and_then(|grid| source_range(&grid, params.source, &path).map(|r| (grid, r)))
+                {
+                    Ok((grid, (minimum, maximum))) => {
                         params.size = grid.size;
-                        params.minimum = grid.minimum();
-                        params.maximum = grid.maximum();
+                        params.minimum = minimum;
+                        params.maximum = maximum;
                         params.error = None;
                     }
                     Err(error) => {
@@ -481,11 +556,13 @@ pub(crate) fn load_all(document: &mut Document, root: &Path) {
                 }
                 if params.volume_active() {
                     let path = resolve(root, &params.volume.path);
-                    match read_volume(&path) {
-                        Ok(grid) => {
+                    match read_volume(&path).and_then(|grid| {
+                        source_range(&grid, params.volume.source, &path).map(|r| (grid, r))
+                    }) {
+                        Ok((grid, (minimum, maximum))) => {
                             params.volume.size = grid.size;
-                            params.volume.minimum = grid.minimum();
-                            params.volume.maximum = grid.maximum();
+                            params.volume.minimum = minimum;
+                            params.volume.maximum = maximum;
                             params.volume.error = None;
                         }
                         Err(error) => {
@@ -752,6 +829,7 @@ mod tests {
             size,
             cell_size: 0.05,
             density,
+            temperature: None,
         }
     }
 
@@ -795,6 +873,80 @@ mod tests {
     }
 
     #[test]
+    fn a_temperature_grid_can_be_the_import_source() {
+        let folder = std::env::temp_dir().join("openember_vdb_temperature_source");
+        std::fs::create_dir_all(&folder).expect("folder");
+        let path = folder.join("heat.vdb");
+        let grid = openember_core::Grid {
+            size: [8, 8, 8],
+            cell_size: 0.125,
+        };
+        let cells = grid.cell_count();
+        let mut density = vec![0.0f32; cells];
+        let mut temperature = vec![0.0f32; cells];
+        density[10] = 0.75;
+        temperature[10] = 3.5;
+        temperature[11] = 6.25;
+        let volume = openember_core::Volume {
+            density,
+            temperature,
+            velocity: vec![[0.0; 3]; cells],
+        };
+        openember_io::write_vdb(&path, &grid, &volume).expect("write real VDB");
+        let read = read_volume(&path).expect("read real VDB");
+        assert!(read.temperature.is_some(), "the temperature grid is kept");
+        let density_range =
+            source_range(&read, openember_graph::VdbSource::Density, &path).expect("density");
+        assert!((density_range.1 - 0.75).abs() < 1.0e-6);
+        let heat_range =
+            source_range(&read, openember_graph::VdbSource::Temperature, &path).expect("heat");
+        assert!((heat_range.1 - 6.25).abs() < 1.0e-6);
+
+        let seed = VolumeSeed {
+            grid: read,
+            source: openember_graph::VdbSource::Temperature,
+            scale: 1.0,
+            threshold: 0.0,
+            offset: [0.0; 3],
+        };
+        let seeded = seed_source(&seed, grid).expect("temperature seed");
+        assert!((seeded[10] - 3.5).abs() < 1.0e-6);
+        assert!((seeded[11] - 6.25).abs() < 1.0e-6);
+        assert!(seeded.iter().sum::<f32>() > 9.0);
+
+        let mut density_seed = seed;
+        density_seed.source = openember_graph::VdbSource::Density;
+        let seeded = seed_source(&density_seed, grid).expect("density seed");
+        assert!((seeded[10] - 0.75).abs() < 1.0e-6);
+        assert_eq!(seeded[11], 0.0, "density source ignores the heat grid");
+
+        // A density-only file refuses the temperature source with a clear error.
+        let plain = folder.join("plain.vdb");
+        let mut plain_density = vec![0.0f32; cells];
+        plain_density[10] = 2.0;
+        openember_io::write_vdb_with_fields(
+            &plain,
+            &grid,
+            &openember_io::VdbFieldData {
+                fields: &[openember_io::VdbField::Density],
+                density: &plain_density,
+                temperature: &[],
+                fuel: &[],
+                velocity: &[],
+            },
+            0.0,
+            openember_io::VdbCompression::None,
+        )
+        .expect("write density-only");
+        let plain_grid = read_volume(&plain).expect("read density-only");
+        let error = source_range(&plain_grid, openember_graph::VdbSource::Temperature, &plain)
+            .expect_err("no temperature grid");
+        assert!(error.contains("no temperature grid"), "{error}");
+        assert!(error.contains("plain.vdb"), "{error}");
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    #[test]
     fn a_damaged_openvdb_file_names_the_file_and_reason() {
         let folder = std::env::temp_dir().join("openember_vdb_damaged");
         std::fs::create_dir_all(&folder).expect("folder");
@@ -829,6 +981,7 @@ mod tests {
             size: [2, 2, 2],
             cell_size: 0.1,
             density: vec![0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.9],
+            temperature: None,
         };
         grid.write_into(&mut boxed, [8, 8, 8], 0.1, 1.0, 0.6, [0.0; 3]);
         let lit: Vec<usize> = boxed

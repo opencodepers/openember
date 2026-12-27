@@ -175,7 +175,7 @@ fn a_cold_agent_can_make_run_tune_export_and_render() {
     );
     assert_eq!(
         exported["grids"],
-        serde_json::json!(["density", "temperature"])
+        serde_json::json!(["density", "temperature", "fuel", "velocity"])
     );
     assert_eq!(exported["bytes"], bytes(&vdb));
     assert!(bytes(&vdb) > 10_000, "VDB is not empty");

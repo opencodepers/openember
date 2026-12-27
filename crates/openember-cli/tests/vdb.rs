@@ -356,6 +356,223 @@ fn vdb_write_velocity_and_compression_round_trips() {
 }
 
 #[test]
+fn export_vdb_flags_choose_range_fields_and_folder() {
+    let root = temp_root("export-flags");
+    let created = run(&root, &["new", "scene.json", "--json"]);
+    assert!(created.status.success(), "new failed: {created:?}");
+
+    let exported = run(
+        &root,
+        &[
+            "export",
+            "vdb",
+            "scene.json",
+            "--frames",
+            "0..1",
+            "--fields",
+            "density,temperature,fuel",
+            "--out",
+            "out/",
+            "--res",
+            "32",
+            "--json",
+        ],
+    );
+    assert!(exported.status.success(), "export failed: {exported:?}");
+    let value = json(&exported);
+    assert_eq!(value["ok"], true);
+    assert_eq!(value["frame_range"], json!([0, 1]));
+    assert_eq!(value["frames"], 2);
+    assert_eq!(value["fields"], json!(["density", "temperature", "fuel"]));
+    assert_eq!(value["grids"], json!(["density", "temperature", "fuel"]));
+    assert_eq!(value["grid"]["size"], json!([32, 32, 32]));
+    let files = value["files"].as_array().expect("files");
+    assert_eq!(files.len(), 2);
+    assert_eq!(files[0], json!("out/scene_0000.vdb"));
+    assert_eq!(files[1], json!("out/scene_0001.vdb"));
+    assert!(root.join("out/scene_0000.vdb").is_file());
+    assert!(root.join("out/scene_0001.vdb").is_file());
+    assert_ne!(
+        std::fs::read(root.join("out/scene_0000.vdb")).unwrap(),
+        std::fs::read(root.join("out/scene_0001.vdb")).unwrap(),
+        "frame 0 and frame 1 are different simulation states"
+    );
+
+    let read = run(&root, &["vdb", "read", "out/scene_0001.vdb", "--json"]);
+    assert!(read.status.success(), "read failed: {read:?}");
+    let read = json(&read);
+    let names: Vec<&str> = read["grids"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|grid| grid["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["density", "temperature", "fuel"]);
+    assert_eq!(read["fuel"]["cells"], 32 * 32 * 32);
+    assert!(read["fuel"]["max"].as_f64().unwrap() >= 0.0);
+    assert!(read["fuel"]["nonzero"].as_u64().is_some());
+    assert_eq!(
+        read["velocity"],
+        Value::Null,
+        "unticked velocity grid is absent"
+    );
+
+    // The single-file legacy form still writes the last frame only.
+    let single = run(
+        &root,
+        &[
+            "export",
+            "vdb",
+            "scene.json",
+            "--frames",
+            "0-1",
+            "--fields",
+            "density,fuel",
+            "--out",
+            "single.vdb",
+            "--res",
+            "32",
+            "--json",
+        ],
+    );
+    assert!(single.status.success(), "single export failed: {single:?}");
+    let single = json(&single);
+    assert_eq!(single["frames"], 1);
+    assert_eq!(single["grids"], json!(["density", "fuel"]));
+    assert!(root.join("single.vdb").is_file());
+
+    let bad_fields = run(
+        &root,
+        &[
+            "export",
+            "vdb",
+            "scene.json",
+            "--fields",
+            "density,smoke",
+            "--out",
+            "out/",
+            "--json",
+        ],
+    );
+    assert!(!bad_fields.status.success());
+    assert_eq!(json(&bad_fields)["error"]["code"], "usage");
+
+    let bad_frames = run(
+        &root,
+        &[
+            "export",
+            "vdb",
+            "scene.json",
+            "--frames",
+            "4..2",
+            "--out",
+            "out/",
+            "--json",
+        ],
+    );
+    assert!(!bad_frames.status.success());
+    assert_eq!(json(&bad_frames)["error"]["code"], "usage");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn import_vdb_reads_grids_and_adds_a_source_node() {
+    let root = temp_root("import");
+    let source = volume([4, 4, 4], 0.25);
+    let input = root.join("volume.json");
+    std::fs::write(&input, serde_json::to_string(&source).unwrap()).expect("write input");
+    let out = root.join("plume.vdb");
+    let written = run(
+        &root,
+        &[
+            "vdb",
+            "write",
+            input.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--json",
+        ],
+    );
+    assert!(written.status.success(), "write failed: {written:?}");
+
+    let inspected = run(
+        &root,
+        &[
+            "import",
+            "vdb",
+            out.to_str().unwrap(),
+            "--source",
+            "temperature",
+            "--json",
+        ],
+    );
+    assert!(inspected.status.success(), "import failed: {inspected:?}");
+    let value = json(&inspected);
+    assert_eq!(value["ok"], true);
+    assert_eq!(value["command"], "import vdb");
+    assert_eq!(value["source"], "temperature");
+    assert_eq!(value["grid"]["size"], json!([4, 4, 4]));
+    assert_eq!(value["stats"]["max"], 4.0);
+    assert_eq!(value["project"], Value::Null);
+
+    let project = root.join("scene.ember");
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/samples/candle-flame.ember"),
+        &project,
+    )
+    .expect("copy sample project");
+    let added = run(
+        &root,
+        &[
+            "import",
+            "vdb",
+            out.to_str().unwrap(),
+            "--project",
+            project.to_str().unwrap(),
+            "--source",
+            "density",
+            "--scale",
+            "1.5",
+            "--threshold",
+            "0.1",
+            "--offset",
+            "0,0.25,0",
+            "--json",
+        ],
+    );
+    assert!(added.status.success(), "add node failed: {added:?}");
+    let added = json(&added);
+    assert_eq!(added["source"], "density");
+    assert!(added["node_id"].as_u64().is_some());
+    let saved = std::fs::read_to_string(&project).expect("saved project");
+    assert!(
+        saved.contains("\"type\": \"vdb_import\""),
+        "the project carries a VDB Import node"
+    );
+    assert!(saved.contains("\"source\": \"density\""), "{saved}");
+    assert!(saved.contains("\"scale\": 1.5"), "{saved}");
+    assert!(
+        saved.contains("\"offset\": [\n"),
+        "the offset is stored as three numbers"
+    );
+
+    let missing_temp = run(
+        &root,
+        &[
+            "import",
+            "vdb",
+            out.to_str().unwrap(),
+            "--source",
+            "velocity",
+            "--json",
+        ],
+    );
+    assert!(!missing_temp.status.success());
+    assert_eq!(json(&missing_temp)["error"]["code"], "usage");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn vdb_read_decodes_the_level_set_sample() {
     let root = temp_root("levelset");
     let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/levelset.vdb");

@@ -79,13 +79,14 @@ impl State {
         let Some(seed) = crate::import_files::volume_seed(&self.document, &root) else {
             return Ok(());
         };
-        let mut density = vec![0.0f32; self.grid.cell_count()];
-        if !crate::import_files::seed_density(&seed, self.grid, &mut density) {
+        let Some(values) = crate::import_files::seed_source(&seed, self.grid) else {
             return Ok(());
-        }
-        self.solver
-            .upload_fuel(&density)
-            .map_err(|error| AppError::Simulation(error.to_string()))
+        };
+        let uploaded = match seed.source {
+            openember_graph::VdbSource::Density => self.solver.upload_density(&values),
+            openember_graph::VdbSource::Temperature => self.solver.upload_temperature(&values),
+        };
+        uploaded.map_err(|error| AppError::Simulation(error.to_string()))
     }
 
     /// Applies the adaptive notch: the renderer quality and the sim grid step

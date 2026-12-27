@@ -1,11 +1,196 @@
 # OpenVDB files
 
-OpenEmber writes and reads real OpenVDB files. Three field types are carried:
-32-bit float `density` and `temperature` fog-volume grids and a 32-bit vector
-`velocity` grid (type `Tree_vec3s_5_4_3`, OpenVDB's vector type). Reading also
-decodes level-set grids (`class = level set`, a 32-bit float signed distance
-field). The CLI and the MCP server share one command, `vdb`, for both
-directions; `export vdb` still simulates a scene and writes a VDB file as well.
+OpenEmber writes and reads real OpenVDB files. Four simulation fields are
+carried: 32-bit float `density`, `temperature` and `fuel` fog-volume grids
+(type `Tree_float_5_4_3`) and a 32-bit vector `velocity` grid (type
+`Tree_vec3s_5_4_3`, OpenVDB's vector type). Reading also decodes level-set
+grids (`class = level set`, a 32-bit float signed distance field). The CLI
+and the MCP server share the command table for `export vdb`, `import vdb` and
+`vdb`.
+
+## Version 0.49.0: volume export and import
+
+### Export: one OpenVDB file per frame
+
+`openember export vdb <scene>` (also `openember-cli export vdb <scene>`) runs
+the scene and writes one OpenVDB file per selected frame into a destination
+folder. Each file holds one grid per selected field, with the exact grid name
+and type below, the scene voxel size in metres and the scene transform
+recorded in every grid.
+
+| Field | Grid name | Type | Class | Contents |
+| --- | --- | --- | --- | --- |
+| density | `density` | `Tree_float_5_4_3` | `fog volume` | smoke density |
+| temperature | `temperature` | `Tree_float_5_4_3` | `fog volume` | temperature |
+| fuel | `fuel` | `Tree_float_5_4_3` | `fog volume` | advected fuel |
+| velocity | `velocity` | `Tree_vec3s_5_4_3` | `unknown` | velocity in metres per second (contravariant relative vector) |
+
+Grid index `(x, y, z)` is x-major (`x + nx * (y + ny * z)`). The transform is a
+uniform diagonal scale of `cell_size` metres; `(0,0,0)` is the centre of the
+first cell. The file's `file_bbox_min` / `file_bbox_max` metadata is the full
+grid extent. Compression `none` (default) keeps fog grids as `fog volume`;
+`zip` switches scalar fog grids to class `unknown` (OpenVDB's own rule);
+`blosc` keeps `fog volume`.
+
+```sh
+# frames 0..120 inclusive, grids density, temperature and fuel, into out/
+openember export vdb scene.json --frames 0..120 --fields density,temperature,fuel --out out/
+
+# all four grids, frames 0..1, folder mode, JSON result
+openember-cli export vdb scene.json --frames 0..1 --fields density,temperature,fuel,velocity --out out/ --json
+```
+
+- **Arguments:** `<scene>` is a scene JSON file (`.json`).
+- **Flags:** `--frames <range>` accepts `0..120`, `0-120` or one number `N`
+  (meaning `0..N`; default `0..0`); `--fields <list>` is a comma-separated list
+  of `density`, `temperature`, `fuel`, `velocity` or `all` (default all four);
+  `--out <path>` is the destination folder such as `out/` (default `out`);
+  `--compression none|zip|blosc` (default `none`); `--res <n>` and
+  `--allow-large` choose the simulation grid; `--json` prints one JSON object.
+- **Folder mode:** every file is written directly into the folder as
+  `<scene_stem>_<frame:04>.vdb`, one file per frame. `files` lists those paths.
+  The JSON result carries `scene`, `out`, `bytes`, `frame_range`, `frames`,
+  `fields`, `grids`, `grid`, `compression`, `files` and `elapsed_ms`.
+- **Single-file form:** `--out name.vdb` (a path ending in `.vdb` that is not a
+  folder) keeps the old single-file form and writes only the last frame of the
+  range to that file.
+- **Errors:** an empty or unknown field list, a bad frame range (`4..2`) or an
+  unknown compression name is a `usage` error; a VDB larger than 512 cells on
+  an axis or 512³ cells total is refused before simulation.
+- **Export dialog:** Format **VDB sequence** shows **Fields** with checkboxes
+  for Density, Temperature, Fuel and Velocity (all four ticked by default),
+  frames start/end/step, **Destination folder** (files land directly in it),
+  Compression and Background. Unticking every field shows a red error line and
+  disables **Start**; an end frame before the start frame shows the same clear
+  error. The chosen fields are saved in the `.ember` export block as
+  `vdb_fields`; older projects without that row default to all four.
+- **App `--export vdb`:** `--fields density,temperature,fuel` chooses the same
+  grids; `--start`, `--end`, `--step` choose the range; `--compression`,
+  `--vdb-background`, `--out` and `--resolution` work as before.
+- **PNG, EXR and particle exports are unchanged.**
+
+The internal fuel field is now filled by the same source injection as density
+(its target comes from the emitter fuel), advected with the velocity field and
+kept on the live fuel texture, so `fuel` is a real advected grid and not a
+zero-filled placeholder.
+
+### Import: a .vdb as a source node
+
+A **VDB Import** node reads a `.vdb` file, shows the volume in the viewport and
+seeds the simulation from it. Its **Source** control chooses **Density** or
+**Temperature**; older projects without `source` read Density. Source,
+Scale, Threshold and Position offset are saved in `.ember` and also exist on
+the generic **Import** node's volume section.
+
+Accepted grids and what happens to the rest:
+
+- `density` — required primary grid; a 32-bit float `fog volume` (`class =
+fog volume`, `Tree_float_5_4_3`) in a 5-4-3 tree. A 32-bit float level-set grid
+  (`class = level set`) is accepted as the primary scalar when the file has no
+  `density` grid, and fills the same density source.
+- `temperature` — optional 32-bit float `fog volume` grid named `temperature`.
+  It is read when present and is required only when **Source** is Temperature;
+  a density-only file with Source Temperature gives a clear error naming the
+  file and the missing grid, and shows it in the node panel.
+- `fuel` — optional 32-bit float `fog volume` grid named `fuel`; decoded and
+  reported by `vdb read` / `import vdb`, but it is not a source choice for the
+  simulation (only density and temperature are).
+- `velocity` — optional `Tree_vec3s_5_4_3` vector grid named `velocity`;
+  decoded for `vdb read` / `import vdb`, but it is not a source choice for the
+  simulation.
+- Everything else (other grid names, double/integer/bool/mask/point grids,
+  extra grids with a decoded name, other vector types) is **not used**: it is
+  listed by name under `other_grids` by `vdb read` and ignored by the import
+  node. A grid named `density`, `temperature` or `velocity` with a type other
+  than the one above is refused with a clear error rather than skipped.
+- Only the first decoded grid of each name is used; all decoded grids must
+  share the primary grid's extent and a uniform positive scale transform.
+- The legacy `VDBLITE1` container still loads as a density-only source.
+
+Placement uses Scale (default 1.0), Threshold (cells below it stay clear)
+and Position offset (metres from the centre of the box). Density seeds the
+solver's density field; Temperature seeds its temperature field, and both are
+visible in the viewport after the grid is rebuilt. The file reader is the same
+`openember_io::read_vdb` used by the CLI and MCP.
+
+```sh
+# inspect a file; prints grids, source stats and range
+openember import vdb fireball_0002.vdb --source density --json
+
+# add a VDB Import source node to a project (saved in place or --out)
+openember import vdb fireball_0002.vdb --project scene.ember \
+  --source temperature --scale 1.25 --threshold 0.001 --offset 0,0.25,0 --json
+```
+
+- **Arguments:** `<file>` is the `.vdb` file.
+- **Flags:** `--project <in.ember>` adds a VDB Import node; `--out <out.ember>`
+  saves there instead of in place; `--source density|temperature` (default
+  `density`); `--scale` (default 1); `--threshold` (default 0);
+  `--offset x,y,z` in metres (default `0,0,0`); `--json`. Without `--project`
+  it inspects only and changes nothing.
+- **Result:** `file`, `bytes`, `grid` (`size`, `cell_size`), `grids`,
+  `source`, `stats`, `minimum`, `maximum`; with a project also `project`,
+  `out`, `node_id`, `node` and `type`.
+
+### MCP tools
+
+The MCP server generates tools from the same command table, so **`export vdb`**
+and **`import vdb`** sit beside the existing **`vdb`** tool with the same
+argument names as the CLI: `scene`, `frames`, `fields`, `out`, `compression`,
+`res`, `allow_large` for `export vdb`; `file`, `project`, `out`, `source`,
+`scale`, `threshold`, `offset` for `import vdb`. `docs/MCP.md` lists both.
+
+### Round-trip proof with real files (v0.49.0)
+
+The proof file was exported from the built-in example scene
+`assets/samples/fireball.ember` at 32³, frame 2, with all four fields:
+
+```sh
+openember --export vdb --project assets/samples/fireball.ember \
+  --out /tmp/v049-proof/fireball --resolution 32 --start 2 --end 2 \
+  --fields density,temperature,fuel,velocity
+```
+
+Result: `/tmp/v049-proof/fireball_0002.vdb`, **1,481,777 bytes**, frame **2**,
+grid **32 × 32 × 32**, voxel size **0.0675 m** (0.06750000268220901 m),
+uncompressed, OpenVDB file format 225. The check script is
+`tools/vdb_roundtrip_check.py`. Run it with OpenVDB 14.0.0 Python, then inside
+Blender 4.5.3 LTS with `--compare`:
+
+```sh
+/tmp/v049-tools/ovdb14/bin/python tools/vdb_roundtrip_check.py \
+  /tmp/v049-proof/fireball_0002.vdb --out /tmp/v049-proof/openvdb14.json
+
+/tmp/v049-tools/blender-4.5.3-linux-x64/blender --background \
+  --python tools/vdb_roundtrip_check.py -- \
+  /tmp/v049-proof/fireball_0002.vdb \
+  --compare /tmp/v049-proof/openvdb14.json --out /tmp/v049-proof/blender.json
+```
+
+Runtimes: **OpenVDB 14.0.0 Python** (conda-forge `openvdb 14.0.0`, Python
+3.11.16, `LIBRARY_VERSION (14, 0, 0)`, `FILE_FORMAT_VERSION 225`) and
+**Blender 4.5.3 LTS** (build 2025-09-09, hash `67807e1800cc`; Blender's bundled
+OpenVDB is 12.0.0, `FILE_FORMAT_VERSION 224`, and Blender's Python is 3.11.11).
+Blender's `bpy.ops.object.volume_import` returned `FINISHED` and created a
+`VOLUME` object named `fireball_0002` with dimensions
+`[2.0925, 2.0925, 2.0925]` m. The script's `--compare` returned
+`"matches": true` with no problems: both OpenVDB readers saw the same grid
+names, types, classes, full dimensions, voxel size, active-voxel counts,
+active bounding boxes and value ranges.
+
+| Grid | Type | Class | Dimensions | Voxel size | Active voxels | Active index bbox | Min..max |
+| --- | --- | --- | --- | ---: | ---: | --- | --- |
+| `density` | `FloatGrid` | `fog volume` | 32 × 32 × 32 | 0.0675 m | 3,118 | (8,9,7)..(25,24,25) | 0.0..2.40458274 |
+| `temperature` | `FloatGrid` | `fog volume` | 32 × 32 × 32 | 0.0675 m | 3,118 | (8,9,7)..(25,24,25) | 0.0..3.58941293 |
+| `fuel` | `FloatGrid` | `fog volume` | 32 × 32 × 32 | 0.0675 m | 3,118 | (8,9,7)..(25,24,25) | 0.0..2.23366499 |
+| `velocity` | `Vec3SGrid` | `unknown` | 32 × 32 × 32 | 0.0675 m | 32,760 | (0,0,0)..(31,31,31) | x -0.75480896..0.67257923, y -0.60511929..2.48363614, z -0.71406639..0.72159880 |
+
+**Not verified in this VM: Houdini.** No portable Houdini is available here, so
+the Houdini round trip is not run or claimed and the roadmap Houdini box stays
+unticked. The OpenVDB 14.0.0 Python and Blender 4.5.3 LTS reads above are the
+real-file round-trip proof.
+
+## `vdb` read and write
 
 ## CLI and MCP
 
@@ -31,19 +216,21 @@ openember-cli vdb write plume-volume.json --out copy-blosc.vdb --compression blo
   compression (default `none`).
 - **`read` output:** `file`, `bytes`, `grid` (`size`, `cell_size`), `grids`
   (name, class, type, active voxels, background, bounding box), `density`,
-  `temperature` (or `null`), `velocity` (or `null`), `level_set` (or `null`)
-  and `other_grids` (grid names in the file that were not decoded). Scalar
+  `temperature` (or `null`), `fuel` (or `null`), `velocity` (or `null`),
+  `level_set` (or `null`) and `other_grids` (grid names in the file that were
+  not decoded). Scalar
   statistics are `min`, `max`, `nonzero`, `cells`; velocity statistics are
   `min` and `max` per axis, `min_speed`, `max_speed`, `nonzero`, `cells`.
   With `--out` it also writes a volume JSON object, described below, where
   arrays are in x-major order: `x + nx * (y + ny * z)`.
 - **`write` output:** `in`, `out`, `bytes`, `compression`, `grid`, `grids`,
-  `density`, `temperature` and `velocity` (or `null`).
+  `density`, `temperature`, `fuel` and `velocity` (or `null`).
 - **Volume JSON:** `{size, cell_size, density, temperature}`, with optional
-  `velocity` (an array of `[x, y, z]` triples) and `level_set` (an array of
-  signed distances). `read --out` adds `velocity` when the file has a velocity
-  grid or nonzero velocity, and adds `level_set` when a level-set grid sits
-  beside a density grid. `write` writes a velocity grid only when at least one
+  `fuel` (a scalar array), `velocity` (an array of `[x, y, z]` triples) and
+  `level_set` (an array of signed distances). `read --out` adds `fuel` when
+  the file has a fuel grid, adds `velocity` when the file has a velocity grid
+  or nonzero velocity, and adds `level_set` when a level-set grid sits beside
+  a density grid. `write` writes a velocity grid only when at least one
   velocity value is nonzero. Writing `level_set` is refused with a clear error;
   level-set files are read-only.
 - **Error codes:** a missing or unreadable file is `io`; a malformed or
@@ -62,10 +249,14 @@ in `crates/openember-io/tests/vdb_roundtrip.rs`.
 
 Writing (`crates/openember-io/src/vdb.rs`):
 
-- `density` and `temperature` 32-bit float grids with grid class `fog volume`
-  and type `Tree_float_5_4_3`, and a `velocity` vector grid named `velocity`
-  with type `Tree_vec3s_5_4_3`, class `unknown` and vector type
+- `density`, `temperature` and `fuel` 32-bit float grids with grid class
+  `fog volume` and type `Tree_float_5_4_3`, and a `velocity` vector grid named
+  `velocity` with type `Tree_vec3s_5_4_3`, class `unknown` and vector type
   `contravariant relative`, written when any velocity component is nonzero.
+  `write_vdb_with_fields` writes exactly the selected fields (0.49.0); the
+  compact one-node writer still handles uncompressed density+temperature at
+  128³ or less, and any selection with `fuel`, `velocity` or compression uses
+  the OpenVDB-rs writer.
 - **Uncompressed grids up to 128^3** use the compact one-node writer: file
   version 224 (library tag 11.0), no compression, one 32^3 root child at the
   origin and one 16^3 node with one 8^3 leaf per leaf block that has a value
@@ -111,7 +302,9 @@ files OpenEmber writes:
   16-bit packed half-float storage of float grids.
 - A 32-bit float grid named `density` is the primary field. A 32-bit float
   grid named `temperature` is decoded when present; when absent the
-  temperature field is zero and the JSON shows `temperature: null`.
+  temperature field is zero and the JSON shows `temperature: null`. A 32-bit
+  float `fog volume` grid named `fuel` is decoded into `Volume.fuel` when
+  present and shown as `fuel` in the JSON (`fuel: null` when absent).
 - A `Tree_vec3s_5_4_3` vector grid named `velocity` is decoded into
   `Volume.velocity`; when absent velocity is zero and the JSON shows
   `velocity: null`. A grid named `velocity` with another type is refused with
@@ -134,8 +327,11 @@ files OpenEmber writes:
 - Symlinks, network paths and delayed loading are not used; the file is read
   in full.
 
-The app's VDB Import node uses the same reader and places the density field in
-the box. It still accepts the old `VDBLITE1` container for older projects.
+The app's VDB Import node uses the same reader. Its **Source** control chooses
+the density field (default) or the temperature field; the chosen field is
+placed in the box with Scale, Threshold and Position offset. A file with no
+temperature grid gives a clear error when Source is Temperature. It still
+accepts the old `VDBLITE1` container as a density-only source.
 
 ## Units and axes
 
@@ -169,11 +365,11 @@ scale the volume is 2.16 cm wide.
   224, random-access grid offsets) instead of the compact one-node layout.
   Zip on `fog volume` grids is not written as fog volume: it uses class
   `unknown` because OpenVDB disables Zip on fog volumes.
-- **Reading** decodes only 32-bit float `density`, `temperature` and level-set
-  grids and 32-bit `Tree_vec3s_5_4_3` velocity grids. Other names, double,
-  integer, bool, mask, other vector types and point grids are listed under
-  `other_grids` and not decoded. A grid named `density`, `temperature` or
-  `velocity` with another type is refused with a clear error. Only the first
+- **Reading** decodes only 32-bit float `density`, `temperature`, `fuel` and
+  level-set grids and 32-bit `Tree_vec3s_5_4_3` velocity grids. Other names,
+  double, integer, bool, mask, other vector types and point grids are listed
+  under `other_grids` and not decoded. A grid named `density`, `temperature`,
+  `fuel` or `velocity` with another type is refused with a clear error. Only the first
   grid of each name and one extra level-set grid are used; a second grid of a
   decoded name joins `other_grids`. Level-set-to-mesh conversion, narrow-band
   classification and gradient tools are not part of this reader.

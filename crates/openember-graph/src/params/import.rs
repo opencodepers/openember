@@ -471,12 +471,59 @@ impl ImportParams {
     }
 }
 
+/// Which simulation field an imported VDB scalar grid feeds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VdbSource {
+    /// The file's density grid seeds smoke density.
+    #[default]
+    Density,
+    /// The file's temperature grid seeds temperature.
+    Temperature,
+}
+
+impl VdbSource {
+    /// Every source, in menu order.
+    pub const ALL: [Self; 2] = [Self::Density, Self::Temperature];
+
+    /// Stable name used in JSON, the CLI and MCP.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Density => "density",
+            Self::Temperature => "temperature",
+        }
+    }
+
+    /// Name shown in the interface.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Density => "Density",
+            Self::Temperature => "Temperature",
+        }
+    }
+
+    /// Grid this source reads from the VDB file.
+    pub fn grid_name(self) -> &'static str {
+        self.name()
+    }
+
+    /// Parses [`VdbSource::name`].
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|source| source.name().eq_ignore_ascii_case(name.trim()))
+    }
+}
+
 /// A volume grid read from a file, placed in the box as a starting volume.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct VdbImportParams {
     /// The grid file, relative to the working folder.
     pub path: String,
+    /// Which simulation field the imported scalar grid feeds: density or
+    /// temperature. Older projects without this row read density.
+    pub source: VdbSource,
     /// How much of the file's grid is written into the box.
     pub scale: f32,
     /// Density below this is left out, so a thin floor of noise stays out.
@@ -500,6 +547,7 @@ impl Default for VdbImportParams {
     fn default() -> Self {
         Self {
             path: String::new(),
+            source: VdbSource::Density,
             scale: 1.0,
             threshold: 0.0,
             offset: [0.0; 3],
@@ -518,8 +566,12 @@ impl VdbImportParams {
             "no file yet".to_string()
         } else if self.size[0] > 0 {
             format!(
-                "{}×{}×{} · scale {:.2}",
-                self.size[0], self.size[1], self.size[2], self.scale
+                "{}×{}×{} · {} source · scale {:.2}",
+                self.size[0],
+                self.size[1],
+                self.size[2],
+                self.source.name(),
+                self.scale
             )
         } else {
             self.path.clone()

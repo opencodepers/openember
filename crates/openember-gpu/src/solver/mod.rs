@@ -1427,19 +1427,39 @@ impl GpuSolver {
 
     /// Writes the internal fuel field. The length must match the grid.
     pub fn upload_fuel(&mut self, fuel: &[f32]) -> Result<(), SimError> {
-        if fuel.len() != self.cells as usize {
+        self.upload_scalar(fuel, 2)
+    }
+
+    /// Writes the density field as an initial source, with no stepping. The
+    /// live density texture follows it, so a paused viewport shows it at once.
+    pub fn upload_density(&mut self, density: &[f32]) -> Result<(), SimError> {
+        self.upload_scalar(density, 0)
+    }
+
+    /// Writes the temperature field as an initial source, with no stepping.
+    pub fn upload_temperature(&mut self, temperature: &[f32]) -> Result<(), SimError> {
+        self.upload_scalar(temperature, 1)
+    }
+
+    fn upload_scalar(&mut self, values: &[f32], target: u8) -> Result<(), SimError> {
+        if values.len() != self.cells as usize {
             return Err(SimError::DimensionMismatch {
                 expected: self.cells as usize,
-                found: fuel.len(),
+                found: values.len(),
             });
         }
         self.sanitized = false;
         let cells = self.cells as u64;
-        write_field(&self.queue, &self.buffers.scalars.fuel, cells, fuel);
-        // Keep the live fuel texture in step with the uploaded field, so a
-        // paused frame shows the new fuel before the next solver step. The
-        // field-copy pass reads its grid bounds from the advect uniforms, so
-        // make sure they hold the grid even before the first step.
+        let field = match target {
+            0 => &self.buffers.scalars.density,
+            1 => &self.buffers.scalars.temperature,
+            _ => &self.buffers.scalars.fuel,
+        };
+        write_field(&self.queue, field, cells, values);
+        // Keep the live volume textures in step with the uploaded field, so a
+        // paused frame shows it before the next solver step. The field-copy
+        // pass reads its grid bounds from the advect uniforms, so make sure
+        // they hold the grid even before the first step.
         let mut base = Uniforms::zeroed();
         base.nx = self.grid.size[0];
         base.ny = self.grid.size[1];
@@ -1456,7 +1476,7 @@ impl GpuSolver {
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("fuel upload copy"),
+                label: Some("scalar upload copy"),
             });
         self.encode_fields(&mut encoder);
         let index = self.queue.submit(Some(encoder.finish()));

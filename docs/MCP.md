@@ -263,6 +263,83 @@ remain). With `--format exr-layers` and no `--aov`, the ten core AOVs are
 written as named layers in one EXR. Every field, clamp, migration and AOV
 channel is documented in [docs/RENDER.md](RENDER.md).
 
+## Volume tools: `export vdb`, `import vdb` and `vdb` (v0.49.0)
+
+The MCP server exposes the VDB commands from the shared command table beside
+the existing tools. Their argument names match the CLI flags exactly (strip
+the leading `--`, replace `-` with `_`).
+
+### `export vdb`
+
+Simulates a scene and writes one OpenVDB file per selected frame into a folder,
+one grid per chosen field (`density`, `temperature`, `fuel`, `velocity`).
+
+| Argument | Type | Meaning |
+| --- | --- | --- |
+| `scene` | string, required | Scene JSON file to simulate. |
+| `frames` | string | Frame range: `0..120`, `0-120`, or one number `N` meaning `0..N`; default `0..0`. |
+| `fields` | string | Comma-separated `density`, `temperature`, `fuel`, `velocity` or `all`; default all four. Empty or unknown names fail. |
+| `out` | string | Destination folder (default `out`). Files are `<scene_stem>_<frame:04>.vdb` directly in it. A path ending in `.vdb` keeps the single-file form (last frame only). |
+| `compression` | string | `none` (default), `zip` or `blosc`. |
+| `res` | integer | Simulation grid resolution. |
+| `allow_large` | boolean | Allow grids above the default size guard, subject to the 512³ limit. |
+
+Result fields: `version`, `command`, `ok`, `scene`, `out`, `bytes`,
+`frame_range`, `frames`, `fields`, `grids`, `grid`, `compression`, `files`,
+`elapsed_ms`. Example:
+
+```json
+{
+  "name": "export vdb",
+  "arguments": {
+    "scene": "scene.json",
+    "frames": "0..2",
+    "fields": "density,temperature,fuel",
+    "out": "out/"
+  }
+}
+```
+
+### `import vdb`
+
+Inspects a `.vdb` for grid names and statistics, and with `project` adds a
+**VDB Import** source node whose source is Density or Temperature.
+
+| Argument | Type | Meaning |
+| --- | --- | --- |
+| `file` | string, required | `.vdb` file to read. |
+| `project` | string | `.ember` project to add the VDB Import node to. Omit to inspect only. |
+| `out` | string | Where to save the edited project; default writes the project in place. |
+| `source` | string | `density` (default) or `temperature`. Temperature needs a temperature grid in the file. |
+| `scale` | number | Import scale (default 1.0). |
+| `threshold` | number | Cells below this stay clear (default 0.0). |
+| `offset` | string | Position offset `x,y,z` in metres (default `0,0,0`). |
+
+Result fields: `version`, `command`, `ok`, `file`, `bytes`, `grid` (`size`,
+`cell_size`), `grids`, `source`, `stats`, `minimum`, `maximum`; with `project`
+also `project`, `out`, `node_id`, `node`, `type`. Example:
+
+```json
+{
+  "name": "import vdb",
+  "arguments": {
+    "file": "fireball_0002.vdb",
+    "project": "scene.ember",
+    "source": "density",
+    "scale": 1.0,
+    "threshold": 0.001,
+    "offset": "0,0,0"
+  }
+}
+```
+
+### `vdb`
+
+The existing `vdb read <file>` and `vdb write <file> --scene <scene>` tool
+reads and writes standalone files. It now also reports and writes the `fuel`
+grid alongside `density`, `temperature` and `velocity`. See `docs/VDB.md` for
+accepted grid names and types and how other grids are handled.
+
 ## Other domain-facing tools
 
 The rest of the 0.44.0 and 0.45.0 behaviour uses existing tools:

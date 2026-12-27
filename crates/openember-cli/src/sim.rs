@@ -92,6 +92,16 @@ impl Engine {
         }
     }
 
+    /// Reads the internal fuel field after the last step.
+    pub fn read_fuel(&self) -> Result<Vec<f32>, CliError> {
+        match self {
+            Self::Gpu(solver) => solver
+                .read_fuel()
+                .map_err(|error| CliError::new("sim", error.to_string())),
+            Self::Cpu(solver) => Ok(solver.fuel().to_vec()),
+        }
+    }
+
     /// Per-pass times of the last step, indexed by `ProfilePass::index`.
     pub fn profile_times(&self) -> [f32; openember_core::ProfilePass::COUNT] {
         match self {

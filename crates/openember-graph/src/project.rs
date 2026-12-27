@@ -336,6 +336,11 @@ pub struct ProjectExport {
     /// Scalar background value of a written OpenVDB grid.
     #[serde(default)]
     pub vdb_background: f32,
+    /// OpenVDB grids written per frame, by stable name: density, temperature,
+    /// fuel, velocity. Older files without this row write all scalar fields
+    /// and velocity.
+    #[serde(default = "default_vdb_fields")]
+    pub vdb_fields: Vec<String>,
     /// AOV sequences written beside the beauty pass, by stable name.
     #[serde(default)]
     pub aovs: Vec<String>,
@@ -344,6 +349,16 @@ pub struct ProjectExport {
 /// Older project files have no VDB compression row; none keeps their files.
 fn default_vdb_compression() -> String {
     "none".to_string()
+}
+
+/// The fields an older project file writes when it has no field list.
+fn default_vdb_fields() -> Vec<String> {
+    vec![
+        "density".to_string(),
+        "temperature".to_string(),
+        "fuel".to_string(),
+        "velocity".to_string(),
+    ]
 }
 
 impl Default for ProjectExport {
@@ -367,6 +382,7 @@ impl Default for ProjectExport {
             bit_depth: 32,
             vdb_compression: default_vdb_compression(),
             vdb_background: 0.0,
+            vdb_fields: default_vdb_fields(),
             aovs: Vec::new(),
         }
     }

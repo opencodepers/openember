@@ -189,6 +189,85 @@ fn an_extra_grid_writes_its_own_file_at_its_own_voxel_size() {
     let _ = std::fs::remove_dir_all(folder);
 }
 
+/// A frame with density, fuel and velocity, to check field selection.
+struct Fuelled;
+
+impl FrameSource for Fuelled {
+    fn frame(&mut self, index: u32) -> Result<Frame, ExportFailure> {
+        let cells = GRID.cell_count();
+        let volume = Volume {
+            density: vec![0.0; cells],
+            temperature: vec![0.0; cells],
+            velocity: vec![[0.0, 0.0, 0.0]; cells],
+        };
+        let mut fuel = vec![0.0f32; cells];
+        fuel[0] = 0.25 + index as f32 * 0.25;
+        fuel[1] = 1.0;
+        Ok(Frame {
+            width: 8,
+            height: 8,
+            volume: Some(volume),
+            grid: Some(GRID),
+            fuel: Some(fuel),
+            ..Frame::default()
+        })
+    }
+}
+
+#[test]
+fn selected_fields_write_one_grid_each_and_round_trip_exactly() {
+    let folder = scratch("vdb-fields");
+    let settings = ExportSettings {
+        start: 0,
+        end: 1,
+        width: 8,
+        height: 8,
+        format: Format::Vdb,
+        folder: folder.clone(),
+        vdb_fields: vec![
+            openember_io::VdbField::Density,
+            openember_io::VdbField::Fuel,
+        ],
+        ..ExportSettings::default()
+    };
+    let mut source = Fuelled;
+    let cancel = AtomicBool::new(false);
+    let outcome = export(&settings, &mut source, &cancel, &mut |_| {}).expect("export");
+    assert_eq!(outcome.files.len(), 2, "one file per frame");
+    for (frame, path) in outcome.files.iter().enumerate() {
+        assert_eq!(
+            path.parent(),
+            Some(folder.as_path()),
+            "files land in the destination folder"
+        );
+        assert!(
+            path.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .ends_with(&format!("_{frame:04}.vdb"))
+        );
+        let decoded = openember_io::read_vdb(path).expect("read back");
+        assert_eq!(decoded.grid.size, [8, 8, 8]);
+        assert!((decoded.grid.cell_size - 0.1).abs() < 1.0e-6);
+        assert!(
+            decoded.temperature.is_none(),
+            "unticked temperature grid is absent"
+        );
+        assert!(
+            decoded.velocity.is_none(),
+            "unticked velocity grid is absent"
+        );
+        let fuel = decoded.fuel_values.expect("fuel grid is present");
+        assert_eq!(fuel[0], 0.25 + frame as f32 * 0.25, "fuel is bit exact");
+        assert_eq!(fuel[1], 1.0);
+        assert_eq!(decoded.volume.density, vec![0.0; GRID.cell_count()]);
+    }
+    let first = std::fs::read(&outcome.files[0]).expect("first");
+    let second = std::fs::read(&outcome.files[1]).expect("second");
+    assert_ne!(first, second, "each frame writes its own file");
+    let _ = std::fs::remove_dir_all(folder);
+}
+
 #[test]
 fn an_extra_grid_left_unticked_writes_no_file() {
     let folder = scratch("vdb-extra-off");

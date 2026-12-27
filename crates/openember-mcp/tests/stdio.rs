@@ -119,6 +119,40 @@ fn the_mcp_tools_are_exactly_the_cli_verbs() {
     assert_eq!(cli, mcp, "the CLI verbs and MCP tools differ");
     assert_eq!(mcp.len(), openember_core::COMMANDS.len());
 
+    // The two VDB tools carry the same argument names as their CLI verbs.
+    let export = tools["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "export vdb")
+        .expect("export vdb tool");
+    for key in ["scene", "frames", "fields", "out", "compression"] {
+        assert!(
+            export["inputSchema"]["properties"].get(key).is_some(),
+            "export vdb lacks {key}"
+        );
+    }
+    let import = tools["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "import vdb")
+        .expect("import vdb tool");
+    for key in [
+        "file",
+        "project",
+        "out",
+        "source",
+        "scale",
+        "threshold",
+        "offset",
+    ] {
+        assert!(
+            import["inputSchema"]["properties"].get(key).is_some(),
+            "import vdb lacks {key}"
+        );
+    }
+
     let help = openember_core::help_text();
     let help_verbs: Vec<String> = help
         .lines()
@@ -199,8 +233,36 @@ fn a_client_can_make_run_tune_export_and_render() {
         "export vdb",
         json!({"scene": "scene.json", "out": "plume.vdb", "frames": 20}),
     );
-    assert_eq!(vdb["grids"], json!(["density", "temperature"]));
+    assert_eq!(
+        vdb["grids"],
+        json!(["density", "temperature", "fuel", "velocity"])
+    );
     assert!(root.join("plume.vdb").metadata().unwrap().len() > 10_000);
+
+    // VDB export and import are tools beside the others, with the CLI names.
+    let fields = client.ok_tool(
+        "export vdb",
+        json!({
+            "scene": "scene.json",
+            "out": "vdb_out",
+            "frames": "0..1",
+            "fields": "density,temperature,fuel",
+            "res": 32,
+        }),
+    );
+    assert_eq!(fields["fields"], json!(["density", "temperature", "fuel"]));
+    assert_eq!(fields["frame_range"], json!([0, 1]));
+    assert_eq!(fields["frames"], 2);
+    assert!(root.join("vdb_out/scene_0000.vdb").is_file());
+    assert!(root.join("vdb_out/scene_0001.vdb").is_file());
+
+    let imported = client.ok_tool(
+        "import vdb",
+        json!({"file": "vdb_out/scene_0001.vdb", "source": "density"}),
+    );
+    assert_eq!(imported["source"], "density");
+    assert_eq!(imported["grid"]["size"], json!([32, 32, 32]));
+    assert_eq!(imported["project"], Value::Null);
 
     let still = client.ok_tool(
         "render still",

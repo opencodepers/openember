@@ -2,6 +2,85 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.49.0] — 2026-12-27
+
+OpenEmber 0.49.0 is the volume round trip release. Export writes one OpenVDB
+file per frame with one grid per selected field (`density`, `temperature`,
+`fuel`, `velocity`) and the scene voxel size and transform recorded; the export
+dialog gains **Fields** checkboxes, frame range and a direct **Destination
+folder** with clear inline errors; `openember export vdb <scene> --frames
+0..120 --fields density,temperature,fuel --out out/` and app `--fields` work
+headless; a `.vdb` loads as a VDB Import source node that shows in the
+viewport and seeds density or temperature; and the MCP server exposes
+`export vdb` and `import vdb` with the same argument names as the CLI. A real
+32³ fireball export (frame 2, four grids, 1,481,777 bytes) was read by OpenVDB
+14.0.0 Python and imported by Blender 4.5.3 LTS with matching grid names,
+dimensions, voxel size, active counts, bounds and ranges. Houdini was not
+available in the VM and is not claimed. PNG, EXR and particle exports are
+unchanged; no speed claim is made and the 30 fps at 256³, 512³ run and 60 fps
+boxes stay open.
+
+### Added
+
+- **VDB export fields:** `VdbField {Density, Temperature, Fuel, Velocity}`,
+  `parse_vdb_fields`, `write_vdb_with_fields`; `fuel` is a 32-bit float
+  `fog volume` grid (`Tree_float_5_4_3`) and `velocity` is a 32-bit vector grid
+  (`Tree_vec3s_5_4_3`). Source injection now writes the fuel field so exported
+  fuel is real advected data, not zeros.
+- **CLI `export vdb`:** `--frames` accepts `0..120`, `0-120` or `N` (meaning
+  `0..N`); `--fields` selects `density`, `temperature`, `fuel`, `velocity` or
+  `all` (default all four); `--out` folder writes
+  `<scene_stem>_<frame:04>.vdb` directly in it; a `.vdb` path keeps the legacy
+  single-file form (last frame only); `--compression none|zip|blosc`; JSON adds
+  `fields`, `grids`, `frame_range`, `files`, `bytes`, `grid`, `compression`
+  and `elapsed_ms`.
+- **Export dialog:** Fields checkboxes (all four ticked by default), Frames
+  start/end/step, Destination folder directly after Format, clear inline
+  errors for no fields or an end frame before the start, and Start disabled
+  while invalid. `.ember` export block saves `vdb_fields`; old projects
+  default to all four.
+- **VDB import:** VDB Import node Source choice Density or Temperature
+  (`VdbSource`), Scale, Threshold and Position offset; the selected grid seeds
+  the solver and shows in the viewport; missing temperature gives a clear error
+  naming the file and grid. Import node volume section gains the same source
+  choice.
+- **CLI and MCP `import vdb <file>`:** inspect a file (default), or add a VDB
+  Import source node to `--project <in.ember>` with `--out`, `--source`,
+  `--scale`, `--threshold`, `--offset x,y,z`, `--json`.
+- **`vdb read` / `vdb write`:** fuel grids are reported, listed and written.
+- **UI:** Primer tokens and Octicons SVG only in light and dark for the export
+  dialog fields and the VDB Import node; CSS-drawn chevrons; no typed glyphs
+  or emoji in the edited VDB UI.
+- **Tests:** `selected_fields_write_one_grid_each_and_round_trip_exactly`
+  (bit-exact field round trip), `export_vdb_flags_choose_range_fields_and_folder`,
+  `import_vdb_reads_grids_and_adds_a_source_node`,
+  `the_fields_flag_chooses_vdb_grids`, export-dialog field/error/folder and
+  frame-range tests, `a_temperature_grid_can_be_the_import_source`,
+  `vdb_fields_round_trip_and_old_projects_default_to_all_four`, MCP tool
+  schema and argument tests for `export vdb` and `import vdb`.
+- **Docs and captures:** new `docs/VDB.md` round-trip section with script
+  `tools/vdb_roundtrip_check.py` and the measured numbers, `docs/MCP.md` volume
+  tools, `docs/releases/v0.49.0.md`, and six viewed 1440×900 captures:
+  `ui_primer_vdb_export_{dark,light}_1440x900.png`,
+  `ui_primer_vdb_import_{dark,light}_1440x900.png`,
+  `ui_primer_vdb_viewport_{dark,light}_1440x900.png`.
+
+### Changed
+
+- The VDB export dialog writes into the chosen Destination folder directly
+  rather than a scene-named subfolder; other export formats keep their
+  existing behaviour.
+- README, ROADMAP (current version 0.49.0; next three releases 0.49.0, 0.50.0
+  and 0.51.0; Blender/OpenVDB round trip ticked, Houdini box unticked) and
+  version bumped to 0.49.0.
+
+### Not done
+
+- Houdini read-back was not run: no Houdini is available in this VM.
+- Blender 4.5.3 LTS bundles OpenVDB 12.0.0; OpenVDB 14.0.0 was run through a
+  separate conda-forge Python 3.11.16 environment on the same file. Both
+  readers matched.
+
 ## [0.48.0-web.1] — 2026-12-27
 
 The web build on the 0.48.0 core (tag `web-v0.48.0-web.1`). Desktop and web

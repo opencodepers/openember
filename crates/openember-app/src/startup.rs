@@ -375,6 +375,9 @@ impl State {
             ShotView::Grids => app.shot_grids(),
             ShotView::Sizes => app.shot_sizes(),
             ShotView::Export => app.shot_export(),
+            ShotView::VdbExport => app.shot_vdb_export(),
+            ShotView::VdbImport => app.shot_vdb_import(openember_graph::VdbSource::Density, false),
+            ShotView::VdbViewport => app.shot_vdb_import(openember_graph::VdbSource::Density, true),
             ShotView::Quality => app.shot_quality(),
             ShotView::Shadows => app.shot_shadows(),
             ShotView::Ramp => app.shot_ramp(),
@@ -1408,6 +1411,82 @@ impl State {
         // The window sits at the left of the viewport, clear of the details.
         self.library.settings.splits.graph = 0.3;
         self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+    }
+
+    /// The v0.49.0 export window: VDB format, all four field checkboxes ticked,
+    /// a frame range and a destination folder.
+    fn shot_vdb_export(&mut self) {
+        self.shot_export();
+        let mut settings = self.export.settings().clone();
+        settings.format = openember_io::export::Format::Vdb;
+        settings.name = "fireball".to_string();
+        settings.folder = std::path::PathBuf::from("out");
+        settings.start = 0;
+        settings.end = 120;
+        settings.vdb_compression = openember_io::VdbCompression::None;
+        settings.vdb_background = 0.0;
+        settings.vdb_fields = openember_io::VdbField::ALL.to_vec();
+        self.export.set_settings(settings);
+        self.export.open_on(openember_io::export::Format::Vdb);
+        self.library.settings.splits.graph = 0.3;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+    }
+
+    /// The v0.49.0 VDB Import node: a real file read into the node, the
+    /// density or temperature source control, and the imported volume seeded
+    /// into the live solver. With `viewport_only` the viewport fills the body.
+    fn shot_vdb_import(&mut self, source: openember_graph::VdbSource, viewport_only: bool) {
+        if let Err(error) = self.open_library_preset("vortex_plume") {
+            self.menu.message = Some(error);
+        }
+        if let Some(id) = self
+            .document
+            .graph
+            .nodes()
+            .iter()
+            .find(|node| matches!(node.kind, openember_graph::NodeKind::Simulation(_)))
+            .map(|node| node.id)
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Simulation(params) = &mut node.kind
+        {
+            params.grid_resolution = 64;
+        }
+        let file = crate::mesh_root::repo_root().join("samples/vdb/plume_48.vdb");
+        let params = openember_graph::VdbImportParams {
+            path: file.to_string_lossy().into_owned(),
+            source,
+            scale: 1.15,
+            threshold: 0.001,
+            ..Default::default()
+        };
+        let Ok(id) = self
+            .document
+            .graph
+            .add_node(openember_graph::NodeKind::VdbImport(params))
+        else {
+            return;
+        };
+        let root = crate::mesh_root::root_for(self.document_path.as_deref());
+        crate::import_files::load_all(&mut self.document, &root);
+        self.document.name = "vdb_import".to_string();
+        self.canvas.selection = vec![id];
+        self.selected_node = Some(id);
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.details_search.clear();
+        self.ui.node_tab = 0;
+        self.ui.details_scroll = 0.0;
+        self.ui.playing = false;
+        self.library.settings.splits.graph = 0.26;
+        self.library.settings.splits.top = 0.28;
+        self.library.settings.splits.timeline = 150.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        if viewport_only {
+            self.layout.maximized = Some(crate::layout::Pane::Viewport);
+        }
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
     }
 
     /// Opens the grid size list at the top of the Simulation details, for a shot.

@@ -1484,22 +1484,79 @@ fn mesh_import(ui: &mut Ui, id: NodeId, params: &mut MeshImportParams, tab: usiz
 }
 
 fn vdb_import(ui: &mut Ui, params: &mut VdbImportParams, _tab: usize) -> bool {
-    section(ui, "Asset", "▦ a volume grid read from a file");
+    ui.separator();
+    ui.horizontal(|ui| {
+        openember_ui::icons::icon(ui, "upload", 16.0, theme::notice());
+        ui.label(
+            RichText::new("VDB Import")
+                .size(theme::FONT_LABEL)
+                .strong()
+                .color(theme::muted()),
+        );
+    });
+    ui.label(
+        RichText::new("a volume grid read from a file as a density or temperature source")
+            .size(theme::FONT_SMALL)
+            .color(theme::faint()),
+    );
     let mut changed = false;
     changed |= file_row(ui, "Filepath", &mut params.path);
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Source")
+                .size(theme::FONT_LABEL)
+                .color(theme::muted()),
+        );
+        ui.add_space(theme::SPACE_8);
+        for source in openember_graph::VdbSource::ALL {
+            let active = params.source == source;
+            openember_ui::icons::icon(
+                ui,
+                if source == openember_graph::VdbSource::Density {
+                    "flame"
+                } else {
+                    "beaker"
+                },
+                14.0,
+                if active {
+                    theme::accent()
+                } else {
+                    theme::muted()
+                },
+            );
+            if ui
+                .selectable_label(active, source.label())
+                .on_hover_text(format!(
+                    "read the {} grid and seed the simulation's {} field",
+                    source.grid_name(),
+                    source.name()
+                ))
+                .clicked()
+                && !active
+            {
+                params.source = source;
+                changed = true;
+            }
+            ui.add_space(theme::SPACE_8);
+        }
+    });
     changed |= row(ui, "Scale", &mut params.scale, 0.01, 0.01..=10.0);
     changed |= row(ui, "Threshold", &mut params.threshold, 0.005, 0.0..=2.0);
     changed |= xyz_rows(ui, "Position offset", &mut params.offset, 0.02);
-    ui.label(
-        RichText::new(format!(
-            "{} · density {:.3} to {:.3}",
-            params.summary(),
-            params.minimum,
-            params.maximum
-        ))
-        .size(theme::FONT_SMALL)
-        .color(theme::faint()),
-    );
+    ui.horizontal(|ui| {
+        openember_ui::icons::icon(ui, "info", 14.0, theme::muted());
+        ui.label(
+            RichText::new(format!(
+                "{} · {} {:.3} to {:.3}",
+                params.summary(),
+                params.source.name(),
+                params.minimum,
+                params.maximum
+            ))
+            .size(theme::FONT_SMALL)
+            .color(theme::faint()),
+        );
+    });
     error_line(ui, &params.error);
     changed
 }

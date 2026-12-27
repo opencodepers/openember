@@ -12,6 +12,7 @@ fn the_table_has_every_required_verb_once() {
         "step",
         "set",
         "export vdb",
+        "import vdb",
         "vdb",
         "export flipbook",
         "export particles",

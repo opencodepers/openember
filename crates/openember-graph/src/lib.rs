@@ -73,7 +73,7 @@ pub use params::{
 };
 pub use params::{
     CameraImportParams, ChannelRoute, ImportParams, MeshImportParams, MeshShape, MidiImportParams,
-    MidiTarget, VdbImportParams,
+    MidiTarget, VdbImportParams, VdbSource,
 };
 pub use params::{
     ChannelMask, ColliderKind, ColliderParams, EmitterParams, Falloff, FalloffMode, ForceFalloff,

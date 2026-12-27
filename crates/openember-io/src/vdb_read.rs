@@ -11,7 +11,8 @@
 //! A 32-bit float grid named `density` is the usual primary field. When no
 //! density grid exists, a 32-bit float level-set grid is decoded as the
 //! primary scalar instead (a signed distance field in `density`). A float
-//! `temperature` grid and a `Vec3S` `velocity` grid are loaded when present.
+//! `temperature` grid, a float `fuel` grid and a `Vec3S` `velocity` grid are
+//! loaded when present.
 //! A second level-set grid beside a density grid is decoded into
 //! [`VdbLevelSet`]. Other grids are listed in [`VdbVolume::other_grids`] and
 //! not decoded.
@@ -72,6 +73,11 @@ pub struct VdbVolume {
     pub density: VdbGridInfo,
     /// Metadata of the temperature grid, when the file has one.
     pub temperature: Option<VdbGridInfo>,
+    /// Metadata of the fuel grid, when the file has one.
+    pub fuel: Option<VdbGridInfo>,
+    /// Dense fuel values, in the same x-major order as the volume, when the
+    /// file has a 32-bit float grid named `fuel`.
+    pub fuel_values: Option<Vec<f32>>,
     /// Metadata of the velocity vector grid, when the file has one.
     pub velocity: Option<VdbGridInfo>,
     /// A level-set grid decoded beside a density grid, when present.
@@ -110,6 +116,7 @@ fn decode_grids(grids: &[AnyGrid]) -> Result<VdbVolume, ExportError> {
     let mut density: Option<DecodedScalar> = None;
     let mut level_set: Option<DecodedScalar> = None;
     let mut temperature: Option<(Vec<f32>, VdbGridInfo)> = None;
+    let mut fuel: Option<(Vec<f32>, VdbGridInfo)> = None;
     let mut velocity: Option<(Vec<[f32; 3]>, VdbGridInfo, Grid)> = None;
     let mut other_grids = Vec::new();
     // First pass: explicit names win over class-based level-set selection, so
@@ -129,6 +136,13 @@ fn decode_grids(grids: &[AnyGrid]) -> Result<VdbVolume, ExportError> {
                 }
                 let decoded = extract_scalar(grid)?;
                 temperature = Some((decoded.values, decoded.info));
+            }
+            "fuel" if fuel.is_none() => {
+                if !matches!(grid, AnyGrid::Float(_)) {
+                    return Err(wrong_type(&name, grid, "a 32-bit float grid"));
+                }
+                let decoded = extract_scalar(grid)?;
+                fuel = Some((decoded.values, decoded.info));
             }
             "velocity" if velocity.is_none() => {
                 if !matches!(grid, AnyGrid::Vec3S(_)) {
@@ -193,6 +207,20 @@ fn decode_grids(grids: &[AnyGrid]) -> Result<VdbVolume, ExportError> {
             ),
         });
     }
+    let (fuel_values, fuel_info) = match fuel {
+        Some((values, info)) => {
+            if values.len() != cells {
+                return Err(ExportError::VdbUnsupported {
+                    message: format!(
+                        "fuel grid has {} cells but density has {cells}; both grids must have the same extent",
+                        values.len()
+                    ),
+                });
+            }
+            (Some(values), Some(info))
+        }
+        None => (None, None),
+    };
     let (velocity_values, velocity_info) = match velocity {
         Some((values, info, shape)) => {
             if values.len() != cells || shape.size != grid.size {
@@ -217,6 +245,8 @@ fn decode_grids(grids: &[AnyGrid]) -> Result<VdbVolume, ExportError> {
         volume,
         density: density_info,
         temperature: temperature_info,
+        fuel: fuel_info,
+        fuel_values,
         velocity: velocity_info,
         level_set,
         other_grids,
