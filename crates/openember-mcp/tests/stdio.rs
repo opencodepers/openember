@@ -462,6 +462,85 @@ fn graph_tree_tool_returns_the_same_tree_as_the_cli() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[test]
+fn bench_tool_has_the_schema_and_writes_the_report() {
+    let root = temp_root("bench");
+    let mut client = Client::start(&root);
+    let response = client.request(
+        "initialize",
+        json!({
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "stdio-test", "version": "0.0.0"},
+        }),
+    );
+    assert_eq!(response["result"]["protocolVersion"], "2025-06-18");
+
+    let tools = client.request("tools/list", json!({}));
+    let bench = tools["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .find(|tool| tool["name"] == "bench")
+        .expect("bench tool");
+    assert!(
+        bench["description"]
+            .as_str()
+            .is_some_and(|text| !text.is_empty())
+    );
+    let schema = &bench["inputSchema"]["properties"];
+    for (key, kind) in [
+        ("out-dir", "string"),
+        ("steps", "integer"),
+        ("runs", "integer"),
+        ("only", "string"),
+    ] {
+        assert_eq!(
+            schema[key]["type"], kind,
+            "bench flag {key} has the wrong type: {}",
+            schema[key]
+        );
+        assert!(
+            schema[key]["description"].as_str().is_some(),
+            "bench flag {key} has no description"
+        );
+    }
+    assert_eq!(schema["steps"]["default"], 2);
+    assert_eq!(schema["runs"]["default"], 3);
+
+    let value = client.ok_tool(
+        "bench",
+        json!({"only": "vdb", "runs": 1, "steps": 1, "out-dir": "bench-out"}),
+    );
+    assert_eq!(value["schema"], openember_core::BENCH_SCHEMA);
+    let cases = value["cases"].as_array().expect("bench cases");
+    assert_eq!(cases.len(), 2);
+    assert_eq!(cases[0]["id"], "vdb_sequence_write");
+    assert_eq!(cases[1]["id"], "vdb_sequence_read");
+    for case in cases {
+        match case["status"].as_str().expect("status") {
+            "measured" => {
+                assert!(case["value"].as_f64().is_some_and(f64::is_finite));
+            }
+            "skipped" => {
+                assert!(case.get("value").is_none());
+                assert!(case["reason"].as_str().is_some_and(|text| !text.is_empty()));
+            }
+            other => panic!("unknown status {other:?}"),
+        }
+    }
+    let report_path = root.join("bench-out").join(openember_core::BENCH_JSON_FILE);
+    let report = openember_core::BenchReport::read_from(&report_path).expect("MCP report file");
+    assert_eq!(report.schema, openember_core::BENCH_SCHEMA);
+    assert!(
+        root.join("bench-out")
+            .join(openember_core::BENCH_MD_FILE)
+            .exists()
+    );
+    assert_eq!(client.close(), 0);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 fn temp_root(tag: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!(
         "openember-mcp-{tag}-{}-{}",

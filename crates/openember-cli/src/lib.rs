@@ -5,6 +5,7 @@
 //! both front ends run the same code.
 
 mod actions;
+pub mod bench_suite;
 mod front;
 mod parse;
 mod sim;
@@ -14,6 +15,7 @@ use std::path::Path;
 use openember_io::Scene;
 
 pub use actions::Output;
+pub use bench_suite::{BenchOptions, run_bench, run_default};
 pub use front::{asks_for_help, is_command, run};
 
 /// A CLI failure with a stable code for JSON agents.

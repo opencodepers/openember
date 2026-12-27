@@ -212,6 +212,11 @@ fn render_features(adapter: &wgpu::Adapter) -> wgpu::Features {
     {
         features |= wgpu::Features::FLOAT32_FILTERABLE;
     }
+    // The v0.51.0 benchmark times a viewport frame with GPU timestamps when
+    // the adapter supports them. Other callers ignore the extra feature.
+    if adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
+        features |= wgpu::Features::TIMESTAMP_QUERY;
+    }
     features
 }
 

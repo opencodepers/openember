@@ -1,4 +1,5 @@
 mod app;
+mod bench_state;
 mod blend_map;
 mod burst_panel;
 mod camera;

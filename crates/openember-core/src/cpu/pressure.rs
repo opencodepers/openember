@@ -401,20 +401,37 @@ fn compute_divergence(
                         [0.0; 3]
                     };
 
-                    let xm = if x > 0 { i - 1 } else { i };
-                    let xp = if x + 1 < d.nx { i + 1 } else { i };
-                    let xd = if x > 0 && x + 1 < d.nx { 0.5 } else { 1.0 };
-                    let ym = if y > 0 { i - d.sy } else { i };
-                    let yp = if y + 1 < d.ny { i + d.sy } else { i };
-                    let yd = if y > 0 && y + 1 < d.ny { 0.5 } else { 1.0 };
-                    let zm = if z > 0 { i - d.sz } else { i };
-                    let zp = if z + 1 < d.nz { i + d.sz } else { i };
-                    let zd = if z > 0 && z + 1 < d.nz { 0.5 } else { 1.0 };
+                    // The interior of the grid has every neighbour and a
+                    // half-cell central difference on each axis. The branch is
+                    // outside the arithmetic, so the value is the same as the
+                    // boundary form below.
+                    let value = if x > 0
+                        && x + 1 < d.nx
+                        && y > 0
+                        && y + 1 < d.ny
+                        && z > 0
+                        && z + 1 < d.nz
+                    {
+                        ((velocity[i + 1][0] - velocity[i - 1][0]) * 0.5
+                            + (velocity[i + d.sy][1] - velocity[i - d.sy][1]) * 0.5
+                            + (velocity[i + d.sz][2] - velocity[i - d.sz][2]) * 0.5)
+                            * k
+                    } else {
+                        let xm = if x > 0 { i - 1 } else { i };
+                        let xp = if x + 1 < d.nx { i + 1 } else { i };
+                        let xd = if x > 0 && x + 1 < d.nx { 0.5 } else { 1.0 };
+                        let ym = if y > 0 { i - d.sy } else { i };
+                        let yp = if y + 1 < d.ny { i + d.sy } else { i };
+                        let yd = if y > 0 && y + 1 < d.ny { 0.5 } else { 1.0 };
+                        let zm = if z > 0 { i - d.sz } else { i };
+                        let zp = if z + 1 < d.nz { i + d.sz } else { i };
+                        let zd = if z > 0 && z + 1 < d.nz { 0.5 } else { 1.0 };
 
-                    let value = ((velocity[xp][0] - velocity[xm][0]) * xd
-                        + (velocity[yp][1] - velocity[ym][1]) * yd
-                        + (velocity[zp][2] - velocity[zm][2]) * zd)
-                        * k;
+                        ((velocity[xp][0] - velocity[xm][0]) * xd
+                            + (velocity[yp][1] - velocity[ym][1]) * yd
+                            + (velocity[zp][2] - velocity[zm][2]) * zd)
+                            * k
+                    };
                     divergence[(z - z_start) * d.sz + y * d.sy + x] = if value.is_finite() {
                         value.clamp(-MAX_DIVERGENCE, MAX_DIVERGENCE)
                     } else {
@@ -508,7 +525,6 @@ fn jacobi_impl<const RELAXED: bool>(
                 let top_open = y + 1 >= ny;
                 let base = local * sz + y * sy;
                 let out_row = &mut out[base..base + nx];
-                let start_red = (y + z) & 1;
 
                 macro_rules! store {
                     ($x:expr, $xm:expr, $xp:expr) => {{
@@ -523,27 +539,21 @@ fn jacobi_impl<const RELAXED: bool>(
                     }};
                 }
 
-                for color in 0..2usize {
-                    let start = start_red ^ color;
-                    if nx == 1 {
-                        if start == 0 {
-                            store!(0, pressure_row[0], pressure_row[0]);
-                        }
-                        continue;
-                    }
-                    if start == 0 {
-                        store!(0, pressure_row[0], pressure_row[1]);
-                    }
-                    let first = if start == 0 { 2 } else { 1 };
-                    let mut x = first;
+                // Both colours read the old pressure row and write their own
+                // cells of `out_row`, so one sequential pass fills the whole
+                // row without the two colour loops. The arithmetic per cell is
+                // unchanged.
+                if nx == 1 {
+                    store!(0, pressure_row[0], pressure_row[0]);
+                } else {
+                    store!(0, pressure_row[0], pressure_row[1]);
+                    let mut x = 1;
                     while x + 1 < nx {
                         store!(x, pressure_row[x - 1], pressure_row[x + 1]);
-                        x += 2;
+                        x += 1;
                     }
                     let last = nx - 1;
-                    if last & 1 == start {
-                        store!(last, pressure_row[last - 1], pressure_row[last]);
-                    }
+                    store!(last, pressure_row[last - 1], pressure_row[last]);
                 }
             }
         }
@@ -565,20 +575,53 @@ fn restrict_residual(
             let cz = z_start + local;
             for cy in 0..c.ny {
                 for cx in 0..c.nx {
+                    let x0 = cx * 2;
+                    let y0 = cy * 2;
+                    let z0 = cz * 2;
+                    let out_index = (cz - z_start) * c.sz + cy * c.sy + cx;
+                    // A coarse cell whose whole 2x2x2 block is away from the
+                    // grid faces has all six neighbours inside the grid and
+                    // keeps all 8 fine cells. The inner loop then has no
+                    // boundary tests and the divisor is the constant 8.
+                    if x0 > 0 && x0 + 2 < d.nx && y0 > 0 && y0 + 2 < d.ny && z0 > 0 && z0 + 2 < d.nz
+                    {
+                        let mut sum = 0.0;
+                        for dz in 0..2 {
+                            for dy in 0..2 {
+                                for dx in 0..2 {
+                                    let i = d.index(x0 + dx, y0 + dy, z0 + dz);
+                                    let applied = 6.0 * pressure[i]
+                                        - (pressure[i - 1]
+                                            + pressure[i + 1]
+                                            + pressure[i - d.sy]
+                                            + pressure[i + d.sy]
+                                            + pressure[i - d.sz]
+                                            + pressure[i + d.sz]);
+                                    sum += if corrected {
+                                        applied + rhs[i]
+                                    } else {
+                                        rhs[i] - applied
+                                    };
+                                }
+                            }
+                        }
+                        out[out_index] = sum / 8.0;
+                        continue;
+                    }
                     let mut sum = 0.0;
                     let mut count = 0.0;
                     for dz in 0..2 {
-                        let z = cz * 2 + dz;
+                        let z = z0 + dz;
                         if z >= d.nz {
                             continue;
                         }
                         for dy in 0..2 {
-                            let y = cy * 2 + dy;
+                            let y = y0 + dy;
                             if y >= d.ny {
                                 continue;
                             }
                             for dx in 0..2 {
-                                let x = cx * 2 + dx;
+                                let x = x0 + dx;
                                 if x >= d.nx {
                                     continue;
                                 }
@@ -609,7 +652,7 @@ fn restrict_residual(
                             }
                         }
                     }
-                    out[(cz - z_start) * c.sz + cy * c.sy + cx] = sum / count;
+                    out[out_index] = sum / count;
                 }
             }
         }
@@ -676,23 +719,40 @@ fn subtract_gradient(
             for y in 0..d.ny {
                 for x in 0..d.nx {
                     let i = d.index(x, y, z);
-                    let xm = if x > 0 { i - 1 } else { i };
-                    let xp = if x + 1 < d.nx { i + 1 } else { i };
-                    let xd = if x > 0 && x + 1 < d.nx { 0.5 } else { 1.0 };
-                    let ym = if y > 0 { i - d.sy } else { i };
-                    let (yp, yd) = if y + 1 == d.ny {
-                        (0.0, 1.0)
+                    // Interior cells use the plain half-cell central
+                    // difference with no boundary tests. The arithmetic is
+                    // the same as the boundary form.
+                    let gradient = if x > 0
+                        && x + 1 < d.nx
+                        && y > 0
+                        && y + 1 < d.ny
+                        && z > 0
+                        && z + 1 < d.nz
+                    {
+                        [
+                            (pressure[i + 1] - pressure[i - 1]) * 0.5,
+                            (pressure[i + d.sy] - pressure[i - d.sy]) * 0.5,
+                            (pressure[i + d.sz] - pressure[i - d.sz]) * 0.5,
+                        ]
                     } else {
-                        (pressure[i + d.sy], if y > 0 { 0.5 } else { 1.0 })
+                        let xm = if x > 0 { i - 1 } else { i };
+                        let xp = if x + 1 < d.nx { i + 1 } else { i };
+                        let xd = if x > 0 && x + 1 < d.nx { 0.5 } else { 1.0 };
+                        let ym = if y > 0 { i - d.sy } else { i };
+                        let (yp, yd) = if y + 1 == d.ny {
+                            (0.0, 1.0)
+                        } else {
+                            (pressure[i + d.sy], if y > 0 { 0.5 } else { 1.0 })
+                        };
+                        let zm = if z > 0 { i - d.sz } else { i };
+                        let zp = if z + 1 < d.nz { i + d.sz } else { i };
+                        let zd = if z > 0 && z + 1 < d.nz { 0.5 } else { 1.0 };
+                        [
+                            (pressure[xp] - pressure[xm]) * xd,
+                            (yp - pressure[ym]) * yd,
+                            (pressure[zp] - pressure[zm]) * zd,
+                        ]
                     };
-                    let zm = if z > 0 { i - d.sz } else { i };
-                    let zp = if z + 1 < d.nz { i + d.sz } else { i };
-                    let zd = if z > 0 && z + 1 < d.nz { 0.5 } else { 1.0 };
-                    let gradient = [
-                        (pressure[xp] - pressure[xm]) * xd,
-                        (yp - pressure[ym]) * yd,
-                        (pressure[zp] - pressure[zm]) * zd,
-                    ];
                     let corrected = [
                         (w[i][0] - gradient[0]) * inverse,
                         (w[i][1] - gradient[1]) * inverse,

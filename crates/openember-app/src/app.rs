@@ -142,6 +142,8 @@ pub(crate) struct State {
     pub(crate) profiler_panel_open: bool,
     /// Last status line the Performance panel wrote.
     pub(crate) profiler_note: String,
+    /// The Performance panel's Benchmark tab: last report and worker state.
+    pub(crate) bench: crate::bench_state::BenchState,
     /// UI layout and tessellation time of the last egui frame.
     pub(crate) last_ui_ms: f32,
     /// The profile record the current frame is assembling.
@@ -460,6 +462,12 @@ pub(crate) enum ShotView {
     /// The 0.39.0 Performance panel with a live capture, sparklines and
     /// steady-state aggregates.
     Profiler,
+    /// The v0.51.0 Performance panel on its Benchmark tab, empty state.
+    BenchEmpty,
+    /// The v0.51.0 Performance panel on its Benchmark tab, last report.
+    BenchReport,
+    /// The v0.51.0 Performance panel on its Benchmark tab, running state.
+    BenchRunning,
     /// The v0.43.0 Render tab with the Motion Vector pass chosen.
     PassMotion,
     /// The v0.43.0 Render tab with the Six Point pass chosen.

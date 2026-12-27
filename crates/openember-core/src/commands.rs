@@ -1444,6 +1444,38 @@ pub const COMMANDS: &[CommandSpec] = &[
         ],
     },
     CommandSpec {
+        name: "bench",
+        summary: "Run the performance close-out suite and write bench-report.json and bench-report.md.",
+        args: &[],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--out-dir",
+                kind: Some(ArgKind::Path),
+                default: Some("."),
+                help: "Folder for bench-report.json and bench-report.md.",
+            },
+            FlagSpec {
+                name: "--steps",
+                kind: Some(ArgKind::UInt),
+                default: Some("2"),
+                help: "Timed steps per run for the 256^3 and sparse/dense cases.",
+            },
+            FlagSpec {
+                name: "--runs",
+                kind: Some(ArgKind::UInt),
+                default: Some("3"),
+                help: "Timed runs per case (1 to 20).",
+            },
+            FlagSpec {
+                name: "--only",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Comma list of cases: sim256, memory, viewport, sparse, vdb. Default runs all.",
+            },
+        ],
+    },
+    CommandSpec {
         name: "variations plan",
         summary: "Print the full seeded list of export variations without rendering.",
         args: &[ArgSpec {

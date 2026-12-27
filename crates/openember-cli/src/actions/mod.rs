@@ -88,6 +88,7 @@ pub fn dispatch(parsed: &Parsed) -> Result<Output, CliError> {
         "preset list" => presets::preset_list(),
         "preset apply" => presets::preset_apply(parsed),
         "benchmark" => bench::benchmark(parsed),
+        "bench" => bench::bench(parsed),
         "profile" => prof::profile(parsed),
         other => Err(CliError::usage(format!("command {other} has no handler"))),
     }

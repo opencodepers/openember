@@ -5,6 +5,7 @@
 //! [`Exporter`] are part of the contract for every later phase.
 
 mod advection;
+mod bench_report;
 mod collider;
 mod commands;
 mod cpu;
@@ -20,6 +21,10 @@ mod solver;
 mod volume;
 
 pub use advection::AdvectionScheme;
+pub use bench_report::{
+    BENCH_JSON_FILE, BENCH_MD_FILE, BENCH_REPORT_VERSION, BENCH_SCHEMA, BUILD_COMMIT, BenchCase,
+    BenchReport, CaseStatus, utc_from_unix, utc_now,
+};
 pub use collider::ColliderSolid;
 pub use commands::{
     ArgKind, ArgSpec, COMMANDS, CommandSpec, FlagSpec, MAX_VOXELS, PARAMETERS, ParamSpec, command,

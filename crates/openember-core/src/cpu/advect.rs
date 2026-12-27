@@ -72,16 +72,62 @@ pub(crate) fn advect(
                         }
                     } else {
                         let (base, upper, t) = cell_coordinates(back, d);
-                        let index = d.index(base[0], base[1], base[2]);
+                        let b = d.index(base[0], base[1], base[2]);
                         let ox = upper[0] - base[0];
                         let oy = (upper[1] - base[1]) * d.sy;
                         let oz = (upper[2] - base[2]) * d.sz;
+                        let o1 = b + ox;
+                        let o2 = b + oy;
+                        let o3 = b + oz;
+                        let o12 = o2 + ox;
+                        let o13 = o3 + ox;
+                        let o23 = o3 + oy;
+                        let o123 = o23 + ox;
 
-                        out_velocity[o] = interpolate_vector(velocity, index, ox, oy, oz, t);
-                        out_density[o] = interpolate(density, index, ox, oy, oz, t);
-                        out_temperature[o] = interpolate(temperature, index, ox, oy, oz, t);
+                        // Load the eight corners of each field once and blend
+                        // them with the same trilinear order as `interpolate`.
+                        let (v0, v1) = (velocity[b], velocity[o1]);
+                        let (v2, v3) = (velocity[o2], velocity[o12]);
+                        let (v4, v5) = (velocity[o3], velocity[o13]);
+                        let (v6, v7) = (velocity[o23], velocity[o123]);
+                        let mut result = [0.0f32; 3];
+                        for (component, value) in result.iter_mut().enumerate() {
+                            let c00 = v0[component] + (v1[component] - v0[component]) * t[0];
+                            let c10 = v2[component] + (v3[component] - v2[component]) * t[0];
+                            let c01 = v4[component] + (v5[component] - v4[component]) * t[0];
+                            let c11 = v6[component] + (v7[component] - v6[component]) * t[0];
+                            let c0 = c00 + (c10 - c00) * t[1];
+                            let c1 = c01 + (c11 - c01) * t[1];
+                            *value = c0 + (c1 - c0) * t[2];
+                        }
+                        out_velocity[o] = result;
+                        out_density[o] = trilerp(
+                            density[b],
+                            density[o1],
+                            density[o2],
+                            density[o12],
+                            density[o3],
+                            density[o13],
+                            density[o23],
+                            density[o123],
+                            t,
+                        );
+                        out_temperature[o] = trilerp(
+                            temperature[b],
+                            temperature[o1],
+                            temperature[o2],
+                            temperature[o12],
+                            temperature[o3],
+                            temperature[o13],
+                            temperature[o23],
+                            temperature[o123],
+                            t,
+                        );
                         if fuel_active {
-                            out_fuel[o] = interpolate(fuel, index, ox, oy, oz, t);
+                            out_fuel[o] = trilerp(
+                                fuel[b], fuel[o1], fuel[o2], fuel[o12], fuel[o3], fuel[o13],
+                                fuel[o23], fuel[o123], t,
+                            );
                         }
                     }
                 }
@@ -137,10 +183,37 @@ fn cell_coordinates(p: [f32; 3], d: &Dims) -> ([usize; 3], [usize; 3], [f32; 3])
 
 #[inline(always)]
 fn interpolate(field: &[f32], b: usize, ox: usize, oy: usize, oz: usize, t: [f32; 3]) -> f32 {
-    let c00 = field[b] + (field[b + ox] - field[b]) * t[0];
-    let c10 = field[b + oy] + (field[b + oy + ox] - field[b + oy]) * t[0];
-    let c01 = field[b + oz] + (field[b + oz + ox] - field[b + oz]) * t[0];
-    let c11 = field[b + oz + oy] + (field[b + oz + oy + ox] - field[b + oz + oy]) * t[0];
+    trilerp(
+        field[b],
+        field[b + ox],
+        field[b + oy],
+        field[b + oy + ox],
+        field[b + oz],
+        field[b + oz + ox],
+        field[b + oz + oy],
+        field[b + oz + oy + ox],
+        t,
+    )
+}
+
+/// Blends the eight corners in the same order as the reference interpolation.
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn trilerp(
+    v000: f32,
+    v100: f32,
+    v010: f32,
+    v110: f32,
+    v001: f32,
+    v101: f32,
+    v011: f32,
+    v111: f32,
+    t: [f32; 3],
+) -> f32 {
+    let c00 = v000 + (v100 - v000) * t[0];
+    let c10 = v010 + (v110 - v010) * t[0];
+    let c01 = v001 + (v101 - v001) * t[0];
+    let c11 = v011 + (v111 - v011) * t[0];
     let c0 = c00 + (c10 - c00) * t[1];
     let c1 = c01 + (c11 - c01) * t[1];
     c0 + (c1 - c0) * t[2]

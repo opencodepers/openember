@@ -116,6 +116,7 @@ impl State {
         let profiler = &mut self.profiler;
         let profiler_panel_open = &mut self.profiler_panel_open;
         let profiler_note = &mut self.profiler_note;
+        let bench = &mut self.bench;
         let mut render_settings_open = self.render_settings_open;
         let mut queue_open = queue_ui.open;
         let mut layout_changed = false;
@@ -729,6 +730,7 @@ impl State {
             profiler,
             &profiler_solver,
             profiler_note,
+            bench,
         ) {
             menu.message = Some(message);
         }

@@ -39,13 +39,19 @@ pub(crate) fn buoyancy_and_gravity(
                 for x in 0..d.nx {
                     let i = d.index(x, y, z);
                     let o = local * d.sz + y * d.sy + x;
-                    let heat = (temperature[i] - p.ambient_temperature).max(0.0);
+                    let delta = temperature[i] - p.ambient_temperature;
                     // The hash varies every few cells, so the hot band breaks up
-                    // instead of rising as one smooth sheet.
-                    let ragged =
-                        hash01(x as u32 / 2, y as u32 / 2, z as u32 / 2, p.turbulence_seed);
-                    let lift = p.buoyancy * (temperature[i] - p.ambient_temperature) * dt
-                        + p.buoyancy * 0.18 * (ragged - 0.5) * heat.min(4.0) * dt;
+                    // instead of rising as one smooth sheet. Its term is zero
+                    // when the cell is not hotter than ambient, so the hash is
+                    // only evaluated where it can change the result.
+                    let lift = if delta > 0.0 {
+                        let ragged =
+                            hash01(x as u32 / 2, y as u32 / 2, z as u32 / 2, p.turbulence_seed);
+                        p.buoyancy * delta * dt
+                            + p.buoyancy * 0.18 * (ragged - 0.5) * delta.min(4.0) * dt
+                    } else {
+                        p.buoyancy * delta * dt
+                    };
                     out[o][0] += gravity[0];
                     out[o][1] += gravity[1] + lift;
                     out[o][2] += gravity[2];

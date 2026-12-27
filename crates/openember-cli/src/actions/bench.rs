@@ -6,10 +6,43 @@ use openember_core::SimParams;
 use serde_json::json;
 
 use crate::CliError;
+use crate::bench_suite::{BenchOptions, report_text, run_bench};
 use crate::parse::Parsed;
 use crate::sim;
 
 use super::{Output, backend_text, backend_value};
+
+/// `bench`: the v0.51.0 performance close-out suite. Writes
+/// `bench-report.json` and `bench-report.md` and prints every measured case.
+pub fn bench(parsed: &Parsed) -> Result<Output, CliError> {
+    let out_dir = std::path::PathBuf::from(parsed.flag("--out-dir").unwrap_or("."));
+    let only = parsed.flag("--only").map(|text| {
+        text.split(',')
+            .map(|item| item.trim().to_ascii_lowercase())
+            .filter(|item| !item.is_empty())
+            .collect::<Vec<_>>()
+    });
+    let options = BenchOptions {
+        out_dir,
+        steps: parsed.number("--steps"),
+        runs: parsed.number("--runs"),
+        only,
+    };
+    let report = run_bench(&options)?;
+    let json_path = options.out_dir.join(openember_core::BENCH_JSON_FILE);
+    let md_path = options.out_dir.join(openember_core::BENCH_MD_FILE);
+    let text = report_text(&report, &json_path, &md_path);
+    let mut value =
+        serde_json::to_value(&report).map_err(|error| CliError::new("io", error.to_string()))?;
+    if let Some(object) = value.as_object_mut() {
+        object.insert(
+            "json_file".to_owned(),
+            json!(json_path.display().to_string()),
+        );
+        object.insert("md_file".to_owned(), json!(md_path.display().to_string()));
+    }
+    Ok(Output { text, value })
+}
 
 /// Times a fixed workload on the chosen backend.
 pub fn benchmark(parsed: &Parsed) -> Result<Output, CliError> {

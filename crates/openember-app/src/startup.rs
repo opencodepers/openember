@@ -208,6 +208,9 @@ impl State {
                 app.profiler_note = "Capture started".to_string();
                 app.show_stats = false;
             }
+            ShotView::BenchEmpty => app.shot_bench(0),
+            ShotView::BenchReport => app.shot_bench(1),
+            ShotView::BenchRunning => app.shot_bench(2),
             ShotView::Queue => {
                 app.shot_queue(false, false);
             }
@@ -1492,6 +1495,28 @@ impl State {
         self.rebuild_grids();
     }
 
+    /// The v0.51.0 Performance panel on its Benchmark tab. View 0 shows the
+    /// empty state, view 1 the last real report and view 2 the running state.
+    fn shot_bench(&mut self, view: u8) {
+        self.profiler_panel_open = true;
+        self.bench.tab = crate::bench_state::BenchTab::Benchmark;
+        self.bench.running = false;
+        self.bench.message = None;
+        let repo = std::fs::canonicalize(crate::mesh_root::repo_root())
+            .unwrap_or_else(|_| crate::mesh_root::repo_root());
+        let path = repo.join("docs/benchmarks/v0.51.0.json");
+        if view == 0 {
+            self.bench.clear();
+            self.bench.report_path = path;
+            return;
+        }
+        self.bench.load_from(&path);
+        if view == 2 {
+            self.bench.running = true;
+            self.bench.message = None;
+        }
+    }
+
     /// The v0.50.0 VDB Import inspector for a real numbered sequence: frame
     /// range, playback, field mapping onto a named grid, trilinear resampling
     /// and composition with the live simulation volume. View 0 shows the
@@ -2172,6 +2197,7 @@ impl State {
             profiler: openember_core::Profiler::new(),
             profiler_panel_open: false,
             profiler_note: String::new(),
+            bench: crate::bench_state::BenchState::new(),
             last_ui_ms: 0.0,
             pending_profile: None,
             render_settings_open: false,
@@ -2210,6 +2236,7 @@ impl State {
             interaction_until: None,
         };
         app.apply_preferences();
+        app.bench.load_last();
         if let Some(pass) = crate::viewport_bar::from_env() {
             app.pass = pass;
             app.document.graph.set_render_pass(pass.name());
