@@ -1,5 +1,48 @@
 # Screenshots from a real window
 
+`assets/screenshots/ui_primer_domains_dark_1440x900.png`,
+`ui_primer_domains_light_1440x900.png`,
+`ui_primer_domain_single_dark_1440x900.png`,
+`ui_primer_domain_single_light_1440x900.png`,
+`ui_primer_domain_list_dark_1440x900.png`,
+`ui_primer_domain_list_light_1440x900.png`,
+`ui_primer_domain_order_dark_1440x900.png` and
+`ui_primer_domain_order_light_1440x900.png` (v0.44.0) are fresh headless UI
+captures at **1440x900** on Mesa lavapipe 25.2.8 software Vulkan on cloud VM
+`uw5bp8rgty` (no hardware GPU), taken from the release build with
+`--ui-shot --size 1440x900 --frame 20` and `--view domains`, `domain-single`,
+`domain-list` and `domain-order` (dark and light; `OPENEMBER_LIGHT=1` for
+light). All eight were viewed before release and their PNG metadata read back
+as 1440x900. No typed glyphs or emoji are used; all icons are Octicons SVG.
+
+The **domains** captures show the Vortex Plume scene with two simulation
+domains on the Simulation node, the Domain tab open in Node Details with the
+Domains list (`1 Core 24³ · Replace`, `2 Embers 16³ · Add`) and the Core rows
+(name, enabled, resolution, voxel size, bounds min/max, step scale, substeps,
+projection, blend, seed), the viewport domain picker on **Composite** and the
+blended DomainRuntime image in the Scene viewport. The **domain-single**
+captures have the viewport picker on **Core**: only that domain is uploaded
+and its picker button is lit. The **domain-list** captures maximize Node
+Details so the whole Domains list, every per-domain control, the viewport
+picker row and the Grids list under it are visible without scrolling. The
+**domain-order** captures swap the list to `1 Embers 16³ · Add` then
+`2 Core 24³ · Replace`, and the composite image changes with the order.
+
+Capture commands:
+
+```sh
+LD_LIBRARY_PATH=/tmp/vkroot/usr/lib/x86_64-linux-gnu:/tmp/vkroot/lib/x86_64-linux-gnu \
+VK_ICD_FILENAMES=/tmp/vkroot/usr/share/vulkan/icd.d/lvp_icd.json \
+VK_DRIVER_FILES=/tmp/vkroot/usr/share/vulkan/icd.d/lvp_icd.json \
+XDG_DATA_HOME=/tmp/openember-capture-v044 \
+  openember --ui-shot \
+  assets/screenshots/ui_primer_domains_dark_1440x900.png \
+  --size 1440x900 --view domains --frame 20
+```
+
+Repeat for `domain-single`, `domain-list` and `domain-order`, and add
+`OPENEMBER_LIGHT=1` for light.
+
 `assets/screenshots/ui_primer_pass_motion_dark_1440x900.png`,
 `ui_primer_pass_motion_light_1440x900.png`,
 `ui_primer_pass_six_dark_1440x900.png`,

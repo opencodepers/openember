@@ -70,6 +70,11 @@ pub(crate) struct State {
     pub(crate) second: Option<GpuSolver>,
     /// The extra grids of the Simulation node and their solvers.
     pub(crate) grids: crate::multigrid::ExtraGrids,
+    /// The dynamic simulation domains and their solvers, when more than one
+    /// domain or a custom domain is active.
+    pub(crate) domains: openember_core::DomainRuntime,
+    /// The composited or picked domain volume the viewport draws.
+    pub(crate) domain_volume: Option<openember_core::Volume>,
     /// Forces, masks and colliders wired to the second Simulation node.
     pub(crate) second_physics: Option<crate::second_solver::SecondPhysics>,
     pub(crate) grid: Grid,
@@ -439,6 +444,16 @@ pub(crate) enum ShotView {
     PassSix,
     /// The v0.43.0 Render Settings panel with both ramp gradient editors on.
     Gradient,
+    /// The v0.44.0 two-domain scene in the Simulation view.
+    Domains,
+    /// The same two domains drawn as bounding boxes only.
+    DomainBoxes,
+    /// The v0.44.0 single-domain picker view.
+    DomainSingle,
+    /// The v0.44.0 Domains list open in Node Details.
+    DomainList,
+    /// The v0.44.0 composite with the domain order changed.
+    DomainOrder,
 }
 
 /// What one drawn frame asked the app to do.

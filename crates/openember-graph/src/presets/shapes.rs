@@ -12,6 +12,7 @@ use super::{link, ranged};
 /// soon as it lands. The GPU solver only takes a fuel field from the host.
 fn base_sim() -> SimulationParams {
     SimulationParams {
+        domains: Vec::new(),
         gravity: [0.0, 0.0, 0.0],
         substeps: 2,
         grid_resolution: 128,
@@ -82,6 +83,7 @@ pub fn box_jet_document() -> Document {
     };
     // Enough swirl and noise to break the sheet into rolling billows.
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 3.0,
         vorticity_confinement: 2.2,
         smoke_dissipation: 0.10,
@@ -116,6 +118,7 @@ pub fn hollow_torus_document() -> Document {
     // No rise at all: the ring stays where it is emitted, so the hole stays
     // open. A rising ring becomes a column within a second.
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 0.0,
         vorticity_confinement: 1.5,
         smoke_dissipation: 0.8,
@@ -158,6 +161,7 @@ pub fn two_emitters_document() -> Document {
         ..EmitterParams::default()
     };
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 3.0,
         vorticity_confinement: 2.2,
         smoke_dissipation: 0.04,

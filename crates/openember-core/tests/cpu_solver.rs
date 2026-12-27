@@ -632,3 +632,58 @@ fn worker_count_does_not_change_the_result_bits() {
     assert_volumes_identical(&one, &two, &one_fuel, &two_fuel);
     assert_volumes_identical(&one, &four, &one_fuel, &four_fuel);
 }
+
+#[test]
+fn a_zero_volume_step_is_an_exact_identity_and_keeps_the_clock() {
+    let grid = make_grid(16, 0.1);
+    let params = SimParams {
+        dt: 1.0 / 60.0,
+        substeps: 4,
+        adaptive_substeps: false,
+        turbulence: 0.0,
+        wind: [0.0; 3],
+        ambient_temperature: 0.0,
+        ..SimParams::default()
+    };
+    let mut skipped = CpuSolver::new(grid).expect("solver builds");
+    let mut empty = make_volume(&grid);
+    for _ in 0..5 {
+        skipped.step(&mut empty, &params).expect("step succeeds");
+    }
+    assert!(empty.density.iter().all(|&value| value == 0.0));
+    assert!(empty.temperature.iter().all(|&value| value == 0.0));
+    assert!(empty.velocity.iter().all(|value| *value == [0.0; 3]));
+    assert_eq!(
+        skipped.last_substeps(),
+        4,
+        "the substep count still matches"
+    );
+
+    // Dead-step skipping leaves the next real step bit-identical to a solver
+    // that spent those frames solving the same all-zero field.
+    let mut fresh = CpuSolver::new(grid).expect("solver builds");
+    let mut left = make_volume(&grid);
+    let mut right = make_volume(&grid);
+    seed_block(&mut left, &grid, 4..9, 2..6, 4..9, 0.8, 2.0);
+    seed_block(&mut right, &grid, 4..9, 2..6, 4..9, 0.8, 2.0);
+    for _ in 0..3 {
+        fresh.step(&mut left, &params).expect("fresh step");
+        skipped.step(&mut right, &params).expect("skipped step");
+    }
+    for index in 0..left.density.len() {
+        assert_eq!(
+            left.density[index].to_bits(),
+            right.density[index].to_bits()
+        );
+        assert_eq!(
+            left.temperature[index].to_bits(),
+            right.temperature[index].to_bits()
+        );
+        for axis in 0..3 {
+            assert_eq!(
+                left.velocity[index][axis].to_bits(),
+                right.velocity[index][axis].to_bits()
+            );
+        }
+    }
+}

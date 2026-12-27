@@ -84,6 +84,7 @@ pub use params::{
     ChannelStyle, CurveInterp, ModOperator, ModSource, ModTarget, PostProcessMode, SliceAxis,
     VolumeBlendParams, VolumeBlurParams, VolumeRemapParams, VolumeTransformParams, curve_sample,
 };
+pub use params::{DomainBlend, DomainProjection, SimDomain};
 pub use params::{
     OSCILLATOR_AMPLITUDE_MAX, OSCILLATOR_RATE_MAX, PARTICLE_COUNT_MAX, PARTICLE_LIFE_MAX,
 };

@@ -365,7 +365,7 @@ mod tests {
     #[test]
     fn applying_onto_a_simulation_writes_the_solver_fields() {
         let mut params = SimulationParams::default();
-        let before = params;
+        let before = params.clone();
         let preset = by_id("ember_storm").expect("preset exists");
         apply_to_simulation(preset, &mut params);
         assert_ne!(params, before);
@@ -378,7 +378,7 @@ mod tests {
         assert_eq!(params.subgrid_scale, preset.subgrid_scale);
         assert_eq!(params.turbulence_seed, BASE_SEED ^ preset.seed_offset);
         // Applying twice is stable.
-        let once = params;
+        let once = params.clone();
         apply_to_simulation(preset, &mut params);
         assert_eq!(params, once);
     }

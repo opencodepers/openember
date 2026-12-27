@@ -20,6 +20,7 @@ pub fn rolling_smoke_document() -> Document {
     let shape = soft_sphere(0.34, [0.0, -0.78, 0.0]);
     let source = emitter(&shape, 3.4, 0.45, [0.0, 1.15, 0.0], 1.15);
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 1.25,
         vorticity_confinement: 3.4,
         smoke_dissipation: 0.012,
@@ -79,6 +80,7 @@ pub fn fireball_document() -> Document {
     let mut source = emitter(&shape, 2.4, 3.2, [0.0, 0.45, 0.0], 2.4);
     source.duration = Some(0.11);
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 1.0,
         vorticity_confinement: 3.0,
         smoke_dissipation: 0.08,
@@ -136,6 +138,7 @@ pub fn candle_flame_document() -> Document {
         .with_noise(0.018, 11.0, 23);
     let source = emitter(&wick, 0.95, 2.5, [0.0, 0.45, 0.0], 0.90);
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 1.15,
         vorticity_confinement: 1.1,
         smoke_dissipation: 1.40,

@@ -48,6 +48,7 @@ fn scene(
 /// Grey smoke that spreads along a floor plane.
 pub fn smoke_floor_plane_document() -> Document {
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 1.1,
         vorticity_confinement: 1.5,
         smoke_dissipation: 0.02,
@@ -84,6 +85,7 @@ pub fn smoke_floor_plane_document() -> Document {
 /// box sides and the box itself stays a dark gap in the middle of the still.
 pub fn plume_around_box_document() -> Document {
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 2.0,
         vorticity_confinement: 1.5,
         smoke_dissipation: 0.02,
@@ -122,6 +124,7 @@ pub fn plume_around_box_document() -> Document {
 /// to leave a dark hole and a wake in the still.
 pub fn wind_past_sphere_document() -> Document {
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 0.15,
         vorticity_confinement: 1.5,
         smoke_dissipation: 0.01,
@@ -168,6 +171,7 @@ pub fn smoke_hits_sphere_document() -> Document {
         ..EmitterParams::default()
     };
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 2.2,
         vorticity_confinement: 1.5,
         turbulence: 0.40,

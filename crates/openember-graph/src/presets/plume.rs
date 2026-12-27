@@ -73,6 +73,7 @@ pub fn plume_document() -> Document {
 /// Solver values of the plume preset.
 pub fn plume_sim() -> SimulationParams {
     SimulationParams {
+        domains: Vec::new(),
         gravity: [0.0, 0.0, 0.0],
         buoyancy: 1.6,
         vorticity_confinement: 1.5,

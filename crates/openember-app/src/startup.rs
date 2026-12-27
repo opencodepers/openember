@@ -381,6 +381,11 @@ impl State {
             ShotView::PassMotion => app.shot_pass(crate::pass_kind::PassKind::MotionVector),
             ShotView::PassSix => app.shot_pass(crate::pass_kind::PassKind::SixPoint),
             ShotView::Gradient => app.shot_gradient(),
+            ShotView::Domains => app.shot_domains(0),
+            ShotView::DomainSingle => app.shot_domains(1),
+            ShotView::DomainList => app.shot_domains(2),
+            ShotView::DomainOrder => app.shot_domains(3),
+            ShotView::DomainBoxes => app.shot_domains(4),
             ShotView::Variations => {
                 if std::env::var("OPENEMBER_PRESET").is_err() {
                     let _ = app.open_library_preset("vortex_plume");
@@ -1464,6 +1469,86 @@ impl State {
         self.rebuild_grids();
     }
 
+    /// The v0.44.0 domain captures: a two-domain scene in the Simulation
+    /// view with the Domains tab, one domain alone, the Domains list open in
+    /// Node Details, or the composite with the list order changed.
+    fn shot_domains(&mut self, mode: usize) {
+        self.shot_node("vortex_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Simulation(_))
+        });
+        self.ui.resolution = Resolution::Draft;
+        self.picked_resolution = Resolution::Draft;
+        let seed = self.ui.sim.turbulence_seed;
+        if let Some(node) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(node)
+            && let openember_graph::NodeKind::Simulation(params) = &mut node.kind
+        {
+            let mut core = openember_graph::SimDomain::main(24, 2, None).with_name("Core");
+            core.bounds_min = [0.16, 0.04, 0.16];
+            core.bounds_max = [0.84, 0.96, 0.84];
+            core.projection = openember_graph::DomainProjection::Fast;
+            core.blend = openember_graph::DomainBlend::Replace;
+            core.seed = seed.wrapping_add(11);
+            let mut embers = openember_graph::SimDomain::main(16, 1, None).with_name("Embers");
+            embers.bounds_min = [0.28, 0.10, 0.28];
+            embers.bounds_max = [0.72, 0.86, 0.72];
+            embers.projection = openember_graph::DomainProjection::Fast;
+            embers.blend = openember_graph::DomainBlend::Add;
+            embers.step_scale = 1.2;
+            embers.seed = seed.wrapping_add(29);
+            params.turbulence = 0.15;
+            params.buoyancy = 1.1;
+            params.domains = if mode == 3 {
+                vec![embers, core]
+            } else {
+                vec![core, embers]
+            };
+        }
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.ui.node_tab = 0;
+        self.ui.details_scroll = 0.0;
+        self.ui.domain_selected = 0;
+        self.ui.playing = false;
+        match mode {
+            1 => {
+                self.ui.domain_view = openember_ui::DomainView::Single(0);
+                self.ui.domain_selected = 0;
+                self.mode = ViewMode::Viewport;
+                self.library.settings.splits.graph = 0.36;
+                self.library.settings.splits.top = 0.42;
+                self.library.settings.splits.timeline = 120.0;
+            }
+            2 => {
+                self.ui.domain_view = openember_ui::DomainView::Composite;
+                self.mode = ViewMode::Graph;
+                self.library.settings.splits.graph = 0.34;
+                self.library.settings.splits.top = 0.30;
+                self.library.settings.splits.timeline = 120.0;
+                self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+                self.layout.maximized = Some(crate::layout::Pane::NodeInfo);
+            }
+            _ => {
+                self.ui.domain_view = if mode == 4 {
+                    openember_ui::DomainView::Boxes
+                } else {
+                    openember_ui::DomainView::Composite
+                };
+                self.mode = ViewMode::Viewport;
+                self.library.settings.splits.graph = 0.36;
+                self.library.settings.splits.top = 0.42;
+                self.library.settings.splits.timeline = 120.0;
+            }
+        }
+        if !matches!(mode, 2) {
+            self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        }
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
+        self.reset_domains();
+    }
+
     fn shot_node(
         &mut self,
         preset: &str,
@@ -1627,6 +1712,8 @@ impl State {
             recents: openember_library::Recents::load(&openember_library::recents_path()),
             start_state: false,
             grids: crate::multigrid::ExtraGrids::default(),
+            domains: openember_core::DomainRuntime::new(),
+            domain_volume: None,
             document_path: None,
             timeline_ui: crate::timeline_bar::TimelineUi::default(),
             turntable_requested: false,

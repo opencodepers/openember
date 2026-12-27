@@ -18,6 +18,7 @@ pub(crate) const SEED: u32 = 2_654_435_769;
 /// Solver values every library preset starts from.
 pub(crate) fn base_sim() -> SimulationParams {
     SimulationParams {
+        domains: Vec::new(),
         gravity: [0.0, 0.0, 0.0],
         substeps: 2,
         grid_resolution: 128,

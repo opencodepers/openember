@@ -4,6 +4,7 @@ mod burst;
 mod channel_mask;
 mod collider;
 mod colour;
+mod domains;
 mod emitter;
 mod export_particles;
 mod falloff;
@@ -34,6 +35,7 @@ pub use colour::{
     ColourAdjustParams, ColourParams, ColourRampParams, ColourSelectorParams, GradientMapParams,
     RampChannel, RampStop, turn_hue,
 };
+pub use domains::{DomainBlend, DomainProjection, SimDomain};
 pub use emitter::{EmitterParams, Mask, MaskKind};
 pub use export_particles::{ExportParticlesParams, ParticleFileFormat, ParticleStreamType};
 pub use falloff::{Falloff, FalloffMode};

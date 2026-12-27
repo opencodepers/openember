@@ -4,6 +4,74 @@ Release benchmark data for 0.30.0 (solver benchmark on `uw5bp8rgty`, real
 ffmpeg exports, chunked VDB 300³ round-trip): [docs/benchmarks/v0.30.0.md](benchmarks/v0.30.0.md)
 and [docs/benchmarks/v0.30.0.json](benchmarks/v0.30.0.json).
 
+## Dynamic simulation, v0.44.0 (host `uw5bp8rgty`)
+
+Machine: cloud VM host `uw5bp8rgty`, AMD Ryzen 7 3800X (4 vCPU), 15 GiB RAM,
+Ubuntu 24.04, **no hardware GPU**. Release builds of the v0.43.0 tag and the
+v0.44.0 working tree, run from separate build directories on the same host.
+One warmup run per build, then interleaved ABBA runs (A = v0.43.0 before,
+B = v0.44.0 after) while nothing else was started by this session. The shared
+VM was busy during this session: runs of the same binary vary by up to about
+2.5 times, so the full raw runs and ranges are shown beside the medians. The
+default solver path gains slab-parallel non-finite sanitising (4096 cells or
+more with more than one worker); the dead zero step skip, slab relaxation and
+domain runtime reuse are not reached by the default no-fuel benchmark below.
+
+### Default solver before and after: CPU
+
+Fixed one substep, 4 worker threads, `--backend cpu --json`. Command shape:
+
+```sh
+OPENEMBER_CPU=1 openember-cli benchmark --backend cpu --threads 4 \
+  --res 64 --steps 20 --substeps 1 --json
+```
+
+64³, 20 steps, 8 runs each (ABBA order, 4 pairs):
+
+| Build | min ms | median ms | mean ms | max ms | raw runs (ms) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| v0.43.0 before | 19.63 | 23.56 | 30.10 | 48.40 | 48.40, 19.63, 23.46, 39.52, 44.20, 21.62, 20.30, 23.67 |
+| v0.44.0 after | 16.53 | 21.08 | 23.71 | 40.55 | 28.89, 23.84, 20.56, 21.61, 40.55, 20.34, 16.53, 17.36 |
+
+128³, 10 steps, 6 runs each (ABBA order, 3 pairs):
+
+| Build | min ms | median ms | mean ms | max ms | raw runs (ms) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| v0.43.0 before | 146.09 | 161.52 | 179.11 | 286.98 | 156.94, 166.10, 146.09, 151.19, 167.37, 286.98 |
+| v0.44.0 after | 121.49 | 143.62 | 156.58 | 237.62 | 146.23, 154.15, 141.01, 138.96, 121.49, 237.62 |
+
+The 64³ median moved -2.48 ms (-10.5%) and the 128³ median moved -17.90 ms
+(-11.1%). The before and after ranges overlap widely at both sizes (the same
+binary varies by up to 2.5 times on this shared VM), so **no speedup is
+claimed**. The medians are reported as measured; a quiet machine or a longer
+run is needed for a tight spread.
+
+### Default solver before and after: software Vulkan
+
+The adapter is **software Vulkan**: llvmpipe (LLVM 20.1.2, 256 bits), Vulkan,
+device type Cpu, driver Mesa 25.2.8-0ubuntu0.24.04.5 through lavapipe. It is
+not a hardware GPU and no hardware-GPU number is claimed.
+
+```sh
+openember-cli benchmark --backend gpu --device --res 32 \
+  --steps 8 --substeps 1 --json
+```
+
+32³, 8 device-only steps, 8 runs each (ABBA order, 4 pairs):
+
+| Build | min ms | median ms | mean ms | max ms | raw runs (ms) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| v0.43.0 before | 16.10 | 18.29 | 19.29 | 24.12 | 17.83, 23.15, 16.78, 21.19, 16.41, 16.10, 24.12, 18.75 |
+| v0.44.0 after | 10.09 | 16.61 | 17.55 | 35.07 | 17.25, 10.09, 17.06, 16.72, 16.51, 16.08, 11.61, 35.07 |
+
+The median moved -1.68 ms (-9.2%), inside overlapping ranges (before
+16.10-24.12, after 10.09-35.07) with a wider after spread. No speedup is
+claimed. The captures and this table are software Vulkan, not hardware GPU.
+
+The domain runtime's allocation and conversion savings are not measured by
+this single-domain CLI benchmark. The release notes list what was changed
+and what could not keep bit-identical output.
+
 ## Render side, v0.43.0 (host `uw5bp8rgty`)
 
 Machine: cloud VM host `uw5bp8rgty`, AMD Ryzen 7 3800X 8-Core Processor

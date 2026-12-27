@@ -29,6 +29,7 @@ pub fn split_jet_document() -> Document {
         ..EmitterParams::default()
     };
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 2.6,
         vorticity_confinement: 1.5,
         turbulence: 0.47,
@@ -116,6 +117,7 @@ pub fn ember_puffs_document() -> Document {
         ..ParticleParams::default()
     };
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 2.2,
         vorticity_confinement: 1.5,
         turbulence: 0.40,

@@ -12,6 +12,8 @@ pub(crate) fn inspector(
     theme: Theme,
     selected: &mut Option<NodeId>,
     state: &mut openember_ui::UiState,
+    grid: openember_core::Grid,
+    grid_budget: u64,
 ) -> bool {
     let mut force_changed = false;
     let mut mesh_changed = false;
@@ -28,6 +30,28 @@ pub(crate) fn inspector(
             if !openember_ui::details::filtering(ui.ctx()) {
                 node_header(ui, document, id);
                 state.node_tab = node_tab_bar(ui, document, id, state.node_tab);
+            }
+
+            // The Domain tab leads with the Domains list and its per-domain
+            // rows, then the node's field grids, before the other tab rows.
+            if !openember_ui::details::filtering(ui.ctx())
+                && let Some(id) = id
+                && state.node_tab == 0
+                && matches!(
+                    document.graph.node(id).map(|node| &node.kind),
+                    Some(openember_graph::NodeKind::Simulation(_))
+                )
+            {
+                shape_changed |= crate::domain_panel::panel(ui, &mut document.graph, id, state);
+                ui.separator();
+                let _ = crate::grid_panel::panel_with_budget(
+                    ui,
+                    &mut document.graph,
+                    id,
+                    grid,
+                    grid_budget,
+                );
+                ui.separator();
             }
 
             let original_tab = state.node_tab;

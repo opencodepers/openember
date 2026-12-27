@@ -11,6 +11,7 @@ pub fn thick_flame_floor_document() -> Document {
     let shape = floor_box([0.80, 0.12, 0.80], -0.56);
     let source = emitter(&shape, 26.0, 3.4, [0.0, 0.7, 0.0], 1.4);
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 3.0,
         vorticity_confinement: 1.5,
         smoke_dissipation: 0.03,
@@ -34,6 +35,7 @@ pub fn smoke_ball_hard_document() -> Document {
     let shape = soft_sphere(0.24, [0.0, 0.10, 0.0]);
     let source = emitter(&shape, 30.0, 0.05, [0.0, 0.35, 0.0], 3.0);
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 0.6,
         vorticity_confinement: 1.5,
         smoke_dissipation: 0.001,
@@ -57,6 +59,7 @@ pub fn hot_flame_iso_document() -> Document {
     let shape = soft_sphere(0.16, [0.0, -0.78, 0.0]);
     let source = emitter(&shape, 10.0, 4.2, [0.0, 2.0, 0.0], 1.2);
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 4.5,
         vorticity_confinement: 1.5,
         smoke_dissipation: 0.06,
@@ -76,6 +79,7 @@ pub fn thick_smoke_iso_document() -> Document {
     let shape = floor_box([0.26, 0.10, 0.26], -0.82);
     let source = emitter(&shape, 14.0, 0.10, [0.0, 1.6, 0.0], 1.6);
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 2.8,
         vorticity_confinement: 1.6,
         smoke_dissipation: 0.004,

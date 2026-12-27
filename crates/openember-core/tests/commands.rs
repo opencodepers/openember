@@ -44,6 +44,8 @@ fn the_table_has_every_required_verb_once() {
         "variations plan",
         "variations run",
         "graph tree",
+        "domains list",
+        "domains set",
     ];
     assert_eq!(names.len(), expected.len());
     for name in expected {

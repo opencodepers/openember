@@ -17,6 +17,7 @@ use super::{link, ranged};
 /// The solver both plumes run on: a slow, cool rise so each plume stays clear.
 fn twin_sim() -> SimulationParams {
     SimulationParams {
+        domains: Vec::new(),
         buoyancy: 2.4,
         vorticity_confinement: 1.5,
         turbulence: 0.43,

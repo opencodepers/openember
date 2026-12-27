@@ -24,6 +24,7 @@ pub fn thin_haze_document() -> Document {
         ..EmitterParams::default()
     };
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 2.4,
         vorticity_confinement: 1.5,
         turbulence: 0.43,

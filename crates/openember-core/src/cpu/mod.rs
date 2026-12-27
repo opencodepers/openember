@@ -517,7 +517,7 @@ impl CpuSolver {
                 dt,
             );
         }
-        relax(vol, p, dt);
+        relax(vol, p, dt, &self.pool);
         if !self.solids.is_empty() {
             solids::apply(
                 &mut vol.density,
@@ -584,8 +584,28 @@ impl CpuSolver {
         self.pass_ms.reset();
         self.last_pressure_cycles = 0;
         self.last_pressure_residual = 0.0;
-        sanitize(vol, &mut self.fuel);
+        sanitize(vol, &mut self.fuel, &self.pool);
         let fuel_active = self.fuel.iter().any(|&value| value != 0.0);
+
+        // Dead or steady-zero work: with every field zero and no force that
+        // can create motion from nothing, the whole substep is the identity.
+        // The clock and substep count still advance, so the next step sees
+        // the same time as a full solve would have, bit for bit.
+        let zero_volume = !fuel_active
+            && p.turbulence == 0.0
+            && p.wind == [0.0; 3]
+            && p.ambient_temperature == 0.0
+            && p.subgrid_strength == 0.0
+            && self.solids.is_empty()
+            && hook.is_none()
+            && vol.density.iter().all(|&value| value == 0.0)
+            && vol.temperature.iter().all(|&value| value == 0.0)
+            && vol.velocity.iter().all(|value| *value == [0.0; 3]);
+        if zero_volume {
+            self.last_substeps = cfl_substeps(vol, p, self.grid.cell_size);
+            self.time += p.dt;
+            return Ok(());
+        }
 
         if p.turbulence != 0.0 && self.noise_seed != Some(p.turbulence_seed) {
             noise::build(
@@ -603,7 +623,7 @@ impl CpuSolver {
         for _ in 0..self.last_substeps {
             self.substep(vol, p, dt, fuel_active, hook.as_deref_mut());
         }
-        sanitize(vol, &mut self.fuel);
+        sanitize(vol, &mut self.fuel, &self.pool);
         Ok(())
     }
 }
@@ -685,31 +705,101 @@ fn combust(density: &mut [f32], temperature: &mut [f32], fuel: &mut [f32], p: &S
     }
 }
 
-fn relax(vol: &mut Volume, p: &SimParams, dt: f32) {
+fn relax(vol: &mut Volume, p: &SimParams, dt: f32, pool: &Pool) {
     let cooling = (1.0 - p.cooling * dt).clamp(0.0, 1.0);
     let dissipation = (1.0 - p.density_dissipation * dt).clamp(0.0, 1.0);
     let damping = (1.0 - p.velocity_damping * dt).clamp(0.0, 1.0);
 
+    // Each cell is independent, so a slab split gives the same bits as one
+    // loop. Small grids and one worker keep the plain loop, because a
+    // dispatch would cost more than the multiply it splits.
+    let threads = pool.threads();
+    let split = threads > 1 && vol.density.len() >= 4096;
+    let stride = if split {
+        let rows = (vol.density.len().div_ceil(threads * 4)).max(1);
+        rows.min(vol.density.len())
+    } else {
+        0
+    };
     if cooling < 1.0 {
-        for t in &mut vol.temperature {
-            *t = p.ambient_temperature + (*t - p.ambient_temperature) * cooling;
+        if split {
+            pool.for_each_chunk(&mut vol.temperature, stride, |_, slab| {
+                for t in slab {
+                    *t = p.ambient_temperature + (*t - p.ambient_temperature) * cooling;
+                }
+            });
+        } else {
+            for t in &mut vol.temperature {
+                *t = p.ambient_temperature + (*t - p.ambient_temperature) * cooling;
+            }
         }
     }
     if dissipation < 1.0 {
-        for d in &mut vol.density {
-            *d *= dissipation;
+        if split {
+            pool.for_each_chunk(&mut vol.density, stride, |_, slab| {
+                for d in slab {
+                    *d *= dissipation;
+                }
+            });
+        } else {
+            for d in &mut vol.density {
+                *d *= dissipation;
+            }
         }
     }
     if damping < 1.0 {
-        for v in &mut vol.velocity {
-            v[0] *= damping;
-            v[1] *= damping;
-            v[2] *= damping;
+        if split {
+            pool.for_each_chunk(&mut vol.velocity, stride, |_, slab| {
+                for v in slab {
+                    v[0] *= damping;
+                    v[1] *= damping;
+                    v[2] *= damping;
+                }
+            });
+        } else {
+            for v in &mut vol.velocity {
+                v[0] *= damping;
+                v[1] *= damping;
+                v[2] *= damping;
+            }
         }
     }
 }
 
-fn sanitize(vol: &mut Volume, fuel: &mut [f32]) {
+fn sanitize(vol: &mut Volume, fuel: &mut [f32], pool: &Pool) {
+    let threads = pool.threads();
+    let cells = vol.density.len();
+    if threads > 1 && cells >= 4096 {
+        // Each cell is cleaned on its own, so z slabs give the same field as
+        // one loop; the dispatch is skipped on small grids and one worker.
+        let stride = (cells.div_ceil(threads * 4)).max(1).min(cells);
+        pool.for_each_chunk4(
+            &mut vol.density,
+            &mut vol.temperature,
+            &mut vol.velocity,
+            fuel,
+            stride,
+            |_, density, temperature, velocity, fuel| {
+                for index in 0..density.len() {
+                    if !density[index].is_finite() {
+                        density[index] = 0.0;
+                    }
+                    if !temperature[index].is_finite() {
+                        temperature[index] = 0.0;
+                    }
+                    for component in velocity[index].iter_mut() {
+                        if !component.is_finite() {
+                            *component = 0.0;
+                        }
+                    }
+                    if !fuel[index].is_finite() {
+                        fuel[index] = 0.0;
+                    }
+                }
+            },
+        );
+        return;
+    }
     let rows = vol
         .density
         .iter_mut()

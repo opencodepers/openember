@@ -43,6 +43,7 @@ pub fn sparks_document() -> Document {
         ..ParticleParams::default()
     };
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 1.6,
         vorticity_confinement: 1.5,
         turbulence: 0.29,
@@ -86,6 +87,7 @@ pub fn embers_document() -> Document {
         ..ParticleParams::default()
     };
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 1.2,
         vorticity_confinement: 1.5,
         turbulence: 0.22,

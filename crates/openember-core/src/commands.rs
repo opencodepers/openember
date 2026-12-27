@@ -1366,6 +1366,80 @@ pub const COMMANDS: &[CommandSpec] = &[
         ],
     },
     CommandSpec {
+        name: "domains list",
+        summary: "List the ordered simulation domains of a project: name, resolution, voxel size, bounds, step scale, substeps, projection preset, enabled toggle and blend mode.",
+        args: &[ArgSpec {
+            name: "project",
+            kind: ArgKind::Path,
+            required: true,
+            variadic: false,
+            default: None,
+            help: ".ember project or .oeg document whose Simulation domains to list.",
+        }],
+        flags: &[JSON],
+    },
+    CommandSpec {
+        name: "domains set",
+        summary: "Edit the ordered simulation domains of a project and save it: add, remove, duplicate, reorder, and set any domain field.",
+        args: &[
+            ArgSpec {
+                name: "project",
+                kind: ArgKind::Path,
+                required: true,
+                variadic: false,
+                default: None,
+                help: ".ember project or .oeg document to edit.",
+            },
+            ArgSpec {
+                name: "assignments",
+                kind: ArgKind::Text,
+                required: false,
+                variadic: true,
+                default: None,
+                help: "Zero or more assignments: 0.field=value, add=Name, remove=index, duplicate=index, move=from:to, or order=i,j,k.",
+            },
+        ],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--out",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: "Save the edited project here instead of in place.",
+            },
+            FlagSpec {
+                name: "--add",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Add a new domain with this name; repeat for more than one.",
+            },
+            FlagSpec {
+                name: "--remove",
+                kind: Some(ArgKind::UInt),
+                default: None,
+                help: "Remove the domain at this index; the last domain cannot be removed.",
+            },
+            FlagSpec {
+                name: "--duplicate",
+                kind: Some(ArgKind::UInt),
+                default: None,
+                help: "Duplicate the domain at this index after itself.",
+            },
+            FlagSpec {
+                name: "--move",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Move a domain with from:to, for example 1:0.",
+            },
+            FlagSpec {
+                name: "--order",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Reorder the list to these comma-separated indices, for example 1,0.",
+            },
+        ],
+    },
+    CommandSpec {
         name: "graph tree",
         summary: "Print the node graph tree: every node by section, its parents, and its parameter count.",
         args: &[ArgSpec {

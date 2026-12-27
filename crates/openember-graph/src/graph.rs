@@ -105,6 +105,12 @@ impl Graph {
     pub fn add_node(&mut self, kind: NodeKind) -> Result<NodeId, GraphError> {
         let id = NodeId(self.next_id.max(1));
         self.next_id = id.0 + 1;
+        let mut kind = kind;
+        // A new Simulation node always starts with its Main domain, even when
+        // a preset supplies the node as a literal without a domain list.
+        if let NodeKind::Simulation(params) = &mut kind {
+            params.ensure_domains();
+        }
         self.nodes.push(Node::new(id, kind));
         Ok(id)
     }
@@ -328,6 +334,48 @@ impl Graph {
     }
 
     /// The cells and substeps the Simulation node holds, if there is one.
+    /// Upgrades every Simulation node without a domain list to one `Main`
+    /// domain copied from its grid resolution, substeps and projection preset.
+    /// True when any node changed, so an old file is migrated silently.
+    pub fn ensure_domains(&mut self) -> bool {
+        let mut changed = false;
+        for node in &mut self.nodes {
+            if let crate::NodeKind::Simulation(params) = &mut node.kind {
+                changed |= params.ensure_domains();
+            }
+        }
+        changed
+    }
+
+    /// The domains of the first Simulation node, with an old node's single
+    /// `Main` domain synthesised when its list is empty.
+    pub fn domains(&self) -> Vec<crate::SimDomain> {
+        self.nodes
+            .iter()
+            .find_map(|node| match &node.kind {
+                crate::NodeKind::Simulation(params) => Some(params.effective_domains()),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+
+    /// Replaces the domain list of the first Simulation node.
+    pub fn set_domains(&mut self, domains: Vec<crate::SimDomain>) -> bool {
+        let domains: Vec<crate::SimDomain> = domains
+            .into_iter()
+            .map(crate::SimDomain::normalized)
+            .collect();
+        let mut changed = false;
+        for node in &mut self.nodes {
+            if let crate::NodeKind::Simulation(params) = &mut node.kind {
+                params.domains = domains.clone();
+                changed = true;
+                break;
+            }
+        }
+        changed
+    }
+
     pub fn simulation_settings(&self) -> Option<(u32, u32)> {
         self.nodes.iter().find_map(|node| match &node.kind {
             crate::NodeKind::Simulation(params) => Some((params.grid_resolution, params.substeps)),

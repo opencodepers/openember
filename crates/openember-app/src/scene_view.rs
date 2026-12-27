@@ -481,6 +481,18 @@ pub fn mask_boxes(grid: Grid, volume: &Volume, threshold: f32, stride: u32) -> V
     out
 }
 
+/// One dynamic simulation domain, drawn as a bounding box in the Boxes view.
+pub struct DomainBox {
+    /// Minimum world corner of the domain box.
+    pub min: [f32; 3],
+    /// Maximum world corner of the domain box.
+    pub max: [f32; 3],
+    /// False when the domain is skipped.
+    pub enabled: bool,
+    /// True when this is the domain picked in the viewport picker.
+    pub selected: bool,
+}
+
 /// What the Scene view draws, gathered once a frame.
 pub struct Scene<'a> {
     /// The grid the view draws.
@@ -494,6 +506,8 @@ pub struct Scene<'a> {
     /// The extra grids of the Simulation node, each drawn as a box when its
     /// flag is on.
     pub grids: &'a [(Grid, bool)],
+    /// Dynamic simulation domains, drawn when the viewport shows boxes.
+    pub domains: &'a [DomainBox],
 }
 
 /// The stride that keeps the mask draw cheap on a big grid.
@@ -563,6 +577,56 @@ pub fn shapes_to_draw(
         }
         for [from, to] in bounds_lines(*grid) {
             line(from, to, grid_stroke, &mut out);
+        }
+    }
+    // Dynamic domains as boxes: enabled domains in the accent colour, a
+    // disabled domain muted, and the picked one brighter and thicker.
+    for domain in scene.domains {
+        let stroke = if domain.selected {
+            Stroke::new(2.0, theme::accent())
+        } else if domain.enabled {
+            Stroke::new(1.0, theme::accent().gamma_multiply(0.7))
+        } else {
+            Stroke::new(1.0, theme::faint())
+        };
+        let corner = |high: [bool; 3]| {
+            let mut point = [0.0f32; 3];
+            for axis in 0..3 {
+                point[axis] = if high[axis] {
+                    domain.max[axis]
+                } else {
+                    domain.min[axis]
+                };
+            }
+            Vec3::from_array(point)
+        };
+        for x in [false, true] {
+            for y in [false, true] {
+                line(
+                    corner([x, y, false]),
+                    corner([x, y, true]),
+                    stroke,
+                    &mut out,
+                );
+            }
+            for z in [false, true] {
+                line(
+                    corner([x, false, z]),
+                    corner([x, true, z]),
+                    stroke,
+                    &mut out,
+                );
+            }
+        }
+        for y in [false, true] {
+            for z in [false, true] {
+                line(
+                    corner([false, y, z]),
+                    corner([true, y, z]),
+                    stroke,
+                    &mut out,
+                );
+            }
         }
     }
     if view.masking

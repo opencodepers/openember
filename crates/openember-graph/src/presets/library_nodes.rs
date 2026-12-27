@@ -28,6 +28,7 @@ pub fn import_fire_document() -> Document {
         ..EmitterParams::default()
     };
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 1.8,
         vorticity_confinement: 1.5,
         turbulence: 0.32,
@@ -100,6 +101,7 @@ pub fn particle_veil_document() -> Document {
         ..ParticleParams::default()
     };
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 0.6,
         vorticity_confinement: 1.5,
         turbulence: 0.11,
@@ -144,6 +146,7 @@ pub fn oscillator_breath_document() -> Document {
         ..ForceParams::default()
     };
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 1.6,
         vorticity_confinement: 1.5,
         turbulence: 0.29,

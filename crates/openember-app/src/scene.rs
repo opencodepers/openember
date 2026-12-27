@@ -53,6 +53,7 @@ impl State {
         self.grid = self.ui.resolution.grid();
         self.solver = GpuSolver::new(self.device.clone(), self.queue.clone(), self.grid)
             .map_err(|err| AppError::Simulation(err.to_string()))?;
+        self.reset_domains();
         // The grid list warns when the grids it plans would not fit the device.
         self.ui.gpu_budget = self.solver.buffer_limit();
         self.ui.bytes_per_cell = self.solver.bytes_per_cell();
@@ -60,6 +61,7 @@ impl State {
         let steps = self.seed()?;
         self.rebuild_second()?;
         self.rebuild_grids();
+        self.reset_domains();
         self.ui.frame = steps;
         self.ui.elapsed = steps as f64 * self.ui.sim.dt as f64;
         self.applied_resolution = self.ui.resolution;

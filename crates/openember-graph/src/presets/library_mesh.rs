@@ -65,6 +65,7 @@ pub fn funnel_flame_document() -> Document {
     let mut graph = Graph::default();
     let simulation = graph
         .add_node(NodeKind::Simulation(SimulationParams {
+            domains: Vec::new(),
             buoyancy: 2.2,
             vorticity_confinement: 1.5,
             smoke_dissipation: 0.05,
@@ -130,6 +131,7 @@ pub fn chalice_smoke_document() -> Document {
     let mut graph = Graph::default();
     let simulation = graph
         .add_node(NodeKind::Simulation(SimulationParams {
+            domains: Vec::new(),
             buoyancy: 1.0,
             vorticity_confinement: 1.5,
             smoke_dissipation: 0.02,

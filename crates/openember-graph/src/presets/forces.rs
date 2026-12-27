@@ -17,6 +17,7 @@ const SEED: u32 = 2_654_435_769;
 /// the emitted fuel burns as soon as it lands.
 fn jet_sim() -> SimulationParams {
     SimulationParams {
+        domains: Vec::new(),
         gravity: [0.0, 0.0, 0.0],
         buoyancy: 3.0,
         vorticity_confinement: 1.5,
@@ -139,6 +140,7 @@ pub fn vortex_plume_document() -> Document {
         ..ForceParams::default()
     };
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 2.5,
         turbulence: 0.45,
         vorticity_confinement: 3.0,
@@ -170,6 +172,7 @@ pub fn wind_gust_document() -> Document {
     // More lift than the plain jet, so the wind bends it instead of flattening
     // it against the floor.
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 1.8,
         turbulence: 0.32,
         ..jet_sim()
@@ -200,6 +203,7 @@ pub fn noise_burst_document() -> Document {
     };
     // No turbulence of its own: the noise force is the only stirring.
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 1.0,
         turbulence: 0.18,
         vorticity_confinement: 1.5,

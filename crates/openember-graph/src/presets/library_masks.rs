@@ -77,6 +77,7 @@ pub fn half_room_document() -> Document {
         ..EmitterParams::default()
     };
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 5.0,
         vorticity_confinement: 1.5,
         smoke_dissipation: 0.010,
@@ -120,6 +121,7 @@ pub fn hollow_fire_document() -> Document {
         ..EmitterParams::default()
     };
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 0.5,
         vorticity_confinement: 1.5,
         smoke_dissipation: 0.06,
@@ -169,6 +171,7 @@ pub fn ball_cut_document() -> Document {
         ..EmitterParams::default()
     };
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 1.0,
         vorticity_confinement: 1.5,
         smoke_dissipation: 0.08,

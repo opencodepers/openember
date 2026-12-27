@@ -14,6 +14,7 @@ const SEED: u32 = 2_654_435_769;
 /// The box jet every collider preset starts from.
 fn jet_sim() -> SimulationParams {
     SimulationParams {
+        domains: Vec::new(),
         gravity: [0.0, 0.0, 0.0],
         buoyancy: 3.0,
         vorticity_confinement: 1.5,

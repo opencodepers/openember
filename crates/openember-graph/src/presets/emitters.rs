@@ -15,6 +15,7 @@ const SEED: u32 = 2_654_435_769;
 
 fn base_sim() -> SimulationParams {
     SimulationParams {
+        domains: Vec::new(),
         gravity: [0.0, 0.0, 0.0],
         buoyancy: 0.0,
         vorticity_confinement: 1.5,
@@ -116,6 +117,7 @@ pub fn hot_lowjet_document() -> Document {
         ..EmitterParams::default()
     };
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 1.6,
         turbulence: 0.29,
         vorticity_confinement: 1.5,

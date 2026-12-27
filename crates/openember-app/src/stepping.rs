@@ -203,6 +203,9 @@ impl State {
         // with its own cell size and time step.
         self.step_grids(self.ui.elapsed as f32, self.ui.frame as f32)
             .map_err(AppError::Simulation)?;
+        // Dynamic simulation domains step after the main grid, cheapest first,
+        // and their composite or picked domain feeds the viewport.
+        self.step_domains()?;
         // A second Simulation node runs on its own solver, one frame behind the
         // same clock: it is stepped after the first so both read the same time.
         self.step_second()?;

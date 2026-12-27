@@ -24,6 +24,7 @@ pub fn keyed_burst_document() -> Document {
         ..EmitterParams::default()
     };
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 2.2,
         vorticity_confinement: 1.5,
         turbulence: 0.40,

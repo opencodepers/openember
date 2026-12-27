@@ -85,6 +85,7 @@ pub fn sweeping_flame_document() -> Document {
         ..EmitterParams::default()
     };
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 0.8,
         vorticity_confinement: 1.5,
         smoke_dissipation: 0.01,
@@ -129,6 +130,7 @@ pub fn pulsing_jet_document() -> Document {
         ..EmitterParams::default()
     };
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 2.4,
         vorticity_confinement: 1.5,
         smoke_dissipation: 0.05,

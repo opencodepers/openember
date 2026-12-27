@@ -158,12 +158,18 @@ impl State {
             };
             let (shapes, entities) = crate::scene_view::scene_lists(&self.document.graph);
             let grid_boxes = self.grid_boxes();
+            let domain_boxes = if self.ui.domain_view == openember_ui::DomainView::Boxes {
+                self.domain_boxes()
+            } else {
+                Vec::new()
+            };
             let scene = crate::scene_view::Scene {
                 grid: self.grid,
                 shapes: &shapes,
                 entities: &entities,
                 volume: mask_volume.as_ref(),
                 grids: &grid_boxes,
+                domains: &domain_boxes,
             };
             jobs.extend(crate::scene_view::jobs(
                 &self.egui_ctx,
@@ -206,12 +212,19 @@ impl State {
             self.renderer.set_pass(self.pass);
             self.ui.look.pass = self.pass.id();
             if self.pass == openember_render::Pass::Beauty {
-                self.renderer.set_volume_gpu(
-                    &self.device,
-                    self.grid,
-                    self.solver.density_texture(),
-                    self.solver.temperature_texture(),
-                )?;
+                if let Some(volume) = self.domain_volume.as_ref() {
+                    // The domain runtime owns the composite, picked domain or
+                    // empty box view: upload it through the CPU snapshot path.
+                    self.renderer
+                        .set_volume(&self.device, &self.queue, self.grid, volume)?;
+                } else {
+                    self.renderer.set_volume_gpu(
+                        &self.device,
+                        self.grid,
+                        self.solver.density_texture(),
+                        self.solver.temperature_texture(),
+                    )?;
+                }
                 self.renderer
                     .set_age_gpu(&self.device, self.solver.age_texture());
                 self.renderer

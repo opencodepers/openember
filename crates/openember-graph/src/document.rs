@@ -206,6 +206,7 @@ impl Document {
         }
         document.version = DOCUMENT_VERSION;
         document.graph.reindex();
+        document.graph.ensure_domains();
         document.graph.validate()?;
         Ok(document)
     }

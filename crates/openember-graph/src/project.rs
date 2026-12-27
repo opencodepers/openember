@@ -24,8 +24,9 @@ pub const PROJECT_FORMAT: &str = "ember-project";
 
 /// The format version this build writes.
 ///
-/// Version 5 adds `history`; a version 4 file loads with an empty history.
-pub const PROJECT_VERSION: u32 = 5;
+/// Version 6 adds the ordered simulation domains; an older file loads with
+/// one `Main` domain copied from its Simulation node and is upgraded silently.
+pub const PROJECT_VERSION: u32 = 6;
 
 /// The extension of a project file.
 pub const PROJECT_EXTENSION: &str = "ember";

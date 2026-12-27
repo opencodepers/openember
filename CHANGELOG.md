@@ -2,6 +2,65 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.44.0] — 2026-12-27
+
+OpenEmber 0.44.0 is the dynamic simulation release. The Simulation node now
+holds an ordered list of simulation domains, every enabled domain advances in
+one frame step (cheapest first, deterministic per seed), Node Details has the
+Domains list with add, duplicate, remove and reorder plus per-domain rows, the
+viewport has a domain picker (Composite, one domain or Boxes), and `.ember`
+format version 6 keeps every domain while old files upgrade silently from one
+`Main` domain. CPU solver throughput is measured, not claimed.
+
+### Added
+
+- Ordered simulation domains on the Simulation node: name, resolution and
+  voxel size, moveable bounds min/max, step scale, substeps, projection preset
+  (fast/balanced/accurate), enabled toggle, seed and blend mode against the
+  previous domain (replace/add/max/over).
+- `DomainRuntime` in `openember-core`: cached solvers and fields, cost-ordered
+  stepping, disabled and dead-zero skipping, deterministic ignition per domain
+  seed, single-pass composite and one-domain pick. Composite order changes the
+  image.
+- Domains list in the Simulation **Domain** tab with Octicon add, duplicate,
+  remove, move-up and move-down buttons, per-domain rows and a viewport picker.
+- Viewport domain picker overlay and Boxes view drawing every domain bounds;
+  disabled domains are muted and the picked one brighter.
+- `.ember` project format version 6 with the `domains` list on every
+  Simulation node and silent migration of version 5 and older projects and
+  bare documents; at least one domain is always kept.
+- CLI and MCP `domains list` and `domains set` (`0.field=value`, `add=`,
+  `remove=`, `duplicate=`, `move=from:to`, `order=...`, flags `--out`, `--add`,
+  `--remove`, `--duplicate`, `--move`, `--order`, `--json`), documented in
+  `docs/MCP.md`.
+- `docs/SIMULATION.md` with the domain fields, runtime, blending, two-grid
+  scene steps and migration.
+
+### Changed
+
+- CPU solver: a step on an exactly zero field with no fuel, turbulence, wind,
+  ambient temperature, sub-grid turbulence, solids or graph hook returns early;
+  the clock and substep count still advance and the next real step is
+  bit-identical.
+- CPU relaxation (cooling, dissipation, damping) and the non-finite field
+  sanitise split into z slabs on grids of 4096 cells or more with more than
+  one worker; each cell is independent so the bits do not change.
+- DomainRuntime reuses solvers, per-domain volumes and the composite buffer
+  across steps and composites all domains into one buffer without per-domain
+  temporary grids.
+- Golden look hash `0x48a7b2e9b41e16c4` and full hash `0xef27bc9c0005b1fe`
+  are unchanged, as are the 32³ sums and the slab/in-place equality tests.
+  Changes that could not keep bit-identical output (reordering the pressure
+  and advection floating-point reductions or fusing their passes) were not
+  taken; see `docs/releases/v0.44.0.md`.
+
+### Docs and captures
+
+- README, ROADMAP (dynamic simulation box ticked with proofs), PERFORMANCE,
+  SCREENSHOTS and `docs/releases/v0.44.0.md` updated; eight 1440×900 captures
+  (two-domain scene, single domain, domain list, swapped composite order, dark
+  and light) viewed before release.
+
 ## [0.43.0] — 2026-12-27
 
 OpenEmber 0.43.0 is the render side release. The Render viewport tab gets the

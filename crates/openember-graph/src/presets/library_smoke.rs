@@ -13,6 +13,7 @@ pub fn steam_vent_document() -> Document {
         .with_falloff(Falloff::radial(0.03));
     let source = emitter(&shape, 7.0, 2.0, [0.0, 5.0, 0.0], 2.0);
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 5.0,
         vorticity_confinement: 1.5,
         smoke_dissipation: 0.01,
@@ -39,6 +40,7 @@ pub fn dust_devil_document() -> Document {
         .with_falloff(Falloff::radial(0.06));
     let shaft_source = emitter(&shaft, 5.0, 0.05, [0.0, 5.0, 0.0], 2.6);
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 4.0,
         vorticity_confinement: 3.0,
         smoke_dissipation: 0.015,
@@ -64,6 +66,7 @@ pub fn waterfall_mist_document() -> Document {
         .with_falloff(Falloff::radial(0.06));
     let source = emitter(&shape, 5.0, 0.2, [0.0, -1.0, 0.0], 1.5);
     let sim = SimulationParams {
+        domains: Vec::new(),
         gravity: [0.0, -2.0, 0.0],
         buoyancy: 0.0,
         vorticity_confinement: 1.5,
@@ -88,6 +91,7 @@ pub fn dry_ice_document() -> Document {
     let shape = floor_box([0.80, 0.08, 0.80], -1.0);
     let source = emitter(&shape, 26.0, 0.2, [0.0, 0.3, 0.0], 1.2);
     let sim = SimulationParams {
+        domains: Vec::new(),
         gravity: [0.0, -0.6, 0.0],
         buoyancy: 0.0,
         vorticity_confinement: 1.5,
@@ -113,6 +117,7 @@ pub fn chimney_smoke_document() -> Document {
         .with_falloff(Falloff::radial(0.03));
     let source = emitter(&shape, 9.0, 2.5, [0.0, 6.0, 0.0], 1.8);
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 5.0,
         vorticity_confinement: 1.5,
         smoke_dissipation: 0.01,
@@ -138,6 +143,7 @@ pub fn ghost_wisp_document() -> Document {
     let shape = soft_sphere(0.09, [0.0, -0.30, 0.0]);
     let source = emitter(&shape, 8.0, 0.05, [0.5, 0.6, 0.0], 1.2);
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 0.2,
         vorticity_confinement: 1.5,
         smoke_dissipation: 0.005,

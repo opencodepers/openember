@@ -43,6 +43,7 @@ pub fn smoke_block_document() -> Document {
     // Almost no rise and almost no noise: the slab must stay a slab.
     let simulation = graph
         .add_node(NodeKind::Simulation(SimulationParams {
+            domains: Vec::new(),
             buoyancy: 0.2,
             vorticity_confinement: 1.5,
             smoke_dissipation: 0.005,
@@ -87,6 +88,7 @@ pub fn floor_mask_document() -> Document {
     // No rise at all: the sheet must stay on the floor.
     let simulation = graph
         .add_node(NodeKind::Simulation(SimulationParams {
+            domains: Vec::new(),
             buoyancy: 0.0,
             vorticity_confinement: 1.5,
             smoke_dissipation: 0.01,

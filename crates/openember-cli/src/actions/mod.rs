@@ -6,6 +6,7 @@
 mod bench;
 mod blender;
 mod doctor;
+mod domains;
 mod emitters;
 mod export;
 mod graph;
@@ -78,6 +79,8 @@ pub fn dispatch(parsed: &Parsed) -> Result<Output, CliError> {
         "emitters" => emitters::emitters(parsed),
         "node" => node::node(parsed),
         "graph tree" => graph::tree(parsed),
+        "domains list" => domains::list(parsed),
+        "domains set" => domains::set(parsed),
         "params" => doctor::params(),
         "preset list" => presets::preset_list(),
         "preset apply" => presets::preset_apply(parsed),

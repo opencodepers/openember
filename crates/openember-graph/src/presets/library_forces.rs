@@ -36,6 +36,7 @@ pub fn wind_bent_flame_document() -> Document {
         ..ForceParams::default()
     };
     let sim = SimulationParams {
+        domains: Vec::new(),
         gravity: [0.0, 0.0, 0.0],
         buoyancy: 3.4,
         vorticity_confinement: 1.5,
@@ -99,6 +100,7 @@ pub fn vortex_spin_document() -> Document {
         ..ForceParams::default()
     };
     let sim = SimulationParams {
+        domains: Vec::new(),
         gravity: [0.0, 0.0, 0.0],
         buoyancy: 1.6,
         vorticity_confinement: 3.0,
@@ -179,6 +181,7 @@ fn document(name: &str, forces: bool) -> Document {
         ..EmitterParams::default()
     };
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 2.4,
         vorticity_confinement: 1.5,
         turbulence: 0.43,
@@ -267,6 +270,7 @@ pub fn pulse_rate_document() -> Document {
         ..EmitterParams::default()
     };
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 2.4,
         vorticity_confinement: 1.5,
         turbulence: 0.43,

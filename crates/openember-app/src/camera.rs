@@ -282,6 +282,7 @@ impl crate::app::State {
                         entities: &entities,
                         volume: None,
                         grids: &[],
+                        domains: &[],
                     };
                     if let Some(id) = crate::scene_view::pick_icon(
                         &scene,

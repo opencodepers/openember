@@ -33,6 +33,7 @@ pub fn mesh_stream_document() -> Document {
         ..ForceParams::default()
     };
     let sim = SimulationParams {
+        domains: Vec::new(),
         // A light pull keeps the stream level, so it meets the sphere head on.
         buoyancy: 0.25,
         vorticity_confinement: 1.5,

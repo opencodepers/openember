@@ -389,24 +389,6 @@ impl State {
             );
             match info_tab {
                 InfoTab::Properties => {
-                    // The grids of a Simulation node lead the tab, so its
-                    // resolution and the cost of every grid stay in reach.
-                    if let Some(id) = *selected_node
-                        && ui_state.node_tab == 0
-                        && matches!(
-                            document.graph.node(id).map(|node| &node.kind),
-                            Some(openember_graph::NodeKind::Simulation(_))
-                        )
-                    {
-                        let _ = crate::grid_panel::panel_with_budget(
-                            &mut child,
-                            &mut document.graph,
-                            id,
-                            grid,
-                            ui_state.gpu_budget,
-                        );
-                        child.separator();
-                    }
                     // The selected node comes first, with its tab strip, then
                     // the scene groups. A filter that is set hides the groups,
                     // since their controls carry no name to match.
@@ -420,6 +402,8 @@ impl State {
                             theme,
                             selected_node,
                             ui_state,
+                            grid,
+                            ui_state.gpu_budget,
                         );
                         child.separator();
                     }
@@ -547,6 +531,13 @@ impl State {
             ui_output.viewport = rest;
             if *mode == ViewMode::Viewport {
                 pass_changed = crate::viewport_bar::bar(ui, rest, pass);
+                let domain_names: Vec<String> = document
+                    .graph
+                    .domains()
+                    .into_iter()
+                    .map(|domain| domain.name)
+                    .collect();
+                crate::viewport_bar::domain_bar(ui, rest, &domain_names, &mut ui_state.domain_view);
                 // The Render tab: one small dropdown per pass, so a pass shows
                 // Combined, Motion Vector, Six Point or Data.
                 if *viewport_tab == ViewportTab::Render {

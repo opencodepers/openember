@@ -10,6 +10,7 @@ pub fn candle_document() -> Document {
     let shape = soft_sphere(0.10, [0.0, -0.92, 0.0]);
     let source = emitter(&shape, 1.2, 3.0, [0.0, 2.5, 0.0], 1.2);
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 6.0,
         vorticity_confinement: 1.5,
         smoke_dissipation: 0.05,
@@ -56,6 +57,7 @@ pub fn campfire_ring_document() -> Document {
         sources.push((shape, source));
     }
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 1.3,
         vorticity_confinement: 3.0,
         smoke_dissipation: 0.12,
@@ -85,6 +87,7 @@ pub fn jet_engine_document() -> Document {
     let shape = soft_sphere(0.18, [0.0, -0.20, 0.0]);
     let source = emitter(&shape, 2.6, 3.0, [0.7, -1.0, 0.0], 4.0);
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 0.2,
         vorticity_confinement: 1.6,
         smoke_dissipation: 0.15,
@@ -109,6 +112,7 @@ pub fn explosion_box_document() -> Document {
     let mut source = emitter(&shape, 3.0, 3.5, [0.0, 1.0, 0.0], 3.0);
     source.duration = Some(0.12);
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 1.0,
         vorticity_confinement: 2.6,
         smoke_dissipation: 0.08,
@@ -137,6 +141,7 @@ pub fn muzzle_flash_document() -> Document {
     let mut source = emitter(&shape, 5.0, 5.0, [1.0, 0.2, 0.0], 6.0);
     source.duration = Some(0.10);
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 0.2,
         vorticity_confinement: 1.5,
         smoke_dissipation: 0.5,
@@ -164,6 +169,7 @@ pub fn fire_tornado_document() -> Document {
         .with_falloff(Falloff::radial(0.04));
     let source = emitter(&shape, 9.0, 4.0, [0.0, 6.0, 0.0], 2.2);
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 9.0,
         vorticity_confinement: 3.0,
         smoke_dissipation: 0.10,

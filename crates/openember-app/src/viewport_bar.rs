@@ -2,7 +2,7 @@
 
 use egui::{Align2, Area, FontId, Order, Rect, RichText, Stroke, Ui, pos2};
 use openember_render::Pass;
-use openember_ui::theme;
+use openember_ui::{DomainView, theme};
 
 use crate::pass_kind::PassKind;
 
@@ -166,4 +166,71 @@ pub fn library_button(ui: &mut Ui, viewport: Rect) -> bool {
             });
     });
     clicked
+}
+
+/// The domain picker over the viewport: Composite, one domain, or all domains
+/// as boxes. Returns true when the pick changed.
+pub fn domain_bar(ui: &mut Ui, viewport: Rect, names: &[String], view: &mut DomainView) -> bool {
+    if names.is_empty() {
+        return false;
+    }
+    let mut chosen = None;
+    let area = Area::new(egui::Id::unique("openember_domain_bar"))
+        .order(Order::Middle)
+        .fixed_pos(viewport.min + egui::vec2(8.0, 62.0))
+        .constrain_to(viewport);
+    area.show(ui.ctx(), |ui| {
+        egui::Frame::new()
+            .fill(theme::overlay())
+            .stroke(Stroke::new(1.0, theme::line()))
+            .corner_radius(theme::RADIUS_PANEL)
+            .inner_margin(egui::Margin::same(4))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    ui.label(
+                        RichText::new("Domains")
+                            .size(theme::FONT_SMALL)
+                            .color(theme::muted()),
+                    );
+                    let options = std::iter::once((DomainView::Composite, "Composite".to_string()))
+                        .chain(
+                            names
+                                .iter()
+                                .enumerate()
+                                .map(|(index, name)| (DomainView::Single(index), name.clone())),
+                        )
+                        .chain(std::iter::once((DomainView::Boxes, "Boxes".to_string())));
+                    for (option, label) in options {
+                        let active = *view == option;
+                        let text = RichText::new(label)
+                            .size(theme::FONT_SMALL)
+                            .color(if active {
+                                theme::text()
+                            } else {
+                                theme::muted()
+                            });
+                        let button = ui.selectable_label(active, text);
+                        let button = match option {
+                            DomainView::Composite => button
+                                .on_hover_text("show every enabled domain blended in list order"),
+                            DomainView::Single(_) => button.on_hover_text("show this domain alone"),
+                            DomainView::Boxes => {
+                                button.on_hover_text("show every domain as a bounding box")
+                            }
+                        };
+                        if button.clicked() {
+                            chosen = Some(option);
+                        }
+                    }
+                });
+            });
+    });
+    match chosen {
+        Some(option) if option != *view => {
+            *view = option;
+            true
+        }
+        _ => false,
+    }
 }

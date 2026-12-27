@@ -41,8 +41,9 @@ pub fn panel(
             let mut changed = library_changed;
             match tab {
                 0 => {
-                    section(ui, "Domain", "grid, voxel count and burners");
-                    changed |= int_row(ui, "Voxel count", &mut params.grid_resolution, 16..=512);
+                    // The Domains list and its per-domain rows draw in
+                    // `domain_panel` before this inspector; the solver rows of
+                    // the node stay on their own tabs.
                 }
                 1 => {
                     section(ui, "Simulation", "substeps and time step control");

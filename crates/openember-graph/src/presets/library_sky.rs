@@ -23,6 +23,7 @@ pub fn dusk_plume_document() -> Document {
         ..EmitterParams::default()
     };
     let sim = SimulationParams {
+        domains: Vec::new(),
         buoyancy: 1.6,
         vorticity_confinement: 2.4,
         turbulence: 1.1,
