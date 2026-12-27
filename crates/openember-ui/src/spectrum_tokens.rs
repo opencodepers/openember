@@ -3969,7 +3969,7 @@ pub mod base_number {
     pub const DETAIL_CJK_LINE_HEIGHT: f32 = 1.5;
     pub const DETAIL_LINE_HEIGHT: f32 = 1.3;
     pub const DETAIL_MARGIN_BOTTOM_MULTIPLIER: f32 = 0.25;
-    pub const DETAIL_MARGIN_TOP_MULTIPLIER: f32 = 0.88888889;
+    pub const DETAIL_MARGIN_TOP_MULTIPLIER: f32 = 0.8888889;
     pub const DIVIDER_HORIZONTAL_MINIMUM_WIDTH: f32 = 200.0;
     pub const DIVIDER_THICKNESS_LARGE: f32 = 4.0;
     pub const DIVIDER_THICKNESS_MEDIUM: f32 = 2.0;
@@ -4060,7 +4060,7 @@ pub mod base_number {
     pub const HEADING_CJK_LINE_HEIGHT: f32 = 1.5;
     pub const HEADING_LINE_HEIGHT: f32 = 1.3;
     pub const HEADING_MARGIN_BOTTOM_MULTIPLIER: f32 = 0.25;
-    pub const HEADING_MARGIN_TOP_MULTIPLIER: f32 = 0.88888889;
+    pub const HEADING_MARGIN_TOP_MULTIPLIER: f32 = 0.8888889;
     pub const HELP_TEXT_TO_COMPONENT: f32 = 0.0;
     pub const ILLUSTRATED_MESSAGE_HORIZONTAL_MAXIMUM_WIDTH: f32 = 535.0;
     pub const ILLUSTRATED_MESSAGE_MAXIMUM_WIDTH: f32 = 352.0;
@@ -4318,7 +4318,7 @@ pub mod base_number {
     pub const TITLE_CJK_LINE_HEIGHT: f32 = 1.5;
     pub const TITLE_LINE_HEIGHT: f32 = 1.3;
     pub const TITLE_MARGIN_BOTTOM_MULTIPLIER: f32 = 0.25;
-    pub const TITLE_MARGIN_TOP_MULTIPLIER: f32 = 0.88888889;
+    pub const TITLE_MARGIN_TOP_MULTIPLIER: f32 = 0.8888889;
     pub const TOOLTIP_TIP_CORNER_RADIUS: f32 = 1.0;
     pub const TREE_VIEW_HEADER_TO_ITEM: f32 = -1.0;
     pub const TREE_VIEW_ITEM_TO_ITEM: f32 = -1.0;

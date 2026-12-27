@@ -260,7 +260,16 @@ rs.push("");
 
 // lengths / numbers
 const numRe = /^(-?[\d.]+)(px|dp|%|em|rem)?$/;
-const f32 = (n) => (Number.isInteger(n) ? n + ".0" : String(n));
+// Shortest literal that round-trips to the same f32 (clippy: excessive_precision).
+const f32 = (n) => {
+  const f = Math.fround(n);
+  if (Number.isInteger(f)) return f + ".0";
+  for (let p = 1; p <= 9; p++) {
+    const v = Number(f.toPrecision(p));
+    if (Math.fround(v) === f) return String(v);
+  }
+  return String(f);
+};
 const asNumber = (v) => {
   const m = numRe.exec(String(v).trim());
   if (!m) return null;

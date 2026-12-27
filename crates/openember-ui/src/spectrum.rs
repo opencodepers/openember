@@ -254,9 +254,8 @@ pub const BORDER_WIDTH_THICK: f32 = t::base_number::BORDER_WIDTH_200;
 pub const FOCUS_OFFSET: f32 = t::base_number::FOCUS_INDICATOR_GAP;
 /// The ring itself is [`FOCUS_OFFSET`] wide in egui's stroke model.
 pub const RING_WIDTH: f32 = FOCUS_WIDTH;
-/// Accent halo: `focus-indicator-color` at 35 % alpha.
-
-/// `focus-indicator-color` in the current scheme (see `theme::focus_ring`).
+/// `focus-indicator-color` in the current scheme (see `theme::focus_ring`);
+/// the accent halo uses it at 35 % alpha.
 pub const FOCUS_RING_DARK: Color32 = t::dark::FOCUS_INDICATOR_COLOR;
 pub const FOCUS_RING_LIGHT: Color32 = t::light::FOCUS_INDICATOR_COLOR;
 

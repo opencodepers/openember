@@ -3006,8 +3006,7 @@ fn toggle_row(ui: &mut Ui, label: &str, value: &mut bool) {
                     dark
                 }
             } else if response.hovered() {
-                let hover = theme::brand_hover();
-                hover
+                theme::brand_hover()
             } else {
                 theme::brand()
             }

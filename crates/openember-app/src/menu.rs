@@ -201,7 +201,7 @@ pub(crate) fn apply_palette(context: &egui::Context, light: bool) {
         egui::ThemePreference::Dark
     });
     let dark_style = current.style();
-    let mut light_style = if current.is_spectrum2() || current.is_meridian() {
+    let light_style = if current.is_spectrum2() || current.is_meridian() {
         theme::light_style()
     } else {
         current.style()
