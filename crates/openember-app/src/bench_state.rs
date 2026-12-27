@@ -92,7 +92,7 @@ impl BenchState {
     }
 
     /// Starts the full suite on a worker thread. Does nothing when one runs.
-    pub(crate) fn start(&mut self) {
+    pub(crate) fn start(&mut self, ctx: &egui::Context) {
         if self.running {
             return;
         }
@@ -104,9 +104,11 @@ impl BenchState {
         self.running = true;
         self.message = Some("Running benchmark…".to_owned());
         let (sender, receiver) = std::sync::mpsc::channel();
+        let ctx = ctx.clone();
         std::thread::spawn(move || {
             let result = openember_cli::run_default(&directory).map_err(|error| error.message);
             let _ = sender.send(result);
+            ctx.request_repaint();
         });
         self.receiver = Some(receiver);
     }

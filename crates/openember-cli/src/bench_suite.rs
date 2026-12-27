@@ -451,19 +451,20 @@ fn viewport_case(machine: &str, runs: u32) -> BenchCase {
             "a software adapter is not a hardware GPU, so no viewport frame time is reported",
         );
     }
-    if !gpu
-        .device
-        .features()
-        .contains(wgpu::Features::TIMESTAMP_QUERY)
-    {
+    let timestamp_features =
+        wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
+    if !gpu.device.features().contains(timestamp_features) {
         return BenchCase::skipped(
             id,
             name,
             metric,
             "ms",
             machine,
-            format!("adapter {} has no timestamp query support", info.name),
-            "GPU timestamps are required for this case",
+            format!(
+                "adapter {} has no timestamp query inside encoders support",
+                info.name
+            ),
+            "GPU timestamps inside command encoders are required for this case",
         );
     }
     match measure_viewport(&gpu, runs) {
@@ -808,6 +809,9 @@ fn vdb_sequence_cases(machine: &str, runs: u32) -> Vec<BenchCase> {
     let write_detail = format!(
         "3 frames, 64³, density/temperature/fuel/velocity, no compression, seeded fireball; {runs} runs of the full sequence"
     );
+    let read_detail = format!(
+        "3 frames, 64³, density/temperature/fuel/velocity read back and checked for 64³ shape; {runs} runs of the full sequence"
+    );
     let mut write_samples = Vec::with_capacity(runs as usize);
     for _ in 0..runs {
         let start = Instant::now();
@@ -816,14 +820,18 @@ fn vdb_sequence_cases(machine: &str, runs: u32) -> Vec<BenchCase> {
             {
                 let reason = format!("VDB write failed: {error}");
                 let _ = std::fs::remove_dir_all(&dir);
-                return vec![write_skipped(machine, &write_detail, reason)];
+                return vec![
+                    write_skipped(machine, &write_detail, reason.clone()),
+                    vdb_read_skipped(
+                        machine,
+                        &read_detail,
+                        format!("VDB read skipped because the sequence write failed: {error}"),
+                    ),
+                ];
             }
         }
         write_samples.push(start.elapsed().as_secs_f64() * 1.0e3 / f64::from(frames));
     }
-    let read_detail = format!(
-        "3 frames, 64³, density/temperature/fuel/velocity read back and checked for 64³ shape; {runs} runs of the full sequence"
-    );
     let mut read_samples = Vec::with_capacity(runs as usize);
     for _ in 0..runs {
         let start = Instant::now();
@@ -873,12 +881,12 @@ fn vdb_sequence_cases(machine: &str, runs: u32) -> Vec<BenchCase> {
         }
         read_samples.push(start.elapsed().as_secs_f64() * 1.0e3 / f64::from(frames));
     }
-    let _ = std::fs::remove_dir_all(&dir);
     let bytes = paths
         .first()
         .and_then(|path| std::fs::metadata(path).ok())
         .map(|meta| meta.len())
         .unwrap_or(0);
+    let _ = std::fs::remove_dir_all(&dir);
     let mut write_case = BenchCase::measured(
         "vdb_sequence_write",
         "VDB sequence write",

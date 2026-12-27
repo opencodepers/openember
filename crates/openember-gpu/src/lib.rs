@@ -217,6 +217,12 @@ fn render_features(adapter: &wgpu::Adapter) -> wgpu::Features {
     if adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
         features |= wgpu::Features::TIMESTAMP_QUERY;
     }
+    if adapter
+        .features()
+        .contains(wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS)
+    {
+        features |= wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
+    }
     features
 }
 

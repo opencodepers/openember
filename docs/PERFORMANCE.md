@@ -1452,10 +1452,17 @@ needs a real GPU adapter with `TIMESTAMP_QUERY`; on this VM it stays skipped.
 | Cudic hardware GPU run |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | Cudic second hardware GPU run (optional repeat) |  |  |  |  |  |  |  |  |  |  |  |  |  |
 
-What the hardware run is needed for: the viewport GPU frame time, a real-GPU
-benchmark of this suite, and the still-open roadmap targets of 30 fps at 256³
-and a 60 fps viewport at 256³. Those boxes stay unticked until that report
-exists; the v0.51.0 report on this VM does not tick them.
+What the hardware run is needed for: the viewport GPU frame time on a real
+adapter and the full suite numbers on hardware. The bench viewport case renders
+a 1440×900 frame of a 64³ seeded volume through the renderer path; it is **not**
+a 256³ GPU-solver or 256³ viewport measurement, and `memory_512` allocates host
+fields without running the 512³ app. The still-open roadmap targets of 30 fps
+at 256³, a 60 fps viewport at 256³ and a real 512³ app run therefore still need
+a separate 256³/512³ GPU app and GPU solver run on Cudic's machine with
+`openember benchmark --grid 256 --runs 8` / `openember benchmark --grid 512`
+(or the app's performance panel) alongside `openember bench`. Those boxes stay
+unticked until those measurements exist; the v0.51.0 report on this VM does
+not tick them.
 
 ### Hot path work: before and after on this VM
 
@@ -1547,14 +1554,14 @@ when it finishes. Six 1440×900 captures (empty, filled report, running;
 dark and light) are listed in [docs/SCREENSHOTS.md](SCREENSHOTS.md) and viewed
 before release:
 
-![The Performance panel Benchmark tab with the empty state in dark mode](assets/screenshots/ui_primer_bench_empty_dark_1440x900.png)
+![The Performance panel Benchmark tab with the empty state in dark mode](../assets/screenshots/ui_primer_bench_empty_dark_1440x900.png)
 
-![The Performance panel Benchmark tab with the empty state in light mode](assets/screenshots/ui_primer_bench_empty_light_1440x900.png)
+![The Performance panel Benchmark tab with the empty state in light mode](../assets/screenshots/ui_primer_bench_empty_light_1440x900.png)
 
-![The Performance panel Benchmark tab with the measured report and skipped viewport row in dark mode](assets/screenshots/ui_primer_bench_report_dark_1440x900.png)
+![The Performance panel Benchmark tab with the measured report and skipped viewport row in dark mode](../assets/screenshots/ui_primer_bench_report_dark_1440x900.png)
 
-![The Performance panel Benchmark tab with the measured report in light mode](assets/screenshots/ui_primer_bench_report_light_1440x900.png)
+![The Performance panel Benchmark tab with the measured report in light mode](../assets/screenshots/ui_primer_bench_report_light_1440x900.png)
 
-![The Performance panel Benchmark tab running a fresh benchmark in dark mode](assets/screenshots/ui_primer_bench_running_dark_1440x900.png)
+![The Performance panel Benchmark tab running a fresh benchmark in dark mode](../assets/screenshots/ui_primer_bench_running_dark_1440x900.png)
 
-![The Performance panel Benchmark tab running a fresh benchmark in light mode](assets/screenshots/ui_primer_bench_running_light_1440x900.png)
+![The Performance panel Benchmark tab running a fresh benchmark in light mode](../assets/screenshots/ui_primer_bench_running_light_1440x900.png)

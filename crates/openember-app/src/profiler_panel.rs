@@ -304,7 +304,7 @@ fn bench_section(ui: &mut Ui, bench: &mut BenchState, message: &mut Option<Strin
                     .on_hover_text("Measure this machine and write bench-report.json and bench-report.md")
                     .clicked()
                 {
-                    bench.start();
+                    bench.start(ui.ctx());
                     *message = Some("Benchmark started".to_owned());
                 }
             });

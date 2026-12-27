@@ -431,6 +431,16 @@ impl BenchReport {
         std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
         let json_path = dir.join(BENCH_JSON_FILE);
         let md_path = dir.join(BENCH_MD_FILE);
+        for path in [&json_path, &md_path] {
+            if let Ok(meta) = std::fs::symlink_metadata(path)
+                && meta.file_type().is_symlink()
+            {
+                return Err(format!(
+                    "{}: refusing to write a report through a symbolic link",
+                    path.display()
+                ));
+            }
+        }
         std::fs::write(&json_path, self.to_json()?)
             .map_err(|error| format!("{}: {error}", json_path.display()))?;
         std::fs::write(&md_path, self.to_markdown())
