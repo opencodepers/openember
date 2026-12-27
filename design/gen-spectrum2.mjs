@@ -326,9 +326,24 @@ rs.push("    pub const EASE_EXIT: [f32; 4] = [0.5, 0.0, 1.0, 1.0];");
 rs.push("}");
 rs.push("");
 
+// rustfmt wraps a const line longer than 100 columns after the `=`; emit the
+// same layout so `cargo fmt --check` stays clean on the generated Rust file.
+const rsFmt = [];
+for (const line of rs) {
+  if (line.startsWith("    pub const ") && line.length > 100 && line.endsWith(";")) {
+    const eq = line.indexOf(" = ");
+    if (eq > 0) {
+      rsFmt.push(line.slice(0, eq + 2));
+      rsFmt.push("        " + line.slice(eq + 3));
+      continue;
+    }
+  }
+  rsFmt.push(line);
+}
+
 const outputs = [
   [CSS_OUT, css.join("\n")],
-  [RS_OUT, rs.join("\n")],
+  [RS_OUT, rsFmt.join("\n")],
 ];
 
 if (process.argv.includes("--check")) {

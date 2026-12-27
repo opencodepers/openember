@@ -93,7 +93,8 @@ pub mod dark {
     pub const BROWN_VISUAL_COLOR: Color32 = Color32::from_rgb(163, 132, 84);
     pub const CARD_BACKGROUND_LOADING_COLOR: Color32 = Color32::from_rgb(44, 44, 44);
     pub const CARD_BACKGROUND_WELL_COLOR: Color32 = Color32::from_rgb(44, 44, 44);
-    pub const CARD_SELECTION_BACKGROUND_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 143);
+    pub const CARD_SELECTION_BACKGROUND_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 143);
     pub const CELERY_100: Color32 = Color32::from_rgb(11, 31, 0);
     pub const CELERY_1000: Color32 = Color32::from_rgb(88, 172, 28);
     pub const CELERY_1100: Color32 = Color32::from_rgb(100, 190, 35);
@@ -155,8 +156,10 @@ pub mod dark {
     pub const COACH_MARK_PAGINATION_COLOR: Color32 = Color32::from_rgb(138, 138, 138);
     pub const CODE_COLOR: Color32 = Color32::from_rgb(219, 219, 219);
     pub const COLOR_AREA_BORDER_COLOR: Color32 = Color32::from_rgb(255, 255, 255);
-    pub const COLOR_HANDLE_DROP_SHADOW_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 92);
-    pub const COLOR_LOUPE_DROP_SHADOW_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 122);
+    pub const COLOR_HANDLE_DROP_SHADOW_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 92);
+    pub const COLOR_LOUPE_DROP_SHADOW_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 122);
     pub const COLOR_SLIDER_BORDER_COLOR: Color32 = Color32::from_rgb(255, 255, 255);
     pub const COLOR_WHEEL_BORDER_COLOR: Color32 = Color32::from_rgb(255, 255, 255);
     pub const CYAN_100: Color32 = Color32::from_rgb(0, 29, 39);
@@ -182,20 +185,30 @@ pub mod dark {
     pub const DISABLED_BACKGROUND_COLOR: Color32 = Color32::from_rgb(44, 44, 44);
     pub const DISABLED_BORDER_COLOR: Color32 = Color32::from_rgb(57, 57, 57);
     pub const DISABLED_CONTENT_COLOR: Color32 = Color32::from_rgb(68, 68, 68);
-    pub const DROP_SHADOW_AMBIENT_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 61);
+    pub const DROP_SHADOW_AMBIENT_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 61);
     pub const DROP_SHADOW_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 92);
     pub const DROP_SHADOW_COLOR_100: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 92);
     pub const DROP_SHADOW_COLOR_200: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 122);
     pub const DROP_SHADOW_COLOR_300: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 153);
-    pub const DROP_SHADOW_DRAGGED_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 153);
-    pub const DROP_SHADOW_DRAGGED_KEY_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 122);
-    pub const DROP_SHADOW_ELEVATED_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 122);
-    pub const DROP_SHADOW_ELEVATED_KEY_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 92);
-    pub const DROP_SHADOW_EMPHASIZED_DEFAULT_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 92);
-    pub const DROP_SHADOW_EMPHASIZED_HOVER_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 122);
-    pub const DROP_SHADOW_EMPHASIZED_HOVER_KEY_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 92);
-    pub const DROP_SHADOW_EMPHASIZED_KEY_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 61);
-    pub const DROP_SHADOW_TRANSITION_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 31);
+    pub const DROP_SHADOW_DRAGGED_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 153);
+    pub const DROP_SHADOW_DRAGGED_KEY_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 122);
+    pub const DROP_SHADOW_ELEVATED_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 122);
+    pub const DROP_SHADOW_ELEVATED_KEY_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 92);
+    pub const DROP_SHADOW_EMPHASIZED_DEFAULT_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 92);
+    pub const DROP_SHADOW_EMPHASIZED_HOVER_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 122);
+    pub const DROP_SHADOW_EMPHASIZED_HOVER_KEY_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 92);
+    pub const DROP_SHADOW_EMPHASIZED_KEY_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 61);
+    pub const DROP_SHADOW_TRANSITION_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 31);
     pub const DROP_ZONE_BACKGROUND_COLOR: Color32 = Color32::from_rgb(86, 129, 255);
     pub const FOCUS_INDICATOR_COLOR: Color32 = Color32::from_rgb(64, 105, 253);
     pub const FUCHSIA_100: Color32 = Color32::from_rgb(50, 0, 61);
@@ -445,7 +458,8 @@ pub mod dark {
     pub const NEUTRAL_BACKGROUND_COLOR_SELECTED_DEFAULT: Color32 = Color32::from_rgb(219, 219, 219);
     pub const NEUTRAL_BACKGROUND_COLOR_SELECTED_DOWN: Color32 = Color32::from_rgb(242, 242, 242);
     pub const NEUTRAL_BACKGROUND_COLOR_SELECTED_HOVER: Color32 = Color32::from_rgb(242, 242, 242);
-    pub const NEUTRAL_BACKGROUND_COLOR_SELECTED_KEY_FOCUS: Color32 = Color32::from_rgb(242, 242, 242);
+    pub const NEUTRAL_BACKGROUND_COLOR_SELECTED_KEY_FOCUS: Color32 =
+        Color32::from_rgb(242, 242, 242);
     pub const NEUTRAL_CONTENT_COLOR_DEFAULT: Color32 = Color32::from_rgb(219, 219, 219);
     pub const NEUTRAL_CONTENT_COLOR_DOWN: Color32 = Color32::from_rgb(242, 242, 242);
     pub const NEUTRAL_CONTENT_COLOR_FOCUS: Color32 = Color32::from_rgb(242, 242, 242);
@@ -629,58 +643,97 @@ pub mod dark {
     pub const STACK_ITEM_BACKGROUND_COLOR_KEY_FOCUS: Color32 = Color32::from_rgb(44, 44, 44);
     pub const STACK_ITEM_SELECTED_BACKGROUND_COLOR_DEFAULT: Color32 = Color32::from_rgb(44, 44, 44);
     pub const STACK_ITEM_SELECTED_BACKGROUND_COLOR_DOWN: Color32 = Color32::from_rgb(50, 50, 50);
-    pub const STACK_ITEM_SELECTED_BACKGROUND_COLOR_EMPHASIZED: Color32 = Color32::from_rgb(64, 105, 253);
-    pub const STACK_ITEM_SELECTED_BACKGROUND_COLOR_HIGHLIGHT: Color32 = Color32::from_rgb(64, 105, 253);
+    pub const STACK_ITEM_SELECTED_BACKGROUND_COLOR_EMPHASIZED: Color32 =
+        Color32::from_rgb(64, 105, 253);
+    pub const STACK_ITEM_SELECTED_BACKGROUND_COLOR_HIGHLIGHT: Color32 =
+        Color32::from_rgb(64, 105, 253);
     pub const STACK_ITEM_SELECTED_BACKGROUND_COLOR_HOVER: Color32 = Color32::from_rgb(50, 50, 50);
-    pub const STACK_ITEM_SELECTED_BACKGROUND_COLOR_KEY_FOCUS: Color32 = Color32::from_rgb(50, 50, 50);
+    pub const STACK_ITEM_SELECTED_BACKGROUND_COLOR_KEY_FOCUS: Color32 =
+        Color32::from_rgb(50, 50, 50);
     pub const STANDARD_PANEL_GRIPPER_COLOR: Color32 = Color32::from_rgb(109, 109, 109);
     pub const STANDARD_PANEL_GRIPPER_COLOR_DRAG: Color32 = Color32::from_rgb(219, 219, 219);
     pub const SWATCH_BORDER_COLOR: Color32 = Color32::from_rgb(255, 255, 255);
     pub const SWATCH_GROUP_BORDER_COLOR: Color32 = Color32::from_rgb(255, 255, 255);
     pub const TABLE_ROW_HOVER_COLOR: Color32 = Color32::from_rgb(242, 242, 242);
     pub const TABLE_SELECTED_ROW_BACKGROUND_COLOR: Color32 = Color32::from_rgb(64, 105, 253);
-    pub const TABLE_SELECTED_ROW_BACKGROUND_COLOR_NON_EMPHASIZED: Color32 = Color32::from_rgb(219, 219, 219);
+    pub const TABLE_SELECTED_ROW_BACKGROUND_COLOR_NON_EMPHASIZED: Color32 =
+        Color32::from_rgb(219, 219, 219);
     pub const THUMBNAIL_BORDER_COLOR: Color32 = Color32::from_rgb(219, 219, 219);
     pub const TITLE_COLOR: Color32 = Color32::from_rgb(242, 242, 242);
     pub const TRACK_COLOR: Color32 = Color32::from_rgb(57, 57, 57);
-    pub const TRANSPARENT_NEUTRAL_0: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 0);
-    pub const TRANSPARENT_NEUTRAL_100: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 10);
+    pub const TRANSPARENT_NEUTRAL_0: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 0);
+    pub const TRANSPARENT_NEUTRAL_100: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 10);
     pub const TRANSPARENT_NEUTRAL_1000: Color32 = Color32::from_rgb(255, 255, 255);
-    pub const TRANSPARENT_NEUTRAL_125: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 15);
-    pub const TRANSPARENT_NEUTRAL_150: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 20);
-    pub const TRANSPARENT_NEUTRAL_200: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 31);
-    pub const TRANSPARENT_NEUTRAL_300: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 41);
-    pub const TRANSPARENT_NEUTRAL_350: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 51);
-    pub const TRANSPARENT_NEUTRAL_400: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 61);
-    pub const TRANSPARENT_NEUTRAL_50: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 5);
-    pub const TRANSPARENT_NEUTRAL_500: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 82);
-    pub const TRANSPARENT_NEUTRAL_600: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 102);
-    pub const TRANSPARENT_NEUTRAL_700: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 122);
-    pub const TRANSPARENT_NEUTRAL_75: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 8);
-    pub const TRANSPARENT_NEUTRAL_750: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 143);
-    pub const TRANSPARENT_NEUTRAL_800: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 163);
-    pub const TRANSPARENT_NEUTRAL_900: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 204);
-    pub const TRANSPARENT_NEUTRAL_950: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 245);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_0: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 0);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_100: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 10);
+    pub const TRANSPARENT_NEUTRAL_125: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 15);
+    pub const TRANSPARENT_NEUTRAL_150: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 20);
+    pub const TRANSPARENT_NEUTRAL_200: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 31);
+    pub const TRANSPARENT_NEUTRAL_300: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 41);
+    pub const TRANSPARENT_NEUTRAL_350: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 51);
+    pub const TRANSPARENT_NEUTRAL_400: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 61);
+    pub const TRANSPARENT_NEUTRAL_50: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 5);
+    pub const TRANSPARENT_NEUTRAL_500: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 82);
+    pub const TRANSPARENT_NEUTRAL_600: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 102);
+    pub const TRANSPARENT_NEUTRAL_700: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 122);
+    pub const TRANSPARENT_NEUTRAL_75: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 8);
+    pub const TRANSPARENT_NEUTRAL_750: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 143);
+    pub const TRANSPARENT_NEUTRAL_800: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 163);
+    pub const TRANSPARENT_NEUTRAL_900: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 204);
+    pub const TRANSPARENT_NEUTRAL_950: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 245);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_0: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 0);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_100: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 10);
     pub const TRANSPARENT_NEUTRAL_INVERSE_1000: Color32 = Color32::from_rgb(0, 0, 0);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_125: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 15);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_150: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 20);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_200: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 31);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_300: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 41);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_350: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 51);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_400: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 61);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_50: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 5);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_500: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 82);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_600: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 102);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_700: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 122);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_75: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 8);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_750: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 143);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_800: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 163);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_900: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 204);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_950: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 245);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_125: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 15);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_150: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 20);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_200: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 31);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_300: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 41);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_350: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 51);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_400: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 61);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_50: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 5);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_500: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 82);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_600: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 102);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_700: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 122);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_75: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 8);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_750: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 143);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_800: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 163);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_900: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 204);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_950: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 245);
     pub const TREE_VIEW_ROW_BACKGROUND_HOVER: Color32 = Color32::from_rgb(44, 44, 44);
-    pub const TREE_VIEW_SELECTED_ROW_BACKGROUND_COLOR_EMPHASIZED: Color32 = Color32::from_rgb(64, 105, 253);
+    pub const TREE_VIEW_SELECTED_ROW_BACKGROUND_COLOR_EMPHASIZED: Color32 =
+        Color32::from_rgb(64, 105, 253);
     pub const TREE_VIEW_SELECTED_ROW_BACKGROUND_DEFAULT: Color32 = Color32::from_rgb(44, 44, 44);
     pub const TREE_VIEW_SELECTED_ROW_BACKGROUND_HOVER: Color32 = Color32::from_rgb(44, 44, 44);
     pub const TURQUOISE_100: Color32 = Color32::from_rgb(0, 30, 33);
@@ -753,7 +806,8 @@ pub mod light {
     pub const ACCENT_CONTENT_COLOR_SELECTED: Color32 = Color32::from_rgb(39, 77, 234);
     pub const ACCENT_SUBTLE_BACKGROUND_COLOR_DEFAULT: Color32 = Color32::from_rgb(229, 240, 254);
     pub const ACCENT_VISUAL_COLOR: Color32 = Color32::from_rgb(75, 117, 255);
-    pub const ACTION_BAR_BORDER_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 0);
+    pub const ACTION_BAR_BORDER_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 0);
     pub const AVATAR_BORDER_COLOR: Color32 = Color32::from_rgb(255, 255, 255);
     pub const BACKGROUND_BASE_COLOR: Color32 = Color32::from_rgb(255, 255, 255);
     pub const BACKGROUND_ELEVATED_COLOR: Color32 = Color32::from_rgb(255, 255, 255);
@@ -803,7 +857,8 @@ pub mod light {
     pub const BROWN_VISUAL_COLOR: Color32 = Color32::from_rgb(154, 123, 77);
     pub const CARD_BACKGROUND_LOADING_COLOR: Color32 = Color32::from_rgb(233, 233, 233);
     pub const CARD_BACKGROUND_WELL_COLOR: Color32 = Color32::from_rgb(233, 233, 233);
-    pub const CARD_SELECTION_BACKGROUND_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 130);
+    pub const CARD_SELECTION_BACKGROUND_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 130);
     pub const CELERY_100: Color32 = Color32::from_rgb(235, 255, 220);
     pub const CELERY_1000: Color32 = Color32::from_rgb(52, 109, 12);
     pub const CELERY_1100: Color32 = Color32::from_rgb(44, 92, 9);
@@ -840,7 +895,8 @@ pub mod light {
     pub const CHARTREUSE_800: Color32 = Color32::from_rgb(114, 137, 0);
     pub const CHARTREUSE_900: Color32 = Color32::from_rgb(102, 122, 0);
     pub const CHARTREUSE_BACKGROUND_COLOR_DEFAULT: Color32 = Color32::from_rgb(163, 196, 0);
-    pub const CHARTREUSE_SUBTLE_BACKGROUND_COLOR_DEFAULT: Color32 = Color32::from_rgb(234, 246, 173);
+    pub const CHARTREUSE_SUBTLE_BACKGROUND_COLOR_DEFAULT: Color32 =
+        Color32::from_rgb(234, 246, 173);
     pub const CHARTREUSE_VISUAL_COLOR: Color32 = Color32::from_rgb(143, 172, 0);
     pub const CINNAMON_100: Color32 = Color32::from_rgb(253, 247, 243);
     pub const CINNAMON_1000: Color32 = Color32::from_rgb(147, 77, 43);
@@ -865,8 +921,10 @@ pub mod light {
     pub const COACH_MARK_PAGINATION_COLOR: Color32 = Color32::from_rgb(113, 113, 113);
     pub const CODE_COLOR: Color32 = Color32::from_rgb(41, 41, 41);
     pub const COLOR_AREA_BORDER_COLOR: Color32 = Color32::from_rgb(0, 0, 0);
-    pub const COLOR_HANDLE_DROP_SHADOW_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 31);
-    pub const COLOR_LOUPE_DROP_SHADOW_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 41);
+    pub const COLOR_HANDLE_DROP_SHADOW_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 31);
+    pub const COLOR_LOUPE_DROP_SHADOW_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 41);
     pub const COLOR_SLIDER_BORDER_COLOR: Color32 = Color32::from_rgb(0, 0, 0);
     pub const COLOR_WHEEL_BORDER_COLOR: Color32 = Color32::from_rgb(0, 0, 0);
     pub const CYAN_100: Color32 = Color32::from_rgb(238, 250, 254);
@@ -892,20 +950,30 @@ pub mod light {
     pub const DISABLED_BACKGROUND_COLOR: Color32 = Color32::from_rgb(233, 233, 233);
     pub const DISABLED_BORDER_COLOR: Color32 = Color32::from_rgb(218, 218, 218);
     pub const DISABLED_CONTENT_COLOR: Color32 = Color32::from_rgb(198, 198, 198);
-    pub const DROP_SHADOW_AMBIENT_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 20);
+    pub const DROP_SHADOW_AMBIENT_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 20);
     pub const DROP_SHADOW_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 31);
     pub const DROP_SHADOW_COLOR_100: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 31);
     pub const DROP_SHADOW_COLOR_200: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 41);
     pub const DROP_SHADOW_COLOR_300: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 51);
-    pub const DROP_SHADOW_DRAGGED_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 51);
-    pub const DROP_SHADOW_DRAGGED_KEY_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 41);
-    pub const DROP_SHADOW_ELEVATED_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 41);
-    pub const DROP_SHADOW_ELEVATED_KEY_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 31);
-    pub const DROP_SHADOW_EMPHASIZED_DEFAULT_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 31);
-    pub const DROP_SHADOW_EMPHASIZED_HOVER_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 41);
-    pub const DROP_SHADOW_EMPHASIZED_HOVER_KEY_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 31);
-    pub const DROP_SHADOW_EMPHASIZED_KEY_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 20);
-    pub const DROP_SHADOW_TRANSITION_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 10);
+    pub const DROP_SHADOW_DRAGGED_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 51);
+    pub const DROP_SHADOW_DRAGGED_KEY_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 41);
+    pub const DROP_SHADOW_ELEVATED_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 41);
+    pub const DROP_SHADOW_ELEVATED_KEY_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 31);
+    pub const DROP_SHADOW_EMPHASIZED_DEFAULT_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 31);
+    pub const DROP_SHADOW_EMPHASIZED_HOVER_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 41);
+    pub const DROP_SHADOW_EMPHASIZED_HOVER_KEY_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 31);
+    pub const DROP_SHADOW_EMPHASIZED_KEY_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 20);
+    pub const DROP_SHADOW_TRANSITION_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 10);
     pub const DROP_ZONE_BACKGROUND_COLOR: Color32 = Color32::from_rgb(75, 117, 255);
     pub const FOCUS_INDICATOR_COLOR: Color32 = Color32::from_rgb(75, 117, 255);
     pub const FUCHSIA_100: Color32 = Color32::from_rgb(254, 246, 255);
@@ -1086,7 +1154,8 @@ pub mod light {
     pub const INFORMATIVE_COLOR_700: Color32 = Color32::from_rgb(93, 137, 255);
     pub const INFORMATIVE_COLOR_800: Color32 = Color32::from_rgb(75, 117, 255);
     pub const INFORMATIVE_COLOR_900: Color32 = Color32::from_rgb(59, 99, 251);
-    pub const INFORMATIVE_SUBTLE_BACKGROUND_COLOR_DEFAULT: Color32 = Color32::from_rgb(229, 240, 254);
+    pub const INFORMATIVE_SUBTLE_BACKGROUND_COLOR_DEFAULT: Color32 =
+        Color32::from_rgb(229, 240, 254);
     pub const INFORMATIVE_VISUAL_COLOR: Color32 = Color32::from_rgb(75, 117, 255);
     pub const MAGENTA_100: Color32 = Color32::from_rgb(255, 245, 248);
     pub const MAGENTA_1000: Color32 = Color32::from_rgb(186, 22, 80);
@@ -1145,7 +1214,8 @@ pub mod light {
     pub const NEGATIVE_SUBDUED_BACKGROUND_COLOR_DEFAULT: Color32 = Color32::from_rgb(255, 235, 232);
     pub const NEGATIVE_SUBDUED_BACKGROUND_COLOR_DOWN: Color32 = Color32::from_rgb(255, 214, 209);
     pub const NEGATIVE_SUBDUED_BACKGROUND_COLOR_HOVER: Color32 = Color32::from_rgb(255, 214, 209);
-    pub const NEGATIVE_SUBDUED_BACKGROUND_COLOR_KEY_FOCUS: Color32 = Color32::from_rgb(255, 214, 209);
+    pub const NEGATIVE_SUBDUED_BACKGROUND_COLOR_KEY_FOCUS: Color32 =
+        Color32::from_rgb(255, 214, 209);
     pub const NEGATIVE_SUBTLE_BACKGROUND_COLOR_DEFAULT: Color32 = Color32::from_rgb(255, 235, 232);
     pub const NEGATIVE_VISUAL_COLOR: Color32 = Color32::from_rgb(240, 56, 35);
     pub const NEUTRAL_BACKGROUND_COLOR_DEFAULT: Color32 = Color32::from_rgb(41, 41, 41);
@@ -1234,7 +1304,8 @@ pub mod light {
     pub const PINK_BACKGROUND_COLOR_DEFAULT: Color32 = Color32::from_rgb(206, 42, 146);
     pub const PINK_SUBTLE_BACKGROUND_COLOR_DEFAULT: Color32 = Color32::from_rgb(255, 232, 247);
     pub const PINK_VISUAL_COLOR: Color32 = Color32::from_rgb(228, 52, 163);
-    pub const POPOVER_BORDER_COLOR: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 0);
+    pub const POPOVER_BORDER_COLOR: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 0);
     pub const POSITIVE_BACKGROUND_COLOR_DEFAULT: Color32 = Color32::from_rgb(5, 131, 78);
     pub const POSITIVE_BACKGROUND_COLOR_DOWN: Color32 = Color32::from_rgb(3, 110, 69);
     pub const POSITIVE_BACKGROUND_COLOR_HOVER: Color32 = Color32::from_rgb(3, 110, 69);
@@ -1337,19 +1408,25 @@ pub mod light {
     pub const STACK_ITEM_BACKGROUND_COLOR_DOWN: Color32 = Color32::from_rgb(233, 233, 233);
     pub const STACK_ITEM_BACKGROUND_COLOR_HOVER: Color32 = Color32::from_rgb(233, 233, 233);
     pub const STACK_ITEM_BACKGROUND_COLOR_KEY_FOCUS: Color32 = Color32::from_rgb(233, 233, 233);
-    pub const STACK_ITEM_SELECTED_BACKGROUND_COLOR_DEFAULT: Color32 = Color32::from_rgb(233, 233, 233);
+    pub const STACK_ITEM_SELECTED_BACKGROUND_COLOR_DEFAULT: Color32 =
+        Color32::from_rgb(233, 233, 233);
     pub const STACK_ITEM_SELECTED_BACKGROUND_COLOR_DOWN: Color32 = Color32::from_rgb(225, 225, 225);
-    pub const STACK_ITEM_SELECTED_BACKGROUND_COLOR_EMPHASIZED: Color32 = Color32::from_rgb(59, 99, 251);
-    pub const STACK_ITEM_SELECTED_BACKGROUND_COLOR_HIGHLIGHT: Color32 = Color32::from_rgb(59, 99, 251);
-    pub const STACK_ITEM_SELECTED_BACKGROUND_COLOR_HOVER: Color32 = Color32::from_rgb(225, 225, 225);
-    pub const STACK_ITEM_SELECTED_BACKGROUND_COLOR_KEY_FOCUS: Color32 = Color32::from_rgb(225, 225, 225);
+    pub const STACK_ITEM_SELECTED_BACKGROUND_COLOR_EMPHASIZED: Color32 =
+        Color32::from_rgb(59, 99, 251);
+    pub const STACK_ITEM_SELECTED_BACKGROUND_COLOR_HIGHLIGHT: Color32 =
+        Color32::from_rgb(59, 99, 251);
+    pub const STACK_ITEM_SELECTED_BACKGROUND_COLOR_HOVER: Color32 =
+        Color32::from_rgb(225, 225, 225);
+    pub const STACK_ITEM_SELECTED_BACKGROUND_COLOR_KEY_FOCUS: Color32 =
+        Color32::from_rgb(225, 225, 225);
     pub const STANDARD_PANEL_GRIPPER_COLOR: Color32 = Color32::from_rgb(143, 143, 143);
     pub const STANDARD_PANEL_GRIPPER_COLOR_DRAG: Color32 = Color32::from_rgb(41, 41, 41);
     pub const SWATCH_BORDER_COLOR: Color32 = Color32::from_rgb(0, 0, 0);
     pub const SWATCH_GROUP_BORDER_COLOR: Color32 = Color32::from_rgb(0, 0, 0);
     pub const TABLE_ROW_HOVER_COLOR: Color32 = Color32::from_rgb(19, 19, 19);
     pub const TABLE_SELECTED_ROW_BACKGROUND_COLOR: Color32 = Color32::from_rgb(59, 99, 251);
-    pub const TABLE_SELECTED_ROW_BACKGROUND_COLOR_NON_EMPHASIZED: Color32 = Color32::from_rgb(41, 41, 41);
+    pub const TABLE_SELECTED_ROW_BACKGROUND_COLOR_NON_EMPHASIZED: Color32 =
+        Color32::from_rgb(41, 41, 41);
     pub const THUMBNAIL_BORDER_COLOR: Color32 = Color32::from_rgb(41, 41, 41);
     pub const TITLE_COLOR: Color32 = Color32::from_rgb(19, 19, 19);
     pub const TRACK_COLOR: Color32 = Color32::from_rgb(218, 218, 218);
@@ -1364,33 +1441,57 @@ pub mod light {
     pub const TRANSPARENT_NEUTRAL_400: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 61);
     pub const TRANSPARENT_NEUTRAL_50: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 5);
     pub const TRANSPARENT_NEUTRAL_500: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 82);
-    pub const TRANSPARENT_NEUTRAL_600: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 102);
-    pub const TRANSPARENT_NEUTRAL_700: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 122);
+    pub const TRANSPARENT_NEUTRAL_600: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 102);
+    pub const TRANSPARENT_NEUTRAL_700: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 122);
     pub const TRANSPARENT_NEUTRAL_75: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 8);
-    pub const TRANSPARENT_NEUTRAL_750: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 143);
-    pub const TRANSPARENT_NEUTRAL_800: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 163);
-    pub const TRANSPARENT_NEUTRAL_900: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 204);
-    pub const TRANSPARENT_NEUTRAL_950: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 245);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_0: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 0);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_100: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 10);
+    pub const TRANSPARENT_NEUTRAL_750: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 143);
+    pub const TRANSPARENT_NEUTRAL_800: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 163);
+    pub const TRANSPARENT_NEUTRAL_900: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 204);
+    pub const TRANSPARENT_NEUTRAL_950: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 245);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_0: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 0);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_100: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 10);
     pub const TRANSPARENT_NEUTRAL_INVERSE_1000: Color32 = Color32::from_rgb(255, 255, 255);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_125: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 15);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_150: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 20);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_200: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 31);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_300: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 41);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_350: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 51);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_400: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 61);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_50: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 5);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_500: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 82);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_600: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 102);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_700: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 122);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_75: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 8);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_750: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 143);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_800: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 163);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_900: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 204);
-    pub const TRANSPARENT_NEUTRAL_INVERSE_950: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 245);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_125: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 15);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_150: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 20);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_200: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 31);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_300: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 41);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_350: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 51);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_400: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 61);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_50: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 5);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_500: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 82);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_600: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 102);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_700: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 122);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_75: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 8);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_750: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 143);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_800: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 163);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_900: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 204);
+    pub const TRANSPARENT_NEUTRAL_INVERSE_950: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 245);
     pub const TREE_VIEW_ROW_BACKGROUND_HOVER: Color32 = Color32::from_rgb(233, 233, 233);
-    pub const TREE_VIEW_SELECTED_ROW_BACKGROUND_COLOR_EMPHASIZED: Color32 = Color32::from_rgb(59, 99, 251);
+    pub const TREE_VIEW_SELECTED_ROW_BACKGROUND_COLOR_EMPHASIZED: Color32 =
+        Color32::from_rgb(59, 99, 251);
     pub const TREE_VIEW_SELECTED_ROW_BACKGROUND_DEFAULT: Color32 = Color32::from_rgb(233, 233, 233);
     pub const TREE_VIEW_SELECTED_ROW_BACKGROUND_HOVER: Color32 = Color32::from_rgb(233, 233, 233);
     pub const TURQUOISE_100: Color32 = Color32::from_rgb(238, 251, 251);
@@ -1490,55 +1591,101 @@ pub mod base_color {
     pub const TRANSPARENT_BLACK_75: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 13);
     pub const TRANSPARENT_BLACK_800: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 214);
     pub const TRANSPARENT_BLACK_900: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 237);
-    pub const TRANSPARENT_STATIC_BLACK_0: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 0);
-    pub const TRANSPARENT_STATIC_BLACK_100: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 10);
+    pub const TRANSPARENT_STATIC_BLACK_0: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 0);
+    pub const TRANSPARENT_STATIC_BLACK_100: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 10);
     pub const TRANSPARENT_STATIC_BLACK_1000: Color32 = Color32::from_rgb(0, 0, 0);
-    pub const TRANSPARENT_STATIC_BLACK_125: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 15);
-    pub const TRANSPARENT_STATIC_BLACK_150: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 20);
-    pub const TRANSPARENT_STATIC_BLACK_200: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 31);
-    pub const TRANSPARENT_STATIC_BLACK_300: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 41);
-    pub const TRANSPARENT_STATIC_BLACK_350: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 51);
-    pub const TRANSPARENT_STATIC_BLACK_400: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 61);
-    pub const TRANSPARENT_STATIC_BLACK_50: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 5);
-    pub const TRANSPARENT_STATIC_BLACK_500: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 82);
-    pub const TRANSPARENT_STATIC_BLACK_600: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 102);
-    pub const TRANSPARENT_STATIC_BLACK_700: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 122);
-    pub const TRANSPARENT_STATIC_BLACK_75: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 8);
-    pub const TRANSPARENT_STATIC_BLACK_750: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 143);
-    pub const TRANSPARENT_STATIC_BLACK_800: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 163);
-    pub const TRANSPARENT_STATIC_BLACK_900: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 204);
-    pub const TRANSPARENT_STATIC_BLACK_950: Color32 = Color32::from_rgba_unmultiplied_const(0, 0, 0, 245);
-    pub const TRANSPARENT_STATIC_WHITE_0: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 0);
-    pub const TRANSPARENT_STATIC_WHITE_100: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 10);
+    pub const TRANSPARENT_STATIC_BLACK_125: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 15);
+    pub const TRANSPARENT_STATIC_BLACK_150: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 20);
+    pub const TRANSPARENT_STATIC_BLACK_200: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 31);
+    pub const TRANSPARENT_STATIC_BLACK_300: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 41);
+    pub const TRANSPARENT_STATIC_BLACK_350: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 51);
+    pub const TRANSPARENT_STATIC_BLACK_400: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 61);
+    pub const TRANSPARENT_STATIC_BLACK_50: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 5);
+    pub const TRANSPARENT_STATIC_BLACK_500: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 82);
+    pub const TRANSPARENT_STATIC_BLACK_600: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 102);
+    pub const TRANSPARENT_STATIC_BLACK_700: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 122);
+    pub const TRANSPARENT_STATIC_BLACK_75: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 8);
+    pub const TRANSPARENT_STATIC_BLACK_750: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 143);
+    pub const TRANSPARENT_STATIC_BLACK_800: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 163);
+    pub const TRANSPARENT_STATIC_BLACK_900: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 204);
+    pub const TRANSPARENT_STATIC_BLACK_950: Color32 =
+        Color32::from_rgba_unmultiplied_const(0, 0, 0, 245);
+    pub const TRANSPARENT_STATIC_WHITE_0: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 0);
+    pub const TRANSPARENT_STATIC_WHITE_100: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 10);
     pub const TRANSPARENT_STATIC_WHITE_1000: Color32 = Color32::from_rgb(255, 255, 255);
-    pub const TRANSPARENT_STATIC_WHITE_125: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 15);
-    pub const TRANSPARENT_STATIC_WHITE_150: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 20);
-    pub const TRANSPARENT_STATIC_WHITE_200: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 31);
-    pub const TRANSPARENT_STATIC_WHITE_300: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 41);
-    pub const TRANSPARENT_STATIC_WHITE_350: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 51);
-    pub const TRANSPARENT_STATIC_WHITE_400: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 61);
-    pub const TRANSPARENT_STATIC_WHITE_50: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 5);
-    pub const TRANSPARENT_STATIC_WHITE_500: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 82);
-    pub const TRANSPARENT_STATIC_WHITE_600: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 102);
-    pub const TRANSPARENT_STATIC_WHITE_700: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 122);
-    pub const TRANSPARENT_STATIC_WHITE_75: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 8);
-    pub const TRANSPARENT_STATIC_WHITE_750: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 143);
-    pub const TRANSPARENT_STATIC_WHITE_800: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 163);
-    pub const TRANSPARENT_STATIC_WHITE_900: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 204);
-    pub const TRANSPARENT_STATIC_WHITE_950: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 245);
-    pub const TRANSPARENT_WHITE_100: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 28);
+    pub const TRANSPARENT_STATIC_WHITE_125: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 15);
+    pub const TRANSPARENT_STATIC_WHITE_150: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 20);
+    pub const TRANSPARENT_STATIC_WHITE_200: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 31);
+    pub const TRANSPARENT_STATIC_WHITE_300: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 41);
+    pub const TRANSPARENT_STATIC_WHITE_350: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 51);
+    pub const TRANSPARENT_STATIC_WHITE_400: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 61);
+    pub const TRANSPARENT_STATIC_WHITE_50: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 5);
+    pub const TRANSPARENT_STATIC_WHITE_500: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 82);
+    pub const TRANSPARENT_STATIC_WHITE_600: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 102);
+    pub const TRANSPARENT_STATIC_WHITE_700: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 122);
+    pub const TRANSPARENT_STATIC_WHITE_75: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 8);
+    pub const TRANSPARENT_STATIC_WHITE_750: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 143);
+    pub const TRANSPARENT_STATIC_WHITE_800: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 163);
+    pub const TRANSPARENT_STATIC_WHITE_900: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 204);
+    pub const TRANSPARENT_STATIC_WHITE_950: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 245);
+    pub const TRANSPARENT_WHITE_100: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 28);
     pub const TRANSPARENT_WHITE_1000: Color32 = Color32::from_rgb(255, 255, 255);
-    pub const TRANSPARENT_WHITE_200: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 36);
-    pub const TRANSPARENT_WHITE_25: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 0);
-    pub const TRANSPARENT_WHITE_300: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 43);
-    pub const TRANSPARENT_WHITE_400: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 54);
-    pub const TRANSPARENT_WHITE_50: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 10);
-    pub const TRANSPARENT_WHITE_500: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 99);
-    pub const TRANSPARENT_WHITE_600: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 130);
-    pub const TRANSPARENT_WHITE_700: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 168);
-    pub const TRANSPARENT_WHITE_75: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 18);
-    pub const TRANSPARENT_WHITE_800: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 217);
-    pub const TRANSPARENT_WHITE_900: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 240);
+    pub const TRANSPARENT_WHITE_200: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 36);
+    pub const TRANSPARENT_WHITE_25: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 0);
+    pub const TRANSPARENT_WHITE_300: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 43);
+    pub const TRANSPARENT_WHITE_400: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 54);
+    pub const TRANSPARENT_WHITE_50: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 10);
+    pub const TRANSPARENT_WHITE_500: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 99);
+    pub const TRANSPARENT_WHITE_600: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 130);
+    pub const TRANSPARENT_WHITE_700: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 168);
+    pub const TRANSPARENT_WHITE_75: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 18);
+    pub const TRANSPARENT_WHITE_800: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 217);
+    pub const TRANSPARENT_WHITE_900: Color32 =
+        Color32::from_rgba_unmultiplied_const(255, 255, 255, 240);
     pub const WHITE: Color32 = Color32::from_rgb(255, 255, 255);
 }
 
