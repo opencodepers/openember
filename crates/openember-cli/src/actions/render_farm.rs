@@ -25,7 +25,7 @@ use openember_graph::{
 };
 use openember_io::export::exr::{Layer, write_exr_layers, write_exr_rgba_with_depth};
 use openember_io::export::{Aov, expand_aovs, naming};
-use openember_io::{density_front, write_rgba_png, write_vdb};
+use openember_io::{VDB_MAX_AXIS, density_front, write_rgba_png, write_vdb};
 use openember_render::{
     LookLight, LookSettings, LookVolumeLight, MAX_VOLUME_LIGHTS, Pass, RenderSettings,
     VolumeRenderer, direction_from_angles, kelvin_color, ramp_by_name, ramp_is_blackbody,
@@ -149,7 +149,8 @@ struct Config {
     pattern: String,
     camera: Vec<CameraKey>,
     default_camera: Camera,
-    camera_override: Option<u32>,
+    /// Grid cells along one axis from `--res`, over the Render node tier.
+    grid_override: Option<u32>,
     aovs: Vec<Aov>,
 }
 
@@ -167,7 +168,7 @@ pub(super) fn render_with_grid(parsed: &Parsed, grid: u32) -> Result<Output, Cli
 fn render_inner(parsed: &Parsed, grid: Option<u32>) -> Result<Output, CliError> {
     let started = Instant::now();
     let mut config = build_config(parsed)?;
-    config.camera_override = grid;
+    config.grid_override = grid.or(config.grid_override);
     let json_mode = parsed.switch("--json");
     let started_frames = config.targets.len();
     std::fs::create_dir_all(&config.out_dir)
@@ -183,7 +184,15 @@ fn render_inner(parsed: &Parsed, grid: Option<u32>) -> Result<Output, CliError> 
     let gpu_attempt = if forced_cpu {
         Err("OPENEMBER_CPU=1: CPU fallback forced".to_string())
     } else {
-        GpuRunner::new(&config)
+        match openember_gpu::headless() {
+            Ok(gpu) => {
+                // Said before the solver takes its memory. The CPU fallback has
+                // its own lower cap, so it needs no check.
+                check_vdb_grid(&config, render_cells(&config))?;
+                GpuRunner::new(gpu, &config)
+            }
+            Err(error) => Err(error.to_string()),
+        }
     };
 
     match gpu_attempt {
@@ -382,8 +391,20 @@ fn build_config(parsed: &Parsed) -> Result<Config, CliError> {
         .unwrap_or(compiled.render.render_samples)
         .clamp(1, 1024);
 
-    let name = job
-        .name
+    let grid_override = match parsed.flag("--res") {
+        Some(text) => Some(
+            text.parse::<u32>()
+                .ok()
+                .filter(|cells| (1..=1024).contains(cells))
+                .ok_or_else(|| CliError::usage("--res must be between 1 and 1024"))?,
+        ),
+        None => None,
+    };
+
+    let name = parsed
+        .flag("--name")
+        .map(str::to_owned)
+        .or(job.name)
         .or(sequence.name)
         .or((!project.export.name.is_empty()).then_some(project.export.name.clone()))
         .or((!project.document.name.is_empty()).then_some(project.document.name.clone()))
@@ -429,18 +450,75 @@ fn build_config(parsed: &Parsed) -> Result<Config, CliError> {
         pattern,
         camera,
         default_camera,
-        camera_override: None,
+        grid_override,
         aovs,
     };
+    if let Some(name) = parsed.flag("--name") {
+        check_name_flag(name, &config.pattern)?;
+    }
     validate_output_names(&config)?;
     Ok(config)
 }
 
-/// Rejects a pattern that gives two requested frames the same file name.
+/// Refuses a VDB run the writer cannot save before any step is simulated, and
+/// names the setting that made the grid.
+fn check_vdb_grid(config: &Config, cells: u32) -> Result<(), CliError> {
+    if config.format != Format::Vdb || cells <= VDB_MAX_AXIS {
+        return Ok(());
+    }
+    let cause = if config.grid_override.is_some() {
+        "--res"
+    } else {
+        "the Render node render_resolution"
+    };
+    Err(CliError::new(
+        "vdb",
+        format!(
+            "{cause} gives a {cells}^3 grid, but VDB output holds at most {VDB_MAX_AXIS}^3; pass --res {VDB_MAX_AXIS} or lower (the Simulation node uses {})",
+            config.compiled.resolution
+        ),
+    ))
+}
+
+/// Refuses a `--name` that would not set the file name: one the pattern never
+/// uses, or one whose braces would be read as pattern tokens.
+fn check_name_flag(name: &str, pattern: &str) -> Result<(), CliError> {
+    if name.contains(['{', '}']) {
+        return Err(CliError::usage("--name must not contain { or }"));
+    }
+    if !pattern.contains("{name}") {
+        return Err(CliError::usage(format!(
+            "--name has no effect: the output pattern {pattern:?} has no {{name}}"
+        )));
+    }
+    Ok(())
+}
+
+fn outside_error(name: &str) -> CliError {
+    CliError::usage(format!(
+        "the output name {name:?} leaves the output folder or has a part that ends in a dot or a space; use --out to choose another folder"
+    ))
+}
+
+/// Rejects a pattern that leaves the output folder, or that gives two requested
+/// frames the same file name.
 fn validate_output_names(config: &Config) -> Result<(), CliError> {
     let mut seen = std::collections::BTreeSet::new();
     for &frame in &config.targets {
-        let path = frame_path(config, frame);
+        let name = frame_name(config, frame);
+        if !naming::stays_inside(&config.out_dir, &name) {
+            return Err(outside_error(&name));
+        }
+        // AOV images are written beside the frame, under their own names.
+        if config.format != Format::ExrLayers {
+            for aov in &config.aovs {
+                let name = aov_frame_name(config, frame, aov.name());
+                if !naming::stays_inside(&config.out_dir, &name) {
+                    return Err(outside_error(&name));
+                }
+            }
+        }
+        let path = config.out_dir.join(name);
         if !seen.insert(path.clone()) {
             return Err(CliError::usage(format!(
                 "the output pattern gives the same file name for more than one frame: {}",
@@ -500,7 +578,10 @@ fn parse_job(path: &Path) -> Result<JobFields, CliError> {
         )
     })?;
     let string = |key: &str| object.get(key).and_then(Value::as_str).map(str::to_owned);
-    let number = |key: &str| object.get(key).and_then(Value::as_u64).map(|n| n as u32);
+    let number = |key: &str| {
+        let value = object.get(key).and_then(Value::as_u64)?;
+        Some(u32::try_from(value).unwrap_or(u32::MAX))
+    };
     let frames = if let Some(value) = object.get("frame") {
         Some(parse_frames_value(value, "frame")?)
     } else if let Some(value) = object.get("frames") {
@@ -546,7 +627,10 @@ fn parse_sequence(path: &Path) -> Result<SequenceFields, CliError> {
         )
     })?;
     let string = |key: &str| object.get(key).and_then(Value::as_str).map(str::to_owned);
-    let number = |key: &str| object.get(key).and_then(Value::as_u64).map(|n| n as u32);
+    let number = |key: &str| {
+        let value = object.get(key).and_then(Value::as_u64)?;
+        Some(u32::try_from(value).unwrap_or(u32::MAX))
+    };
     let frames = if let Some(value) = object.get("frames") {
         Some(parse_frames_value(value, "frames")?)
     } else if let Some(value) = object.get("frame") {
@@ -852,7 +936,7 @@ fn expand_pattern(pattern: &str, name: &str, frame: u32, ext: &str) -> String {
             frame.to_string()
         } else if let Some(spec) = token.strip_prefix("frame:0") {
             match spec.parse::<usize>() {
-                Ok(width) => format!("{frame:0width$}"),
+                Ok(width) => naming::padded(frame, width),
                 Err(_) => frame.to_string(),
             }
         } else {
@@ -867,10 +951,12 @@ fn expand_pattern(pattern: &str, name: &str, frame: u32, ext: &str) -> String {
     out
 }
 
+fn frame_name(config: &Config, frame: u32) -> String {
+    expand_pattern(&config.pattern, &config.name, frame, config.format.name())
+}
+
 fn frame_path(config: &Config, frame: u32) -> PathBuf {
-    let ext = config.format.name();
-    let name = expand_pattern(&config.pattern, &config.name, frame, ext);
-    config.out_dir.join(name)
+    config.out_dir.join(frame_name(config, frame))
 }
 
 /// The pass one AOV renders.
@@ -892,13 +978,12 @@ fn aov_pass(aov: Aov) -> Pass {
     }
 }
 
+fn aov_frame_name(config: &Config, frame: u32, aov: &str) -> String {
+    naming::aov_file_name(&config.pattern, &config.name, aov, frame)
+}
+
 fn aov_frame_path(config: &Config, frame: u32, aov: &str) -> PathBuf {
-    config.out_dir.join(naming::aov_file_name(
-        &config.pattern,
-        &config.name,
-        aov,
-        frame,
-    ))
+    config.out_dir.join(aov_frame_name(config, frame, aov))
 }
 
 fn progress(json_mode: bool, line: String) {
@@ -1083,7 +1168,7 @@ fn run_gpu(
 /// so a preset can preview at 128³ and still publish at 256³.
 fn render_cells(config: &Config) -> u32 {
     config
-        .camera_override
+        .grid_override
         .unwrap_or(config.compiled.render.render_resolution)
         .clamp(1, 1024)
 }
@@ -1107,8 +1192,7 @@ struct GpuRunner {
 }
 
 impl GpuRunner {
-    fn new(config: &Config) -> Result<Self, String> {
-        let gpu = openember_gpu::headless().map_err(|error| error.to_string())?;
+    fn new(gpu: HeadlessGpu, config: &Config) -> Result<Self, String> {
         let resolution = render_cells(config);
         let grid = sim::grid(resolution);
         let solver = GpuSolver::new(gpu.device.clone(), gpu.queue.clone(), grid)

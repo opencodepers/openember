@@ -180,6 +180,8 @@ impl State {
             graph_scene::load_colliders(self.ui.resolution.grid(), &compiled.colliders, None)
                 .map_err(|error| error.to_string())?;
         self.document = document;
+        // The start card is for a window with nothing opened yet.
+        self.start_state = false;
         self.row_overrides = crate::node_details::from_document(&self.document.overrides);
         self.tracker.set_states(&self.row_overrides);
         self.tracker.restore_pinned(&self.document.pinned_values);
@@ -233,6 +235,7 @@ impl State {
         self.graph_masks.clear();
         self.graph_mask_grids.clear();
         self.graph_colliders.clear();
+        self.start_state = false;
         self.ui.scene_label = None;
         self.ui.look = LookSettings::legacy();
         self.ui.sim = scene.sim.to_params();

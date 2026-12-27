@@ -34,7 +34,7 @@ const NO_COMPRESSION: u8 = 6;
 /// Largest grid the compact single-node writer supports.
 const MAX_SIZE: u32 = 128;
 /// Largest grid the writer accepts on one axis (dense and chunked paths).
-const MAX_AXIS: u32 = 512;
+pub const MAX_AXIS: u32 = 512;
 /// Largest number of cells the writer accepts.
 const MAX_CELLS: u64 = 512 * 512 * 512;
 
