@@ -37,6 +37,16 @@ const kindOf = (def) => {
   if (keys.includes("desktop") && keys.includes("mobile")) return "scale";
   return "base";
 };
+// Kind of the token at the end of an alias chain: an alias with no sets of its
+// own (for example background-base-color -> gray-25) belongs with the tokens
+// it resolves to, so the Rust constants get a dark and a light value.
+function finalKind(name, seen = []) {
+  const { def } = tokens.get(name);
+  const kind = kindOf(def);
+  if (kind !== "base" || seen.includes(name)) return kind;
+  const a = aliasName(def.value);
+  return a ? finalKind(a, [...seen, name]) : "base";
+}
 function rawValue(def, mode) {
   if (!def.sets) return def.value;
   if (mode && def.sets[mode]) return def.sets[mode].value;
@@ -52,7 +62,9 @@ function resolve(name, mode, seen = []) {
   if (seen.includes(name)) throw new Error(`alias loop: ${[...seen, name].join(" -> ")}`);
   const { def } = tokens.get(name);
   const kind = kindOf(def);
-  const nextMode = kind === "color" ? (mode === "dark" ? "dark" : "light") : kind === "scale" ? mode : undefined;
+  // A base token with no sets keeps the mode of the caller, so an alias like
+  // background-base-color -> gray-25 resolves to the dark or the light palette.
+  const nextMode = kind === "color" ? (mode === "dark" ? "dark" : "light") : mode;
   const v = rawValue(def, nextMode);
   const a = aliasName(v);
   if (a) return resolve(a, nextMode, [...seen, name]);
@@ -93,7 +105,7 @@ const names = [...tokens.keys()].sort();
 const base = [], color = [], scale = [];
 for (const name of names) {
   const { def } = tokens.get(name);
-  const kind = kindOf(def);
+  const kind = finalKind(name);
   (kind === "color" ? color : kind === "scale" ? scale : base).push([name, def]);
 }
 
@@ -131,6 +143,17 @@ css.push("");
 css.push(":root {");
 css.push("  --spectrum-font-stack: \"adobe-clean\", \"Adobe Clean\", \"Source Sans 3\", \"Inter\", var(--spectrum-sans-serif-font-family), sans-serif;");
 css.push("  --spectrum-font-mono-stack: \"Source Code Pro\", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;");
+css.push("  /* Motion: @adobe/spectrum-tokens 15.9.1 has no motion tokens. These four");
+css.push("     durations and three curves are the ones @react-spectrum/s2 1.9.0");
+css.push("     (Apache-2.0) uses for its transitions: .13s, .15s (most controls),");
+css.push("     .2s and .3s, with cubic-bezier(.45, 0, .4, 1), (0, 0, .4, 1) and (.5, 0, 1, 1). */");
+css.push("  --spectrum-motion-duration-instant: 130ms;");
+css.push("  --spectrum-motion-duration-fast: 150ms;");
+css.push("  --spectrum-motion-duration-slow: 200ms;");
+css.push("  --spectrum-motion-duration-slower: 300ms;");
+css.push("  --spectrum-motion-easing-standard: cubic-bezier(0.45, 0, 0.4, 1);");
+css.push("  --spectrum-motion-easing-enter: cubic-bezier(0, 0, 0.4, 1);");
+css.push("  --spectrum-motion-easing-exit: cubic-bezier(0.5, 0, 1, 1);");
 const baseOut = [];
 cssBlock(base, undefined, baseOut);
 css.push(...baseOut);
@@ -286,6 +309,17 @@ rs.push("");
 rs.push("/// Font families, styles and text transforms.");
 rs.push("pub mod text {");
 rs.push(...baseS.map((l) => "    " + l));
+rs.push("}");
+rs.push("");
+rs.push(new2);
+rs.push("pub mod motion {");
+rs.push("    pub const DURATION_INSTANT_S: f32 = 0.13;");
+rs.push("    pub const DURATION_FAST_S: f32 = 0.15;");
+rs.push("    pub const DURATION_SLOW_S: f32 = 0.2;");
+rs.push("    pub const DURATION_SLOWER_S: f32 = 0.3;");
+rs.push("    pub const EASE_STANDARD: [f32; 4] = [0.45, 0.0, 0.4, 1.0];");
+rs.push("    pub const EASE_ENTER: [f32; 4] = [0.0, 0.0, 0.4, 1.0];");
+rs.push("    pub const EASE_EXIT: [f32; 4] = [0.5, 0.0, 1.0, 1.0];");
 rs.push("}");
 rs.push("");
 
