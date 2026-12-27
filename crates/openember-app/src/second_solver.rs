@@ -145,12 +145,8 @@ impl State {
             self.second_physics = None;
             return;
         };
-        self.second_physics = physics_for(
-            &self.document.graph,
-            sim,
-            self.document_path.as_deref(),
-            self.grid,
-        );
+        let mesh_root = crate::mesh_root::root_for(self.document_path.as_deref());
+        self.second_physics = physics_for(&self.document.graph, sim, Some(&mesh_root), self.grid);
     }
 
     /// Steps the second solver by one frame with the same clock and forces.

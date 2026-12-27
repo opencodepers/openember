@@ -56,7 +56,7 @@ pub fn rows_for_frame(
                         at: particle.at,
                         velocity: particle.velocity,
                         size: particle.radius,
-                        life: particle.life,
+                        life: particle.age,
                     });
                 }
             }
@@ -72,9 +72,9 @@ pub fn rows_for_frame(
                         index: index as u32,
                         spawn_frame: if params.spawn_per_frame { frame } else { 0 },
                         at: puff.at,
-                        velocity: puffs.velocity.map(|v| v * puffs.velocity_rate),
+                        velocity: puff.velocity,
                         size: puff.radius,
-                        life: puff.life * puffs.life,
+                        life: puff.age_seconds,
                     });
                 }
             }

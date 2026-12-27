@@ -198,5 +198,5 @@ pub fn parse_range(value: &str) -> Option<(u32, u32)> {
     let (start, end) = value.split_once('-')?;
     let start: u32 = start.parse().ok()?;
     let end: u32 = end.parse().ok()?;
-    (start >= 1 && end >= start && end <= 100_000).then_some((start, end))
+    (end >= start && end <= 100_000).then_some((start, end))
 }

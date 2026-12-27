@@ -13,6 +13,23 @@ use crate::parse::{Parsed, parse_range};
 
 use super::Output;
 
+/// Largest frame number and range end an export accepts, the same bound as
+/// `--range`.
+const MAX_EXPORT_FRAME: u32 = 100_000;
+
+/// True when a relative output name has no absolute path and no `..` part.
+fn stays_inside_folder(name: &str) -> bool {
+    let path = std::path::Path::new(name);
+    !name.is_empty()
+        && !path.is_absolute()
+        && path.components().all(|part| {
+            matches!(
+                part,
+                std::path::Component::Normal(_) | std::path::Component::CurDir
+            )
+        })
+}
+
 /// Runs the `export particles` command.
 pub fn export_particles(parsed: &Parsed) -> Result<Output, CliError> {
     let project_path = PathBuf::from(
@@ -96,6 +113,11 @@ pub fn export_particles(parsed: &Parsed) -> Result<Output, CliError> {
         let frame: u32 = frame
             .parse()
             .map_err(|_| CliError::usage(format!("--frame needs a frame number, got {frame:?}")))?;
+        if frame > MAX_EXPORT_FRAME {
+            return Err(CliError::usage(format!(
+                "--frame must be {MAX_EXPORT_FRAME} or lower, got {frame}"
+            )));
+        }
         params.frame_range = [frame, frame];
     }
     if let Some(range) = parsed.flag("--range") {
@@ -105,6 +127,15 @@ pub fn export_particles(parsed: &Parsed) -> Result<Output, CliError> {
     }
 
     let base = PathBuf::from(&params.filename);
+    // Without --out the file name comes from the project's Export: Particles
+    // node. Keep that name inside the working folder, and its frames too, so
+    // an MCP caller cannot write outside the folder through a saved node.
+    if explicit_out.is_none() && !stays_inside_folder(&params.filename) {
+        return Err(CliError::usage(format!(
+            "the Export: Particles node filename {:?} leaves the working folder; pass --out with a file inside it",
+            params.filename
+        )));
+    }
     if let Some(parent) = base.parent()
         && !parent.as_os_str().is_empty()
     {

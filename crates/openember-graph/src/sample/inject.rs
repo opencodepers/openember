@@ -182,6 +182,7 @@ fn burst_puffs(params: &crate::params::BurstParams, time: f32) -> Vec<Puff> {
             at: particle.at,
             radius: particle.radius,
             life: particle.life,
+            age_seconds: particle.age,
             velocity: particle.velocity,
             frozen: false,
         })

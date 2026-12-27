@@ -27,6 +27,8 @@ pub(crate) struct Puff {
     pub radius: f32,
     /// Where it is in its life, 0 at birth and 1 at death.
     pub life: f32,
+    /// Active age in seconds; it pauses while the puff is frozen.
+    pub age_seconds: f32,
     /// Velocity in metres per second.
     pub velocity: [f32; 3],
     /// Still frozen, so it holds at its birth point and injects nothing.
@@ -43,6 +45,8 @@ pub struct SpritePuff {
     pub radius: f32,
     /// Where it is in its life, 0 at birth and 1 at death.
     pub life: f32,
+    /// Active age in seconds; it pauses while the puff is frozen.
+    pub age_seconds: f32,
     /// Colour over life at this point.
     pub colour: [f32; 3],
     /// Opacity at this point, 0 to 1.
@@ -89,6 +93,7 @@ pub fn sprite_puffs_with_scene(
             at: puff.at,
             radius: puff.radius,
             life: puff.life,
+            age_seconds: puff.age_seconds,
             colour: params.sprite_colour_at(puff.life),
             opacity: params.opacity_at(puff.life),
             blend: params.blend,
@@ -271,6 +276,7 @@ fn fly(
         at,
         radius: (size * params.size_at(life_fraction)).max(1.0e-4),
         life: life_fraction,
+        age_seconds: life_fraction * life,
         velocity,
         frozen,
     })

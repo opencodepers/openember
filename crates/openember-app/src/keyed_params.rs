@@ -231,6 +231,12 @@ pub fn current_value(
                 if path == "particle.shape_radius" {
                     return Some(params.shape.radius);
                 }
+                if path == "particle.lit" {
+                    return Some(f32::from(params.lit));
+                }
+                if path == "particle.shadows" {
+                    return Some(f32::from(params.shadows));
+                }
             }
             NodeKind::Burst(params) => {
                 let mut params = params.clone();
@@ -1649,6 +1655,33 @@ mod camera_key_tests {
         let render = RenderKnobs::default();
         let value = current_value("sim.buoyancy", &timeline, 0, &sim, &render, &document.graph);
         assert_eq!(value, Some(sim.buoyancy));
+    }
+
+    #[test]
+    fn the_first_toggle_key_records_the_current_value() {
+        let mut graph = Graph::default();
+        let id = graph
+            .add_node(NodeKind::ParticleEmitter(
+                openember_graph::params::ParticleParams::default(),
+            ))
+            .expect("an emitter always fits");
+        if let Some(node) = graph.node_mut(id)
+            && let NodeKind::ParticleEmitter(params) = &mut node.kind
+        {
+            params.lit = true;
+            params.shadows = false;
+        }
+        let timeline = Timeline::default();
+        let sim = SimParams::default();
+        let render = RenderKnobs::default();
+        assert_eq!(
+            current_value("particle.lit", &timeline, 0, &sim, &render, &graph),
+            Some(1.0)
+        );
+        assert_eq!(
+            current_value("particle.shadows", &timeline, 0, &sim, &render, &graph),
+            Some(0.0)
+        );
     }
 }
 

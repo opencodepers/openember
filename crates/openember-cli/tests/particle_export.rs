@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use openember_graph::params::{
-    ParticleFileFormat, ParticleParams, ParticleSpawnShape, ParticleSpeedType, ShapeParams,
+    ExportParticlesParams, ParticleFileFormat, ParticleParams, ParticleSpawnShape,
+    ParticleSpeedType, ShapeParams,
 };
 use openember_graph::{Document, Graph, NodeKind, Pin, PinKind, PinRef, Project, SimulationParams};
 use serde_json::Value;
@@ -152,5 +153,79 @@ fn export_particles_honours_freeze_thresholds_and_writes_the_stream() {
 
     // The Export: Particles node format is still available unchanged.
     assert_eq!(ParticleFileFormat::Json.name(), "json");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn export_particles_checks_frame_bounds_range_zero_and_the_node_filename() {
+    let root = temp_root("bounds");
+    let path = project(&root, "moving.ember", 0.0, 0.0);
+    let out = root.join("r.json");
+    let out_arg = out.to_str().unwrap();
+
+    // u32::MAX used to make frames() loop forever.
+    let huge = run(
+        &root,
+        &[
+            "export",
+            "particles",
+            path.to_str().unwrap(),
+            "--out",
+            out_arg,
+            "--frame",
+            "4294967295",
+            "--json",
+        ],
+    );
+    assert!(!huge.status.success());
+    let value: Value = serde_json::from_slice(&huge.stdout).expect("error json");
+    assert_eq!(value["ok"], false);
+    assert!(
+        value["error"]["message"]
+            .as_str()
+            .unwrap_or("")
+            .contains("100000")
+    );
+
+    // Frame zero is a real frame and the help shows 0-10.
+    let zero = run(
+        &root,
+        &[
+            "export",
+            "particles",
+            path.to_str().unwrap(),
+            "--out",
+            out_arg,
+            "--range",
+            "0-1",
+            "--json",
+        ],
+    );
+    assert!(zero.status.success(), "exit {:?}", zero.status.code());
+    let value: Value = serde_json::from_slice(&zero.stdout).expect("json");
+    assert_eq!(value["frames"], serde_json::json!([0, 1]));
+
+    // A saved node filename cannot leave the working folder without --out.
+    let mut graph = Graph::default();
+    graph
+        .add_node(NodeKind::Simulation(SimulationParams::default()))
+        .expect("sim");
+    graph
+        .add_node(NodeKind::ExportParticles(ExportParticlesParams {
+            filename: "../outside".to_string(),
+            one_file_per_frame: false,
+            ..ExportParticlesParams::default()
+        }))
+        .expect("export node");
+    let escape = root.join("escape.ember");
+    Project::new(Document::new("escape", graph))
+        .save(&escape)
+        .expect("save");
+    let escaped = run(
+        &root,
+        &["export", "particles", escape.to_str().unwrap(), "--json"],
+    );
+    assert!(!escaped.status.success(), "the escaping name is refused");
+    assert!(!root.parent().unwrap().join("outside.json").exists());
     let _ = std::fs::remove_dir_all(&root);
 }

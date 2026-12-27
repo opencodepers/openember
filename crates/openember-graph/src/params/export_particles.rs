@@ -100,7 +100,11 @@ impl ExportParticlesParams {
         let last = start.max(end);
         while frame <= last {
             out.push(frame);
-            frame = frame.saturating_add(step);
+            match frame.checked_add(step) {
+                Some(next) => frame = next,
+                // The step passes u32::MAX: this frame is the last one.
+                None => break,
+            }
         }
         out
     }
@@ -113,5 +117,26 @@ impl ExportParticlesParams {
             self.frames().len(),
             self.format.name()
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ExportParticlesParams;
+
+    #[test]
+    fn a_range_that_ends_at_u32_max_terminates() {
+        let params = ExportParticlesParams {
+            frame_range: [u32::MAX - 1, u32::MAX],
+            frame_step: 2,
+            ..ExportParticlesParams::default()
+        };
+        let frames = params.frames();
+        assert_eq!(frames, vec![u32::MAX - 1]);
+        let last = ExportParticlesParams {
+            frame_range: [u32::MAX, u32::MAX],
+            ..ExportParticlesParams::default()
+        };
+        assert_eq!(last.frames(), vec![u32::MAX]);
     }
 }
