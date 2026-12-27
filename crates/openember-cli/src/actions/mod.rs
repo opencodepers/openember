@@ -59,6 +59,7 @@ pub fn dispatch(parsed: &Parsed) -> Result<Output, CliError> {
         "step" => sim_cmds::step(parsed),
         "set" => sim_cmds::set(parsed),
         "export vdb" => export::export_vdb(parsed),
+        "import vdb" => vdb::import_vdb(parsed),
         "vdb" => vdb::vdb(parsed),
         "export flipbook" => export::export_flipbook(parsed),
         "export particles" => particle_export::export_particles(parsed),

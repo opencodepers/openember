@@ -13,7 +13,7 @@ with WebGL.
   It exposes a plain C ABI (`oe_load_project`, `oe_update_project`, `oe_step`,
   `oe_pack`, `oe_sprites`, `oe_timeline_value`, `oe_volume_force_count`,
   `oe_force_calls`, `oe_density_ptr`, …) and needs no wasm-bindgen. The local
-  0.48.0-web.1 release build is 2,028,022 bytes (the 0.48.0-web.2 release uses the same wasm) (1,980.5 KB), SHA-256
+  0.48.0-web.1 release build is 2,028,022 bytes  (1,980.5 KB), SHA-256
   `632d44fc8fc8f98de843921fa96bd8933fcf75461723c239fe78c01ad4826e78` (0.48.0 core). Live Pages build (CI toolchain, deployed
   2026-12-27T18:07:02Z from `752770d`): 2,027,829 bytes (1,980.3 KB),
   SHA-256 `c373cb25e193f2b16fa0378c04fdf9dfaf9d73610a40d53e9de3d249c275ad7d`. The 0.47.0-web.1 figures are kept in

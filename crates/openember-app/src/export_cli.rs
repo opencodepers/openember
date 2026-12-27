@@ -101,6 +101,9 @@ pub(crate) fn apply_flags(request: &mut Request, args: &[String]) -> Result<(), 
             .parse::<f32>()
             .map_err(|_| format!("--vdb-background needs a number, not {text:?}"))?;
     }
+    if let Some(text) = value("--fields") {
+        settings.vdb_fields = openember_io::parse_vdb_fields(&text)?;
+    }
     if let Some(fps) = number("--fps")?.or(number("--frames-per-second")?) {
         settings.fps = fps.max(1);
     }

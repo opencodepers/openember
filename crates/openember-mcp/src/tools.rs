@@ -303,10 +303,12 @@ fn scalar(value: &Value, kind: ArgKind, name: &str) -> Result<String, Fault> {
             Value::String(text) if text.parse::<u32>().is_ok() => Ok(text.clone()),
             _ => Err(Fault::usage(format!("{name} needs a whole number"))),
         },
-        _ => value
-            .as_str()
-            .map(str::to_owned)
-            .ok_or_else(|| Fault::usage(format!("{name} needs text"))),
+        _ => match value {
+            Value::String(text) => Ok(text.clone()),
+            // Older clients sent integer frame counts for `frames`; keep them working.
+            Value::Number(number) => Ok(number.to_string()),
+            _ => Err(Fault::usage(format!("{name} needs text"))),
+        },
     }
 }
 

@@ -1,7 +1,7 @@
 # OpenEmber visual design audit: Spectrum 2 rebuild
 
 This audit covers OpenEmber Web and the OpenEmber desktop app at the time of the
-Spectrum 2 rebuild (0.48.0-web.2). It lists what was inspected, what was wrong,
+Spectrum 2 rebuild (0.50.0-web.1). It lists what was inspected, what was wrong,
 what was fixed in this turn, and what is still open. Screens are 1440×900 and
 390×844 (phone), in dark and light.
 
@@ -81,7 +81,7 @@ Before (Primer, live 0.48.0-web.1):
 - `docs/measurements/before-web-1440-dark.png`, `before-web-1440-light.png`
 - `docs/measurements/before-web-390-dark.png`, `before-web-390-light.png`
 
-After (Spectrum 2, 0.48.0-web.2):
+After (Spectrum 2, 0.50.0-web.1):
 
 - `docs/measurements/after-web-1440-dark.png`, `after-web-1440-light.png`
 - `docs/measurements/after-web-390-dark.png`, `after-web-390-light.png`

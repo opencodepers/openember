@@ -62,6 +62,9 @@ pub struct Frame {
     pub layers: Option<Vec<super::exr::Layer>>,
     /// Density, temperature and velocity, used by the VDB writer.
     pub volume: Option<Volume>,
+    /// Fuel per cell, used by the VDB writer when the fuel grid is selected.
+    /// `None` writes a zero fuel grid when fuel is selected.
+    pub fuel: Option<Vec<f32>>,
     /// Grid of [`Frame::volume`].
     pub grid: Option<Grid>,
     /// The volume of every extra grid of the node, for the VDB writer.

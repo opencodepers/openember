@@ -46,22 +46,35 @@ pub fn draw(ui: &mut Ui, s: &mut ExportSettings, sim_size: u32, extras: &[(Strin
                     }
                 });
             ui.end_row();
-            aovs(ui, s);
-            format_options(ui, s, extras);
-            ui.label("Pattern");
-            ui.add(egui::TextEdit::singleline(&mut s.pattern).desired_width(210.0));
-            ui.end_row();
-            ui.label("Folder");
+            ui.label(if s.format == Format::Vdb {
+                "Destination folder"
+            } else {
+                "Folder"
+            });
             ui.horizontal(|ui| {
                 let mut folder = s.folder.display().to_string();
                 if ui
                     .add(egui::TextEdit::singleline(&mut folder).desired_width(168.0))
+                    .on_hover_text(if s.format == Format::Vdb {
+                        "every VDB file is written directly into this folder"
+                    } else {
+                        "parent folder of the run folder"
+                    })
                     .changed()
                 {
                     s.folder = folder.into();
                 }
-                ui.label(&s.name);
+                if s.format != Format::Vdb {
+                    ui.label(&s.name);
+                }
             });
+            ui.end_row();
+            if s.format != Format::Vdb {
+                aovs(ui, s);
+            }
+            format_options(ui, s, extras);
+            ui.label("Pattern");
+            ui.add(egui::TextEdit::singleline(&mut s.pattern).desired_width(210.0));
             ui.end_row();
         });
 }
@@ -181,6 +194,46 @@ fn format_options(ui: &mut Ui, s: &mut ExportSettings, extras: &[(String, Grid)]
             ui.end_row();
         }
         Format::Vdb => {
+            ui.label("Fields");
+            ui.vertical(|ui| {
+                ui.horizontal_wrapped(|ui| {
+                    for field in openember_io::VdbField::ALL {
+                        let mut on = s.vdb_fields.contains(&field);
+                        let label = match field {
+                            openember_io::VdbField::Density => "Density",
+                            openember_io::VdbField::Temperature => "Temperature",
+                            openember_io::VdbField::Fuel => "Fuel",
+                            openember_io::VdbField::Velocity => "Velocity",
+                        };
+                        if ui
+                            .checkbox(&mut on, label)
+                            .on_hover_text(format!("one {} grid in every VDB file", field.name()))
+                            .changed()
+                        {
+                            if on {
+                                s.vdb_fields.push(field);
+                            } else {
+                                s.vdb_fields.retain(|kept| *kept != field);
+                            }
+                            s.vdb_fields = openember_io::canonical_fields(&s.vdb_fields);
+                        }
+                    }
+                });
+                if s.vdb_fields.is_empty() {
+                    ui.label(
+                        egui::RichText::new("Tick at least one field to write a VDB file.")
+                            .size(openember_ui::theme::FONT_SMALL)
+                            .color(openember_ui::theme::danger()),
+                    );
+                } else {
+                    ui.label(
+                        egui::RichText::new("one grid per ticked field, in one file a frame")
+                            .size(openember_ui::theme::FONT_SMALL)
+                            .color(openember_ui::theme::muted()),
+                    );
+                }
+            });
+            ui.end_row();
             ui.label("Compression");
             egui::ComboBox::from_id_salt("export_vdb_compression")
                 .selected_text(s.vdb_compression.name())
@@ -238,5 +291,71 @@ fn format_options(ui: &mut Ui, s: &mut ExportSettings, extras: &[(String, Grid)]
             ui.end_row();
         }
         Format::Png => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn vdb_controls_start_with_all_fields_and_a_clear_empty_error() {
+        let mut settings = ExportSettings {
+            format: Format::Vdb,
+            folder: "out".into(),
+            name: "plume".into(),
+            ..ExportSettings::default()
+        };
+        assert_eq!(settings.vdb_fields, openember_io::VdbField::ALL);
+        assert!(settings.validate().is_ok());
+        // Destination folder: VDB files land directly in the chosen folder.
+        assert_eq!(settings.run_folder(), PathBuf::from("out"));
+        // Unticking every field is refused with a clear message.
+        settings.vdb_fields.clear();
+        let error = settings.validate().expect_err("empty field list");
+        assert!(
+            error.to_string().contains("at least one VDB field"),
+            "{error}"
+        );
+        // Ticking a subset is accepted and kept in canonical grid order.
+        settings.vdb_fields = openember_io::canonical_fields(&[
+            openember_io::VdbField::Velocity,
+            openember_io::VdbField::Density,
+            openember_io::VdbField::Fuel,
+        ]);
+        assert_eq!(
+            settings.vdb_fields,
+            [
+                openember_io::VdbField::Density,
+                openember_io::VdbField::Fuel,
+                openember_io::VdbField::Velocity,
+            ]
+        );
+        assert!(settings.validate().is_ok());
+    }
+
+    #[test]
+    fn frame_range_errors_are_named_before_start() {
+        let settings = ExportSettings {
+            format: Format::Vdb,
+            start: 10,
+            end: 4,
+            ..ExportSettings::default()
+        };
+        let error = settings.validate().expect_err("end before start");
+        assert!(error.to_string().contains("end frame 4"), "{error}");
+        assert!(error.to_string().contains("start frame 10"), "{error}");
+    }
+
+    #[test]
+    fn other_formats_keep_their_run_folder() {
+        let settings = ExportSettings {
+            format: Format::Png,
+            folder: "assets/exports".into(),
+            name: "plume".into(),
+            ..ExportSettings::default()
+        };
+        assert_eq!(settings.run_folder(), PathBuf::from("assets/exports/plume"));
     }
 }

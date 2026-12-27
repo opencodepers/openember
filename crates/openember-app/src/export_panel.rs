@@ -201,6 +201,16 @@ impl ExportPanel {
                 self.ffmpeg_row(ui);
                 self.dry_row(ui, document);
                 ui.separator();
+                if let Err(error) = self.settings.validate() {
+                    ui.horizontal(|ui| {
+                        openember_ui::icons::icon(ui, "alert", 14.0, openember_ui::theme::danger());
+                        ui.label(
+                            RichText::new(error.to_string())
+                                .small()
+                                .color(openember_ui::theme::danger()),
+                        );
+                    });
+                }
                 ui.label(RichText::new(&self.note).small());
                 let kind =
                     crate::pass_kind::from_settings(&self.settings.pass_kinds, &self.settings.pass);
@@ -312,9 +322,10 @@ impl ExportPanel {
     fn buttons(&mut self, ui: &mut Ui, document: &Document) {
         let running = matches!(self.state, State::Running { .. });
         let blocked = self.settings.format == Format::Mp4 && self.ffmpeg == Some(false);
+        let invalid = self.settings.validate().is_err();
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(!running && !blocked, egui::Button::new("Start"))
+                .add_enabled(!running && !blocked && !invalid, egui::Button::new("Start"))
                 .clicked()
             {
                 self.start(document);

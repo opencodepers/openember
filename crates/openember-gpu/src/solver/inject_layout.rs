@@ -29,6 +29,7 @@ pub(crate) struct InjectParts {
     pub(crate) uniform_group: wgpu::BindGroup,
     pub(crate) groups: [wgpu::BindGroup; 2],
     /// Six values per cell: density, temperature, velocity x, y, z, weight.
+    /// The fuel buffer receives the same target as density.
     pub(crate) source: wgpu::Buffer,
     /// Cells the source buffer holds, one slab's worth.
     pub(crate) slab_cells: u64,
@@ -58,6 +59,7 @@ pub(crate) fn build(
             storage(14, false),
             storage(15, false),
             storage(16, false),
+            storage(17, false),
             storage(36, true),
         ],
     });
@@ -92,6 +94,7 @@ pub(crate) fn build(
                 entry(14, &velocity.z),
                 entry(15, &scalars.density),
                 entry(16, &scalars.temperature),
+                entry(17, &scalars.fuel),
                 entry(36, &source),
             ],
         })

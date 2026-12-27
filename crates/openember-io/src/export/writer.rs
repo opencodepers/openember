@@ -3,7 +3,10 @@
 use std::path::{Path, PathBuf};
 
 use super::{Aov, ExportFailure, ExportSettings, Format, Frame, exr, naming};
-use crate::{write_rgba_png, write_vdb_with_options};
+use crate::{
+    VdbField, VdbFieldData, canonical_fields, write_rgba_png, write_vdb_with_fields,
+    write_vdb_with_options,
+};
 
 /// Extension of one format.
 pub fn extension(format: Format) -> &'static str {
@@ -44,10 +47,26 @@ pub fn write_frame(
                     "a VDB frame needs a volume and its grid".to_string(),
                 ));
             };
-            write_vdb_with_options(
+            let fields = canonical_fields(&settings.vdb_fields);
+            let zero_fuel;
+            let fuel: &[f32] = match &frame.fuel {
+                Some(values) => values,
+                None if fields.contains(&VdbField::Fuel) => {
+                    zero_fuel = vec![0.0; grid.cell_count()];
+                    &zero_fuel
+                }
+                None => &[],
+            };
+            write_vdb_with_fields(
                 path,
                 grid,
-                volume,
+                &VdbFieldData {
+                    fields: &fields,
+                    density: &volume.density,
+                    temperature: &volume.temperature,
+                    fuel,
+                    velocity: &volume.velocity,
+                },
                 settings.vdb_background,
                 settings.vdb_compression,
             )?;

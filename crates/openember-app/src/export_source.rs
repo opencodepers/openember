@@ -329,6 +329,10 @@ impl SceneSource {
         };
         let device = &self.gpu.device;
         let queue = &self.gpu.queue;
+        let fuel = self
+            .solver
+            .read_fuel()
+            .map_err(|error| ExportFailure::Frames(error.to_string()))?;
         self.renderer.set_look(self.look);
         self.renderer.set_fov_degrees(self.fov);
         self.renderer.set_pass(self.pass);
@@ -351,10 +355,6 @@ impl SceneSource {
                 .set_volume(device, queue, self.grid, &volume)
                 .map_err(|error| ExportFailure::Frames(error.to_string()))?;
             self.renderer.set_age_gpu(device, self.solver.age_texture());
-            let fuel = self
-                .solver
-                .read_fuel()
-                .map_err(|error| ExportFailure::Frames(error.to_string()))?;
             self.renderer
                 .set_fuel(device, queue, self.grid, &fuel)
                 .map_err(|error| ExportFailure::Frames(error.to_string()))?;
@@ -446,6 +446,7 @@ impl SceneSource {
             rgba8,
             layers,
             volume: Some(volume),
+            fuel: Some(fuel),
             grid: Some(self.grid),
             extras,
             aovs,

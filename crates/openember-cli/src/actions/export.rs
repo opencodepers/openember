@@ -5,7 +5,10 @@ use std::time::Instant;
 
 use openember_core::SimParams;
 use openember_io::export::{ExportFailure, ExportSettings, Format, Frame, FrameSource, export};
-use openember_io::{VDB_MAX_AXIS, density_front, write_sheet_png, write_vdb};
+use openember_io::{
+    VDB_MAX_AXIS, VdbCompression, VdbFieldData, density_front, parse_vdb_fields, write_sheet_png,
+    write_vdb_with_fields,
+};
 use serde_json::json;
 
 use crate::CliError;
@@ -177,11 +180,52 @@ fn picks(len: usize) -> Vec<usize> {
     (0..count).map(|index| index * len / count).collect()
 }
 
-/// Writes the last frame of a run as a VDB file.
+/// Parses `--frames`: `0..120`, `0-120`, or one number N meaning `0..N`.
+fn parse_export_frames(text: &str) -> Option<(u32, u32)> {
+    let text = text.trim();
+    let pair = if let Some((start, end)) = text.split_once("..") {
+        Some((start, end))
+    } else {
+        text.split_once('-')
+    };
+    if let Some((start, end)) = pair {
+        let start: u32 = start.trim().parse().ok()?;
+        let end: u32 = end.trim().parse().ok()?;
+        return (end >= start && end <= 100_000).then_some((start, end));
+    }
+    let end: u32 = text.parse().ok()?;
+    (end <= 100_000).then_some((0, end))
+}
+
+/// Writes selected simulation fields as OpenVDB files, one file per frame in
+/// the range and one grid per selected field in each file. `--out out.vdb`
+/// writes only the last frame to that file, keeping the old single-file form;
+/// any other `--out` is a folder such as `out/`.
 pub fn export_vdb(parsed: &Parsed) -> Result<Output, CliError> {
     let (scene, scene_path) = read_scene(parsed.arg(0))?;
-    let out = PathBuf::from(parsed.flag("--out").unwrap_or("plume.vdb"));
-    let frames = parsed.number("--frames");
+    let out_text = parsed.flag("--out").unwrap_or("out");
+    let out = PathBuf::from(out_text);
+    let fields = parse_vdb_fields(
+        parsed
+            .flag("--fields")
+            .unwrap_or("density,temperature,fuel,velocity"),
+    )
+    .map_err(CliError::usage)?;
+    let frames_text = parsed.flag("--frames").unwrap_or("0..0");
+    let (start_frame, end_frame) = parse_export_frames(frames_text).ok_or_else(|| {
+        CliError::usage(format!(
+            "invalid --frames {frames_text:?}; use a range like 0..120 or one frame number"
+        ))
+    })?;
+    let compression = match parsed.flag("--compression") {
+        Some(name) => VdbCompression::from_name(name).ok_or_else(|| {
+            CliError::usage(format!(
+                "unknown compression {name:?}; expected none, zip or blosc"
+            ))
+        })?,
+        None => VdbCompression::None,
+    };
+    let single_file = out_text.to_ascii_lowercase().ends_with(".vdb") && !out.is_dir();
     let (mut backend, res) = sim::select(parsed.number("--res"), parsed.switch("--allow-large"))?;
     let grid = sim::grid(res);
     if res > VDB_MAX_AXIS {
@@ -194,30 +238,90 @@ pub fn export_vdb(parsed: &Parsed) -> Result<Output, CliError> {
         ));
     }
     let mut engine = sim::engine(&mut backend, grid)?;
-    let start = Instant::now();
-    let mut last = None;
-    sim::simulate(&scene, grid, &mut engine, 20, frames, |_, volume| {
-        last = Some(volume.clone());
-        Ok(())
-    })?;
-    let volume = last.unwrap_or_else(|| sim::empty(grid));
-    write_vdb(&out, &grid, &volume).map_err(export_error)?;
-    let bytes = std::fs::metadata(&out).map(|meta| meta.len()).unwrap_or(0);
-    let elapsed = start.elapsed().as_secs_f64() * 1.0e3;
+    let params = scene.sim.to_params();
+    let explosion = scene.preset == "explosion";
+    let mut volume = sim::empty(grid);
+    if explosion {
+        sim::seed_explosion(&mut volume, grid);
+    }
+    for _ in 0..20 {
+        if !explosion {
+            sim::inject_plume(&mut volume, grid, &params);
+        }
+        engine.step(&mut volume, &params)?;
+    }
+    let stem = scene_path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .filter(|stem| !stem.is_empty())
+        .unwrap_or("openember")
+        .to_string();
+    let started = Instant::now();
+    let mut written: Vec<PathBuf> = Vec::new();
+    let mut bytes = 0u64;
+    let mut frame = 0u32;
+    loop {
+        let selected = frame >= start_frame && frame <= end_frame;
+        let write_this = selected && (!single_file || frame == end_frame);
+        if write_this {
+            let fuel = engine.read_fuel()?;
+            let path = if single_file {
+                out.clone()
+            } else {
+                out.join(format!("{stem}_{frame:04}.vdb"))
+            };
+            write_vdb_with_fields(
+                &path,
+                &grid,
+                &VdbFieldData {
+                    fields: &fields,
+                    density: &volume.density,
+                    temperature: &volume.temperature,
+                    fuel: &fuel,
+                    velocity: &volume.velocity,
+                },
+                0.0,
+                compression,
+            )
+            .map_err(export_error)?;
+            bytes += std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+            written.push(path);
+        }
+        if frame == end_frame {
+            break;
+        }
+        if !explosion {
+            sim::inject_plume(&mut volume, grid, &params);
+        }
+        engine.step(&mut volume, &params)?;
+        frame += 1;
+    }
+    let elapsed = started.elapsed().as_secs_f64() * 1.0e3;
+    let grid_names: Vec<&str> = fields.iter().map(|field| field.name()).collect();
     let text = format!(
-        "wrote {} bytes to {} after {frames} frames from {} at {} in {elapsed:.0} ms",
+        "wrote {} VDB file(s) ({} bytes) for frames {start_frame}..{end_frame} with grids {} to {} from {} at {} in {elapsed:.0} ms",
+        written.len(),
         bytes,
+        grid_names.join(", "),
         out.display(),
         scene_path.display(),
         backend_text(&backend, res)
     );
     let mut value = backend_value(&backend, res);
-    let fields = value.as_object_mut().expect("object");
-    fields.insert("scene".to_owned(), json!(scene_path));
-    fields.insert("out".to_owned(), json!(out));
-    fields.insert("bytes".to_owned(), json!(bytes));
-    fields.insert("frames".to_owned(), json!(frames));
-    fields.insert("grids".to_owned(), json!(["density", "temperature"]));
-    fields.insert("elapsed_ms".to_owned(), json!(elapsed));
+    let object = value.as_object_mut().expect("object");
+    object.insert("scene".to_owned(), json!(scene_path));
+    object.insert("out".to_owned(), json!(out));
+    object.insert("bytes".to_owned(), json!(bytes));
+    object.insert("frame_range".to_owned(), json!([start_frame, end_frame]));
+    object.insert("frames".to_owned(), json!(written.len()));
+    object.insert("fields".to_owned(), json!(grid_names));
+    object.insert("grids".to_owned(), json!(grid_names));
+    object.insert(
+        "grid".to_owned(),
+        json!({ "size": grid.size, "cell_size": grid.cell_size }),
+    );
+    object.insert("compression".to_owned(), json!(compression.name()));
+    object.insert("files".to_owned(), json!(written));
+    object.insert("elapsed_ms".to_owned(), json!(elapsed));
     Ok(Output { text, value })
 }

@@ -463,3 +463,26 @@ fn an_mp4_without_ffmpeg_prints_one_plain_error() {
     }
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn the_fields_flag_chooses_vdb_grids() {
+    let mut request = Request::defaults("vdb").expect("the VDB format");
+    apply_flags(
+        &mut request,
+        &["--fields".to_string(), "density,fuel".to_string()],
+    )
+    .expect("valid fields");
+    assert_eq!(
+        request.settings.vdb_fields,
+        [
+            openember_io::VdbField::Density,
+            openember_io::VdbField::Fuel
+        ]
+    );
+    let error = apply_flags(
+        &mut request,
+        &["--fields".to_string(), "density,smoke".to_string()],
+    )
+    .expect_err("unknown field");
+    assert!(error.contains("smoke"), "{error}");
+}

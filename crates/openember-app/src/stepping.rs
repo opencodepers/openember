@@ -211,6 +211,9 @@ impl State {
         self.step_second()?;
         self.ui.substeps = self.solver.last_substeps();
         self.ui.frame += 1;
+        // Imported VDB sequences follow the timeline frame by frame and are
+        // composed into the live fields for the frame just reached.
+        self.upload_volume_import()?;
         if self.ui.auto_orbit {
             self.ui.yaw = crate::camera::orbit_yaw(self.ui.frame);
         }
@@ -519,6 +522,7 @@ impl State {
         let steps = self.seed()?;
         self.ui.frame = steps;
         self.ui.elapsed = steps as f64 * self.ui.sim.dt as f64;
+        self.upload_volume_import()?;
         Ok(())
     }
 }
