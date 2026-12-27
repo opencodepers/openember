@@ -4,6 +4,22 @@ Release benchmark data for 0.30.0 (solver benchmark on `uw5bp8rgty`, real
 ffmpeg exports, chunked VDB 300³ round-trip): [docs/benchmarks/v0.30.0.md](benchmarks/v0.30.0.md)
 and [docs/benchmarks/v0.30.0.json](benchmarks/v0.30.0.json).
 
+## Hardware GPU data, reported in issue #7 (not measured by this project)
+
+Source: issue #7, RedOct75, 2026-12-27. Windows 11, NVIDIA GeForce RTX 4090,
+driver 610.88, Vulkan, OpenEmber v0.26.0 Windows release zip, `hardware_gpu=true`.
+
+| Command | Reported result |
+| --- | ---: |
+| `benchmark --res 256 --steps 1 --substeps 1 --allow-large --device --json` | 12.87 ms/step |
+| same, `--steps 30` | 19.03 ms/step |
+| default adaptive substeps (8), `--steps 10` | 90.6 ms/step |
+
+These numbers come from the reporter's machine and v0.26.0 build. They were not
+measured by this project and were not re-run on the current release here; this
+cloud VM has no hardware GPU. They are recorded as the first hardware data point
+for the 256³ solver. No 30 fps or 60 fps target is claimed from them.
+
 ## Particle system parity, v0.47.0 (host `uw5bp8rgty`)
 
 Machine: cloud VM host `uw5bp8rgty`, AMD Ryzen 7 3800X (4 vCPU), 15 GiB RAM,
