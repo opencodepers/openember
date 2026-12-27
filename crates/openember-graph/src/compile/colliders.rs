@@ -44,44 +44,7 @@ pub fn collect_colliders(graph: &Graph, sim: NodeId, root: Option<&Path>) -> Vec
 /// A file that cannot be read leaves the triangles empty; the panel and the
 /// voxeliser already report that problem, and the scene still runs.
 fn fill_triangles(params: &mut ColliderParams, root: Option<&Path>) {
-    if params.kind != ColliderKind::Mesh {
-        return;
-    }
-    let Some(relative) = params.mesh.as_deref().filter(|path| !path.is_empty()) else {
-        return;
-    };
-    let path = match root {
-        Some(root) => root.join(relative),
-        None => Path::new(relative).to_path_buf(),
-    };
-    let Ok(surface) = openember_mesh::load_surface(&path) else {
-        return;
-    };
-    let scale = if params.mesh_scale.is_finite() && params.mesh_scale > 0.0 {
-        params.mesh_scale
-    } else {
-        1.0
-    };
-    // A closed shape solid is centred on its bounds before it is scaled, the
-    // same placement the voxeliser uses; a shell collider scales in place.
-    let centre = if params.inside {
-        surface.centre()
-    } else {
-        [0.0; 3]
-    };
-    params.triangles = surface
-        .triangles
-        .iter()
-        .map(|triangle| {
-            triangle.map(|corner| {
-                [
-                    (corner[0] - centre[0]) * scale,
-                    (corner[1] - centre[1]) * scale,
-                    (corner[2] - centre[2]) * scale,
-                ]
-            })
-        })
-        .collect();
+    params.triangles = crate::colliders::mesh_triangles(params, root);
 }
 
 /// The Shape node linked to a collider's Shape input, when there is one.

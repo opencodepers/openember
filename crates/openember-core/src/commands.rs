@@ -386,6 +386,57 @@ pub const COMMANDS: &[CommandSpec] = &[
         ],
     },
     CommandSpec {
+        name: "export particles",
+        summary: "Write the particle stream of an .ember project to JSON or CSV frames; freeze and unfreeze thresholds act on the stream.",
+        args: &[ArgSpec {
+            name: "project",
+            kind: ArgKind::Path,
+            required: true,
+            variadic: false,
+            default: None,
+            help: ".ember project that holds the particle emitters and the Export: Particles node.",
+        }],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--out",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: "Output file name; relative paths are relative to the current folder. Defaults to the Export: Particles node filename.",
+            },
+            FlagSpec {
+                name: "--node",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Name or node id of the Export: Particles node; the first one is used when omitted.",
+            },
+            FlagSpec {
+                name: "--frame",
+                kind: Some(ArgKind::UInt),
+                default: None,
+                help: "Export one frame only.",
+            },
+            FlagSpec {
+                name: "--range",
+                kind: Some(ArgKind::Range),
+                default: None,
+                help: "Inclusive frame range, for example 0-10.",
+            },
+            FlagSpec {
+                name: "--format",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "File format: json or csv.",
+            },
+            FlagSpec {
+                name: "--stream",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Particle stream type: points or full.",
+            },
+        ],
+    },
+    CommandSpec {
         name: "key set",
         summary: "Set one keyframe on an .ember project and save it; a vector path takes x,y,z.",
         args: &[

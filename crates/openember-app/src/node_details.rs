@@ -154,6 +154,8 @@ pub fn spec(label: &str) -> Option<Spec> {
         "Unfreeze min simulation force" | "Unfreeze min particles force" => {
             Spec::new(0.0, 0.0, 100.0)
         }
+        "Freeze threshold" | "Unfreeze threshold" => Spec::new(0.0, 0.0, 100.0),
+        "Shadow strength" => Spec::new(1.0, 0.0, 1.0),
         "Size (m)" | "Size limits" => Spec::new(0.05, 0.001, 1.0),
         "Size min limit" => Spec::new(0.0, 0.0, 1.0),
         "Size max limit" => Spec::new(0.0, 0.0, 1.0),
@@ -194,7 +196,7 @@ pub fn spec(label: &str) -> Option<Spec> {
         "Pause until unfreeze" | "Unfreeze on collision" | "Unfreeze on mask" => {
             Spec::new(0.0, 0.0, 1.0)
         }
-        "Lighting" | "Cast Shadows" => Spec::new(1.0, 0.0, 1.0),
+        "Lighting" | "Cast Shadows" | "Sprite shadows" => Spec::new(1.0, 0.0, 1.0),
         "Emission style" => Spec::new(0.0, 0.0, 2.0),
         "Initial speed Type" => Spec::new(1.0, 0.0, 2.0),
         "Non ground bounds" | "Ground bound" => Spec::new(0.0, 0.0, 3.0),
@@ -391,11 +393,14 @@ fn write_particle(
         "Lifetime min limits" => params.life_min = value.clamp(0.0, 20.0),
         "Unfreeze min simulation force" => params.unfreeze_min_sim_force = value.max(0.0),
         "Unfreeze min particles force" => params.unfreeze_min_particles_force = value.max(0.0),
+        "Freeze threshold" => params.freeze_threshold = value.max(0.0),
+        "Unfreeze threshold" => params.unfreeze_threshold = value.max(0.0),
+        "Shadow strength" => params.shadow_strength = value.clamp(0.0, 1.0),
         "Pause until unfreeze" => params.pause_until_unfreeze = value >= 0.5,
         "Unfreeze on collision" => params.unfreeze_on_collision = value >= 0.5,
         "Unfreeze on mask" => params.unfreeze_on_mask = value >= 0.5,
         "Lighting" => params.lit = value >= 0.5,
-        "Cast Shadows" => params.shadows = value >= 0.5,
+        "Cast Shadows" | "Sprite shadows" => params.shadows = value >= 0.5,
         "Size (m)" | "Size limits" => params.size = value.max(0.0),
         "Size min limit" => params.size_min = value.max(0.0),
         "Size max limit" => params.size_max = value.max(0.0),
@@ -1094,7 +1099,7 @@ mod tests {
 
     #[test]
     fn the_new_node_rows_have_a_spec_and_write_their_node() {
-        use openember_graph::params::{OscillatorParams, ParticleParams};
+        use openember_graph::params::OscillatorParams;
         for label in [
             "Rate (puffs/s)",
             "Life (s)",
@@ -1117,7 +1122,9 @@ mod tests {
         // The rows of the particles node write the node itself.
         let mut graph = openember_graph::Graph::default();
         let puffs = graph
-            .add_node(NodeKind::ParticleEmitter(ParticleParams::default()))
+            .add_node(NodeKind::ParticleEmitter(
+                openember_graph::params::ParticleParams::default(),
+            ))
             .expect("a particle emitter always fits");
         let oscillator = graph
             .add_node(NodeKind::Oscillator(OscillatorParams::default()))
@@ -1177,6 +1184,10 @@ mod particle_row_tests {
             "Spawn on surface",
             "Sub-frame emission",
             "Emit frozen particles",
+            "Freeze threshold",
+            "Unfreeze threshold",
+            "Sprite shadows",
+            "Shadow strength",
             "Render particles",
             "Emission style",
             "Entanglement count",
@@ -1361,5 +1372,54 @@ mod particle_row_tests {
                 &mut state
             ));
         }
+    }
+    #[test]
+    fn the_freeze_and_shadow_rows_write_and_clamp_the_live_node() {
+        let mut graph = openember_graph::Graph::default();
+        let id = graph
+            .add_node(NodeKind::ParticleEmitter(
+                openember_graph::params::ParticleParams::default(),
+            ))
+            .expect("emitter");
+        let mut document = openember_graph::Document::new("new rows", graph);
+        let mut sim = SimParams::default();
+        let mut render = RenderKnobs::default();
+        for (label, value) in [
+            ("Freeze threshold", 2.5),
+            ("Unfreeze threshold", 4.5),
+            ("Shadow strength", 2.0),
+            ("Sprite shadows", 0.0),
+        ] {
+            assert!(
+                write(label, value, &mut document, &mut sim, &mut render),
+                "{label}"
+            );
+        }
+        let NodeKind::ParticleEmitter(params) = &document.graph.node(id).expect("node").kind else {
+            panic!("not a particle emitter");
+        };
+        assert_eq!(params.freeze_threshold, 2.5);
+        assert_eq!(params.unfreeze_threshold, 4.5);
+        assert_eq!(params.shadow_strength, 1.0);
+        assert!(!params.shadows);
+        assert!(write(
+            "Freeze threshold",
+            -3.0,
+            &mut document,
+            &mut sim,
+            &mut render
+        ));
+        assert!(write(
+            "Shadow strength",
+            -1.0,
+            &mut document,
+            &mut sim,
+            &mut render
+        ));
+        let NodeKind::ParticleEmitter(params) = &document.graph.node(id).expect("node").kind else {
+            panic!("not a particle emitter");
+        };
+        assert_eq!(params.freeze_threshold, 0.0);
+        assert_eq!(params.shadow_strength, 0.0);
     }
 }

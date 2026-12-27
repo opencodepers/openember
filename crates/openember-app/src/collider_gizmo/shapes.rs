@@ -1,10 +1,25 @@
 //! The local outline of one collider, as world-space line segments.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
 use glam::{EulerRot, Mat4, Vec3};
 use openember_graph::{ColliderKind, ColliderParams};
 
+/// Edges drawn for one OBJ mesh collider, so a dense file stays light.
+const MAX_MESH_EDGES: usize = 4_000;
+
+/// Triangles read from disk, by collider path and placement inputs.
+type MeshKey = (String, Option<PathBuf>, bool, u32);
+
+thread_local! {
+    static MESH_CACHE: RefCell<HashMap<MeshKey, Vec<[[f32; 3]; 3]>>> =
+        RefCell::new(HashMap::new());
+}
+
 /// Points of the local outline of one collider, in world space pairs.
-pub(super) fn outline(params: &ColliderParams) -> Vec<(Vec3, Vec3)> {
+pub(super) fn outline(params: &ColliderParams, root: Option<&Path>) -> Vec<(Vec3, Vec3)> {
     let rotation = Mat4::from_euler(
         EulerRot::XYZ,
         params.rotation[0].to_radians(),
@@ -111,7 +126,44 @@ pub(super) fn outline(params: &ColliderParams) -> Vec<(Vec3, Vec3)> {
                 lines.push((place(local - axis * half), place(local + axis * half)));
             }
         }
-        ColliderKind::Mesh => lines.extend(primitive(params)),
+        ColliderKind::Mesh => {
+            let mesh = params.mesh.as_deref().filter(|path| !path.is_empty());
+            if let Some(relative) = mesh {
+                // A mesh collider with an OBJ file draws the wire shape of its
+                // triangles; the same loader the Import node uses reads it.
+                let key = (
+                    relative.to_string(),
+                    root.map(Path::to_path_buf),
+                    params.inside,
+                    params.mesh_scale.to_bits(),
+                );
+                let triangles = MESH_CACHE.with(|cache| {
+                    cache
+                        .borrow_mut()
+                        .entry(key)
+                        .or_insert_with(|| openember_graph::colliders::mesh_triangles(params, root))
+                        .clone()
+                });
+                let mut edges = 0usize;
+                for triangle in &triangles {
+                    for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+                        if edges >= MAX_MESH_EDGES {
+                            break;
+                        }
+                        lines.push((
+                            place(Vec3::from(triangle[a])),
+                            place(Vec3::from(triangle[b])),
+                        ));
+                        edges += 1;
+                    }
+                    if edges >= MAX_MESH_EDGES {
+                        break;
+                    }
+                }
+            } else {
+                lines.extend(primitive(params));
+            }
+        }
     }
     lines
 }

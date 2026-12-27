@@ -25,6 +25,7 @@ pub mod masks;
 pub mod midi;
 mod node;
 pub mod params;
+pub mod particle_stream;
 mod pin;
 pub mod presets;
 pub mod project;
@@ -90,6 +91,7 @@ pub use params::{
 };
 pub use params::{OscillatorParams, ParticleRender, particle_step};
 pub use params::{ParamTarget, numeric_paths, read_param, read_target, write_param, write_target};
+pub use particle_stream::{ParticleRow, csv_for, json_for, rows_for_frame};
 pub use pin::{Direction, Pin, PinKind, PinRef};
 pub use project::{
     HISTORY_LIMIT, InteractiveScale, PROJECT_EXTENSION, PROJECT_FORMAT, PROJECT_VERSION,

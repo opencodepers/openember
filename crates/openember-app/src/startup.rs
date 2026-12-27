@@ -180,6 +180,9 @@ impl State {
             }
             ShotView::Freeze => app.shot_particle_tab(2),
             ShotView::CastShadows => app.shot_particle_tab(8),
+            ShotView::ParticleThresholds => app.shot_particle_thresholds(),
+            ShotView::SpriteShadows => app.shot_sprite_shadows(),
+            ShotView::MeshCollider => app.shot_mesh_collider(),
             ShotView::Shade => app.shot_shade(),
             ShotView::CameraBackplate => app.shot_camera_backplate(),
             ShotView::EmitterPressure => app.shot_emitter_tab(3),
@@ -843,6 +846,109 @@ impl State {
         self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
         self.canvas_needs_fit = true;
         self.rebuild_grids();
+    }
+
+    /// The v0.47.0 speed thresholds on the Freeze tab, with a puff cloud that
+    /// shows some particles held and some moving.
+    fn shot_particle_thresholds(&mut self) {
+        self.shot_particle_tab(2);
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::ParticleEmitter(params) = &mut node.kind
+        {
+            params.freeze_threshold = 0.8;
+            params.unfreeze_threshold = 2.4;
+        }
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.ui.node_tab = 2;
+        self.ui.details_scroll = 0.0;
+        self.library.settings.splits.graph = 0.30;
+        self.library.settings.splits.top = 0.20;
+        self.library.settings.splits.timeline = 130.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+    }
+
+    /// The v0.47.0 sprite lighting and shadows rows on the Rendering tab.
+    fn shot_sprite_shadows(&mut self) {
+        self.shot_particle_tab(8);
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::ParticleEmitter(params) = &mut node.kind
+        {
+            params.lit = true;
+            params.shadows = true;
+            params.shadow_strength = 0.65;
+            params.brightness = 1.4;
+        }
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.ui.node_tab = 8;
+        self.ui.details_scroll = 0.0;
+        self.library.settings.splits.graph = 0.30;
+        self.library.settings.splits.top = 0.20;
+        self.library.settings.splits.timeline = 130.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+    }
+
+    /// The v0.47.0 OBJ mesh collider: an open funnel wire shape beside the
+    /// particle cloud, with the Mesh collider rows picked.
+    fn shot_mesh_collider(&mut self) {
+        self.shot_particles();
+        let Some(sim) = self
+            .document
+            .graph
+            .nodes()
+            .iter()
+            .find_map(|node| match node.kind {
+                openember_graph::NodeKind::Simulation(_) => Some(node.id),
+                _ => None,
+            })
+        else {
+            return;
+        };
+        let collider = self
+            .document
+            .graph
+            .add_node(openember_graph::NodeKind::Collider(
+                openember_graph::ColliderParams {
+                    kind: openember_graph::ColliderKind::Mesh,
+                    mesh: Some("../meshes/funnel.obj".to_string()),
+                    mesh_scale: 1.2,
+                    position: [-0.1, -0.4, 0.0],
+                    rotation: [0.0, 20.0, 0.0],
+                    bounce: 0.6,
+                    friction: 0.35,
+                    preview: true,
+                    colour: [0.95, 0.47, 0.16],
+                    ..openember_graph::ColliderParams::default()
+                },
+            ));
+        if let Ok(id) = collider {
+            let _ = self.document.graph.add_link(
+                openember_graph::PinRef::new(
+                    id,
+                    openember_graph::Pin::output(openember_graph::PinKind::Collider),
+                ),
+                openember_graph::PinRef::new(
+                    sim,
+                    openember_graph::Pin::input(openember_graph::PinKind::Collider),
+                ),
+            );
+            self.canvas.selection = vec![id];
+            self.selected_node = Some(id);
+        }
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.ui.node_tab = 0;
+        self.ui.details_scroll = 0.0;
+        self.library.settings.splits.graph = 0.26;
+        self.library.settings.splits.top = 0.42;
+        self.library.settings.splits.timeline = 130.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
     }
 
     /// Opens the 0.20.0 particle example and leaves the viewport large, so the

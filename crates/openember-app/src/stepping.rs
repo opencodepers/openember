@@ -275,8 +275,9 @@ impl State {
         {
             self.graph_emitters = compiled.emitters;
             self.graph_forces = compiled.forces;
+            let mesh_root = crate::mesh_root::root_for(self.document_path.as_deref());
             if let Ok(fields) =
-                crate::graph_scene::load_colliders(self.grid, &compiled.colliders, None)
+                crate::graph_scene::load_colliders(self.grid, &compiled.colliders, Some(&mesh_root))
             {
                 self.graph_colliders = fields;
             }

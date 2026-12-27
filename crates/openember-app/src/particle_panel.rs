@@ -200,6 +200,22 @@ pub fn panel(
                 ui,
                 timeline,
                 frame,
+                "particle.freeze_threshold",
+                "Freeze threshold",
+                &mut params.freeze_threshold,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.unfreeze_threshold",
+                "Unfreeze threshold",
+                &mut params.unfreeze_threshold,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
                 "particle.unfreeze_min_sim_force",
                 "Unfreeze min simulation force",
                 &mut params.unfreeze_min_sim_force,
@@ -227,6 +243,11 @@ pub fn panel(
                 "particle.unfreeze_on_mask",
                 "Unfreeze on mask",
                 &mut params.unfreeze_on_mask,
+            );
+            ui.label(
+                RichText::new("Speed thresholds are in m/s: a puff under the freeze speed stops until its speed rises above the unfreeze speed. Zero disables speed freezing; a zero unfreeze speed uses the freeze speed.")
+                    .size(theme::FONT_SMALL)
+                    .color(theme::faint()),
             );
             ui.label(
                 RichText::new("A zero force threshold disables that unfreeze condition.")
@@ -406,7 +427,7 @@ pub fn panel(
                 |v| v as u8 as f32,
             );
             ui.label(
-                RichText::new("Box, Sphere, Plane and Cylinder Collider nodes bounce particles with their own bounciness and friction.")
+                RichText::new("Box, Sphere, Plane, Cylinder and Mesh Collider nodes bounce particles with their own bounciness and friction; a Mesh collider uses its OBJ triangles.")
                     .size(theme::FONT_SMALL)
                     .color(theme::faint()),
             );
@@ -554,8 +575,16 @@ pub fn panel(
                 timeline,
                 frame,
                 "particle.shadows",
-                "Cast Shadows",
+                "Sprite shadows",
                 &mut params.shadows,
+            );
+            changed |= key_row(
+                ui,
+                timeline,
+                frame,
+                "particle.shadow_strength",
+                "Shadow strength",
+                &mut params.shadow_strength,
             );
             changed |= key_row(
                 ui,

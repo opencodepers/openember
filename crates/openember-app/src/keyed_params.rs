@@ -815,7 +815,7 @@ pub(crate) fn row(
 }
 
 /// Particle paths the inspector can key.
-pub const PARTICLE: [(&str, &str); 43] = [
+pub const PARTICLE: [(&str, &str); 46] = [
     ("particle.rate", "Emission Rate"),
     ("particle.spread", "Jitter Distance"),
     ("particle.clump_size", "Clump size"),
@@ -830,6 +830,9 @@ pub const PARTICLE: [(&str, &str); 43] = [
         "particle.unfreeze_min_particles_force",
         "Unfreeze min particles force",
     ),
+    ("particle.freeze_threshold", "Freeze threshold"),
+    ("particle.unfreeze_threshold", "Unfreeze threshold"),
+    ("particle.shadow_strength", "Shadow strength"),
     ("particle.min_speed", "Min speed"),
     ("particle.max_speed", "Max speed"),
     ("particle.cone_spreading", "Cone spreading"),
@@ -877,6 +880,11 @@ pub const PARTICLE_PATHS: &[&str] = &[
     "particle.life_min",
     "particle.unfreeze_min_sim_force",
     "particle.unfreeze_min_particles_force",
+    "particle.freeze_threshold",
+    "particle.unfreeze_threshold",
+    "particle.shadow_strength",
+    "particle.lit",
+    "particle.shadows",
     "particle.min_speed",
     "particle.max_speed",
     "particle.cone_spreading",
@@ -973,6 +981,9 @@ pub fn particle_field<'a>(
         "particle.life_min" => &mut params.life_min,
         "particle.unfreeze_min_sim_force" => &mut params.unfreeze_min_sim_force,
         "particle.unfreeze_min_particles_force" => &mut params.unfreeze_min_particles_force,
+        "particle.freeze_threshold" => &mut params.freeze_threshold,
+        "particle.unfreeze_threshold" => &mut params.unfreeze_threshold,
+        "particle.shadow_strength" => &mut params.shadow_strength,
         "particle.min_speed" => &mut params.min_speed,
         "particle.max_speed" => &mut params.max_speed,
         "particle.cone_spreading" => &mut params.cone_spreading,
@@ -1071,6 +1082,8 @@ pub fn apply_particle_keys(timeline: &Timeline, frame: u32, graph: &mut Graph) -
             params.subframe_emission,
             params.emit_frozen,
             params.render_particles,
+            params.lit,
+            params.shadows,
         ];
         for (index, path) in [
             "particle.continuous_emission",
@@ -1079,6 +1092,8 @@ pub fn apply_particle_keys(timeline: &Timeline, frame: u32, graph: &mut Graph) -
             "particle.subframe_emission",
             "particle.emit_frozen",
             "particle.render_particles",
+            "particle.lit",
+            "particle.shadows",
         ]
         .iter()
         .enumerate()
@@ -1097,6 +1112,8 @@ pub fn apply_particle_keys(timeline: &Timeline, frame: u32, graph: &mut Graph) -
         params.subframe_emission = flags[3];
         params.emit_frozen = flags[4];
         params.render_particles = flags[5];
+        params.lit = flags[6];
+        params.shadows = flags[7];
         if let Some(value) = timeline.value("particle.blend", at) {
             let next = match value.round() as i32 {
                 0 => openember_graph::params::ParticleBlend::Translucent,
@@ -1516,6 +1533,17 @@ mod particle_key_tests {
         document
             .timeline
             .set_key("particle.burst_emission", 20, 1.0);
+        document
+            .timeline
+            .set_key("particle.freeze_threshold", 20, 1.25);
+        document
+            .timeline
+            .set_key("particle.unfreeze_threshold", 20, 2.5);
+        document
+            .timeline
+            .set_key("particle.shadow_strength", 20, 0.4);
+        document.timeline.set_key("particle.lit", 20, 0.0);
+        document.timeline.set_key("particle.shadows", 20, 0.0);
         assert!(apply_particle_keys(
             &document.timeline,
             0,
@@ -1540,6 +1568,11 @@ mod particle_key_tests {
         assert_eq!(params.bounds_mode, ParticleBounds::Bounce);
         assert_eq!(params.ground_bound, ParticleBounds::Stop);
         assert!(params.burst_emission);
+        assert_eq!(params.freeze_threshold, 1.25);
+        assert_eq!(params.unfreeze_threshold, 2.5);
+        assert_eq!(params.shadow_strength, 0.4);
+        assert!(!params.lit);
+        assert!(!params.shadows);
         let compiled = document.compile().expect("compile");
         let mut emitters = compiled.emitters;
         apply_emitter_keys(

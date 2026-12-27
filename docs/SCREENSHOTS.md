@@ -1,5 +1,44 @@
 # Screenshots from a real window
 
+`assets/screenshots/ui_primer_particle_freeze_dark_1440x900.png`,
+`ui_primer_particle_freeze_light_1440x900.png`,
+`ui_primer_particle_sprite_shadows_dark_1440x900.png`,
+`ui_primer_particle_sprite_shadows_light_1440x900.png`,
+`ui_primer_particle_mesh_collider_dark_1440x900.png` and
+`ui_primer_particle_mesh_collider_light_1440x900.png` (v0.47.0) are fresh
+headless UI captures at **1440x900** on Mesa lavapipe (LLVM 20.1.2) software
+Vulkan on cloud VM `uw5bp8rgty` (no hardware GPU), taken from the release build
+with `--ui-shot --size 1440x900` and `--view particle-thresholds`,
+`sprite-shadows` and `mesh-collider`, dark and light (`OPENEMBER_LIGHT=1` for
+light). All six were viewed before release and their PNG headers read back as
+1440x900. No typed glyphs or emoji are used; all icons are Octicons SVG, and
+Primer light and dark tokens are used throughout.
+
+The **particle-thresholds** captures show the Particle Emitter **Freeze** tab
+with the new **Freeze threshold** (0.8 m/s) and **Unfreeze threshold** (2.4 m/s)
+rows after Pause until unfreeze; the viewport shows the particle cloud with
+slow puffs held. The **sprite-shadows** captures show the **Rendering** tab
+with **Lighting** on, **Sprite shadows** on and **Shadow strength** at 0.65,
+with the lit sprite cloud in the viewport. The **mesh-collider** captures show a
+Mesh collider loaded from `assets/meshes/funnel.obj` selected in Node Details,
+with the OBJ triangle wire shape drawn in the viewport beside the particle
+cloud.
+
+Capture commands:
+
+```sh
+LD_LIBRARY_PATH=/tmp/vkroot/usr/lib/x86_64-linux-gnu:/tmp/vkroot/lib/x86_64-linux-gnu \
+VK_ICD_FILENAMES=/tmp/vkroot/usr/share/vulkan/icd.d/lvp_icd.json \
+VK_DRIVER_FILES=/tmp/vkroot/usr/share/vulkan/icd.d/lvp_icd.json \
+XDG_DATA_HOME=/tmp/openember-capture-v047 \
+  /tmp/openember-target/release/openember --ui-shot \
+  assets/screenshots/ui_primer_particle_freeze_dark_1440x900.png \
+  --size 1440x900 --view particle-thresholds
+```
+
+Repeat for `sprite-shadows` and `mesh-collider`, and add `OPENEMBER_LIGHT=1`
+for light.
+
 `assets/screenshots/ui_primer_solver_dark_1440x900.png`,
 `ui_primer_solver_light_1440x900.png`,
 `ui_primer_solver_domain_dark_1440x900.png`,

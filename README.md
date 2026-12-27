@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.46.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.46.0)
+[![Release](https://img.shields.io/badge/release-v0.47.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.47.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.46.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.47.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -60,7 +60,7 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > `timeline show` and `timeline edit` in the CLI and MCP), the v0.39.0 profiler
 > and solver performance release, the v0.40.0 oscillators, modulators and
 > parameter overrides release, the v0.41.0 export variations and solver tuning
-> parity release, the v0.42.0 navigation and keyboard parity release, the v0.43.0 render side release (per-pass view dropdowns, AOV export, shadows/scattering/ramp render settings with gradient editors, `--aov` in the CLI and MCP), the v0.44.0 dynamic simulation release (ordered simulation domains with per-domain grids, bounds, step scale, substeps, projection preset, enabled toggle and blend mode, a viewport domain picker, `domains list` and `domains set` in the CLI and MCP, and measured CPU throughput work), the v0.45.0 solver tuning release (Fast/Balanced/Quality projection presets, a clamped pressure iteration slider and number field, the MacCormack scheme dropdown with its limited step, seeded multi-octave curl-noise sub-grid turbulence, every control per domain and in `.ember`, the CLI and MCP, with new solver golden hashes), the v0.46.0 render settings and AOV release (Render settings, lighting, scattering, variable emission ramps, Reinhard colour mapping, ten named AOV EXR layers, CLI and MCP), and the browser build (0.40.0-web.1) that runs the CPU
+> parity release, the v0.42.0 navigation and keyboard parity release, the v0.43.0 render side release (per-pass view dropdowns, AOV export, shadows/scattering/ramp render settings with gradient editors, `--aov` in the CLI and MCP), the v0.44.0 dynamic simulation release (ordered simulation domains with per-domain grids, bounds, step scale, substeps, projection preset, enabled toggle and blend mode, a viewport domain picker, `domains list` and `domains set` in the CLI and MCP, and measured CPU throughput work), the v0.45.0 solver tuning release (Fast/Balanced/Quality projection presets, a clamped pressure iteration slider and number field, the MacCormack scheme dropdown with its limited step, seeded multi-octave curl-noise sub-grid turbulence, every control per domain and in `.ember`, the CLI and MCP, with new solver golden hashes), the v0.46.0 render settings and AOV release (Render settings, lighting, scattering, variable emission ramps, Reinhard colour mapping, ten named AOV EXR layers, CLI and MCP), the v0.47.0 particle system parity release (static mesh OBJ triangle collision with viewport wire shape, sprite lighting and shadows with **Sprite shadows** and **Shadow strength**, per-emitter freeze/unfreeze speed thresholds in the UI, `.ember`, Export Particles stream and CLI `export particles`), and the browser build (0.40.0-web.1) that runs the CPU
 > reference solver in WebAssembly in a Web Worker with a WebGL 2 volume
 > viewport, a timeline with keyframes, curve keys with copy/paste and a
 > right-click menu, Particle Emitter and Burst keys, and grids up to 64³.
@@ -145,10 +145,10 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-v0.46.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.46.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
-| `openember-v0.46.0-macos-x86_64.zip` | macOS x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.46.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.47.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.47.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
+| `openember-v0.47.0-macos-x86_64.zip` | macOS x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.47.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
 
 Windows, macOS and Linux builds are attached to the release, each with a
 `.sha256` file, and a `SHA256SUMS` file that lists every archive. To check a download, run
@@ -283,6 +283,39 @@ captures:
 ![A lit render of the Campfire Ring preset with a Volumetric Light shining through the smoke, dark theme](assets/screenshots/ui_primer_lit_render_dark_1440x900.png)
 
 ![The same lit render in the light theme](assets/screenshots/ui_primer_lit_render_light_1440x900.png)
+
+## Particle system parity (0.47.0)
+
+Version 0.47.0 closes the particle parity item against EmberGen:
+
+- **Mesh OBJ collision for particles.** A Mesh collider loads its OBJ with the
+  same `openember_mesh` loader as the Import node, relative to the project
+  folder, and each puff sweeps against the actual triangles with the
+  collider's own Bounce, Friction and Kill on contact. The viewport draws the
+  cached triangle edges as a wire shape. The collision sweep fixes the segment
+  fraction test so slow and fast puffs both stop on the surface, bounce with
+  restitution and slide with the right friction.
+- **Sprite lighting and shadows.** Puffs are lit by the look key, ambient and
+  point lights, with a **Sprite shadows** toggle and a **Shadow strength** row
+  (0 to 1, default 1). Shadow strength rides in the particle depth texture's
+  green channel, so the light pass and volume march use the per-emitter
+  strength. Device pixel tests prove lighting, Sprite shadows, shadow strength
+  and the two together change pixels.
+- **Freeze and unfreeze thresholds per emitter.** The Freeze tab has **Freeze
+  threshold** and **Unfreeze threshold** speed rows (m/s, default 0 = off). A
+  puff slower than the freeze threshold holds its position; forces, gravity and
+  drag still update its velocity until it rises above the unfreeze threshold
+  and moves again. Both rows are keyable, save in `.ember`, show in the
+  particle viewport, and are honoured by the Export Particles stream and the
+  new CLI `export particles <project>` command (JSON or CSV, `--frame`,
+  `--range`, `--stream points|full`, `--node`, `--out`).
+
+All new controls use the Primer light/dark tokens and Octicon SVG icons only in
+the existing EmberGen-style tab groups. Old `.ember` files load with today's
+defaults; the golden look/full hashes and 32³ sums are unchanged. Full details,
+tests, ABBA numbers on `uw5bp8rgty` and captures are in
+[docs/PARTICLES.md](docs/PARTICLES.md), [docs/PERFORMANCE.md](docs/PERFORMANCE.md)
+and [docs/releases/v0.47.0.md](docs/releases/v0.47.0.md).
 
 ## Render settings and AOVs (0.46.0)
 

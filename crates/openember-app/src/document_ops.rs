@@ -108,9 +108,13 @@ impl State {
         self.graph_masks = compiled.masks.clone();
         self.graph_mask_grids = mask_fields(self.ui.resolution.grid(), &compiled.masks);
         self.graph_force_scale = force_scale(&compiled.masks);
-        self.graph_colliders =
-            graph_scene::load_colliders(self.ui.resolution.grid(), &compiled.colliders, None)
-                .map_err(|error| error.to_string())?;
+        let mesh_root = crate::mesh_root::root_for(self.document_path.as_deref());
+        self.graph_colliders = graph_scene::load_colliders(
+            self.ui.resolution.grid(),
+            &compiled.colliders,
+            Some(&mesh_root),
+        )
+        .map_err(|error| error.to_string())?;
         self.resize_grid().map_err(|error| error.to_string())?;
         let compiled =
             crate::mesh_root::compile(&mut self.document, self.document_path.as_deref())?;

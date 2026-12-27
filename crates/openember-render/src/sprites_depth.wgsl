@@ -1,6 +1,7 @@
 //! Particle depth and coverage: one value per pixel for the volume raymarch.
-//! Red holds the nearest particle distance, alpha holds coverage. The blend
-//! takes the minimum distance and the maximum coverage.
+//! Red holds the nearest particle distance, green holds the sprite shadow
+//! strength, blue the nearest shadow-casting distance and alpha the coverage.
+//! The blend takes the minimum distance and the maximum coverage.
 
 struct SpriteParams {
     view_projection: mat4x4<f32>,
@@ -17,7 +18,8 @@ struct VertexOut {
     @builtin(position) position: vec4<f32>,
     @location(0) local: vec2<f32>,
     @location(1) depth: f32,
-    @location(2) shadows: f32,
+    // How dark this puff's cast shadow is; 0 when it casts no shadow.
+    @location(2) shadow_strength: f32,
 };
 
 @vertex
@@ -41,7 +43,7 @@ fn vs_main(
     output.position = sprites.view_projection * vec4<f32>(centre, 1.0);
     output.local = corner;
     output.depth = length(at.xyz - sprites.eye.xyz);
-    output.shadows = select(0.0, 1.0, mode.z > 0.5);
+    output.shadow_strength = select(0.0, clamp(mode.w, 0.0, 1.0), mode.z > 0.5);
     return output;
 }
 
@@ -51,10 +53,13 @@ fn fs_main(input: VertexOut) -> @location(0) vec4<f32> {
     if (radius > 1.0) {
         discard;
     }
-    // Red is the nearest particle depth for volume occlusion, blue is the
-    // nearest shadow-casting particle depth for the light pass, and alpha is
-    // the soft coverage of the puff.
+    // Red is the nearest particle depth for volume occlusion, green carries
+    // the shadow strength (the blend keeps the minimum, so the strongest
+    // shadow wins), blue is the nearest shadow-casting particle depth for the
+    // light pass, and alpha is the soft coverage of the puff.
     let soft = clamp(1.0 - radius, 0.0, 1.0);
-    let shadow_depth = select(10000.0, input.depth, input.shadows > 0.5);
-    return vec4<f32>(input.depth, input.depth, shadow_depth, soft);
+    let casting = input.shadow_strength > 0.0;
+    let shadow_depth = select(10000.0, input.depth, casting);
+    let shadow_amount = select(0.0, soft * input.shadow_strength, casting);
+    return vec4<f32>(input.depth, 1.0 - shadow_amount, shadow_depth, soft);
 }

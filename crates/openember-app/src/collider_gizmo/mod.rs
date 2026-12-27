@@ -8,6 +8,8 @@
 mod project;
 mod shapes;
 
+use std::path::Path;
+
 use egui::{ClippedPrimitive, Pos2, Rect, Shape, Stroke};
 use glam::{Mat4, Vec3};
 use openember_core::Grid;
@@ -45,6 +47,7 @@ pub(crate) fn shapes_to_draw(
     colliders: &[(NodeId, ColliderParams)],
     cam: Camera,
     rect: Rect,
+    root: Option<&Path>,
 ) -> Vec<Shape> {
     let view = cam.view;
     let mut out = Vec::new();
@@ -54,7 +57,7 @@ pub(crate) fn shapes_to_draw(
             continue;
         }
         let stroke = Stroke::new(1.6, colour_of(params));
-        for (from, to) in outline(params) {
+        for (from, to) in outline(params, root) {
             let (Some(a), Some(b)) = (project(from, view, rect), project(to, view, rect)) else {
                 continue;
             };
@@ -78,6 +81,7 @@ fn colour_of(params: &ColliderParams) -> egui::Color32 {
 }
 
 /// Tessellates the outlines into paint jobs that go on top of the volume.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn jobs(
     ctx: &egui::Context,
     colliders: &[(NodeId, ColliderParams)],
@@ -86,9 +90,10 @@ pub(crate) fn jobs(
     pitch: f32,
     zoom: f32,
     rect: Rect,
+    root: Option<&Path>,
 ) -> Vec<ClippedPrimitive> {
     let (eye, view) = frame_camera(grid, yaw, pitch, zoom);
-    let shapes = shapes_to_draw(colliders, Camera { eye, view }, rect);
+    let shapes = shapes_to_draw(colliders, Camera { eye, view }, rect, root);
     if shapes.is_empty() {
         return Vec::new();
     }

@@ -135,7 +135,8 @@ fn push_sprite(
         .with_colour(puff.colour, puff.opacity)
         .with_blend(puff.blend.code())
         .with_lighting(params.lit)
-        .with_shadows(params.shadows),
+        .with_shadows(params.shadows)
+        .with_shadow_strength(params.shadow_strength),
     );
 }
 

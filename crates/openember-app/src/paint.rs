@@ -130,6 +130,7 @@ impl State {
         // painting on top of it.
         if draw_scene && !self.profiler_panel_open {
             let colliders = crate::collider_gizmo::shapes(&self.document.graph);
+            let mesh_root = crate::mesh_root::root_for(self.document_path.as_deref());
             jobs.extend(crate::collider_gizmo::jobs(
                 &self.egui_ctx,
                 &colliders,
@@ -138,6 +139,7 @@ impl State {
                 self.ui.pitch,
                 self.ui.zoom,
                 points,
+                Some(&mesh_root),
             ));
             jobs.extend(crate::mask_gizmo::jobs(
                 &self.egui_ctx,
@@ -568,10 +570,14 @@ impl State {
 
     /// Voxelises the document's colliders again after an edit or a keyed value.
     pub(crate) fn refresh_colliders(&mut self) {
-        let Ok(compiled) = openember_graph::compile(&self.document.graph) else {
+        let mesh_root = crate::mesh_root::root_for(self.document_path.as_deref());
+        let Ok(compiled) =
+            openember_graph::compile_with_root(&self.document.graph, Some(&mesh_root))
+        else {
             return;
         };
-        if let Ok(fields) = crate::graph_scene::load_colliders(self.grid, &compiled.colliders, None)
+        if let Ok(fields) =
+            crate::graph_scene::load_colliders(self.grid, &compiled.colliders, Some(&mesh_root))
         {
             self.graph_colliders = fields;
         }

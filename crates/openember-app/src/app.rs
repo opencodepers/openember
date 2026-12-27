@@ -400,6 +400,13 @@ pub(crate) enum ShotView {
     Freeze,
     /// The 0.29.0 Particle Emitter Rendering section with Lighting and Cast Shadows.
     CastShadows,
+    /// The v0.47.0 Particle Emitter Freeze tab with the speed thresholds.
+    ParticleThresholds,
+    /// The v0.47.0 Particle Emitter Rendering tab with Lighting, Sprite shadows
+    /// and the shadow strength row.
+    SpriteShadows,
+    /// The v0.47.0 OBJ mesh collider wire shape in the viewport with its rows.
+    MeshCollider,
     /// The 0.28.0 Preview tab with its live density, temperature and velocity
     /// channel tiles.
     Preview,

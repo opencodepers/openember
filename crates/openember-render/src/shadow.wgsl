@@ -108,12 +108,13 @@ fn fs_shadow(input: VertexOutput) -> @location(0) vec4<f32> {
             {
                 shadow = ground_shadow(point + vec3<f32>(0.0, 0.001, 0.0));
             }
-            // Cast Shadows: a shadow-casting puff in front of the ground point
-            // blocks part of the key light in this light pass.
+            // Sprite shadows: a shadow-casting puff in front of the ground
+            // point blocks part of the key light in this light pass.
             let particle = textureSampleLevel(particle_depth, volume_sampler, input.uv, 0.0);
             let ground_distance = length(point - origin);
-            if (particle.b < 9000.0 && particle.a > 0.01 && particle.b < ground_distance - 0.02) {
-                shadow = shadow * (1.0 - 0.85 * clamp(particle.a, 0.0, 1.0));
+            let particle_shadow = clamp(1.0 - particle.g, 0.0, 1.0);
+            if (particle.b < 9000.0 && particle_shadow > 0.01 && particle.b < ground_distance - 0.02) {
+                shadow = shadow * (1.0 - 0.85 * particle_shadow);
             }
         }
     }

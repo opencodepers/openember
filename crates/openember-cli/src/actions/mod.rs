@@ -12,6 +12,7 @@ mod export;
 mod graph;
 mod keys;
 mod node;
+mod particle_export;
 mod presets;
 mod prof;
 mod project;
@@ -60,6 +61,7 @@ pub fn dispatch(parsed: &Parsed) -> Result<Output, CliError> {
         "export vdb" => export::export_vdb(parsed),
         "vdb" => vdb::vdb(parsed),
         "export flipbook" => export::export_flipbook(parsed),
+        "export particles" => particle_export::export_particles(parsed),
         "key set" => keys::set(parsed),
         "key list" => keys::list(parsed),
         "key edit" => keys::edit(parsed),

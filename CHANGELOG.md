@@ -2,6 +2,71 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.47.0] — 2026-12-27
+
+OpenEmber 0.47.0 is the particle system parity release. It lands the three
+remaining particle features end to end: static mesh OBJ triangle collision with
+a viewport wire shape, sprite lighting and shadows with a **Sprite shadows**
+toggle and **Shadow strength** row, and per-emitter **Freeze threshold** /
+**Unfreeze threshold** speed rows in the UI, `.ember`, Export Particles stream
+and CLI particle export. Old `.ember` files load with today's defaults and the
+golden look/full hashes and 32³ sums are unchanged.
+
+### Added
+
+- Static mesh collider particles: a Mesh collider loads its OBJ through the
+  shared `openember_graph::colliders::mesh_triangles` helper (same
+  `openember_mesh` loader as the Import node), sweeps puffs against the actual
+  triangles with per-collider Bounce, Friction and Kill on contact, and keeps
+  the analytic proxy when no OBJ is set. The viewport draws the cached OBJ
+  edges as a wire shape (`collider-gizmo`), capped at 4000 edges.
+- Sprite lighting and shadows: the Rendering tab's **Lighting** and **Sprite
+  shadows** toggles drive the sprite light pass; **Shadow strength** (0..1,
+  default 1) is saved on the Particle Emitter and packed into the particle
+  depth texture's green channel, used by `shadow.wgsl` and `raymarch.wgsl`.
+  "Cast Shadows" remains the old label for the same row.
+- Per-emitter speed thresholds: **Freeze threshold** and **Unfreeze threshold**
+  (m/s, default 0 = off, unfreeze clamped to at least freeze; a zero unfreeze
+  uses freeze). A puff below the freeze speed holds its position while forces,
+  gravity and drag still update its velocity until it rises above unfreeze.
+  Rows are on the Freeze tab, keyed as `particle.freeze_threshold`,
+  `particle.unfreeze_threshold` and `particle.shadow_strength` (with
+  `particle.lit` / `particle.shadows`), and saved in `.ember`.
+- Shared particle stream in `openember_graph::particle_stream` for the app
+  Export Particles stream and the new CLI `export particles <project>` command
+  with `--out`, `--node`, `--frame`, `--range`, `--format json|csv` and
+  `--stream points|full`. The command help spec is in `openember-core`.
+- New docs: particle collision, wire shape, sprite shadow strength, Freeze rows
+  and Export Particles in `docs/PARTICLES.md`; release notes in
+  `docs/releases/v0.47.0.md`.
+
+### Fixed
+
+- Mesh triangle swept collision compared the ray fraction with the segment
+  length, so slow puffs could pass through a triangle plane. The sweep now
+  compares the fraction against 1 and scales the hit distance correctly; a
+  falling particle stream stops on the mesh, bounces with restitution and
+  slides with the collider friction.
+
+### Tests
+
+- Graph tests (`particle_controls.rs`): freeze threshold holds a slow puff,
+  unfreeze threshold releases a held puff after an accelerating force, speed
+  range clamping, mesh OBJ collision stream stopping on the plane, bouncing with
+  restitution and sliding farther with lower friction, seed determinism with
+  thresholds, `.ember` round trip, per-emitter independence and old-file
+  defaults.
+- Device pixel tests (`particle_light_29_gpu.rs`, software Vulkan): lighting,
+  Sprite shadows, shadow strength changes and lighting plus shadows together
+  all change rendered pixels.
+- App tests: new rows reset/roll and write/clamp the live node, keyed row
+  reaches node and compiled emitter, Export Particles stream honours freeze
+  thresholds; CLI test `particle_export.rs` covers JSON, CSV, freeze hold and
+  the CLI command.
+- `cargo fmt --all` and `cargo clippy --workspace --all-targets -- -D warnings`
+  clean; ABBA benchmarks on `uw5bp8rgty` (software Vulkan, no hardware GPU);
+  six 1440x900 captures in dark and light viewed before release.
+
 ## [0.46.0] — 2026-12-27
 
 OpenEmber 0.46.0 is the render settings and AOV release. It closes the render

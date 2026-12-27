@@ -1376,3 +1376,218 @@ fn unfreeze_rows_round_trip_through_an_ember_project() {
     };
     assert_eq!(read, &params);
 }
+
+#[test]
+fn freeze_and_unfreeze_speed_thresholds_hold_and_release_puffs() {
+    // A slow puff under the freeze speed holds at its spawn point.
+    let mut params = base();
+    params.rate = 1.0;
+    params.count = 1;
+    params.speed_type = ParticleSpeedType::Range;
+    params.velocity = [0.0, 1.0, 0.0];
+    params.velocity_rate = 1.0;
+    let moving = sprite_puffs(&params, 0.6);
+    assert!(moving[0].at[1] > 0.4, "without thresholds the puff moves");
+    params.freeze_threshold = 2.0;
+    params.unfreeze_threshold = 2.0;
+    let held = sprite_puffs(&params, 0.6);
+    assert!(
+        held[0].at[1].abs() < 1.0e-5,
+        "a puff under the freeze speed stays still: {:?}",
+        held[0].at
+    );
+    assert_eq!(params.speed_freeze_range(), (2.0, 2.0));
+
+    // An upward acceleration raises the held speed above the unfreeze row,
+    // and then the puff moves again.
+    let mut rising = base();
+    rising.rate = 1.0;
+    rising.count = 1;
+    rising.speed_type = ParticleSpeedType::None;
+    rising.gravity = -20.0;
+    rising.freeze_threshold = 1.0;
+    rising.unfreeze_threshold = 3.0;
+    let released = sprite_puffs(&rising, 0.6);
+    assert!(
+        released[0].at[1] > 0.1,
+        "speed above the unfreeze threshold releases the puff: {:?}",
+        released[0].at
+    );
+    rising.unfreeze_threshold = 1000.0;
+    let never = sprite_puffs(&rising, 0.6);
+    assert!(
+        never[0].at[1].abs() < 1.0e-5,
+        "speed below the unfreeze threshold keeps it held: {:?}",
+        never[0].at
+    );
+    // A zero unfreeze uses the freeze threshold and negatives clamp off.
+    let mut fallback = rising.clone();
+    fallback.freeze_threshold = 2.0;
+    fallback.unfreeze_threshold = 0.0;
+    assert_eq!(fallback.speed_freeze_range(), (2.0, 2.0));
+    fallback.freeze_threshold = -4.0;
+    fallback.unfreeze_threshold = -8.0;
+    assert_eq!(fallback.speed_freeze_range(), (0.0, 0.0));
+    let mut short = rising.clone();
+    short.unfreeze_threshold = 0.5;
+    assert_eq!(short.speed_freeze_range(), (1.0, 1.0));
+}
+
+#[test]
+fn mesh_collider_stream_stops_bounces_and_slides_on_its_triangles() {
+    use openember_graph::params::ColliderKind;
+    let path =
+        std::env::temp_dir().join(format!("openember-plane-stream-{}.obj", std::process::id()));
+    std::fs::write(&path, "v -4 0 -4\nv 4 0 -4\nv 4 0 4\nv -4 0 4\nf 1 2 3 4\n")
+        .expect("write mesh");
+    let mut params = base();
+    params.rate = 1.0;
+    params.count = 1;
+    params.life = 1.0;
+    params.speed_type = ParticleSpeedType::Range;
+    params.velocity = [0.6, -2.0, 0.0];
+    params.velocity_rate = 2.0;
+    params.spawn_shape = ParticleSpawnShape::Point;
+    params.shape = ShapeParams::sphere(0.01, [0.0, 0.4, 0.0]);
+    params.bounce = 0.0;
+    let mesh = |bounce: f32, friction: f32| {
+        let params = ColliderParams {
+            kind: ColliderKind::Mesh,
+            mesh: Some(path.to_string_lossy().into_owned()),
+            mesh_scale: 1.0,
+            bounce,
+            friction,
+            ..ColliderParams::default()
+        };
+        let triangles = openember_graph::colliders::mesh_triangles(&params, None);
+        assert_eq!(triangles.len(), 2, "the OBJ quad gives two triangles");
+        ColliderParams {
+            triangles,
+            ..params
+        }
+    };
+    let at = |bounce: f32, friction: f32| {
+        let collider = mesh(bounce, friction);
+        let compiled = compiled_for(params.clone(), &[], &[collider]);
+        assert_eq!(compiled.colliders[0].triangles.len(), 2);
+        let emitter = &compiled.emitters[0];
+        let particle = emitter.particles.clone().expect("particles");
+        sprite_puffs_with_env(
+            &particle,
+            0.6,
+            &emitter.samples,
+            &compiled.forces,
+            &compiled.colliders,
+            None,
+        )
+        .into_iter()
+        .next()
+        .expect("one puff")
+    };
+    let stopped = at(0.0, 0.9);
+    assert!(
+        stopped.at[1] > -0.02 && stopped.at[1] < 0.05,
+        "a dead hit rests on the triangle plane: {:?}",
+        stopped.at
+    );
+    let bounced = at(0.8, 0.0);
+    assert!(
+        bounced.at[1] > stopped.at[1] + 0.1,
+        "restitution bounces the stream up from the mesh: {:?}",
+        bounced.at
+    );
+    assert!(
+        bounced.velocity[1] > 0.0,
+        "the bouncing puff keeps its upward speed: {:?}",
+        bounced.velocity
+    );
+    let free_slide = at(0.7, 0.0);
+    let gripped = at(0.7, 0.9);
+    assert!(
+        free_slide.at[0] > gripped.at[0] + 0.05,
+        "lower friction slides farther along the mesh: {:?} vs {:?}",
+        free_slide.at,
+        gripped.at
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn speed_rows_and_sprite_shadows_round_trip_and_stay_per_emitter() {
+    let defaults = ParticleParams::default();
+    assert_eq!(defaults.freeze_threshold, 0.0);
+    assert_eq!(defaults.unfreeze_threshold, 0.0);
+    assert!(defaults.lit && defaults.shadows);
+    assert_eq!(defaults.shadow_strength, 1.0);
+
+    let mut slow = base();
+    slow.freeze_threshold = 1.5;
+    slow.unfreeze_threshold = 2.5;
+    slow.shadows = false;
+    slow.shadow_strength = 0.25;
+    let mut fast = slow.clone();
+    fast.freeze_threshold = 0.1;
+    fast.unfreeze_threshold = 0.2;
+    fast.shadows = true;
+    fast.shadow_strength = 0.8;
+
+    let mut graph = Graph::default();
+    let sim = graph
+        .add_node(NodeKind::Simulation(Default::default()))
+        .expect("sim");
+    let one = graph
+        .add_node(NodeKind::ParticleEmitter(slow.clone()))
+        .expect("first emitter");
+    let two = graph
+        .add_node(NodeKind::ParticleEmitter(fast.clone()))
+        .expect("second emitter");
+    link(&mut graph, one, PinKind::Emitter, sim);
+    link(&mut graph, two, PinKind::Emitter, sim);
+    let project = Project::new(Document::new("thresholds", graph));
+    let text = project.to_json().expect("project json");
+    let back = Project::parse_json(&text).expect("project reads");
+    let read = |id| {
+        let node = back.document.graph.node(id).expect("node");
+        let NodeKind::ParticleEmitter(params) = &node.kind else {
+            panic!("not a particle emitter");
+        };
+        params.clone()
+    };
+    assert_eq!(read(one), slow);
+    assert_eq!(read(two), fast);
+    let compiled = back.document.compile().expect("compiles");
+    let first = compiled.emitters[0]
+        .particles
+        .clone()
+        .expect("first particles");
+    let second = compiled.emitters[1]
+        .particles
+        .clone()
+        .expect("second particles");
+    assert_eq!(first.freeze_threshold, 1.5);
+    assert_eq!(second.freeze_threshold, 0.1);
+    assert!(!first.shadows && second.shadows);
+    assert_eq!(first.shadow_strength, 0.25);
+    assert_eq!(second.shadow_strength, 0.8);
+    // The two emitters keep their own clouds for the same seed and time.
+    let a = sprite_puffs(&first, 0.5);
+    let b = sprite_puffs(&second, 0.5);
+    assert!(differ(
+        &a.iter().map(|p| p.at).collect::<Vec<_>>(),
+        &b.iter().map(|p| p.at).collect::<Vec<_>>()
+    ));
+    // Same seed and thresholds repeat the same positions.
+    let again = sprite_puffs(&first, 0.5);
+    assert_eq!(a, again);
+
+    // An old file without the new keys loads today's defaults.
+    let mut json = serde_json::to_value(&slow).expect("params json");
+    let object = json.as_object_mut().expect("object");
+    object.remove("freeze_threshold");
+    object.remove("unfreeze_threshold");
+    object.remove("shadow_strength");
+    let migrated: ParticleParams = serde_json::from_value(json).expect("old params read");
+    assert_eq!(migrated.freeze_threshold, 0.0);
+    assert_eq!(migrated.unfreeze_threshold, 0.0);
+    assert_eq!(migrated.shadow_strength, 1.0);
+}

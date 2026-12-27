@@ -4,6 +4,70 @@ Release benchmark data for 0.30.0 (solver benchmark on `uw5bp8rgty`, real
 ffmpeg exports, chunked VDB 300³ round-trip): [docs/benchmarks/v0.30.0.md](benchmarks/v0.30.0.md)
 and [docs/benchmarks/v0.30.0.json](benchmarks/v0.30.0.json).
 
+## Particle system parity, v0.47.0 (host `uw5bp8rgty`)
+
+Machine: cloud VM host `uw5bp8rgty`, AMD Ryzen 7 3800X (4 vCPU), 15 GiB RAM,
+Ubuntu 24.04, **no hardware GPU**. Release builds of the v0.46.0 tag
+(`93c8165fd`) and the v0.47.0 working tree, run from separate worktrees and the
+same target directory on the same host. Interleaved ABBA runs (A = v0.46.0
+before, B = v0.47.0 after), one warmup per build, while nothing else was started
+by this session. v0.47.0 adds mesh collider wire loading, sprite shadow
+strength packing and particle speed thresholds; the default benchmark path is
+the same solver arithmetic, so these runs check that the default benchmark did
+not regress. The shared VM was noisier during these runs, so ranges are wider.
+
+### Default solver before and after: CPU
+
+Fixed one substep, 4 worker threads, `--backend cpu --json`. Command shape:
+
+```sh
+OPENEMBER_CPU=1 openember benchmark --backend cpu --threads 4 \
+  --res 64 --steps 20 --substeps 1 --json
+```
+
+### 64³, 20 steps
+
+8 runs each (ABBA order, 4 pairs):
+
+| Build | min ms | median ms | mean ms | max ms | raw runs (ms) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| v0.46.0 before | 20.29 | 23.71 | 24.44 | 33.20 | 24.95, 20.29, 20.83, 23.47, 23.96, 28.43, 20.39, 33.20 |
+| v0.47.0 after | 15.76 | 20.07 | 23.11 | 44.31 | 26.97, 15.76, 15.84, 18.48, 23.82, 18.07, 44.31, 21.66 |
+
+### 128³, 10 steps
+
+6 runs each (ABBA order, 3 pairs):
+
+| Build | min ms | median ms | mean ms | max ms | raw runs (ms) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| v0.46.0 before | 104.53 | 116.56 | 120.76 | 152.99 | 152.99, 118.35, 116.79, 116.33, 115.58, 104.53 |
+| v0.47.0 after | 104.64 | 128.54 | 134.81 | 183.58 | 124.62, 132.36, 124.73, 183.58, 104.64, 138.95 |
+
+### Software Vulkan 32³ device-only steps
+
+`--backend gpu --res 32 --steps 8 --substeps 1 --device --json`. Device:
+`llvmpipe (LLVM 20.1.2, 256 bits) | Vulkan | Cpu` on `uw5bp8rgty`, software
+Vulkan, no hardware GPU.
+
+### 32³, 8 device-only steps
+
+8 runs each (ABBA order, 4 pairs):
+
+| Build | min ms | median ms | mean ms | max ms | raw runs (ms) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| v0.46.0 before | 8.70 | 10.24 | 10.35 | 12.69 | 11.61, 10.03, 11.12, 10.45, 8.70, 8.91, 12.69, 9.27 |
+| v0.47.0 after | 8.22 | 9.99 | 10.04 | 12.45 | 10.82, 11.65, 8.23, 8.22, 10.59, 9.39, 9.01, 12.45 |
+
+| Benchmark | v0.46.0 before median (min-max) | v0.47.0 after median (min-max) | Median move |
+| --- | --- | --- | --- |
+| CPU 64³, 20 steps, 4 threads, 8 runs | 23.71 ms (20.29-33.20) | 20.07 ms (15.76-44.31) | -3.64 ms (-15.4%) |
+| CPU 128³, 10 steps, 4 threads, 6 runs | 116.56 ms (104.53-152.99) | 128.54 ms (104.64-183.58) | +11.98 ms (+10.3%) |
+| Software Vulkan 32³, 8 device-only steps, 8 runs | 10.24 ms (8.70-12.69) | 9.99 ms (8.22-12.45) | -0.25 ms (-2.4%) |
+
+All before and after ranges overlap, so **no speedup or regression is claimed**.
+No new particle control was optimized, and no particle render-time benchmark
+is claimed.
+
 ## Render settings and AOVs, v0.46.0 (host `uw5bp8rgty`)
 
 Machine: cloud VM host `uw5bp8rgty`, AMD Ryzen 7 3800X (4 vCPU), 15 GiB RAM,

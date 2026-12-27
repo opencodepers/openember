@@ -107,8 +107,11 @@ impl State {
                 &mut self.document,
                 self.document_path.as_deref(),
             ) {
-                Ok(compiled) => crate::graph_scene::load_colliders(grid, &compiled.colliders, None)
-                    .unwrap_or_default(),
+                Ok(compiled) => {
+                    let mesh_root = crate::mesh_root::root_for(self.document_path.as_deref());
+                    crate::graph_scene::load_colliders(grid, &compiled.colliders, Some(&mesh_root))
+                        .unwrap_or_default()
+                }
                 Err(_) => Vec::new(),
             };
             extra.push(ExtraGrid {

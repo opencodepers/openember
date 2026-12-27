@@ -27,8 +27,10 @@ pub struct SpriteInstance {
     pub blend: f32,
     /// True when the puff catches the scene light and lights the scene.
     pub lit: bool,
-    /// True when the puff casts shadows through the light pass.
+    /// True when the puff casts sprite shadows through the light pass.
     pub shadows: bool,
+    /// How dark the cast sprite shadow is, 0 to 1.
+    pub shadow_strength: f32,
 }
 
 impl Default for SpriteInstance {
@@ -47,6 +49,7 @@ impl Default for SpriteInstance {
             blend: 1.0,
             lit: false,
             shadows: false,
+            shadow_strength: 1.0,
         }
     }
 }
@@ -74,6 +77,7 @@ impl SpriteInstance {
             blend: 1.0,
             lit: false,
             shadows: false,
+            shadow_strength: 1.0,
         }
     }
 
@@ -83,9 +87,15 @@ impl SpriteInstance {
         self
     }
 
-    /// Sets the Cast Shadows switch of the sprite.
+    /// Sets the Sprite shadows switch of the sprite.
     pub fn with_shadows(mut self, shadows: bool) -> Self {
         self.shadows = shadows;
+        self
+    }
+
+    /// Sets how dark the sprite's cast shadow is, 0 to 1.
+    pub fn with_shadow_strength(mut self, strength: f32) -> Self {
+        self.shadow_strength = strength.clamp(0.0, 1.0);
         self
     }
 
@@ -120,7 +130,7 @@ impl SpriteInstance {
             self.blend,
             f32::from(u8::from(self.lit)),
             f32::from(u8::from(self.shadows)),
-            0.0,
+            self.shadow_strength.clamp(0.0, 1.0),
         ]
     }
 }

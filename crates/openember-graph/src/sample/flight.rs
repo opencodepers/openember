@@ -206,29 +206,53 @@ fn fly(
     let mut velocity = initial_velocity(params, index);
     let steps = ((age * STEP_HZ).ceil() as u32).min(MAX_STEPS);
     let dt = if steps == 0 { 0.0 } else { age / steps as f32 };
+    let (freeze_speed, unfreeze_speed) = params.speed_freeze_range();
     let mut frozen = params.emit_frozen;
+    // True when the puff was stopped by the speed freeze threshold rather
+    // than emitted frozen. A speed-held puff lets forces act on its velocity
+    // so it can rise above the unfreeze threshold and move again.
+    let mut held_by_speed = false;
     let mut unfrozen_at = 0.0f32;
     for step in 0..steps {
+        let now = birth_time + step as f32 * dt;
+        // A puff that is already slower than the freeze speed holds before
+        // its first step, so a below-threshold birth does not drift.
+        if !frozen && freeze_speed > 0.0 && speed_of(&velocity) < freeze_speed {
+            frozen = true;
+            held_by_speed = true;
+        }
         if frozen {
-            let reason = unfreeze_due(params, at, forces, masks, colliders);
+            let speed_due =
+                held_by_speed && freeze_speed > 0.0 && speed_of(&velocity) > unfreeze_speed;
+            let reason = speed_due || unfreeze_due(params, at, forces, masks, colliders);
             if reason {
                 frozen = false;
+                held_by_speed = false;
                 unfrozen_at = step as f32 * dt;
             } else {
+                if held_by_speed {
+                    let mut held = at;
+                    crate::params::particle_step(
+                        &mut held,
+                        &mut velocity,
+                        params.drag,
+                        params.gravity,
+                        dt,
+                    );
+                    apply_forces(&mut at, &mut velocity, forces, now, dt);
+                }
                 continue;
             }
         }
         let prev = at;
         crate::params::particle_step(&mut at, &mut velocity, params.drag, params.gravity, dt);
-        apply_forces(
-            &mut at,
-            &mut velocity,
-            forces,
-            birth_time + step as f32 * dt,
-            dt,
-        );
+        apply_forces(&mut at, &mut velocity, forces, now, dt);
         if !resolve_colliders(&mut at, &mut velocity, params, colliders, bounds, prev).alive {
             return None;
+        }
+        if freeze_speed > 0.0 && speed_of(&velocity) < freeze_speed {
+            frozen = true;
+            held_by_speed = true;
         }
     }
     let active_age = if params.emit_frozen && params.pause_until_unfreeze {
@@ -250,6 +274,11 @@ fn fly(
         velocity,
         frozen,
     })
+}
+
+/// Length of a velocity vector in metres per second.
+fn speed_of(velocity: &[f32; 3]) -> f32 {
+    (velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2]).sqrt()
 }
 
 /// Whether a frozen puff should unfreeze now: a force threshold, a mask
@@ -1634,13 +1663,13 @@ fn segment_triangle(
     if v < -1.0e-6 || u + v > 1.0 + 1.0e-6 {
         return None;
     }
+    // The triple product gives the fraction along the segment, not metres.
     let along = dot(edge2, qvec) * inv;
-    if along < -1.0e-5 || along > reach + 1.0e-5 {
+    if !(-1.0e-5..=1.0 + 1.0e-5).contains(&along) {
         return None;
     }
-    let along = along.clamp(0.0, reach);
-    let scale = if reach > 1.0e-6 { along / reach } else { 0.0 };
-    Some((along, add3(origin, scale3(segment, scale))))
+    let along = along.clamp(0.0, 1.0);
+    Some((along * reach, add3(origin, scale3(segment, along))))
 }
 
 fn triangle_normal(t: [[f32; 3]; 3]) -> [f32; 3] {

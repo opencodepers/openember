@@ -1,5 +1,6 @@
-//! Particle lighting and cast shadows on the device: the two switches change
-//! the rendered pixels, and turning them off stops the effect.
+//! Particle lighting and sprite shadows on the device: the lighting switch,
+//! the Sprite shadows switch and the shadow strength row change the rendered
+//! pixels, and turning them off stops the effect.
 
 use openember_core::{Grid, Volume};
 use openember_render::{LookSettings, Pass, RenderSettings, SpriteInstance};
@@ -167,11 +168,16 @@ fn total(pixels: &[u8]) -> u64 {
 }
 
 fn sprite(lit: bool, shadows: bool) -> SpriteInstance {
+    sprite_with_strength(lit, shadows, 1.0)
+}
+
+fn sprite_with_strength(lit: bool, shadows: bool, strength: f32) -> SpriteInstance {
     SpriteInstance::new([0.0, 0.0, 0.0], 0.8, 0.5, 2.0, 1.0, 0.8)
         .with_colour([1.0, 0.8, 0.5], 1.0)
         .with_blend(1.0)
         .with_lighting(lit)
         .with_shadows(shadows)
+        .with_shadow_strength(strength)
 }
 
 #[test]
@@ -189,7 +195,7 @@ fn lighting_switch_changes_the_sprite_render() {
 }
 
 #[test]
-fn cast_shadows_switch_changes_the_light_pass() {
+fn sprite_shadows_switch_changes_the_light_pass() {
     let Some(gpu) = gpu() else {
         return;
     };
@@ -198,10 +204,43 @@ fn cast_shadows_switch_changes_the_light_pass() {
     assert_ne!(
         total(&free),
         total(&casting),
-        "the Cast Shadows switch must change the rendered light pass"
+        "the Sprite shadows switch must change the rendered light pass"
     );
     assert!(
         total(&casting) <= total(&free),
         "a casting puff can only take light away from the scene"
+    );
+}
+
+#[test]
+fn shadow_strength_row_changes_the_sprite_shadow() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let free = shoot(&gpu, &[sprite(false, false)]);
+    let weak = shoot(&gpu, &[sprite_with_strength(false, true, 0.2)]);
+    let strong = shoot(&gpu, &[sprite_with_strength(false, true, 1.0)]);
+    assert_ne!(
+        total(&weak),
+        total(&strong),
+        "the shadow strength row must change the rendered light pass"
+    );
+    assert!(
+        total(&strong) <= total(&weak) && total(&weak) <= total(&free),
+        "a stronger sprite shadow can only take more light away"
+    );
+}
+
+#[test]
+fn lighting_and_sprite_shadows_together_change_the_pixels() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let plain = shoot(&gpu, &[sprite(false, false)]);
+    let lit_shadowed = shoot(&gpu, &[sprite(true, true)]);
+    assert_ne!(
+        total(&plain),
+        total(&lit_shadowed),
+        "lighting and sprite shadows together must change the rendered pixels"
     );
 }

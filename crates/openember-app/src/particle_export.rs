@@ -7,122 +7,12 @@ use openember_graph::{
     BurstParams, ExportParticlesParams, Graph, NodeKind, ParticleFileFormat, ParticleStreamType,
 };
 
-/// One exported particle row.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Row {
-    frame: u32,
-    index: u32,
-    spawn_frame: u32,
-    at: [f32; 3],
-    velocity: [f32; 3],
-    size: f32,
-    life: f32,
+fn json_for(rows: &[openember_graph::ParticleRow], stream: ParticleStreamType) -> String {
+    openember_graph::json_for(rows, stream)
 }
 
-fn rows_for_frame(graph: &Graph, params: &ExportParticlesParams, frame: u32) -> Vec<Row> {
-    let time = frame as f32 / 60.0;
-    let mut out = Vec::new();
-    let spawn_low = params.spawn_range[0].min(params.spawn_range[1]);
-    let spawn_high = params.spawn_range[0].max(params.spawn_range[1]);
-    for node in graph.nodes() {
-        match &node.kind {
-            NodeKind::Burst(burst) => {
-                let spawn_frame = (burst.burst_time * 60.0).round().max(0.0) as u32;
-                if spawn_frame < spawn_low || spawn_frame > spawn_high {
-                    continue;
-                }
-                for (index, particle) in openember_graph::burst_particles(burst, time)
-                    .into_iter()
-                    .enumerate()
-                {
-                    out.push(Row {
-                        frame,
-                        index: index as u32,
-                        spawn_frame: if params.spawn_per_frame {
-                            spawn_frame
-                        } else {
-                            0
-                        },
-                        at: particle.at,
-                        velocity: particle.velocity,
-                        size: particle.radius,
-                        life: particle.life,
-                    });
-                }
-            }
-            NodeKind::ParticleEmitter(puffs) => {
-                // The live stream: one row per puff alive on this frame, with
-                // its age and its current radius from the over-life curve.
-                for (index, puff) in openember_graph::sample::sprite_puffs(puffs, time)
-                    .into_iter()
-                    .enumerate()
-                {
-                    out.push(Row {
-                        frame,
-                        index: index as u32,
-                        spawn_frame: if params.spawn_per_frame { frame } else { 0 },
-                        at: puff.at,
-                        velocity: puffs.velocity.map(|v| v * puffs.velocity_rate),
-                        size: puff.radius,
-                        life: puff.life * puffs.life,
-                    });
-                }
-            }
-            _ => {}
-        }
-    }
-    out
-}
-
-fn json_for(rows: &[Row], stream: ParticleStreamType) -> String {
-    let mut out = String::from("[");
-    for (index, row) in rows.iter().enumerate() {
-        if index > 0 {
-            out.push(',');
-        }
-        out.push_str(&format!(
-            "{{\"frame\":{},\"index\":{},\"spawn_frame\":{},\"position\":[{:.6},{:.6},{:.6}],\"size\":{:.6},\"life\":{:.6}",
-            row.frame, row.index, row.spawn_frame, row.at[0], row.at[1], row.at[2], row.size, row.life
-        ));
-        if stream == ParticleStreamType::Full {
-            out.push_str(&format!(
-                ",\"velocity\":[{:.6},{:.6},{:.6}]",
-                row.velocity[0], row.velocity[1], row.velocity[2]
-            ));
-        }
-        out.push('}');
-    }
-    out.push(']');
-    out
-}
-
-fn csv_for(rows: &[Row], stream: ParticleStreamType) -> String {
-    let mut out = String::from("frame,index,spawn_frame,x,y,z,size,life");
-    if stream == ParticleStreamType::Full {
-        out.push_str(",vx,vy,vz");
-    }
-    out.push('\n');
-    for row in rows {
-        out.push_str(&format!(
-            "{},{},{},{:.6},{:.6},{:.6},{:.6},{:.6}",
-            row.frame,
-            row.index,
-            row.spawn_frame,
-            row.at[0],
-            row.at[1],
-            row.at[2],
-            row.size,
-            row.life
-        ));
-        if stream == ParticleStreamType::Full {
-            out.push_str(&format!(
-                ",{:.6},{:.6},{:.6}",
-                row.velocity[0], row.velocity[1], row.velocity[2]
-            ));
-        }
-        out.push('\n');
-    }
-    out
+fn csv_for(rows: &[openember_graph::ParticleRow], stream: ParticleStreamType) -> String {
+    openember_graph::csv_for(rows, stream)
 }
 
 /// Writes the particle files of one Export: Particles node. A relative
@@ -145,7 +35,7 @@ pub fn export_node(graph: &Graph, params: &ExportParticlesParams) -> Result<Vec<
     let mut written = Vec::new();
     if params.one_file_per_frame {
         for frame in frames {
-            let rows = rows_for_frame(graph, params, frame);
+            let rows = openember_graph::rows_for_frame(graph, params, frame);
             let text = match params.format {
                 ParticleFileFormat::Json => json_for(&rows, params.stream_type),
                 ParticleFileFormat::Csv => csv_for(&rows, params.stream_type),
@@ -157,7 +47,7 @@ pub fn export_node(graph: &Graph, params: &ExportParticlesParams) -> Result<Vec<
     } else {
         let mut all = Vec::new();
         for frame in frames {
-            all.extend(rows_for_frame(graph, params, frame));
+            all.extend(openember_graph::rows_for_frame(graph, params, frame));
         }
         let text = match params.format {
             ParticleFileFormat::Json => json_for(&all, params.stream_type),
@@ -317,6 +207,53 @@ mod tests {
         let text = std::fs::read_to_string(&files[0]).expect("read");
         assert!(text.starts_with("frame,index,spawn_frame,x,y,z,size,life"));
         assert!(text.lines().count() > 1);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+    #[test]
+    fn the_export_particles_stream_honours_freeze_thresholds() {
+        use openember_graph::params::{
+            ParticleParams, ParticleSpawnShape, ParticleSpeedType, ShapeParams,
+        };
+        let folder = std::env::temp_dir().join(format!(
+            "openember-export-thresholds-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).expect("folder");
+        let params = ExportParticlesParams {
+            filename: folder.join("frozen").to_string_lossy().to_string(),
+            format: ParticleFileFormat::Json,
+            frame_range: [30, 30],
+            one_file_per_frame: false,
+            spawn_per_frame: false,
+            stream_type: ParticleStreamType::Full,
+            ..ExportParticlesParams::default()
+        };
+        let mut graph = Graph::default();
+        graph
+            .add_node(NodeKind::ParticleEmitter(ParticleParams {
+                rate: 1.0,
+                count: 1,
+                life: 1.0,
+                speed_type: ParticleSpeedType::Range,
+                velocity: [0.0, 1.0, 0.0],
+                velocity_rate: 1.0,
+                drag: 0.0,
+                gravity: 0.0,
+                spread: 0.0,
+                spawn_shape: ParticleSpawnShape::Point,
+                shape: ShapeParams::sphere(0.01, [0.0, 0.0, 0.0]),
+                freeze_threshold: 2.0,
+                ..ParticleParams::default()
+            }))
+            .expect("emitter");
+        let files = export_node(&graph, &params).expect("export");
+        let rows: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&files[0]).expect("read")).expect("json");
+        let y = rows.as_array().expect("rows")[0]["position"][1]
+            .as_f64()
+            .expect("y");
+        assert!(y.abs() < 1.0e-5, "the frozen stream holds at spawn: {rows}");
         let _ = std::fs::remove_dir_all(&folder);
     }
 }

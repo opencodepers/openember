@@ -41,6 +41,12 @@ Scale as a multiplier of the spawn shape.
 - **Unfreeze min particles force**: the same threshold for particle forces.
 - **Unfreeze on collision**: release on contact with a collider.
 - **Unfreeze on mask**: release inside a linked Volume Mask shape.
+- **Freeze threshold**: speed in metres per second below which a moving puff
+  stops and holds its position; 0 disables the speed hold.
+- **Unfreeze threshold**: the held puff moves again when its speed rises above
+  this value. A zero row uses the freeze threshold, and a value below the
+  freeze threshold is clamped up to it. Forces, gravity and drag still update
+  the velocity of a held puff, so an accelerating force can release it.
 - **Lifetime limits / min limit**: seconds. A non-zero min limit gives a random
   life between min and max.
 - **Timing randomness**: 0 to 1 of a birth spacing.
@@ -68,12 +74,15 @@ read as).
 - **Particles friction**: 0 to 1. Tangential speed kept on bounce.
 - **Non ground bounds**: Ignore / Stop / Bounce / Kill at the box edge.
 - **Ground bound**: the same choices for the box floor.
-- Colliders from the graph (box, sphere, plane, cylinder) and their Bounce,
-  Friction and Kill on contact rows act on puffs. A mesh collider loads its
-  OBJ triangles at compile time and puffs sweep against the actual triangles
-  with the same Bounce, Friction and Kill controls; primitive collider shapes
-  use an analytic proxy. Stable at 128³ and 256³ with no tunnelling in the
-  tests.
+- Colliders from the graph (box, sphere, plane, cylinder, mesh) and their
+  Bounce, Friction and Kill on contact rows act on puffs. A mesh collider loads
+  its OBJ through the Import node's `openember_mesh` loader, relative to the
+  project folder, and puffs sweep against its actual triangles with the
+  collider's own restitution and friction; primitive collider shapes use an
+  analytic proxy. Stable at 128³ and 256³ with no tunnelling in the tests.
+- A mesh collider with **Show in viewport** draws its cached OBJ edges as a
+  wire shape in the viewport (up to 4000 edges), the same triangles the puff
+  sweep uses; a mesh collider without an OBJ keeps its primitive proxy shape.
 
 Force nodes linked to the Simulation also move puffs, with EmberGen names:
 
@@ -118,7 +127,8 @@ Without a linked Shape:
 | --- | --- | --- |
 | Render particles | on/off | Draws the sprite pass in viewport and render. |
 | Lighting | on/off | Shades the puff from the look key, ambient and point lights. |
-| Cast Shadows | on/off | The puff blocks light in the ground/volume shadow pass and the volume march behind it. |
+| Sprite shadows | on/off | The puff blocks light in the ground/volume shadow pass and the volume march behind it. Older files and the node-details label "Cast Shadows" still map to this switch. |
+| Shadow strength | 0 to 1 | How strongly a shadow-casting puff darkens the light pass and volume smoke behind it; 1 is the old full shadow, 0 turns the shadow off without changing the lighting switch. |
 | Emissive boost | multiplier | Brightness of each sprite. |
 | Display scale multiplier | multiplier | Overall sprite size. |
 | Opacity | 0 to 1 | Base sprite opacity. |
@@ -142,3 +152,24 @@ defaults. The project format stays at version 4 because the `.ember` envelope di
 change; old files load with the old defaults and the 0.29.0 unfreeze fields
 save in the same file. Mesh collider triangles are rebuilt from the OBJ path at
 compile time and are not saved. There is no separate bump for particle fields.
+
+## Export Particles
+
+The **Export: Particles** node writes the particle stream as JSON or CSV, one
+file or one file per frame, for **Points** or **Full** rows. The stream uses the
+same particle flight as the viewport, so the seed, forces, colliders and the
+**Freeze threshold** / **Unfreeze threshold** rows change the exported
+positions. A puff held below its freeze speed stays at its spawn point in the
+frames; once its speed rises above the unfreeze row it moves again.
+
+The CLI exports the same stream from an `.ember` project:
+
+```sh
+openember-cli export particles project.ember --out puffs.json --frame 30 --format json --stream full
+openember-cli export particles project.ember --out puffs --range 0-24 --format csv --stream points
+```
+
+`--node` picks one Export: Particles node by name or id, `--format` is `json`
+or `csv`, and `--stream` is `points` or `full`. With `--frame` or a single-frame
+range and no per-frame node setting, `--out` is the exact output file; without
+`--out` the node filename and format extension are used.

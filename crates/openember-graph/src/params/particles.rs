@@ -246,10 +246,12 @@ pub struct ParticleParams {
     pub seed: u64,
     /// How the viewport draws the puffs.
     pub render: ParticleRender,
-    /// Lit puffs catch the light; unlit puffs only glow.
+    /// Lit puffs catch the key, ambient and point lights; unlit puffs only glow.
     pub lit: bool,
-    /// Puffs cast shadows.
+    /// Sprite shadows: puffs cast shadows in the light pass and volume march.
     pub shadows: bool,
+    /// How dark the sprite's cast shadow is, 0 to 1.
+    pub shadow_strength: f32,
     /// 0 is a square puff, 1 is a round one.
     pub roundness: f32,
     /// 0 is a soft puff, 1 has a crisp edge.
@@ -326,6 +328,12 @@ pub struct ParticleParams {
     pub emit_frozen: bool,
     /// Pause particle life until a frozen puff unfreezes.
     pub pause_until_unfreeze: bool,
+    /// A moving puff whose speed falls below this value stops until its speed
+    /// rises above `unfreeze_threshold`, in metres per second. Zero disables.
+    pub freeze_threshold: f32,
+    /// A frozen puff moves again when its speed rises above this value, in
+    /// metres per second. Zero uses `freeze_threshold`.
+    pub unfreeze_threshold: f32,
     /// Smallest volumetric force that unfreezes a frozen puff. Zero disables
     /// this condition.
     pub unfreeze_min_sim_force: f32,
@@ -372,6 +380,7 @@ impl Default for ParticleParams {
             render: ParticleRender::Sprite,
             lit: true,
             shadows: true,
+            shadow_strength: 1.0,
             roundness: 0.8,
             sharpness: 0.5,
             size_over_life: [0.4, 1.0, 0.8, 0.2],
@@ -414,6 +423,8 @@ impl Default for ParticleParams {
             render_particles: true,
             emit_frozen: false,
             pause_until_unfreeze: false,
+            freeze_threshold: 0.0,
+            unfreeze_threshold: 0.0,
             unfreeze_min_sim_force: 0.0,
             unfreeze_min_particles_force: 0.0,
             unfreeze_on_collision: false,
@@ -460,6 +471,23 @@ impl ParticleParams {
             max
         };
         (min.max(1.0e-4), max.max(1.0e-4))
+    }
+
+    /// Freeze and unfreeze speed thresholds, in metres per second. A zero
+    /// unfreeze threshold uses the freeze threshold so one value gives a
+    /// single cut-off. Both zero disables speed freezing.
+    pub fn speed_freeze_range(&self) -> (f32, f32) {
+        let freeze = if self.freeze_threshold.is_finite() {
+            self.freeze_threshold.max(0.0)
+        } else {
+            0.0
+        };
+        let unfreeze = if self.unfreeze_threshold.is_finite() && self.unfreeze_threshold > 0.0 {
+            self.unfreeze_threshold.max(freeze)
+        } else {
+            freeze
+        };
+        (freeze, unfreeze)
     }
 
     /// Shortest and longest birth speed, in metres per second.

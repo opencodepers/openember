@@ -1347,10 +1347,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 var shadow = 1.0;
                 if (camera.sky.w < 0.5) {
                     shadow = shadow_transmittance(point, jitter) * look_shadow_density();
-                    // Cast Shadows: a shadow-casting puff in front of this
+                    // Sprite shadows: a shadow-casting puff in front of this
                     // sample blocks part of the light that reaches it.
-                    if (particle_mask.b < 9000.0 && particle_mask.a > 0.01 && particle_mask.b < t) {
-                        shadow = shadow * (1.0 - 0.75 * clamp(particle_mask.a, 0.0, 1.0));
+                    let particle_shadow = clamp(1.0 - particle_mask.g, 0.0, 1.0);
+                    if (particle_mask.b < 9000.0 && particle_shadow > 0.01 && particle_mask.b < t) {
+                        shadow = shadow * (1.0 - 0.75 * particle_shadow);
                     }
                     shadow = look_ms_lift(look_volume_shadow(look_shade_shadow(clamp(shadow, 0.0, 1.0))));
                 }
