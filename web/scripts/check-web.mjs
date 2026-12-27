@@ -533,6 +533,37 @@ try {
   numbers.domains = { count: dStat.domains.count, order: dStat.domains.order, stepped: dStat.domains.stepped, compositeBright: compositeProbe.brightPixels, compositeMean: compositeProbe.mean, mainBright: mainProbe.brightPixels, mainMean: mainProbe.mean, embersBright: embersProbe.brightPixels, embersMean: embersProbe.mean, boxesBright: boxesProbe.brightPixels, boxesMean: boxesProbe.mean };
   numbers.renderSettings = { aovs: aovLabels, emissionMean: emissionProbe.mean, depthMean: depthProbe.mean, beautyMean: beautyProbe.mean, filmicMean: filmicProbe.mean, acesMean: acesProbe.mean, gamma14Mean: gammaProbe.mean };
 
+  // ---- solver facts, live benchmark and hardware report (0.48.0)
+  section("Solver facts, benchmark and hardware report");
+  await page.click("#btn-status");
+  await page.locator("#status-solver-facts").waitFor({ state: "visible", timeout: 5000 });
+  const factsText = await page.locator("#status-solver-facts").innerText();
+  const factsState = await page.evaluate(() => window.__openember.status().solverFacts);
+  const docsPerf = fs.readFileSync(path.join(here, "..", "..", "docs", "PERFORMANCE.md"), "utf8");
+  const factsShown = ["88.0 bytes a cell", "11,806,343,168", "11.00 GB", "2.50 GB", "13.50 GB", "39,846,408,192", "37.11 GB", "173.06 ms/step", "101.47 ms", "74.94 ms", "1.70×", "2.31×", "ca68ikfvwm", "2026-12-27"].every((s) => factsText.includes(s));
+  const factsMatchDocs = ["88.0", "11,806,343,168", "39,846,408,192", "173.06", "101.47", "74.94", "1.70×", "2.31×", "ca68ikfvwm"].every((s) => docsPerf.includes(s));
+  ok("status dialog shows the measured 0.48.0 solver facts and docs/PERFORMANCE.md carries the same numbers", factsShown && factsMatchDocs && factsState.gpuBytesPerCell.now === 88 && factsState.gpuBytesPerCell.before === 112.8 && factsState.gpuSolverMemory["512"].deviceBytes === 11806343168 && factsState.gpuSolverMemory["512"].totalGb === 13.5 && factsState.gpuSolverMemory["768"].deviceBytes === 39846408192 && factsState.cpu128.threads["1"].median === 173.06 && factsState.cpu128.threads["2"].median === 101.47 && factsState.cpu128.threads["4"].median === 74.94 && factsState.cpu128.speedup["4"] === 2.31 && factsState.host === "ca68ikfvwm",
+    `88.0 B/cell (was 112.8), 512³ 11.00 GB device + 2.50 GB host = 13.50 GB, 768³ 37.11 GB; 128³ medians 173.06 / 101.47 / 74.94 ms (1.70×, 2.31×); page ${factsShown ? "shows" : "misses"} the rows, docs ${factsMatchDocs ? "carry" : "miss"} the numbers`);
+  const benchBefore = await page.evaluate(() => window.__openember.status());
+  const bench = await page.evaluate(() => window.__openember.benchmarkSolver({ runs: 4, steps: 2 }));
+  const benchAfter = await page.evaluate(() => window.__openember.status());
+  const monoSorted = bench.run_ms_per_step.length === 4 && bench.run_ms_per_step.every((v) => Number.isFinite(v) && v > 0) && bench.min_ms_per_step <= bench.median_ms_per_step && bench.median_ms_per_step <= bench.max_ms_per_step && bench.mean_ms_per_step >= bench.min_ms_per_step && bench.mean_ms_per_step <= bench.max_ms_per_step;
+  ok("benchmarkSolver runs 4 runs × 2 steps in the worker and returns the desktop benchmark JSON shape", bench.ok === true && bench.grid === 32 && bench.cells === 32768 && bench.runs === 4 && bench.steps === 2 && bench.backend === "wasm-cpu" && bench.threads === 1 && bench.hardware_gpu === false && bench.run_ms_per_step.length === 4 && monoSorted && benchAfter.frame === benchBefore.frame + 8,
+    `grid ${bench.grid}³, ${bench.runs} runs × ${bench.steps} steps: median ${bench.median_ms_per_step} ms/step, min ${bench.min_ms_per_step}, max ${bench.max_ms_per_step}, mean ${bench.mean_ms_per_step}; runs [${bench.run_ms_per_step.join(", ")}]; frame ${benchBefore.frame} → ${benchAfter.frame}`);
+  const benchRuns = await page.locator("#status-bench-result").innerText();
+  await page.click("#status-bench-run");
+  await page.waitForFunction(() => /median/.test(document.querySelector("#status-bench-result")?.textContent || ""), null, { timeout: 30000 });
+  const benchText = await page.locator("#status-bench-result").innerText();
+  const benchBtnState = await page.evaluate(() => window.__openember.status().benchmark);
+  ok("the Status dialog button Benchmark solver here measures 8 runs × 3 steps and shows the result", /8 runs × 3 steps/.test(benchText) && /32³/.test(benchText) && /median [0-9.]+ ms\/step/.test(benchText) && benchBtnState && benchBtnState.runs === 8 && benchBtnState.steps === 3 && benchBtnState.threads === 1 && benchBtnState.median_ms_per_step >= benchBtnState.min_ms_per_step && benchBtnState.median_ms_per_step <= benchBtnState.max_ms_per_step && benchBtnState.run_ms_per_step.length === 8,
+    `line before click: “${benchRuns.slice(0, 60)}”; after click: “${benchText.slice(0, 140)}”`);
+  const hwReport = await page.evaluate(() => window.__openember.hardwareReport());
+  const hwSha = String(hwReport.build?.wasmSha256 || "");
+  ok("hardware report carries build, WebGL adapter, grid, last benchmark and the desktop facts", hwReport.name === "openember-web-hardware-report" && hwReport.build.version === "0.48.0-web.1" && hwReport.build.coreVersion === "0.48.0" && /^[0-9a-f]{64}$/.test(hwSha) && hwReport.build.wasmBytes > 1000000 && hwReport.renderer.api === "webgl2" && typeof hwReport.renderer.gpu === "string" && hwReport.renderer.gpu.length > 0 && hwReport.solver.mode === "worker" && hwReport.solver.threads === 1 && hwReport.grid.res === 32 && hwReport.benchmark && hwReport.benchmark.runs === 8 && hwReport.desktop.host === "ca68ikfvwm" && hwReport.desktop.gpuBytesPerCell.now === 88,
+    `version ${hwReport.build.version} core ${hwReport.build.coreVersion}, wasm ${hwReport.build.wasmBytes} bytes sha256 ${hwSha.slice(0, 16)}…, adapter ${hwReport.renderer.gpu}, mode ${hwReport.solver.mode}, benchmark ${hwReport.benchmark?.median_ms_per_step} ms/step`);
+  await page.click('#modal-status .oe-modal-box [data-close="status"]');
+  numbers.solver = { factsHost: factsState.host, gpuBytesPerCell: factsState.gpuBytesPerCell.now, gpuBytesPerCellBefore: factsState.gpuBytesPerCell.before, gpu512DeviceBytes: factsState.gpuSolverMemory["512"].deviceBytes, gpu512DeviceGb: factsState.gpuSolverMemory["512"].deviceGb, gpu512HostGb: factsState.gpuSolverMemory["512"].hostGb, gpu512TotalGb: factsState.gpuSolverMemory["512"].totalGb, gpu768DeviceBytes: factsState.gpuSolverMemory["768"].deviceBytes, gpu768DeviceGb: factsState.gpuSolverMemory["768"].deviceGb, cpu128: factsState.cpu128, bench4x2: bench, bench8x3: benchBtnState, hardwareReport: { version: hwReport.build.version, coreVersion: hwReport.build.coreVersion, wasmBytes: hwReport.build.wasmBytes, wasmSha256: hwSha, renderer: hwReport.renderer } };
+
   // ---- all scenes + new plume
   section("Scenes");
   const sceneStats = [];

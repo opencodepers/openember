@@ -199,6 +199,58 @@ Primer light/dark tokens. Six 1440×900 captures were taken and viewed:
 by tests in `crates/openember-app/src/profiler_panel.rs` and
 `crates/openember-cli/tests/benchmark.rs`.
 
+### Re-measured for the web build 0.48.0-web.1 (host `ca68ikfvwm`, 2026-12-27)
+
+Machine: cloud VM host `ca68ikfvwm`, AMD Ryzen 7 3800X (4 vCPU), 15 GiB RAM,
+Ubuntu 24.04, **no hardware GPU**; software Vulkan `llvmpipe (LLVM 20.1.2, 256
+bits)` (Mesa 25.2.8, lavapipe). Release CLI built from `0578384` (v0.48.0), and
+the same memory test on the `v0.47.0` tag.
+
+- Memory accounting, `OPENEMBER_GPU_TESTS=1 cargo test -p openember-gpu --test memory -- --nocapture`:
+  v0.47.0 printed `128³: 112.8 bytes a cell`, `Final 128³: 236640768 bytes`,
+  `Huge 512³: 15145009152 bytes`, `Colossal 768³: 51114405888 bytes`; v0.48.0
+  printed `128³: 88.0 bytes a cell`, `Final 128³: 184474112 bytes`,
+  `Huge 512³: 11,806,343,168 bytes (11.00 GB)`,
+  `Colossal 768³: 39,846,408,192 bytes (37.11 GB)` and
+  `512³ solver + host volume: 14,490,697,728 bytes (11.00 GB + 2.50 GB = 13.50 GB)`.
+- `openember benchmark --backend cpu --threads <1|2|4> --grid 128 --runs 8
+  --steps 3 --substeps 1 --json`: 1 thread **173.06 ms/step** median
+  (167.72–183.55), 2 threads **101.47 ms** (93.09–124.43), 4 threads
+  **74.94 ms** (65.46–157.35); speedups **1.70×** and **2.31×**. The 2- and
+  4-thread ranges overlap on this host, so only 4 vs 1 is a clean step here;
+  the `uw5bp8rgty` table above is a different host.
+- `cargo test -p openember-core --test cpu_solver worker_count_does_not_change_the_result_bits`
+  passes.
+- Web side (headless Chromium, software GL `ANGLE (Google, Vulkan 1.3.0
+  (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)`, 32³,
+  solver in the Web Worker, check run 2026-12-27T17:39:31.866Z): the Status
+  button **Benchmark solver here** (8 runs × 3 steps, one wasm thread) measured
+  median **15.817 ms/step** (min 13.367, max 20.6, mean 16.075; runs 17.133,
+  20.6, 17.933, 16.133, 14.5, 13.433, 15.5, 13.367) and
+  `benchmarkSolver({runs: 4, steps: 2})` measured median 21.375 ms/step
+  (19.85–22.65). Playback at 32³ auto quality: 9 fps, frame 108 ms, step
+  14.8 ms. The Status dialog shows the desktop numbers above next to the live
+  benchmark; full details are in `docs/measurements/0.48.0-web.1.md`.
+
+### How to send hardware GPU data
+
+The hardware boxes in `docs/ROADMAP.md` (real GPU performance, 30 fps at 256³,
+60 fps viewport, and a 512³/768³ app run) stay open until a run on a real GPU
+is sent. What to send:
+
+- Desktop: the JSON from `openember benchmark --backend gpu --grid 256 --runs 8
+  --steps 1 --substeps 1 --allow-large --json` (fields include `machine`,
+  `adapter_name`, `driver`, `device_type`, `hardware_gpu`, `median_ms_per_step`,
+  `range_ms_per_step`, `run_ms_per_step`) and `openember --version`.
+  `hardware_gpu: true` is required; `fallback: true` or `backend: "cpu"` means
+  no GPU adapter was used.
+- Web: open <https://opencodepers.github.io/openember/>, Status dialog →
+  **Benchmark solver here**, then **Copy hardware report** (or
+  `window.__openember.hardwareReport()`). It carries the build, wasm SHA-256,
+  WebGL adapter string, grid and the last benchmark.
+- Say the grid, substeps, steps and whether the GPU solver or the viewport was
+  measured.
+
 ## Particle system parity, v0.47.0 (host `uw5bp8rgty`)
 
 Machine: cloud VM host `uw5bp8rgty`, AMD Ryzen 7 3800X (4 vCPU), 15 GiB RAM,

@@ -106,6 +106,34 @@ async function handle({ id, cmd, args = {} }) {
       engine.step(n);
       const { out, transfer } = snapshot(n, performance.now() - t0, args.fields !== false, Boolean(args.raw));
       post(id, out, transfer);
+    } else if (cmd === "benchmark") {
+      // Repeats `steps` solver steps `runs` times on the live project and
+      // reports ms per step per run, the same fields as
+      // `openember benchmark --grid N --runs N --json` on the desktop CPU
+      // backend. The grid is the worker's current grid; state advances by
+      // runs × steps frames.
+      const runs = Math.min(100, Math.max(1, Math.round(Number(args.runs) || 8)));
+      const steps = Math.min(20, Math.max(1, Math.round(Number(args.steps) || 3)));
+      const samples = [];
+      for (let i = 0; i < runs; i++) {
+        const t0 = performance.now();
+        engine.step(steps);
+        samples.push((performance.now() - t0) / steps);
+      }
+      const sorted = samples.slice().sort((a, b) => a - b);
+      const mid = sorted.length >> 1;
+      const median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+      const mean = samples.reduce((a, b) => a + b, 0) / runs;
+      const { out } = snapshot(0, 0, false, false);
+      out.benchmark = {
+        ok: true, grid: engine.res(), cells: engine.cells(), runs, steps,
+        backend: "wasm-cpu", device: "openember-core CPU reference solver (wasm32, one worker thread)",
+        threads: 1, hardware_gpu: false,
+        median_ms_per_step: +median.toFixed(3), min_ms_per_step: +sorted[0].toFixed(3),
+        max_ms_per_step: +sorted[sorted.length - 1].toFixed(3), mean_ms_per_step: +mean.toFixed(3),
+        run_ms_per_step: samples.map((v) => +v.toFixed(3)),
+      };
+      post(id, out);
     } else if (cmd === "seek") {
       // Seek to an absolute frame using the worker's own frame counter, so a
       // playback step already in flight cannot shift the target.

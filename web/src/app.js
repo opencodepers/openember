@@ -24,6 +24,30 @@ const AOVS = ["beauty", "emission", "density", "temperature", "velocity", "depth
 const AOV_LABELS = { beauty: "Beauty (view tab)", emission: "Emission", density: "Density", temperature: "Temperature", velocity: "Velocity", depth: "Depth" };
 const AOV_MODES = { emission: 4, density: 1, temperature: 2, velocity: 3, depth: 5 };
 const AOV_TABS = { beauty: 0, density: 1, temperature: 2, velocity: 3 };
+// Desktop solver facts measured in the same turn as this build (v0.48.0 solver
+// performance pass). They are shown in the Status dialog and included in the
+// hardware report; the web benchmark beside them is measured live by the page.
+// Source and raw runs: docs/PERFORMANCE.md "Solver performance pass, v0.48.0".
+const SOLVER_FACTS = {
+  source: "docs/PERFORMANCE.md",
+  measuredAt: "2026-12-27",
+  host: "ca68ikfvwm",
+  machine: "cloud VM, AMD Ryzen 7 3800X, 4 vCPU, 15 GiB RAM, Ubuntu 24.04, no hardware GPU",
+  gpuBytesPerCell: { grid: 128, now: 88.0, before: 112.8 },
+  gpuSolverMemory: {
+    "512": { deviceBytes: 11806343168, deviceGb: 11.0, hostGb: 2.5, totalBytes: 14490697728, totalGb: 13.5 },
+    "768": { deviceBytes: 39846408192, deviceGb: 37.11 },
+  },
+  cpu128: {
+    steps: 3, substeps: 1, runs: 8,
+    threads: {
+      "1": { median: 173.06, min: 167.72, max: 183.55 },
+      "2": { median: 101.47, min: 93.09, max: 124.43 },
+      "4": { median: 74.94, min: 65.46, max: 157.35 },
+    },
+    speedup: { "2": 1.7, "4": 2.31 },
+  },
+};
 const THEMES = ["dark", "light", "auto"];
 // Parameters the timeline can key in the browser. The paths are the same
 // .ember timeline paths the desktop inspector writes. Volume paths drive the
@@ -123,6 +147,7 @@ const state = {
   renderer: null,
   build: { version: "dev", coreVersion: "", commit: "", builtAt: "", wasmBytes: 0 },
   checkReport: null,
+  bench: null,
   presets: [],
   project: null,
   web: { version: 1, resolution: 32, quality: "auto", tonemap: "aces", gamma: null, aov: "beauty", domainView: 0 },
@@ -2576,7 +2601,76 @@ function renderStatus() {
         <li>GitHub Actions runs the same check on every push, and the browser app is deployed to GitHub Pages from the same repo.</li>
         <li id="status-guard-line">${esc(guardLineText())}</li>
       </ul></div>
+      <div class="oe-status-card" id="status-solver-facts"><h3>${icon("info", 14)} Solver facts and benchmark (0.48.0)</h3><ul>
+        <li><strong>Desktop, measured ${esc(SOLVER_FACTS.measuredAt)} on ${esc(SOLVER_FACTS.host)}</strong> (${esc(SOLVER_FACTS.machine)}; source <code>${esc(SOLVER_FACTS.source)}</code>): GPU solver memory accounting <strong>${SOLVER_FACTS.gpuBytesPerCell.now.toFixed(1)} bytes a cell</strong> at ${SOLVER_FACTS.gpuBytesPerCell.grid}³ (was ${SOLVER_FACTS.gpuBytesPerCell.before.toFixed(1)} on v0.47.0); 512³ solver memory <strong>${SOLVER_FACTS.gpuSolverMemory["512"].deviceGb.toFixed(2)} GB</strong> device (${SOLVER_FACTS.gpuSolverMemory["512"].deviceBytes.toLocaleString("en-US")} bytes) plus ${SOLVER_FACTS.gpuSolverMemory["512"].hostGb.toFixed(2)} GB host volume = <strong>${SOLVER_FACTS.gpuSolverMemory["512"].totalGb.toFixed(2)} GB</strong>; 768³ <strong>${SOLVER_FACTS.gpuSolverMemory["768"].deviceGb.toFixed(2)} GB</strong> (${SOLVER_FACTS.gpuSolverMemory["768"].deviceBytes.toLocaleString("en-US")} bytes); CPU reference solver at 128³, ${SOLVER_FACTS.cpu128.steps} steps, ${SOLVER_FACTS.cpu128.substeps} substep, ${SOLVER_FACTS.cpu128.runs} runs: 1 thread <strong>${SOLVER_FACTS.cpu128.threads["1"].median.toFixed(2)} ms/step</strong> (${SOLVER_FACTS.cpu128.threads["1"].min.toFixed(2)}–${SOLVER_FACTS.cpu128.threads["1"].max.toFixed(2)}), 2 threads <strong>${SOLVER_FACTS.cpu128.threads["2"].median.toFixed(2)} ms</strong> (${SOLVER_FACTS.cpu128.threads["2"].min.toFixed(2)}–${SOLVER_FACTS.cpu128.threads["2"].max.toFixed(2)}), 4 threads <strong>${SOLVER_FACTS.cpu128.threads["4"].median.toFixed(2)} ms</strong> (${SOLVER_FACTS.cpu128.threads["4"].min.toFixed(2)}–${SOLVER_FACTS.cpu128.threads["4"].max.toFixed(2)}) = ${SOLVER_FACTS.cpu128.speedup["2"].toFixed(2)}× and ${SOLVER_FACTS.cpu128.speedup["4"].toFixed(2)}×. The 2- and 4-thread ranges overlap on that host, so only 4 vs 1 is a clean step there.</li>
+        <li><strong>This page:</strong> the WebAssembly CPU solver runs on one thread here (wasm32 without threads). <button class="btn btn-sm" id="status-bench-run" type="button">Benchmark solver here</button> runs ${SOLVER_FACTS.cpu128.runs} runs × ${SOLVER_FACTS.cpu128.steps} steps at the current grid and reports median, min and max ms per step; the result stays in this page until reload and is included in the hardware report.</li>
+        <li><strong>Hardware GPU data needed:</strong> <button class="btn btn-sm" id="status-hw-copy" type="button">Copy hardware report</button> copies this page's build, WebGL renderer string and last benchmark as JSON. On the desktop, <code>openember benchmark --backend gpu --grid 256 --runs 8 --steps 1 --substeps 1 --allow-large --json</code> prints machine, adapter, driver and range. The 30 fps at 256³, 60 fps viewport and real GPU items stay open until a real GPU run is sent.</li>
+        <li id="status-bench-result">${esc(benchLineText())}</li>
+        <li id="status-hw-note"></li>
+      </ul></div>
     </div>`;
+}
+
+function benchStatsOf(samples, grid, steps) {
+  const sorted = samples.slice().sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  const median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  const mean = samples.reduce((a, b) => a + b, 0) / samples.length;
+  return {
+    ok: true, grid, runs: samples.length, steps, backend: "wasm-cpu",
+    device: "openember-core CPU reference solver (wasm32, one worker thread)",
+    threads: 1, hardware_gpu: false,
+    median_ms_per_step: +median.toFixed(3), min_ms_per_step: +sorted[0].toFixed(3),
+    max_ms_per_step: +sorted[sorted.length - 1].toFixed(3), mean_ms_per_step: +mean.toFixed(3),
+    run_ms_per_step: samples.map((v) => +v.toFixed(3)),
+  };
+}
+function benchLineText() {
+  const b = state.bench;
+  if (!b) return "No benchmark in this page yet.";
+  return `Benchmark here: ${b.grid}³, ${b.runs} runs × ${b.steps} steps, 1 wasm worker thread: median ${b.median_ms_per_step} ms/step, min ${b.min_ms_per_step}, max ${b.max_ms_per_step}, mean ${b.mean_ms_per_step}.`;
+}
+// Runs the page's own solver for `runs` × `steps` frames and returns the same
+// fields as `openember benchmark --runs N --json` on the desktop CPU backend.
+async function benchmarkSolver({ runs = 8, steps = 3 } = {}) {
+  pause();
+  runs = clamp(Math.round(Number(runs) || 8), 1, 100);
+  steps = clamp(Math.round(Number(steps) || 3), 1, 20);
+  let result;
+  if (state.solver.enabled) {
+    const r = await state.solver.client.call("benchmark", { runs, steps });
+    adoptSolverReply(r);
+    result = r.benchmark;
+  } else {
+    const samples = [];
+    for (let i = 0; i < runs; i++) {
+      const t0 = performance.now();
+      state.engine.step(steps);
+      samples.push((performance.now() - t0) / steps);
+    }
+    result = benchStatsOf(samples, state.engine.res(), steps);
+    state.frame = state.engine.frame();
+    state.fieldsDirty = true;
+  }
+  state.bench = result;
+  state.lastRenderAt = 0;
+  updateReadout();
+  return result;
+}
+// JSON a reporter can paste into an issue: the web build, the WebGL adapter
+// string, this page's grid and last benchmark, plus the desktop facts above.
+function hardwareReport() {
+  const st = api.status();
+  return {
+    name: "openember-web-hardware-report", version: 1,
+    measuredAt: new Date().toISOString(), page: location.href,
+    build: { ...state.build },
+    renderer: { api: st.api, gpu: st.gpu || "", software: Boolean(st.software), floatFormat: st.floatFormat || "" },
+    solver: { mode: st.solver.mode, threads: 1, backend: "wasm-cpu" },
+    grid: { res: st.res, cells: st.cells },
+    benchmark: state.bench,
+    desktop: SOLVER_FACTS,
+  };
 }
 
 // ---------- input events for the details panel ----------
@@ -2709,7 +2803,7 @@ const api = {
     })(),
     theme: state.theme, camera: { ...state.camera }, build: state.build, sprites: state.spriteCount || 0, volumeForces: state.engine?.volumeForces?.() || 0, forceCalls: state.solver.enabled ? (state.forceCalls || 0) : (state.engine?.forceCalls?.() || 0),
     solver: { mode: state.solver.enabled ? "worker" : "main", error: state.solver.error || null, lastSolveMs: state.solver.lastSolveMs ? +state.solver.lastSolveMs.toFixed(2) : null, busy: Boolean(state.busy || state.solver.stepPending || state.solver.wrapPending) },
-    guardLine: guardLineText(), checkReport: state.checkReport,
+    guardLine: guardLineText(), checkReport: state.checkReport, solverFacts: SOLVER_FACTS, benchmark: state.bench,
     sim: (() => { const s = simNode(); return s ? { buoyancy: s.buoyancy, turbulence: s.turbulence, vorticity: s.vorticity_confinement, gravity: s.gravity, wind: s.wind, pressure_iterations: s.pressure_iterations, substeps: s.substeps, adaptive_substeps: s.adaptive_substeps } : null; })(),
   }),
   probe: probeCanvas,
@@ -2810,6 +2904,8 @@ const api = {
   },
   setResolution: (r) => { applyEdit(() => { state.web.resolution = normalizeResolution(r); syncWeb(); }); return state.engine?.res?.() || 0; },
   selectNode: (id) => selectNode(Number(id)),
+  benchmarkSolver,
+  hardwareReport,
   loadPreset,
   saveProject,
   exportPngFrame,
@@ -2828,6 +2924,36 @@ function bindEvents() {
   $("#theme-toggle").addEventListener("click", cycleTheme);
   $("#btn-status").addEventListener("click", () => openModal("status"));
   $("#banner-status-link").addEventListener("click", () => openModal("status"));
+  $("#status-body")?.addEventListener("click", async (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    if (btn.id === "status-bench-run") {
+      btn.disabled = true;
+      const line = $("#status-bench-result");
+      if (line) line.textContent = "Measuring…";
+      try {
+        await benchmarkSolver({ runs: 8, steps: 3 });
+        if (line) line.textContent = benchLineText();
+      } catch (err) {
+        if (line) line.textContent = "Benchmark failed: " + shortError(String((err && err.message) || err));
+      }
+      btn.disabled = false;
+    } else if (btn.id === "status-hw-copy") {
+      const text = JSON.stringify(hardwareReport(), null, 2) + "\n";
+      let copied = false;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); copied = true; }
+      } catch (err) { copied = false; }
+      if (!copied) {
+        try {
+          const ta = document.createElement("textarea"); ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+          document.body.appendChild(ta); ta.select(); copied = document.execCommand("copy"); ta.remove();
+        } catch (err) { copied = false; }
+      }
+      const note = $("#status-hw-note");
+      if (note) note.textContent = copied ? `Hardware report copied to the clipboard (${text.length} bytes).` : "Clipboard is not available here; the report is in window.__openember.hardwareReport().";
+    }
+  });
   $("#btn-export").addEventListener("click", () => { setFlash(""); openModal("export"); });
   $$("[data-close]").forEach((el) => el.addEventListener("click", closeModals));
   $("#btn-open").addEventListener("click", () => $("#file-open").click());
