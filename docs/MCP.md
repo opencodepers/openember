@@ -375,6 +375,38 @@ reads and writes standalone files. It now also reports and writes the `fuel`
 grid alongside `density`, `temperature` and `velocity`. See `docs/VDB.md` for
 accepted grid names and types and how other grids are handled.
 
+## Performance close-out benchmark: `bench` (v0.51.0)
+
+`bench` runs the same close-out suite as `openember bench` and writes
+`bench-report.json` and `bench-report.md` in `out-dir`. Each case is either
+measured with its real value, min, max, raw runs and machine name, or skipped
+with a reason and no number. The tool result is the report object plus the
+`json_file` and `md_file` paths it wrote.
+
+| Argument | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `out-dir` | string (path) | `.` | Folder for `bench-report.json` and `bench-report.md` |
+| `steps` | integer | `2` | Timed steps per run for the 256³ and sparse/dense cases |
+| `runs` | integer | `3` | Timed runs per case, 1 to 20 |
+| `only` | string | all cases | Comma list of `sim256`, `memory`, `viewport`, `sparse`, `vdb` |
+
+The report schema is `openember-bench-report` version 1. It records machine,
+OS, architecture, CPU, visible threads, GPU, driver, app version, commit (the
+build commit embedded by `openember-core/build.rs`, overridable with
+`OPENEMBER_COMMIT`) and UTC date. Example call:
+
+```json
+{"name": "bench", "arguments": {"out-dir": "bench-out", "runs": 5, "steps": 2}}
+```
+
+A subset call, for example `{"only": "vdb", "runs": 1, "steps": 1}`,
+returns only those cases. On a machine with no hardware GPU adapter the
+viewport case is returned as `status: "skipped"` with its reason and no value;
+all other cases still run. The viewport case requires a real GPU adapter with
+`TIMESTAMP_QUERY`. See [docs/PERFORMANCE.md](PERFORMANCE.md) for the commands
+on Windows, macOS and Linux, what each case measures, the VM CPU numbers and
+the blank rows for a hardware GPU run.
+
 ## Other domain-facing tools
 
 The rest of the 0.44.0 and 0.45.0 behaviour uses existing tools:

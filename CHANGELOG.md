@@ -2,6 +2,62 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.51.0] — 2026-12-27
+
+OpenEmber 0.51.0 is the performance close-out kit. It adds one reproducible
+benchmark command and report so Cudic can run the same suite on his own GPU
+machine, and it lands two measured CPU hot-path improvements.
+
+- **`openember bench` CLI and MCP `bench` tool.** Runs the close-out suite and
+  writes `bench-report.json` (schema `openember-bench-report`, version 1) and
+  `bench-report.md` with machine name, OS, CPU, thread count, GPU model,
+  driver, commit, app version, UTC date and every measured number with its raw
+  runs. Flags: `--out-dir` (default `.`), `--steps` (default 2), `--runs`
+  (default 3, 1 to 20), `--only` (`sim256,memory,viewport,sparse,vdb`). The
+  MCP schema uses `out-dir`, `steps`, `runs`, `only` and returns the report
+  plus `json_file` and `md_file`.
+- **Cases.** 256³ CPU step at 1, 2 and 4 threads; 512³ host volume memory
+  footprint (allocated and touched: 2,560.000 MiB, 20 B/cell); viewport frame
+  time with a GPU timestamp query pair on a real hardware adapter; sparse vs
+  dense at 128³, 4 threads (dense median/min/max in `extra`); VDB sequence
+  write and read of 3 frames at 64³ with density, temperature, fuel and
+  velocity grids, no compression. A case that cannot run is `skipped` with a
+  reason and no number; no placeholder value is written.
+- **Panel.** Performance window (J) has Primer **Profile** and **Benchmark**
+  tabs. Benchmark shows the last report, metadata grid, each case with
+  status/value/machine, **Run benchmark** (disabled while running) and the
+  empty state “No benchmark has run yet”; loads `bench-report.json` from the
+  current folder on startup. Octicon SVGs only, Primer light/dark tokens.
+- **Measured on VM CPU `uw5bp8rgty`** (Ubuntu 24.04.5 LTS, AMD Ryzen 7 3800X
+  8-Core Processor, 4 logical threads, no GPU), report
+  `docs/benchmarks/v0.51.0.json`: 256³ step 1429.950 / 894.945 / 494.348
+  ms/step at 1/2/4 threads; 512³ memory 2560.000 MiB; viewport skipped (no
+  GPU adapter); sparse 76.370 vs dense 85.175 ms/step at 128³; VDB write
+  10.568 and read 4.484 ms/frame. Full raw runs in the report and
+  `docs/PERFORMANCE.md`.
+- **CPU hot paths, before/after on VM CPU `uw5bp8rgty`** (v0.50.0 binary A
+  vs v0.51.0 binary B, ABBA): pressure projection single-pass red-black
+  Jacobi row loop plus interior fast paths in divergence, gradient subtraction
+  and residual restriction — 64³ 9.733 → 6.314 ms per pass (−35.1%), 128³
+  90.602 → 58.787 ms (−35.1%); advection shared eight-corner load and
+  `trilerp` helper — 64³ 7.030 → 6.428 ms (−8.6%), 128³ 59.842 → 55.635 ms
+  (−7.0%, raw ranges overlap). Whole-step CPU time: 1 thread 64³ 33.48 →
+  27.72 ms/step (−17.2%), 1 thread 128³ 295.99 → 247.18 (−16.5%), 4 threads
+  128³ 320.40 → 275.41 (−14.0%; wall 90.00 → 78.58 ms/step). Buoyancy hash
+  skip when the delta is zero is kept but not claimed as a measured speedup.
+- **Tests.** Report schema/validation and JSON/Markdown round trip (8 core
+  tests), CLI flags and report writing (4 integration tests), MCP `bench`
+  schema and report test, panel empty/filled/running state tests, and the
+  skip-with-reason path.
+- **Docs and captures.** `docs/PERFORMANCE.md` (exact Windows/macOS/Linux
+  commands, case definitions, VM CPU table, blank rows for Cudic's GPU run,
+  hot-path method and raw values), `docs/MCP.md` `bench`, README, ROADMAP
+  (Houdini and GPU boxes stay unticked with the missing work named),
+  `docs/SCREENSHOTS.md`, `docs/releases/v0.51.0.md`,
+  `docs/benchmarks/v0.51.0.json`/`.md`, and six viewed 1440×900 captures
+  (Benchmark empty, report and running; dark and light). Version bumped to
+  0.51.0.
+
 ## [0.50.0] — 2026-12-27
 
 OpenEmber 0.50.0 is the Houdini round trip and volume polish release. A

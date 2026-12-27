@@ -1354,3 +1354,207 @@ single-buffer address fast path, the shared trilinear corners, the one-dispatch
 field copy and the boundary early-out are listed in `CHANGELOG.md`. No
 hardware GPU was available, so no hardware number is claimed. The 32³ default
 sums and the golden look hash are unchanged.
+
+## v0.51.0 performance close-out kit
+
+Version 0.51.0 adds one reproducible benchmark command for this machine and for
+Cudic's hardware: `openember bench` and the MCP `bench` tool. It writes
+`bench-report.json` (schema `openember-bench-report`, version 1) and
+`bench-report.md`. Every case is either **measured** with its real value,
+range, raw runs and the machine name, or **skipped** with a reason and no
+number. A skip is never shown as zero and never guessed. The shipped report
+for this release is [docs/benchmarks/v0.51.0.json](benchmarks/v0.51.0.json)
+with the same report in Markdown at
+[docs/benchmarks/v0.51.0.md](benchmarks/v0.51.0.md).
+
+### Exact commands
+
+The release archive contains the `openember` binary, which carries the `bench`
+subcommand (the same command is also in `openember-cli`). Run it from the
+unpacked folder. Defaults: `--out-dir .`, `--steps 2`, `--runs 3` (1 to 20),
+all cases. `--only sim256,memory,viewport,sparse,vdb` runs a subset.
+
+Linux:
+
+```sh
+cd openember-v0.51.0-linux-x86_64
+./openember bench --out-dir . --steps 2 --runs 5
+```
+
+macOS (the binary may need `chmod +x openember` after unzip):
+
+```sh
+cd openember-v0.51.0-macos-arm64   # or openember-v0.51.0-macos-x86_64
+./openember bench --out-dir . --steps 2 --runs 5
+```
+
+Windows (PowerShell or Command Prompt):
+
+```powershell
+cd openember-v0.51.0-windows-x86_64
+.\openember.exe bench --out-dir . --steps 2 --runs 5
+```
+
+The command prints one line per case and the two output paths, then exits 0.
+A failed case is recorded as skipped in the report and does not abort the
+other cases. An unknown flag or an invalid `--only` value exits non-zero with
+a usage message. The MCP server exposes the same run as the `bench` tool with
+the same flag names in its input schema (`out-dir`, `steps`, `runs`, `only`);
+the JSON result is the report plus the `json_file` and `md_file` paths.
+
+### What each case measures
+
+| Case id | What it does | Reported value | When it is skipped |
+| --- | --- | --- | --- |
+| `sim_256_threads_1`, `sim_256_threads_2`, `sim_256_threads_4` | Runs the CPU solver on a 256³ seeded fireball with 1, 2 and 4 worker threads, fixed 1 substep, `--steps` steps per run, `--runs` runs; the value is the median run of ms per step | `ms` per step, with min, max and every raw run | The solver cannot allocate or run 256³ on the host |
+| `memory_512` | Allocates and touches the real 512³ host volume fields (density 4 B, temperature 4 B, velocity 12 B per cell; 134,217,728 cells; 20 B/cell) and reports the allocated host bytes | `MiB` allocated (2,560.000 MiB for 512³) | Allocation fails, for example not enough host memory |
+| `viewport_frame` | Renders one 1440×900 viewport frame on a real GPU adapter and times it with a GPU timestamp query pair around the frame; headless CPU/llvmpipe adapters are not accepted | `ms` per frame on the named adapter and driver | No hardware GPU adapter, or the adapter has no `TIMESTAMP_QUERY` feature; the reason names the cause |
+| `sparse_vs_dense` | At 128³ with 4 threads, alternates the sparse seeded fireball (2,097,152 cells) and a dense volume with every cell filled, `--steps` steps per run, `--runs` runs; the value is the sparse median and `extra` keeps the dense median, min and max | `ms` per step for sparse, with dense median/min/max in `extra` | The 128³ solver cannot run |
+| `vdb_sequence_write`, `vdb_sequence_read` | Writes and reads back 3 frames at 64³ with density, temperature, fuel and velocity grids and no compression (seeded fireball), `--runs` runs of the full sequence; read checks the 64³ shape | `ms` per frame | The write or read fails; the reason includes the error, for example a full disk or missing VDB support |
+
+### Measured CPU numbers on this VM
+
+Report `docs/benchmarks/v0.51.0.json`, generated 2026-12-27T22:53:18Z by
+app 0.51.0 at commit `6df14f1b8`. **Machine: cloud VM `uw5bp8rgty`**, Ubuntu
+24.04.5 LTS, x86_64, AMD Ryzen 7 3800X 8-Core Processor with 4 logical threads
+visible, **no hardware GPU** (GPU `none found`, driver `none found`). These are
+**VM CPU numbers**, not hardware GPU numbers.
+
+| Case | Status | Value (median) | Min | Max | Machine |
+| --- | --- | --- | --- | --- | --- |
+| 256³ simulation step, 1 thread | measured | 1429.950 ms/step | 1375.368 | 1626.805 | `uw5bp8rgty` (VM CPU) |
+| 256³ simulation step, 2 threads | measured | 894.945 ms/step | 772.539 | 982.589 | `uw5bp8rgty` (VM CPU) |
+| 256³ simulation step, 4 threads | measured | 494.348 ms/step | 493.187 | 649.289 | `uw5bp8rgty` (VM CPU) |
+| 512³ volume memory footprint | measured | 2560.000 MiB | 2560.000 | 2560.000 | `uw5bp8rgty` (VM CPU) |
+| Viewport frame time, GPU timestamps | skipped | — no value | — | — | `uw5bp8rgty` (no GPU adapter: no GPU adapter was found; install a Vulkan or Metal driver) |
+| Sparse vs dense step cost, 128³, 4 threads | measured | sparse 76.370 ms/step | 73.155 | 85.643 | `uw5bp8rgty` (VM CPU) |
+| Dense volume, same case (in `extra`) | measured | 85.175 ms/step | 76.454 | 96.028 | `uw5bp8rgty` (VM CPU) |
+| VDB sequence write, 3 frames, 64³ | measured | 10.568 ms/frame | 7.540 | 11.979 | `uw5bp8rgty` (VM CPU) |
+| VDB sequence read, 3 frames, 64³ | measured | 4.484 ms/frame | 4.430 | 4.862 | `uw5bp8rgty` (VM CPU) |
+
+Raw per-run values are in the JSON report. The 256³ rows use 5 runs of 2
+steps each; the shared VM varies between runs, so read the min–max range with
+the median. The viewport row has no value because this VM has no hardware GPU;
+the report records the reason and the UI shows `skipped` with that reason. The
+512³ memory row is host volume allocation only (2,560 MiB = 2,684,354,560
+bytes = 20 bytes/cell at 134,217,728 cells); it is not a GPU memory claim and
+it does not say the 512³ solver ran.
+
+### Blank rows for Cudic's own GPU run
+
+Fill this table only by sending the `bench-report.json` that
+`openember bench --out-dir . --steps 2 --runs 5` writes on the hardware
+machine. Do not copy the VM CPU numbers into the GPU rows. The viewport row
+needs a real GPU adapter with `TIMESTAMP_QUERY`; on this VM it stays skipped.
+
+| Run | Machine | OS | GPU | Driver | Date (UTC) | Commit | 256³ 1 thread (ms/step) | 256³ 2 threads (ms/step) | 256³ 4 threads (ms/step) | 512³ host memory (MiB) | Viewport frame (ms/frame) | Sparse / dense (ms/step) | VDB write / read (ms/frame) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cudic hardware GPU run |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| Cudic second hardware GPU run (optional repeat) |  |  |  |  |  |  |  |  |  |  |  |  |  |
+
+What the hardware run is needed for: the viewport GPU frame time, a real-GPU
+benchmark of this suite, and the still-open roadmap targets of 30 fps at 256³
+and a 60 fps viewport at 256³. Those boxes stay unticked until that report
+exists; the v0.51.0 report on this VM does not tick them.
+
+### Hot path work: before and after on this VM
+
+Two hot paths in the simulation step were changed. **Both sides were measured
+on this VM (`uw5bp8rgty`, VM CPU, Ubuntu 24.04.5 LTS, AMD Ryzen 7 3800X
+8-Core Processor, 4 logical threads, no hardware GPU).** These are VM CPU
+numbers and no hardware GPU claim is made.
+
+- **A (before):** the v0.50.0 release binary built from main `b48a9c5e0`.
+- **B (after):** the v0.51.0 release binary built from this branch at
+  `6df14f1b8`.
+
+Method for the per-pass breakdown: `openember profile --backend cpu --threads 1
+--res {64,128} --frames 24 --warmup 4 --substeps 1 --json` on the 64³ and 128³
+CPU fireball, 3 ABBA cycles (A B B A, 6 runs for each binary) at each grid,
+median of the per-pass median ms. Method for the whole-step cost:
+`openember benchmark --backend cpu --threads {1,4} --res {64,128} --steps N
+--substeps 1 --runs 1 --json`, 2 ABBA cycles (4 runs each), process CPU time
+(user + system from `getrusage(RUSAGE_CHILDREN)`) around the whole invocation
+divided by the step count, plus the reported wall ms/step; 64³ used 80 steps,
+128³ used 20 steps at 1 thread and 30 steps at 4 threads. The shared VM is
+noisy, so the tables give medians and the raw ranges; the per-pass table is
+the stable view and the whole-step CPU time separates before from after.
+
+What changed:
+
+1. **Pressure projection.** The red-black Jacobi sweep now runs as a
+   single-pass row loop over the grid with the same arithmetic order, and
+   `compute_divergence`, `subtract_gradient` and `restrict_residual` use
+   interior fast paths that skip boundary checks and process the interior
+   2×2×2 residual block directly. The pressure result is verified against the
+   existing solver tests and golden hashes in CI.
+2. **Advection.** The non-MacCormack (semi-Lagrangian) path loads the eight
+   source-cell corner indices once per destination cell and shares them
+   across the velocity, density, temperature and fuel trilinear lookups through
+   a small `trilerp` helper, instead of reloading corners for each field.
+   (The buoyancy pass also skips the turbulence hash when the local
+   temperature delta is zero; that pass is not claimed as a separate measured
+   speedup because the comparison was within run noise.)
+
+Per-pass profile medians (1 thread, ms per pass, VM CPU `uw5bp8rgty`):
+
+| Grid | Pass | Before A median | After B median | Change | Before raw range | After raw range |
+| --- | --- | --- | --- | --- | --- | --- |
+| 64³ | Advection | 7.030 | 6.428 | −8.6% | 7.00–7.14 | 6.24–6.45 |
+| 64³ | Pressure projection | 9.733 | 6.314 | −35.1% | 9.70–9.93 | 6.22–6.34 |
+| 64³ | Buoyancy / forces | 4.488 | 4.299 | −4.2% | 4.30–5.34 | 4.22–4.33 |
+| 64³ | Vorticity | 4.154 | 4.149 | roughly flat | 4.15–4.20 | 4.06–4.15 |
+| 128³ | Advection | 59.842 | 55.635 | −7.0% | 53.38–64.62 | 50.11–65.10 |
+| 128³ | Pressure projection | 90.602 | 58.787 | −35.1% | 79.75–94.42 | 50.33–66.60 |
+| 128³ | Buoyancy / forces | 46.065 | 47.175 | +2.4% (noise) | 33.56–54.03 | 36.69–56.10 |
+| 128³ | Vorticity | 37.159 | 38.090 | +2.5% (noise) | 31.54–38.96 | 33.47–39.95 |
+
+The two improved hot paths are pressure projection and advection. The 128³
+advection raw ranges overlap between A and B, so the 64³ range and the clean
+64³ median (−8.6%) are the stronger advection evidence; 128³ still shows a
+lower median (−7.0%). No claim is made for vorticity, buoyancy/forces or
+turbulence from this run.
+
+Whole-step cost (VM CPU `uw5bp8rgty`, medians of 4 runs each):
+
+| Threads | Grid | Steps per run | Before A CPU ms/step | After B CPU ms/step | CPU change | Before A wall ms/step | After B wall ms/step | Wall change |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 64³ | 80 | 33.48 | 27.72 | −17.2% | 32.67 | 26.83 | −17.9% |
+| 1 | 128³ | 20 | 295.99 | 247.18 | −16.5% | 271.27 | 220.62 | −18.7% |
+| 4 | 128³ | 30 | 320.40 | 275.41 | −14.0% | 90.00 | 78.58 | −12.7% |
+
+Raw CPU seconds per process for the 1-thread 128³ case: before A
+`6.05, 5.79, 5.34, 6.19`; after B `5.21, 4.76, 4.66, 5.13`. For the 1-thread
+64³ case: before A `2.68, 2.61, 2.88, 2.67`; after B `2.17, 2.45, 2.26, 2.05`.
+For the 4-thread 128³ case: before A `10.15, 9.10, 9.75, 9.48`; after B
+`8.01, 7.91, 8.51, 9.08` CPU seconds (wall ms/step before A
+`92.95, 83.70, 91.61, 88.39`; after B `78.05, 74.45, 79.10, 87.59`). The
+whole-step CPU times separate across the four runs at each setting and show
+less work per step; the 4-thread wall times are noisier, consistent with a
+shared VM. These percentages are **before/after on this VM CPU only**; no
+hardware GPU speedup is claimed.
+
+### Performance panel and captures
+
+The Performance window (J) now has Primer underline tabs **Profile** and
+**Benchmark** with Octicon SVGs only. The Benchmark tab shows the last
+report, machine and case rows with `measured` or `skipped` status and the
+machine name, a **Run benchmark** button (disabled while a run is in flight),
+and the empty state **“No benchmark has run yet”** with no placeholder values.
+On startup it loads `bench-report.json` from the current folder if it exists;
+**Run benchmark** runs the same suite in a worker thread and updates the view
+when it finishes. Six 1440×900 captures (empty, filled report, running;
+dark and light) are listed in [docs/SCREENSHOTS.md](SCREENSHOTS.md) and viewed
+before release:
+
+![The Performance panel Benchmark tab with the empty state in dark mode](assets/screenshots/ui_primer_bench_empty_dark_1440x900.png)
+
+![The Performance panel Benchmark tab with the empty state in light mode](assets/screenshots/ui_primer_bench_empty_light_1440x900.png)
+
+![The Performance panel Benchmark tab with the measured report and skipped viewport row in dark mode](assets/screenshots/ui_primer_bench_report_dark_1440x900.png)
+
+![The Performance panel Benchmark tab with the measured report in light mode](assets/screenshots/ui_primer_bench_report_light_1440x900.png)
+
+![The Performance panel Benchmark tab running a fresh benchmark in dark mode](assets/screenshots/ui_primer_bench_running_dark_1440x900.png)
+
+![The Performance panel Benchmark tab running a fresh benchmark in light mode](assets/screenshots/ui_primer_bench_running_light_1440x900.png)

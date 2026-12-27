@@ -270,6 +270,7 @@ pub struct BenchReport {
 
 impl BenchReport {
     /// Builds a report and checks that its schema and cases are valid.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         date: String,
         app_version: String,

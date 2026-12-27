@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.50.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.50.0)
+[![Release](https://img.shields.io/badge/release-v0.51.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.51.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.50.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.51.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -64,6 +64,9 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > reference solver in WebAssembly in a Web Worker with a WebGL 2 volume
 > viewport, a timeline with keyframes, curve keys with copy/paste and a
 > right-click menu, Particle Emitter and Burst keys, and grids up to 64³.
+> The v0.51.0 performance close-out kit adds `openember bench` and MCP `bench`
+> with measured-or-skipped JSON and Markdown reports, a Primer Benchmark tab
+> in the Performance panel, and measured CPU hot-path work.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window in the Primer dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_primer_interactive_dark_1600x1200.png)
@@ -170,10 +173,10 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-v0.50.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.50.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
-| `openember-v0.50.0-macos-x86_64.zip` | macOS x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.50.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.51.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.51.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
+| `openember-v0.51.0-macos-x86_64.zip` | macOS x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.51.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
 
 Windows, macOS and Linux builds are attached to the release, each with a
 `.sha256` file, and a `SHA256SUMS` file that lists every archive. To check a download, run
@@ -308,6 +311,49 @@ captures:
 ![A lit render of the Campfire Ring preset with a Volumetric Light shining through the smoke, dark theme](assets/screenshots/ui_primer_lit_render_dark_1440x900.png)
 
 ![The same lit render in the light theme](assets/screenshots/ui_primer_lit_render_light_1440x900.png)
+
+## Performance close-out kit (0.51.0)
+
+Version 0.51.0 adds one reproducible benchmark command and report. Run
+`openember bench --out-dir . --steps 2 --runs 5` on Windows, macOS or Linux
+(PowerShell: `.\openember.exe bench --out-dir . --steps 2 --runs 5`) and it
+writes `bench-report.json` and `bench-report.md` with the machine name, OS,
+CPU, GPU, driver, commit, date and every measured number, or marks a case
+`skipped` with a reason and no number. Cases: 256³ step at 1, 2 and 4 threads;
+512³ host memory footprint; viewport frame time with GPU timestamps on a real
+adapter; sparse vs dense at 128³; VDB sequence write and read. The MCP `bench`
+tool exposes the same flags (`--out-dir`, `--steps`, `--runs`, `--only`).
+
+The Performance panel (J) has **Profile** and **Benchmark** tabs in Primer
+light and dark with Octicon SVGs only: the last report, a metadata grid, each
+case with status, value and machine, a **Run benchmark** button and the empty
+state “No benchmark has run yet”.
+
+Measured on **VM CPU `uw5bp8rgty`** (Ubuntu 24.04.5 LTS, AMD Ryzen 7 3800X
+8-Core Processor, 4 logical threads, **no hardware GPU**; report
+`docs/benchmarks/v0.51.0.json`, commit `6df14f1b8`): 256³ step 1429.950 /
+894.945 / 494.348 ms per step at 1 / 2 / 4 threads; 512³ host memory 2560.000
+MiB; viewport frame time skipped because no GPU adapter exists; sparse 76.370
+vs dense 85.175 ms per step at 128³; VDB write 10.568 and read 4.484 ms per
+frame. Two CPU hot paths improved before/after on the same VM CPU (v0.50.0
+binary A vs v0.51.0 binary B, ABBA): pressure projection 64³ 9.733 → 6.314 ms
+per pass and 128³ 90.602 → 58.787 ms (−35.1% both); advection 64³ 7.030 →
+6.428 ms (−8.6%) and 128³ 59.842 → 55.635 ms (−7.0%, raw ranges overlap);
+whole-step CPU 1 thread 64³ 33.48 → 27.72 ms/step and 128³ 295.99 → 247.18
+ms/step, 4 threads 128³ 320.40 → 275.41 ms/step. These are VM CPU numbers;
+no hardware GPU number or speedup is claimed.
+
+`docs/PERFORMANCE.md` has the exact commands for Windows, macOS and Linux,
+what each case measures, the VM table with `uw5bp8rgty` named, blank rows
+for Cudic's own GPU run, and the full before/after method and raw values.
+
+![The Performance panel Benchmark tab with the measured report and skipped viewport row in dark mode](assets/screenshots/ui_primer_bench_report_dark_1440x900.png)
+
+![The Performance panel Benchmark tab in light mode](assets/screenshots/ui_primer_bench_report_light_1440x900.png)
+
+The six 1440×900 captures (empty, report, running; dark and light) are in
+[docs/SCREENSHOTS.md](docs/SCREENSHOTS.md); see
+[docs/releases/v0.51.0.md](docs/releases/v0.51.0.md).
 
 ## Solver performance pass (0.48.0)
 
@@ -746,6 +792,7 @@ and an animated render stays byte-identical on a second run. The guide is
 
 ## Features
 
+- **Performance close-out kit, 0.51.0.** `openember bench` and MCP `bench` write `bench-report.json` and `bench-report.md` with measured-or-skipped cases: 256³ step at 1/2/4 threads, 512³ host memory, GPU viewport frame time (skipped on this VM), sparse vs dense, VDB sequence write/read. The Performance panel has Primer **Profile** and **Benchmark** tabs with a **Run benchmark** button, empty state and report table. Measured VM CPU numbers (report `docs/benchmarks/v0.51.0.json`, `uw5bp8rgty`): 1429.950 / 894.945 / 494.348 ms/step, 2560.000 MiB, sparse 76.370 vs dense 85.175 ms/step, VDB 10.568/4.484 ms/frame. CPU hot paths: pressure projection −35.1% per pass at 64³ and 128³, advection −8.6% at 64³ and −7.0% at 128³ (overlapping ranges), whole-step CPU −17.2% at 64³ and −16.5% at 128³ 1 thread. No hardware GPU claim. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) and [docs/releases/v0.51.0.md](docs/releases/v0.51.0.md).
 - **Houdini round trip and volume polish, 0.50.0.** A numbered `.vdb` sequence loads as one VDB Import node with a frame range and playback, is scrubbable in the viewport and feeds the solver as a density, temperature or fuel source. Field mapping chooses which imported grid drives each field; nearest and trilinear resampling place a foreign voxel size onto the scene grid by its own voxel size in metres; union, add and max compose the import with the live simulation volume. The Primer inspector shows file sequence, field mapping, resample mode, composition and frame controls with Octicons in light and dark. `import vdb` gains `--sequence`, `--frames`, `--remap` and `--composite` in the CLI and MCP. Every frame of a three-frame 32³ fireball sequence with all four grids (1,377,281 / 1,377,281 / 1,481,777 bytes, 0.0675 m voxel) was read by OpenVDB 14.0.0 Python and imported by Blender 4.5.3 LTS with matching numbers. The Houdini kit ships in [docs/houdini/](docs/houdini/README.md); Houdini is not installed in this VM, the kit is not run and no Houdini claim is made until Cudic runs it. See [docs/VDB.md](docs/VDB.md) and [docs/releases/v0.50.0.md](docs/releases/v0.50.0.md).
 - **Volume export and import, 0.49.0.** One OpenVDB file per frame, one grid per selected field: `density`, `temperature`, `fuel` (32-bit float fog volumes) and `velocity` (32-bit vector grid), with the scene voxel size and transform recorded. `openember export vdb <scene> --frames 0..120 --fields density,temperature,fuel --out out/` and the export dialog **Fields** checkboxes, frame range and **Destination folder** choose the frame range, fields and folder; unticked fields or a bad range show a clear error and disable Start. A `.vdb` loads as a VDB Import source node, shows in the viewport and seeds density or temperature with Scale, Threshold and Position offset; density and temperature grids are used, fuel and velocity are decoded and reported, and other grids are listed and ignored. `import vdb` inspects a file or adds the node to a project in the CLI and MCP. Real-file proof: a 32³ frame 2 fireball export (1,481,777 bytes, four grids) read by OpenVDB 14.0.0 Python and imported by Blender 4.5.3 LTS with matching names, dimensions, voxel size, active voxels, bounds and ranges; Houdini was not available in the VM and is not claimed. See [docs/VDB.md](docs/VDB.md) and [docs/releases/v0.49.0.md](docs/releases/v0.49.0.md).
 - **Solver performance pass, 0.48.0.** CPU profile and landed row-sliced pressure Jacobi (64³ pressure 7.457 → 5.700 ms profile median), GPU memory cut 112.8 → 88.0 bytes/cell at 128³ with curl aliased onto advection scratch and all four field textures counted, 512³ 11.00 GiB device + 2.50 GiB host = 13.50 GiB, real 128³ 1/2/4-thread scaling 319.03 / 198.19 / 121.71 ms per step (1.61× / 2.62×), `openember benchmark --grid 128 --runs 8 --json` with machine, device, median and range, and Performance panel rows for Grid, Threads, Bytes a cell and 512³ solver memory with Octicon SVGs in Primer light/dark. Golden hashes, 32³ sums and seed determinism unchanged; ABBA ranges overlap and no overall speed claim is made; 30 fps at 256³ and 60 fps viewport remain open for Cudic's GPU. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) and [docs/releases/v0.48.0.md](docs/releases/v0.48.0.md).

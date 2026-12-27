@@ -382,15 +382,11 @@ fn bench_section(ui: &mut Ui, bench: &mut BenchState, message: &mut Option<Strin
                                     .size(theme::FONT_SMALL)
                                     .color(theme::muted()),
                             );
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(value.as_str())
-                                        .size(theme::FONT_LABEL)
-                                        .color(theme::text()),
-                                )
-                                .truncate(),
-                            )
-                            .on_hover_text(value.as_str());
+                            ui.label(
+                                RichText::new(value.as_str())
+                                    .size(theme::FONT_LABEL)
+                                    .color(theme::text()),
+                            );
                         }
                         if pair.len() == 1 {
                             ui.label("");

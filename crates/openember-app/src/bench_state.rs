@@ -79,7 +79,8 @@ impl BenchState {
         }
     }
 
-    /// Shows a report that was just measured or prepared for a capture.
+    /// Shows a report in a panel test or a capture.
+    #[cfg(test)]
     pub(crate) fn set_report(&mut self, report: BenchReport) {
         self.report = Some(report);
     }

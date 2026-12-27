@@ -737,6 +737,48 @@ XDG_DATA_HOME=/tmp/openember-capture-v041 \
 Use `--view solver` for the Solver panel and prefix
 `OPENEMBER_LIGHT=1` for the light captures.
 
+## v0.51.0 Benchmark tab captures
+
+Six 1440×900 captures were generated from the **release** binary at
+`6df14f1b8` under software Vulkan (Mesa lavapipe on cloud VM `uw5bp8rgty`, no
+hardware GPU) with `--ui-shot assets/screenshots/<file> --size 1440x900 --view
+<name>` and `OPENEMBER_LIGHT=1` for the light theme. All six were viewed before
+release and their PNG headers read back as 1440×900. The **report** and
+**running** views load the shipped measured report
+`docs/benchmarks/v0.51.0.json` (VM CPU `uw5bp8rgty`: 7 measured, 1 skipped);
+the empty view shows only the empty state. All icons are Octicon SVGs and the
+panel uses Primer light and dark tokens with no typed glyphs or emoji.
+
+- `assets/screenshots/ui_primer_bench_empty_dark_1440x900.png` and
+  `ui_primer_bench_empty_light_1440x900.png`: the Performance window with the
+  **Benchmark** tab active, **Run benchmark** button and the empty state
+  “No benchmark has run yet”; no values are shown.
+- `assets/screenshots/ui_primer_bench_report_dark_1440x900.png` and
+  `ui_primer_bench_report_light_1440x900.png`: the measured report with the
+  metadata grid (machine `uw5bp8rgty`, Ubuntu 24.04.5 LTS, CPU, GPU none
+  found, driver none found, commit `6df14f1b8`, 0.51.0, 7 measured / 1 skipped)
+  and the case table with each value and the machine name; the viewport row is
+  `skipped` with the no-GPU-adapter reason.
+- `assets/screenshots/ui_primer_bench_running_dark_1440x900.png` and
+  `ui_primer_bench_running_light_1440x900.png`: a benchmark run in flight, with
+  the **Run benchmark** button disabled, the “Running benchmark…” line and the
+  last report still shown.
+
+Capture command:
+
+```sh
+LD_LIBRARY_PATH=/tmp/vkroot/usr/lib/x86_64-linux-gnu:/tmp/vkroot/lib/x86_64-linux-gnu \
+VK_ICD_FILENAMES=/tmp/vkroot/usr/share/vulkan/icd.d/lvp_icd.json \
+VK_DRIVER_FILES=/tmp/vkroot/usr/share/vulkan/icd.d/lvp_icd.json \
+XDG_DATA_HOME=/tmp/openember-capture-v051 \
+  /tmp/openember-target/release/openember --ui-shot \
+  assets/screenshots/ui_primer_bench_report_dark_1440x900.png \
+  --size 1440x900 --view bench-report
+```
+
+Use `--view bench-empty` or `--view bench-running` for the other two views and
+prefix `OPENEMBER_LIGHT=1` for the light captures.
+
 ## v0.50.0 VDB sequence, remap and composite captures
 
 Six 1440×900 headless captures were generated from the **debug** binary under
