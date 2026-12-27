@@ -18,6 +18,18 @@ body[data-op-ui][data-op-accent="openember"] {
   --oe-fire-mark: var(--op-accent-fill);
   --oe-on-fire: var(--op-on-accent);
 }
+[data-color-mode="light"] {
+  --oe-sim: #0969da;
+  --oe-render: #8250df;
+  --oe-shape: #1a7f37;
+}
+@media (prefers-color-scheme: light) {
+  [data-color-mode="auto"] {
+    --oe-sim: #0969da;
+    --oe-render: #8250df;
+    --oe-shape: #1a7f37;
+  }
+}
 
 *, *::before, *::after { box-sizing: border-box; }
 html { scrollbar-width: thin; scrollbar-color: var(--color-border-default) var(--color-canvas-subtle); }
