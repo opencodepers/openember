@@ -30,6 +30,7 @@ fn the_table_has_every_required_verb_once() {
         "preset list",
         "preset apply",
         "benchmark",
+        "bench",
         "profile",
         "queue add",
         "queue list",
