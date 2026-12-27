@@ -120,6 +120,25 @@ async function layoutScan(page) {
   });
 }
 
+// Spectrum 2 runtime check: every visible interactive control must carry a
+// Spectrum 2 component class (any class starting with "spectrum-").
+async function s2Scan(page) {
+  return page.evaluate(() => {
+    const sel = 'button, a[href], select, input:not([type="hidden"]):not([type="file"]), [role="tab"], [role="switch"], [role="menuitem"]';
+    const bad = [];
+    let count = 0;
+    for (const el of document.querySelectorAll(sel)) {
+      if (el.closest("[hidden]")) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) continue;
+      count++;
+      const cls = typeof el.className === "string" ? el.className : "";
+      if (!/(^|\s)spectrum-/.test(cls)) bad.push(`${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}.${cls.trim().split(/\s+/).join(".") || "(no class)"}`);
+    }
+    return { count, bad };
+  });
+}
+
 const PRESETS = ["campfire-night", "candle-flame", "candle-study", "dusk-smoke", "explosion-breakdown", "fireball", "jet-afterburner", "rolling-smoke"];
 
 const { server, port } = await startServer(0);
@@ -294,7 +313,8 @@ try {
   const probeHigh = await page.evaluate(() => window.__openember.renderNow());
   numbers.quality = { autoBuffer: [probeAuto.canvasWidth, probeAuto.canvasHeight], highBuffer: [probeHigh.canvasWidth, probeHigh.canvasHeight] };
   await qSelect.selectOption("auto");
-  ok("Render quality High raises the canvas buffer and Auto lowers it again", probeHigh.canvasWidth > probeAuto.canvasWidth && probeHigh.canvasWidth >= 1000,
+  ok("Render quality High raises the canvas buffer and Auto lowers it again", probeHigh.canvasWidth > probeAuto.canvasWidth && probeHigh.canvasWidth >= 800, // the viewport is the right ~2/3 column of the mockup layout (about 900 px at 1440)
+
     `buffer ${probeAuto.canvasWidth}x${probeAuto.canvasHeight} → ${probeHigh.canvasWidth}x${probeHigh.canvasHeight}`);
   await page.evaluate(() => window.__openember.renderNow());
 
@@ -1988,7 +2008,7 @@ try {
   await page.waitForTimeout(120);
   const th3 = await page.evaluate(() => document.documentElement.getAttribute("data-color-mode"));
   numbers.theme = { cycle: [th0, th1, th2, th3], darkBg: bg0, lightBg: bg1 };
-  ok("theme button cycles dark → light → auto → dark and repaints with Primer tokens", th0 === "dark" && th1 === "light" && th2 === "auto" && th3 === "dark" && bg0 === "rgb(13, 17, 23)" && bg1 === "rgb(255, 255, 255)",
+  ok("theme button cycles dark → light → auto → dark and repaints with Spectrum 2 tokens", th0 === "dark" && th1 === "light" && th2 === "auto" && th3 === "dark" && bg0 === "rgb(17, 17, 17)" && bg1 === "rgb(255, 255, 255)",
     `modes ${[th0, th1, th2, th3].join(" → ")}; body ${bg0} → ${bg1}`);
   ok("desktop page has no console errors", dErrors.length === 0, dErrors.join(" | ").slice(0, 220));
 
@@ -2110,6 +2130,20 @@ try {
     await page.screenshot({ path: path.join(CHECKS, "desktop-light-1440.png"), fullPage: true });
     shots.push("desktop-dark-1440.png", "desktop-light-1440.png");
     numbers.shotDesktop = { probe: pShot, scan: scanD };
+    // Spectrum 2 runtime check on desktop: main page and both dialogs.
+    const s2Desktop = await s2Scan(page);
+    await page.click("#btn-export"); await page.waitForTimeout(150);
+    const s2Export = await s2Scan(page);
+    await page.click('#modal-export .oe-modal-box [data-close="export"]'); await page.waitForTimeout(150);
+    await page.click("#btn-status"); await page.waitForTimeout(150);
+    const s2Status = await s2Scan(page);
+    await page.screenshot({ path: path.join(CHECKS, "desktop-status-1440.png"), fullPage: false });
+    await page.click('#modal-status .oe-modal-box [data-close="status"]'); await page.waitForTimeout(150);
+    const s2Bad = [...new Set([...s2Desktop.bad, ...s2Export.bad, ...s2Status.bad])];
+    numbers.s2 = { desktop: s2Desktop.count, exportDialog: s2Export.count, statusDialog: s2Status.count, bad: s2Bad };
+    ok("every interactive control on desktop and in the export and status dialogs carries a Spectrum 2 component class",
+      s2Bad.length === 0,
+      `${s2Desktop.count} page + ${s2Export.count} export dialog + ${s2Status.count} status dialog controls checked; ${s2Bad.length ? "missing on: " + s2Bad.join(", ") : "all carry spectrum-*"}`);
     ok("desktop 1440 layout: no sideways scroll, no clipped or off-screen text (dark and light)", scanD.scrollWidth <= 1440 && scanD.bodyScrollWidth <= 1440 && scanD.bad.length === 0 && scanD.scrollHeight <= scanD.innerHeight + 2,
       `scrollWidth ${scanD.scrollWidth}/${scanD.innerWidth}, page height ${scanD.scrollHeight}/${scanD.innerHeight}, issues ${scanD.bad.length ? scanD.bad.join(" ; ") : "none"}`);
 
@@ -2145,6 +2179,10 @@ try {
     // export dialog on the phone
     await phone.click("#btn-export");
     const scanPModal = await layoutScan(phone);
+    const s2PhoneDialog = await s2Scan(phone);
+    numbers.s2PhoneDialog = s2PhoneDialog;
+    ok("phone: every interactive control in the export dialog carries a Spectrum 2 component class", s2PhoneDialog.bad.length === 0,
+      `${s2PhoneDialog.count} controls checked; ${s2PhoneDialog.bad.length ? "missing on: " + s2PhoneDialog.bad.join(", ") : "all carry spectrum-*"}`);
     const modalBox = await phone.locator("#modal-export .oe-modal-box").boundingBox();
     await phone.screenshot({ path: path.join(CHECKS, "phone-export-390.png") });
     await phone.click('#modal-export .oe-modal-box [data-close="export"]');
@@ -2157,6 +2195,10 @@ try {
     const detailsVisible = await phone.locator("#panel-details").isVisible();
     const gNodes = await phone.locator("#graph g.g-node").count();
     const scanPGraph = await layoutScan(phone);
+    const s2PhoneMain = await s2Scan(phone);
+    numbers.s2Phone = s2PhoneMain;
+    ok("phone: every interactive control on the page (Parameters and Node graph tabs) carries a Spectrum 2 component class", s2PhoneMain.bad.length === 0,
+      `${s2PhoneMain.count} controls checked; ${s2PhoneMain.bad.length ? "missing on: " + s2PhoneMain.bad.join(", ") : "all carry spectrum-*"}`);
     await phone.screenshot({ path: path.join(CHECKS, "phone-graph-390.png"), fullPage: true });
     ok("phone: Node graph tab swaps panels and draws the 18 nodes", graphVisible && !detailsVisible && gNodes === 18 && scanPGraph.scrollWidth <= 390 && scanPGraph.bad.length === 0,
       `graph visible=${graphVisible}, details visible=${detailsVisible}, nodes drawn=${gNodes}, scrollWidth ${scanPGraph.scrollWidth}/390`);
@@ -2168,6 +2210,10 @@ try {
     const pCurves = await phone.evaluate(() => window.__openember.curves());
     const pCurveButtons = await phone.evaluate(() => ["#tl-copy-key", "#tl-paste-key"].map((sel) => { const el = document.querySelector(sel); const r = el.getBoundingClientRect(); return { sel, width: Math.round(r.width), height: Math.round(r.height), left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top) }; }));
     const scanPCurves = await layoutScan(phone);
+    const s2PhoneCurves = await s2Scan(phone);
+    numbers.s2PhoneCurves = s2PhoneCurves;
+    ok("phone: every interactive control in the curve editor (key list fields and buttons) carries a Spectrum 2 component class", s2PhoneCurves.bad.length === 0,
+      `${s2PhoneCurves.count} controls checked; ${s2PhoneCurves.bad.length ? "missing on: " + s2PhoneCurves.bad.join(", ") : "all carry spectrum-*"}`);
     await phone.screenshot({ path: path.join(CHECKS, "phone-curves-390.png"), fullPage: true });
     ok("phone layout: the curve editor fits 390 px without sideways scroll or clipped text", pCurves.open && pCurves.rows.length >= 2 && pCurves.listRows.length >= 1 && scanPCurves.scrollWidth <= 390 && scanPCurves.bodyScrollWidth <= 390 && scanPCurves.bad.length === 0 && pCurveButtons.every((b) => b.width > 20 && b.height > 20 && b.left >= 0 && b.right <= 390),
       `curve rows ${pCurves.rows.map((r) => r.path).join(", ")}; canvas ${pCurves.w}×${pCurves.h}; Copy/Paste ${pCurveButtons.map((b) => `${b.sel} ${b.width}×${b.height} at ${b.left}–${b.right}`).join(", ")}; scrollWidth ${scanPCurves.scrollWidth}/390, issues ${scanPCurves.bad.length ? scanPCurves.bad.join(" ; ") : "none"}`);
