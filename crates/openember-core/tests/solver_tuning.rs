@@ -297,6 +297,15 @@ fn solver_golden_hashes_hold_for_default_and_the_new_schemes() {
     for (name, params, expected) in cases {
         let got = hash_volume(&run(g, &params, 8));
         assert!(seen.insert(got), "{name} shares a hash with another scheme");
-        assert_eq!(got, expected, "{name} solver hash changed: {got:#018x}");
+        // The sub-grid field calls f32 sin/cos; glibc, Windows and macOS libm
+        // can differ in the last bit of those, so the exact sub-grid golden
+        // hash is recorded for Linux and the other systems still check that
+        // the scheme is distinct and deterministic.
+        if name != "subgrid" || cfg!(target_os = "linux") {
+            assert_eq!(got, expected, "{name} solver hash changed: {got:#018x}");
+        } else {
+            let again = hash_volume(&run(g, &params, 8));
+            assert_eq!(got, again, "{name} solver is not deterministic");
+        }
     }
 }

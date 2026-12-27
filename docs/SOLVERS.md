@@ -170,7 +170,10 @@ same inputs and run the same code. `docs/MCP.md` lists the fields.
 ## Determinism, golden hashes and stability
 
 - Same seed and controls give bit-identical fields on the CPU solver and on
-  the seeded sub-grid path; different seeds differ.
+  the seeded sub-grid path; different seeds differ. The exact sub-grid golden
+  hash is recorded on Linux glibc: Windows and macOS system trig can differ in
+  the last bits of the sub-grid field, while same-seed determinism holds on
+  each platform.
 - The v0.44.0 golden look hash `0x48a7b2e9b41e16c4` and full look hash
   `0xef27bc9c0005b1fe` are unchanged. The solver golden hashes for 16³ after
   8 steps with the test seed are: default `0x89d59cad62a81eeb`, Fast
