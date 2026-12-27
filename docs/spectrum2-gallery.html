@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en" data-color-mode="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenEmber Spectrum 2 gallery</title>
+<link rel="stylesheet" href="../web/vendor/spectrum2.css">
+<link rel="stylesheet" href="../web/vendor/fonts.css">
+<link rel="stylesheet" href="../web/src/app.css">
+<style>
+  /* Gallery frame layout only: every value below is a Spectrum 2 token. */
+  html, body { margin: 0; padding: 0; background: var(--spectrum-background-base-color); }
+  body { font-family: var(--spectrum-font-stack); color: var(--spectrum-neutral-content-color-default); }
+  .g-frame { padding: var(--spectrum-spacing-400); background: var(--spectrum-background-base-color); color: var(--spectrum-neutral-content-color-default); }
+  .g-title { margin: 0 0 var(--spectrum-spacing-300); font-size: var(--spectrum-font-size-300); font-weight: var(--spectrum-bold-font-weight); }
+  .g-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--spectrum-spacing-400); }
+  .g-card { border: var(--spectrum-border-width-100) solid var(--spectrum-gray-300); border-radius: var(--spectrum-corner-radius-medium-default); background: var(--spectrum-background-layer-1-color); padding: var(--spectrum-spacing-300); display: flex; flex-direction: column; gap: var(--spectrum-spacing-200); }
+  .g-card h2 { margin: 0; font-size: var(--spectrum-font-size-75); font-weight: var(--spectrum-bold-font-weight); color: var(--spectrum-neutral-subdued-content-color-default); text-transform: uppercase; }
+  .g-row { display: flex; flex-wrap: wrap; gap: var(--spectrum-spacing-200); align-items: center; }
+  .g-wide { grid-column: 1 / -1; }
+  .g-row .spectrum-Picker { min-width: 180px; }
+  .g-row .scene-preset { display: inline-flex; }
+  .g-slider { width: 260px; }
+  .g-dialog { position: static; width: 460px; max-width: 100%; }
+</style>
+</head>
+<body>
+<div class="g-frame">
+  <h1 class="g-title">OpenEmber Spectrum 2 components</h1>
+  <div class="g-grid">
+
+    <div class="g-card">
+      <h2>Button</h2>
+      <div class="g-row">
+        <button class="spectrum-Button spectrum-Button--fill spectrum-Button--accent spectrum-Button--sizeS" type="button">Play</button>
+        <button class="spectrum-Button spectrum-Button--fill spectrum-Button--accent spectrum-Button--sizeM" type="button">Close</button>
+        <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" type="button">Step</button>
+        <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" type="button" disabled>Remove key</button>
+      </div>
+    </div>
+
+    <div class="g-card">
+      <h2>ActionButton</h2>
+      <div class="g-row">
+        <button class="spectrum-ActionButton spectrum-ActionButton--sizeS" type="button">Add Emitter</button>
+        <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet" type="button">Export</button>
+        <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet" type="button" disabled>Redo</button>
+        <button class="spectrum-ActionButton spectrum-ActionButton--sizeS" type="button" disabled>Disabled</button>
+      </div>
+    </div>
+
+    <div class="g-card g-wide">
+      <h2>Slider and NumberField</h2>
+      <div class="g-row">
+        <div class="g-slider">
+          <div class="oe-row spectrum-Slider spectrum-Slider--sizeM">
+            <div class="oe-row-head"><label class="spectrum-FieldLabel" for="g-exp">Exposure</label></div>
+            <div class="oe-row-inputs">
+              <input id="g-exp" class="oe-range spectrum-Slider-input" type="range" min="0" max="2" step="0.01" value="1.5" style="--oe-fill: 75%" aria-label="Exposure">
+              <span class="spectrum-NumberField spectrum-NumberField--sizeS"><input class="spectrum-NumberField-input" type="number" value="1.5" aria-label="Exposure value"></span>
+            </div>
+          </div>
+        </div>
+        <span class="spectrum-NumberField spectrum-NumberField--sizeS"><input class="spectrum-NumberField-input" type="number" value="45" aria-label="Frame"></span>
+        <span class="spectrum-NumberField spectrum-NumberField--sizeS"><input class="spectrum-NumberField-input" type="number" value="2" disabled aria-label="Disabled number"></span>
+      </div>
+    </div>
+
+    <div class="g-card">
+      <h2>Picker</h2>
+      <div class="g-row">
+        <span class="spectrum-Picker spectrum-Picker--sizeM scene-preset" style="display:inline-flex">
+          <select class="spectrum-Picker-input scene-preset" aria-label="Scene preset"><option>Campfire Night</option><option>Candle Study</option></select>
+        </span>
+        <span class="spectrum-Picker spectrum-Picker--sizeS" style="display:inline-flex">
+          <select class="spectrum-Picker-input scene-preset" aria-label="Interpolation"><option>Linear</option><option>Smooth</option></select>
+        </span>
+        <span class="spectrum-Picker spectrum-Picker--sizeS" style="display:inline-flex">
+          <select class="spectrum-Picker-input scene-preset" aria-label="Disabled picker" disabled><option>Disabled</option></select>
+        </span>
+      </div>
+    </div>
+
+    <div class="g-card">
+      <h2>Tabs</h2>
+      <div class="g-row">
+        <div class="oe-view-tabs spectrum-Tabs spectrum-Tabs--horizontal spectrum-Tabs--sizeM" role="tablist" aria-label="View channel">
+          <button class="oe-view-tab spectrum-Tabs-item is-active" type="button" role="tab" aria-selected="true">Render</button>
+          <button class="oe-view-tab spectrum-Tabs-item" type="button" role="tab" aria-selected="false">Density</button>
+          <button class="oe-view-tab spectrum-Tabs-item" type="button" role="tab" aria-selected="false">Temperature</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="g-card">
+      <h2>Switch and Checkbox</h2>
+      <div class="g-row">
+        <div class="oe-row-toggle spectrum-Switch">
+          <label class="spectrum-Switch-label" for="g-sw1">Cast shadows</label>
+          <span class="spectrum-Switch-control"><input id="g-sw1" class="spectrum-Switch-input" type="checkbox" role="switch" checked><span class="spectrum-Switch-track" aria-hidden="true"></span></span>
+        </div>
+        <div class="oe-row-toggle spectrum-Switch">
+          <label class="spectrum-Switch-label" for="g-sw2">Off</label>
+          <span class="spectrum-Switch-control"><input id="g-sw2" class="spectrum-Switch-input" type="checkbox" role="switch"><span class="spectrum-Switch-track" aria-hidden="true"></span></span>
+        </div>
+        <div class="oe-row-toggle spectrum-Switch">
+          <label class="spectrum-Switch-label" for="g-sw3">Disabled</label>
+          <span class="spectrum-Switch-control"><input id="g-sw3" class="spectrum-Switch-input" type="checkbox" role="switch" disabled><span class="spectrum-Switch-track" aria-hidden="true"></span></span>
+        </div>
+        <label class="spectrum-Checkbox"><input class="spectrum-Checkbox-input" type="checkbox" checked><span class="spectrum-Checkbox-box" aria-hidden="true"></span><span class="spectrum-Checkbox-label">Snap</span></label>
+        <label class="spectrum-Checkbox"><input class="spectrum-Checkbox-input" type="checkbox"><span class="spectrum-Checkbox-box" aria-hidden="true"></span><span class="spectrum-Checkbox-label">Off</span></label>
+      </div>
+    </div>
+
+    <div class="g-card">
+      <h2>Disclosure</h2>
+      <div class="oe-section spectrum-Disclosure">
+        <div class="oe-section-title spectrum-Disclosure-title" role="button" tabindex="0" aria-expanded="true">LOOK</div>
+        <div class="oe-section-body">
+          <div class="oe-section-note spectrum-HelpText">These rows are the Render node's own parameters from the .ember project.</div>
+        </div>
+      </div>
+      <div class="oe-section spectrum-Disclosure is-collapsed">
+        <div class="oe-section-title spectrum-Disclosure-title" role="button" tabindex="0" aria-expanded="false">Collapsed group</div>
+      </div>
+    </div>
+
+    <div class="g-card">
+      <h2>Badges and Links</h2>
+      <div class="g-row">
+        <span class="spectrum-Badge spectrum-Badge--sizeS spectrum-Badge--accent">Web build</span>
+        <span class="spectrum-Badge spectrum-Badge--sizeS spectrum-Badge--neutral">v0.50.0-web.1</span>
+        <span class="spectrum-Badge spectrum-Badge--sizeS spectrum-Badge--notice">WebGL 1 fallback</span>
+        <span class="spectrum-Badge spectrum-Badge--sizeS spectrum-Badge--positive">WebGL 2</span>
+        <span class="spectrum-Badge spectrum-Badge--sizeS spectrum-Badge--negative">Error</span>
+      </div>
+      <div class="g-row">
+        <a class="spectrum-Link spectrum-Link--secondary spectrum-Link--sizeS" href="#">Source</a>
+        <a class="spectrum-Link spectrum-Link--secondary spectrum-Link--sizeS" href="#">Roadmap</a>
+        <a class="spectrum-Link spectrum-Link--sizeS" href="#">What works and what is missing</a>
+      </div>
+    </div>
+
+    <div class="g-card">
+      <h2>InLineAlert, Toast, Tooltip</h2>
+      <div class="oe-flash spectrum-InLineAlert spectrum-InLineAlert--notice">WebGL 1 fallback: 8-bit slice atlases.</div>
+      <div class="oe-flash spectrum-InLineAlert spectrum-InLineAlert--negative">Could not open the file.</div>
+      <div class="oe-flash spectrum-InLineAlert spectrum-InLineAlert--positive">Saved the .ember project.</div>
+      <div class="g-row">
+        <div class="oe-toast spectrum-Toast" style="position:static">Loaded Candle Study.</div>
+        <span class="spectrum-Tooltip" role="tooltip" style="position:static">Fit the graph to the panel</span>
+      </div>
+    </div>
+
+    <div class="g-card">
+      <h2>Menu</h2>
+      <div class="spectrum-Menu oe-curve-menu" role="menu" style="position:static;display:inline-block">
+        <div class="oe-curve-menu-title">Exposure · key 45</div>
+        <button type="button" role="menuitem" class="oe-curve-menu-item spectrum-Menu-item">Copy key</button>
+        <button type="button" role="menuitem" class="oe-curve-menu-item spectrum-Menu-item">Paste at frame 60</button>
+        <div class="oe-curve-menu-sep" role="separator"></div>
+        <button type="button" role="menuitem" class="oe-curve-menu-item spectrum-Menu-item is-current">✓ Linear</button>
+        <button type="button" role="menuitem" class="oe-curve-menu-item spectrum-Menu-item" disabled>Delete key</button>
+      </div>
+    </div>
+
+    <div class="g-card g-wide">
+      <h2>Dialog</h2>
+      <div class="oe-modal-box spectrum-Dialog g-dialog">
+        <div class="oe-modal-head">
+          <span class="oe-modal-title spectrum-Heading spectrum-Heading--sizeS">Preferences</span>
+          <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only" type="button" aria-label="Close dialog">×</button>
+        </div>
+        <div class="oe-modal-body">
+          <div class="oe-section spectrum-Disclosure">
+            <div class="oe-section-title spectrum-Disclosure-title" role="button" tabindex="0" aria-expanded="true">Interactive performance</div>
+            <div class="oe-section-body">
+              <div class="spectrum-Slider spectrum-Slider--sizeM g-slider">
+                <div class="oe-row-head"><label class="spectrum-FieldLabel" for="g-dlg">Exposure</label></div>
+                <div class="oe-row-inputs">
+                  <input id="g-dlg" class="oe-range spectrum-Slider-input" type="range" min="0" max="2" step="0.01" value="1" style="--oe-fill: 50%" aria-label="Dialog exposure">
+                  <span class="spectrum-NumberField spectrum-NumberField--sizeS"><input class="spectrum-NumberField-input" type="number" value="1" aria-label="Dialog exposure value"></span>
+                </div>
+              </div>
+              <div class="oe-row-toggle spectrum-Switch">
+                <label class="spectrum-Switch-label" for="g-dsw">Cast shadows</label>
+                <span class="spectrum-Switch-control"><input id="g-dsw" class="spectrum-Switch-input" type="checkbox" role="switch" checked><span class="spectrum-Switch-track" aria-hidden="true"></span></span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="oe-modal-foot">
+          <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeM" type="button">Cancel</button>
+          <button class="spectrum-Button spectrum-Button--fill spectrum-Button--accent spectrum-Button--sizeM" type="button">Confirm</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+</body>
+</html>

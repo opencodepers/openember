@@ -14,6 +14,8 @@ use openember_graph::{InteractiveScale, Preferences, TimelineUnit};
 pub struct PreferencesUi {
     /// True while the window is shown.
     pub open: bool,
+    /// The values the window opened with, so Cancel can restore them.
+    pub snapshot: Option<Preferences>,
 }
 
 /// What a folder row falls back to when the field is empty.
@@ -50,6 +52,11 @@ pub fn autosave_path(prefs: &Preferences, unix_secs: u64) -> PathBuf {
 pub fn window(ctx: &egui::Context, state: &mut PreferencesUi, prefs: &mut Preferences) -> bool {
     let mut changed = false;
     let mut open = state.open;
+    if open && state.snapshot.is_none() {
+        state.snapshot = Some(prefs.clone());
+    }
+    let mut confirm = false;
+    let mut cancel = false;
     let frame = egui::Frame::window(&ctx.style_of(egui::Theme::Dark))
         .fill(openember_ui::theme::surface())
         .stroke(egui::Stroke::new(1.0, openember_ui::theme::line()));
@@ -246,7 +253,9 @@ pub fn window(ctx: &egui::Context, state: &mut PreferencesUi, prefs: &mut Prefer
                 .size(openember_ui::theme::FONT_SMALL)
                 .color(openember_ui::theme::muted()),
             );
-            ui.add_space(8.0);
+            ui.add_space(12.0);
+            ui.separator();
+            ui.add_space(4.0);
             ui.horizontal(|ui| {
                 if ui
                     .button("Reset to defaults")
@@ -256,6 +265,14 @@ pub fn window(ctx: &egui::Context, state: &mut PreferencesUi, prefs: &mut Prefer
                     *prefs = Preferences::default();
                     changed = true;
                 }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Confirm").clicked() {
+                        confirm = true;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        cancel = true;
+                    }
+                });
             });
             ui.label(
                 egui::RichText::new(format!(
@@ -273,7 +290,23 @@ pub fn window(ctx: &egui::Context, state: &mut PreferencesUi, prefs: &mut Prefer
                 .color(openember_ui::theme::muted()),
             );
         });
+    if cancel {
+        if let Some(snapshot) = state.snapshot.take() {
+            *prefs = snapshot;
+            changed = true;
+        }
+        open = false;
+    }
+    if confirm {
+        open = false;
+    }
+    if open && !state.open {
+        state.snapshot = Some(prefs.clone());
+    }
     state.open = open;
+    if !open && !cancel && !confirm {
+        state.snapshot = None;
+    }
     if changed {
         *prefs = prefs.normalized();
     }

@@ -115,6 +115,12 @@ jobs:
       - name: Build the browser app
         run: node web/scripts/build-web.mjs
 
+      # Static Spectrum 2 checks: generated token layer current, no Primer class
+      # or token, no hard-coded colour / font size / spacing, every control in
+      # index.html carries a Spectrum 2 component class.
+      - name: Spectrum 2 static check
+        run: node web/scripts/check-spectrum.mjs
+
       # Serves web/dist and drives real Chromium: scenes, edits, undo/redo,
       # save and open, PNG/flipbook/clip exports, 1440 and 390 px, dark and
       # light, the WebGL 1 fallback and the console. Fails on any missed check.

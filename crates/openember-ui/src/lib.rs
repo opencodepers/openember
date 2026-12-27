@@ -4,13 +4,13 @@
 //! passes to the solver and the renderer. `show` also owns the transport state,
 //! the resolution presets and the camera view.
 
-pub mod adopt;
 pub mod details;
 pub mod fonts;
 pub mod icons;
 mod icons_data;
 pub mod meridian;
-pub mod primer;
+pub mod spectrum;
+pub mod spectrum_tokens;
 pub mod theme;
 pub mod theme_style;
 
@@ -2870,7 +2870,7 @@ fn value_row(
         let width = ui.max_rect().width();
         let label_width = (width * 0.22).clamp(70.0, 140.0);
         ui.add_sized(
-            [label_width, 18.0],
+            [label_width, theme::CONTROL_HEIGHT],
             egui::Label::new(
                 egui::RichText::new(label)
                     .size(theme::FONT_LABEL)
@@ -2882,28 +2882,38 @@ fn value_row(
         let middle = (width - label_width - icons - 8.0).max(60.0);
         let number = (middle * 0.34).clamp(44.0, 66.0);
         let slider_width = (middle - number - 4.0).max(30.0);
+        // S2 Slider: the 4 px `slider-track-height-medium` rail in `gray-300`
+        // and the accent handle, with the S2 NumberField at the right.
+        let row_height = theme::CONTROL_HEIGHT;
+        ui.scope(|ui| {
+            let visuals = ui.visuals_mut();
+            visuals.extreme_bg_color = theme::track();
+            for widget in [
+                &mut visuals.widgets.inactive,
+                &mut visuals.widgets.hovered,
+                &mut visuals.widgets.active,
+            ] {
+                widget.bg_fill = theme::brand();
+                widget.weak_bg_fill = theme::brand();
+                widget.bg_stroke = egui::Stroke::new(theme::BORDER_WIDTH, theme::brand());
+                widget.fg_stroke = egui::Stroke::new(theme::BORDER_WIDTH, theme::on_brand());
+            }
+            ui.spacing_mut().slider_rail_height = theme::TRACK_HEIGHT;
+            ui.add_sized(
+                [slider_width, row_height],
+                egui::Slider::new(value, range.clone()).show_value(false),
+            );
+        });
         ui.add_sized(
-            [slider_width, 18.0],
-            egui::Slider::new(value, range.clone()).show_value(false),
-        );
-        ui.add_sized(
-            [number, 18.0],
+            [number, row_height],
             egui::DragValue::new(value)
                 .speed(speed)
                 .range(range.clone()),
         );
-        if ui
-            .small_button("↺")
-            .on_hover_text("reset this value")
-            .clicked()
-        {
+        if icons::icon_button(ui, "sync", 12.0, theme::muted(), "reset this value").clicked() {
             *value = default;
         }
-        if ui
-            .small_button("⚄")
-            .on_hover_text("randomise this value")
-            .clicked()
-        {
+        if icons::icon_button(ui, "undo", 12.0, theme::muted(), "randomise this value").clicked() {
             *value = random_in(&range, label, ui);
         }
         details::chip(ui, label);
@@ -2948,18 +2958,10 @@ fn drag_u32(
                 .speed(speed)
                 .range(range.clone()),
         );
-        if ui
-            .small_button("↺")
-            .on_hover_text("reset this value")
-            .clicked()
-        {
+        if icons::icon_button(ui, "sync", 12.0, theme::muted(), "reset this value").clicked() {
             *value = default;
         }
-        if ui
-            .small_button("⚄")
-            .on_hover_text("randomise this value")
-            .clicked()
-        {
+        if icons::icon_button(ui, "undo", 12.0, theme::muted(), "randomise this value").clicked() {
             let span = range.end().saturating_sub(*range.start());
             *value = *range.start() + (random_unit(label, ui) * span as f32) as u32;
         }
@@ -2983,10 +2985,58 @@ fn choice_row(ui: &mut Ui, label: &str, value: &mut u32, options: &[&str]) {
     });
 }
 
-/// A checkbox row: the label on the left, the box on the right.
+/// A toggle row: the label on the left, an S2 Switch on the right
+/// (`switch-control-width-medium` 26 px, `switch-control-height-medium` 16 px,
+/// handle 8 px off / 10 px on, accent fill when on).
 fn toggle_row(ui: &mut Ui, label: &str, value: &mut bool) {
     theme::row(ui, label, |ui| {
-        ui.checkbox(value, "");
+        let width = crate::spectrum_tokens::desktop::SWITCH_CONTROL_WIDTH_MEDIUM;
+        let height = crate::spectrum_tokens::desktop::SWITCH_CONTROL_HEIGHT_MEDIUM;
+        let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), Sense::click());
+        if response.clicked() {
+            *value = !*value;
+        }
+        let on = *value;
+        let track = if on {
+            if response.is_pointer_button_down_on() {
+                let dark = theme::brand_down();
+                if theme::light_mode() {
+                    crate::spectrum_tokens::light::ACCENT_BACKGROUND_COLOR_DOWN
+                } else {
+                    dark
+                }
+            } else if response.hovered() {
+                theme::brand_hover()
+            } else {
+                theme::brand()
+            }
+        } else if response.hovered() || response.is_pointer_button_down_on() {
+            theme::line_strong()
+        } else {
+            theme::line()
+        };
+        let painter = ui.painter();
+        painter.rect_filled(rect, egui::CornerRadius::same((height * 0.5) as u8), track);
+        let handle = if on {
+            crate::spectrum_tokens::desktop::SWITCH_HANDLE_SELECTED_SIZE_MEDIUM
+        } else {
+            crate::spectrum_tokens::desktop::SWITCH_HANDLE_SIZE_MEDIUM
+        };
+        let center = if on {
+            egui::pos2(rect.right() - height * 0.5, rect.center().y)
+        } else {
+            egui::pos2(rect.left() + height * 0.5, rect.center().y)
+        };
+        painter.circle_filled(center, handle * 0.5, theme::on_brand());
+        if response.has_focus() {
+            painter.rect_stroke(
+                rect.expand(crate::spectrum::FOCUS_OFFSET),
+                egui::CornerRadius::same((height * 0.5) as u8 + 2),
+                egui::Stroke::new(theme::FOCUS_WIDTH, theme::focus_ring()),
+                egui::StrokeKind::Outside,
+            );
+        }
+        response.on_hover_text(if on { "on" } else { "off" });
     });
 }
 

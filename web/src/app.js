@@ -276,18 +276,18 @@ function rangeRow(target, path, label, min, max, step, hint) {
   };
   const id = addBinding(spec);
   const v = fmt(spec.get());
-  return `<div class="oe-row">
-    <div class="oe-row-head"><label for="${id}"${hint ? ` title="${esc(hint)}"` : ""}>${esc(label)}</label></div>
+  return `<div class="oe-row spectrum-Slider spectrum-Slider--sizeM">
+    <div class="oe-row-head"><label class="spectrum-FieldLabel" for="${id}"${hint ? ` title="${esc(hint)}"` : ""}>${esc(label)}</label></div>
     <div class="oe-row-inputs">
-      <input id="${id}" class="oe-range" type="range" data-bind="${id}" min="${min}" max="${max}" step="${step}" value="${v}" aria-label="${esc(label)}">
-      <input class="form-control input-sm oe-num" type="number" data-bind="${id}" min="${min}" max="${max}" step="${step}" value="${v}" aria-label="${esc(label)} value" inputmode="decimal">
+      <input id="${id}" class="oe-range spectrum-Slider-input" type="range" data-bind="${id}" min="${min}" max="${max}" step="${step}" value="${v}" aria-label="${esc(label)}">
+      <span class="spectrum-NumberField spectrum-NumberField--sizeS"><input class="spectrum-NumberField-input oe-num" type="number" data-bind="${id}" min="${min}" max="${max}" step="${step}" value="${v}" aria-label="${esc(label)} value" inputmode="decimal"></span>
     </div>
   </div>`;
 }
 function selectHtml(id, label, options, value, hint) {
-  return `<div class="oe-row">
-    <div class="oe-row-head"><label for="${id}"${hint ? ` title="${esc(hint)}"` : ""}>${esc(label)}</label></div>
-    <select id="${id}" class="form-select form-select-sm oe-select" data-bind="${id}">
+  return `<div class="oe-row spectrum-Picker spectrum-Picker--sizeM">
+    <div class="oe-row-head"><label class="spectrum-FieldLabel" for="${id}"${hint ? ` title="${esc(hint)}"` : ""}>${esc(label)}</label></div>
+    <select id="${id}" class="spectrum-Picker-input oe-select" data-bind="${id}">
       ${options.map((o) => `<option value="${esc(o.value)}"${String(o.value) === String(value) ? " selected" : ""}>${esc(o.label)}</option>`).join("")}
     </select>
   </div>`;
@@ -300,9 +300,12 @@ function selectRow(target, path, label, options, hint, rerender = false) {
 function toggleRow(target, path, label, hint) {
   const cur = Boolean(getPath(target, path));
   const id = addBinding({ kind: "toggle", label, hint, get: () => Boolean(getPath(target, path)), set: (v) => setPath(target, path, v) });
-  return `<div class="oe-row-toggle">
-    <label for="${id}"${hint ? ` title="${esc(hint)}"` : ""}>${esc(label)}</label>
-    <input id="${id}" type="checkbox" data-bind="${id}"${cur ? " checked" : ""}>
+  return `<div class="oe-row-toggle spectrum-Switch">
+    <label class="spectrum-Switch-label" for="${id}"${hint ? ` title="${esc(hint)}"` : ""}>${esc(label)}</label>
+    <span class="spectrum-Switch-control">
+      <input id="${id}" class="spectrum-Switch-input" type="checkbox" role="switch" data-bind="${id}"${cur ? " checked" : ""}>
+      <span class="spectrum-Switch-track" aria-hidden="true"></span>
+    </span>
   </div>`;
 }
 function colorRow(target, path, label) {
@@ -312,7 +315,7 @@ function colorRow(target, path, label) {
     kind: "color", label, get: () => arr3(getPath(target, path), [0.1, 0.13, 0.17]),
     set: (rgb) => setPath(target, path, rgb.map((v) => +v.toFixed(4))),
   });
-  return `<div class="oe-color-row"><label for="${id}">${esc(label)}</label><input id="${id}" class="oe-color" type="color" data-bind="${id}" value="${rgbToHex(cur)}"></div>`;
+  return `<div class="oe-color-row"><label class="spectrum-FieldLabel" for="${id}">${esc(label)}</label><input id="${id}" class="oe-color spectrum-ColorSwatch" type="color" data-bind="${id}" value="${rgbToHex(cur)}"></div>`;
 }
 
 function shapeKindRows(target, prefix, rerenderKind = true) {
@@ -351,23 +354,23 @@ function shapeTransformRows(target, prefix) {
 // ---------- details panel ----------
 function detailsForSim(node) {
   let h = "";
-  h += `<div class="oe-section"><div class="oe-section-title">Forces</div>`;
+  h += `<div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Forces</div>`;
   h += rangeRow(node, "buoyancy", "Buoyancy", 0, 8, 0.05, "Upward force per unit of temperature above ambient.");
   h += rangeRow(node, "gravity.1", "Gravity Y", -12, 6, 0.1, "Downward acceleration in m/s². Negative pulls smoke down.");
   h += rangeRow(node, "wind.0", "Wind X", -3, 3, 0.02, "Constant wind along X, in metres per second.");
   h += rangeRow(node, "wind.1", "Wind Y", -3, 3, 0.02);
   h += rangeRow(node, "wind.2", "Wind Z", -3, 3, 0.02);
-  h += `</div><div class="oe-section"><div class="oe-section-title">Swirl and turbulence</div>`;
+  h += `</div><div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Swirl and turbulence</div>`;
   h += rangeRow(node, "vorticity_confinement", "Vorticity", 0, 8, 0.05, "Vorticity confinement strength: curls the smoke into eddies.");
   h += rangeRow(node, "confinement", "Confinement", 0, 6, 0.05, "Extra small-eddy confinement on top of vorticity.");
   h += rangeRow(node, "turbulence", "Turbulence", 0, 8, 0.05, "Strength of the seeded turbulence force.");
-  h += `</div><div class="oe-section"><div class="oe-section-title">Smoke and heat</div>`;
+  h += `</div><div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Smoke and heat</div>`;
   h += rangeRow(node, "temperature_dissipation", "Cooling", 0, 4, 0.01, "How fast heat returns to ambient temperature.");
   h += rangeRow(node, "smoke_dissipation", "Density dissipation", 0, 2, 0.005, "Smoke density removed per second.");
   h += rangeRow(node, "velocity_damping", "Velocity damping", 0, 4, 0.05);
   h += rangeRow(node, "ambient_temperature", "Ambient temperature", 0, 2, 0.05);
   h += rangeRow(node, "ignition_temperature", "Ignition temperature", 0, 4, 0.05, "Fuel burns where the temperature is at or above this value.");
-  h += `</div><div class="oe-section"><div class="oe-section-title">Solver</div>`;
+  h += `</div><div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Solver</div>`;
   h += rangeRow(node, "pressure_iterations", "Pressure iterations", 4, 40, 1, "Jacobi sweeps per pressure solve.");
   h += rangeRow(node, "substeps", "Substeps", 1, 8, 1, "Most solver substeps per output frame. Adaptive substeps stay within this limit.");
   h += toggleRow(node, "mac_cormack", "MacCormack advection", "Second-order advection correction.");
@@ -379,29 +382,29 @@ function detailsForSim(node) {
 function detailsForEmitter(node) {
   const linked = shapeNodeFor(node);
   let h = "";
-  h += `<div class="oe-section"><div class="oe-section-title">Emission</div>`;
+  h += `<div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Emission</div>`;
   h += rangeRow(node, "rate", "Rate", 0, 3, 0.01, "Multiplier on emitted fuel and density. Zero turns the emitter off.");
   h += rangeRow(node, "fuel", "Fuel", 0, 6, 0.01, "Fuel injected into the volume. Burning fuel adds heat and smoke.");
   h += rangeRow(node, "temperature", "Temperature", 0, 8, 0.05, "Heat carried into the volume; raises buoyancy and starts combustion.");
   h += rangeRow(node, "weight", "Blend weight", 0, 1, 0.01, "Share of the mix when several emitters fill one cell.");
-  h += `</div><div class="oe-section"><div class="oe-section-title">Emit velocity</div>`;
+  h += `</div><div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Emit velocity</div>`;
   h += rangeRow(node, "velocity.0", "Velocity X", -5, 5, 0.05);
   h += rangeRow(node, "velocity.1", "Velocity Y", -5, 5, 0.05, "Upward launch speed near the source, in m/s.");
   h += rangeRow(node, "velocity.2", "Velocity Z", -5, 5, 0.05);
   h += rangeRow(node, "velocity_rate", "Velocity rate", 0, 5, 0.05);
-  h += `</div><div class="oe-section"><div class="oe-section-title">Timing</div>`;
+  h += `</div><div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Timing</div>`;
   h += rangeRow(node, "start_time", "Start time", 0, 10, 0.05, "Seconds after frame 0 before the emitter starts.");
   const dur = node.duration;
-  h += `<p class="oe-section-note">${dur == null ? "Duration: unlimited (runs for the whole session)." : `Duration: ${esc(dur)} s (read from the project; edit in the desktop app).`}</p>`;
+  h += `<p class="oe-section-note spectrum-HelpText">${dur == null ? "Duration: unlimited (runs for the whole session)." : `Duration: ${esc(dur)} s (read from the project; edit in the desktop app).`}</p>`;
   h += `</div>`;
-  h += `<div class="oe-section"><div class="oe-section-title">Shape ${linked ? `(linked: ${esc(linked.name || "Shape")})` : "(fallback)"}</div>`;
+  h += `<div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Shape ${linked ? `(linked: ${esc(linked.name || "Shape")})` : "(fallback)"}</div>`;
   if (linked) {
-    h += `<p class="oe-section-note">This emitter reads the Shape node wired into its Shape pin. These rows edit that node.</p>`;
+    h += `<p class="oe-section-note spectrum-HelpText">This emitter reads the Shape node wired into its Shape pin. These rows edit that node.</p>`;
     h += shapeKindRows(linked, "", true);
     h += shapeTransformRows(linked, "");
-    h += `<div class="oe-btn-row"><button class="btn btn-sm" type="button" data-action="select-node" data-node-id="${linked.id}">Open Shape node</button></div>`;
+    h += `<div class="oe-btn-row"><button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" type="button" data-action="select-node" data-node-id="${linked.id}">Open Shape node</button></div>`;
   } else {
-    h += `<p class="oe-section-note">No Shape node is wired in. These rows edit the emitter's own fallback shape.</p>`;
+    h += `<p class="oe-section-note spectrum-HelpText">No Shape node is wired in. These rows edit the emitter's own fallback shape.</p>`;
     h += shapeKindRows(node, "shape.", true);
     h += shapeTransformRows(node, "shape.");
   }
@@ -411,9 +414,9 @@ function detailsForEmitter(node) {
 
 function detailsForShape(node) {
   let h = "";
-  h += `<div class="oe-section"><div class="oe-section-title">Shape</div>`;
+  h += `<div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Shape</div>`;
   h += shapeKindRows(node, "", true);
-  h += `</div><div class="oe-section"><div class="oe-section-title">Transform and falloff</div>`;
+  h += `</div><div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Transform and falloff</div>`;
   h += shapeTransformRows(node, "");
   h += `</div>`;
   return h;
@@ -421,22 +424,22 @@ function detailsForShape(node) {
 
 function detailsForRender(node) {
   let h = "";
-  h += `<div class="oe-section"><div class="oe-section-title">Look</div><p class="oe-section-note">These rows are the Render node's own parameters from the .ember project.</p>`;
+  h += `<div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Look</div><p class="oe-section-note spectrum-HelpText">These rows are the Render node's own parameters from the .ember project.</p>`;
   h += rangeRow(node, "exposure", "Exposure", 0.2, 4, 0.01, "Brightness of the rendered frame before the tone map.");
   h += rangeRow(node, "emission_strength", "Emission strength", 0, 2, 0.005, "How bright hot gas and flame glow.");
   h += rangeRow(node, "smoke_absorption", "Smoke absorption", 0, 6, 0.05, "How thick the smoke hides the background and the flame.");
   h += rangeRow(node, "scatter_amount", "Scatter amount", 0, 2, 0.02, "Key light scattered by the smoke.");
   h += rangeRow(node, "ambient_light", "Ambient light", 0, 0.3, 0.002);
   h += rangeRow(node, "vignette_intensity", "Vignette", 0, 1, 0.01);
-  h += `</div><div class="oe-section"><div class="oe-section-title">Key light</div>`;
+  h += `</div><div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Key light</div>`;
   h += rangeRow(node, "light_azimuth", "Light azimuth", -180, 180, 1, "Degrees around the vertical axis.");
   h += rangeRow(node, "light_elevation", "Light elevation", 5, 85, 1, "Degrees above the horizon.");
-  h += `</div><div class="oe-section"><div class="oe-section-title">Background</div>`;
+  h += `</div><div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Background</div>`;
   h += colorRow(node, "background_top", "Top colour");
   h += colorRow(node, "background_bottom", "Bottom colour");
   h += `</div>`;
-  h += `<div class="oe-section"><div class="oe-section-title">Browser solver and render</div>`;
-  h += `<p class="oe-section-note">Web-only settings. This page runs the CPU reference solver in WebAssembly, not the desktop GPU solver.</p>`;
+  h += `<div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Browser solver and render</div>`;
+  h += `<p class="oe-section-note spectrum-HelpText">Web-only settings. This page runs the CPU reference solver in WebAssembly, not the desktop GPU solver.</p>`;
   const rid = addBinding({
     kind: "select", label: "Grid resolution", rerender: false,
     get: () => String(state.web.resolution),
@@ -462,9 +465,9 @@ function detailsForRender(node) {
   };
   const gid = addBinding(gammaSpec);
   const gv = gammaSpec.get().toFixed(2);
-  h += `<div class="oe-row"><div class="oe-row-head"><label for="${gid}" title="Display gamma after the tone map">Gamma</label></div>
-    <div class="oe-row-inputs"><input id="${gid}" class="oe-range" type="range" data-bind="${gid}" min="1" max="3" step="0.01" value="${gv}" aria-label="Gamma">
-    <input class="form-control input-sm oe-num" type="number" data-bind="${gid}" min="1" max="3" step="0.01" value="${gv}" aria-label="Gamma value" inputmode="decimal"></div></div>`;
+  h += `<div class="oe-row spectrum-Slider spectrum-Slider--sizeM"><div class="oe-row-head"><label class="spectrum-FieldLabel" for="${gid}" title="Display gamma after the tone map">Gamma</label></div>
+    <div class="oe-row-inputs"><input id="${gid}" class="oe-range spectrum-Slider-input" type="range" data-bind="${gid}" min="1" max="3" step="0.01" value="${gv}" aria-label="Gamma">
+    <span class="spectrum-NumberField spectrum-NumberField--sizeS"><input class="spectrum-NumberField-input oe-num" type="number" data-bind="${gid}" min="1" max="3" step="0.01" value="${gv}" aria-label="Gamma value" inputmode="decimal"></span></div></div>`;
   const aid = addBinding({
     kind: "select", label: "AOV", rerender: false,
     get: () => state.web.aov,
@@ -481,7 +484,7 @@ function detailsForRender(node) {
     const dopts = [{ value: "0", label: "Composite" }, ...dnodes.map((d, i) => ({ value: String(i + 1), label: `${d.name || `Domain ${i + 1}`} (${d.resolution ?? "?"}³, ${d.blend ?? "replace"})` })), { value: "255", label: "Boxes" }];
     h += selectHtml(did, "Domain view", dopts, String(state.web.domainView), "Dynamic simulation domains: the blended composite, one domain alone, or the boxes.");
   }
-  h += `<div class="oe-btn-row"><button class="btn btn-sm" type="button" data-action="reset-camera"><span data-icon="screen-full"></span> Reset camera</button></div>`;
+  h += `<div class="oe-btn-row"><button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" type="button" data-action="reset-camera"><span data-icon="screen-full"></span> Reset camera</button></div>`;
   h += `</div>`;
   return h;
 }
@@ -502,11 +505,39 @@ function detailsForOther(node) {
 // Replace the details panel and tag its inputs with a generation token. Chromium
 // fires a `change` event when a focused, edited number field is removed by the
 // re-render; that stale event must not resolve against the new panel's bindings.
+// Spectrum 2 slider fill: the accent part of the track follows the value.
+function syncSliderFill(el) {
+  if (!el || el.type !== "range") return;
+  const min = Number(el.min || 0), max = Number(el.max || 100), v = Number(el.value);
+  const pct = max > min && Number.isFinite(v) ? clamp((v - min) / (max - min), 0, 1) * 100 : 0;
+  el.style.setProperty("--oe-fill", `${pct.toFixed(2)}%`);
+}
+// Wire the generated property groups: slider fills and the S2 Disclosure
+// headings (click a heading to fold its group, Enter or Space on the keyboard).
+function initDetailsControls(root) {
+  root.querySelectorAll('input[type="range"]').forEach(syncSliderFill);
+  root.querySelectorAll(".spectrum-Disclosure-title").forEach((title) => {
+    if (title.dataset.bound) return;
+    title.dataset.bound = "1";
+    title.setAttribute("role", "button");
+    title.setAttribute("tabindex", "0");
+    title.setAttribute("aria-expanded", "true");
+    const toggle = () => {
+      const sec = title.closest(".oe-section");
+      if (!sec) return;
+      const collapsed = sec.classList.toggle("is-collapsed");
+      title.setAttribute("aria-expanded", collapsed ? "false" : "true");
+    };
+    title.addEventListener("click", toggle);
+    title.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+  });
+}
 function applyDetailsHtml(details, html) {
   state.detailsGen = (state.detailsGen || 0) + 1;
   const gen = String(state.detailsGen);
   details.innerHTML = html;
   details.querySelectorAll("[data-bind]").forEach((el) => { el.dataset.gen = gen; });
+  initDetailsControls(details);
 }
 
 function renderDetails() {
@@ -523,7 +554,7 @@ function renderDetails() {
     applyDetailsHtml(details, link
       ? `<p class="oe-info">${esc(src?.name || "node")} → ${esc(dst?.name || "node")} (${esc(link.from?.pin?.kind || "link")}).</p>
          <div class="oe-info-box">Wires feed links into a node's input pins. Remove the selected wire with Delete. A Simulation node accepts emitter, force, collider and mask wires; an Emitter accepts a shape wire; the Render node accepts simulation and scene wires.</div>
-         <div class="oe-btn-row"><button class="btn btn-sm" type="button" data-action="delete-selection"><span data-icon="trash"></span> Delete wire</button></div>`
+         <div class="oe-btn-row"><button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" type="button" data-action="delete-selection"><span data-icon="trash"></span> Delete wire</button></div>`
       : `<p class="oe-info">This wire is no longer in the graph.</p>`);
     return;
   }
@@ -1135,6 +1166,7 @@ function updateReadout() {
   setText("stat-step", state.stepMs ? state.stepMs.toFixed(1) : "–");
   setText("stat-frame-ms", state.frameMs ? state.frameMs.toFixed(0) : "–");
   setText("stat-substeps", state.substeps ? `${state.substeps} substep${state.substeps === 1 ? "" : "s"}` : "");
+  syncSliderFill($("#tl-scrub"));
 }
 
 // One small readable line from web/checks/report.json (copied into the build as
@@ -1518,12 +1550,17 @@ function renderCurveEditor() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const styles = getComputedStyle(document.documentElement);
   const cssVar = (name, fallback) => (styles.getPropertyValue(name) || "").trim() || fallback;
-  const colBg = cssVar("--color-canvas-default", "#0d1117");
-  const colBorder = cssVar("--color-border-muted", "#30363d");
-  const colMuted = cssVar("--color-fg-muted", "#8b949e");
-  const colFg = cssVar("--color-fg-default", "#e6edf3");
-  const colAccent = cssVar("--color-accent-emphasis", "#1f6feb");
-  const colSelect = cssVar("--color-attention-muted", "#9e6a03");
+  // Spectrum 2 tokens, read from the generated token layer (spectrum2.css).
+  const colBg = cssVar("--spectrum-background-layer-2-color");
+  const colBorder = cssVar("--spectrum-gray-300");
+  const colMuted = cssVar("--spectrum-neutral-subdued-content-color-default");
+  const colFg = cssVar("--spectrum-neutral-content-color-default");
+  const colAccent = cssVar("--spectrum-accent-visual-color");
+  const colSelect = cssVar("--spectrum-notice-visual-color");
+  const fontStack = cssVar("--spectrum-font-stack");
+  const fontMono = cssVar("--spectrum-font-mono-stack");
+  const fontS = cssVar("--spectrum-font-size-50");
+  const fontM = cssVar("--spectrum-font-size-75");
   ctx.clearRect(0, 0, cssW, cssH);
   const frameToX = (f) => x0 + ((clamp(Number(f), vStart, vEnd) - vStart) / span) * plotW;
   const drag = state.curveDrag;
@@ -1535,7 +1572,7 @@ function renderCurveEditor() {
   let samples = 0;
   if (!channels.length) {
     ctx.fillStyle = colMuted;
-    ctx.font = "12px sans-serif";
+    ctx.font = `${fontM} ${fontStack}`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText("No keys yet. Add a key below, then drag it here.", cssW / 2, cssH / 2);
@@ -1570,12 +1607,12 @@ function renderCurveEditor() {
     for (let i = 1; i < 4; i++) { const gx = Math.round(x0 + (plotW * i) / 4) + 0.5; ctx.moveTo(gx, top); ctx.lineTo(gx, top + height); }
     ctx.stroke();
     ctx.globalAlpha = 1;
-    ctx.fillStyle = colFg; ctx.font = "600 11px sans-serif"; ctx.textBaseline = "middle";
+    ctx.fillStyle = colFg; ctx.font = `bold ${fontS} ${fontStack}`; ctx.textBaseline = "middle";
     ctx.fillText(fitText(ctx, channel.param.label, labelW - 8), 4, top + height * 0.36);
-    ctx.fillStyle = colMuted; ctx.font = "9px monospace";
+    ctx.fillStyle = colMuted; ctx.font = `${fontS} ${fontMono}`;
     ctx.fillText(fitText(ctx, channel.path, labelW - 8), 4, top + height * 0.68);
     if (idx === 0) {
-      ctx.fillStyle = colMuted; ctx.font = "9px monospace"; ctx.textAlign = "center";
+      ctx.fillStyle = colMuted; ctx.font = `${fontS} ${fontMono}`; ctx.textAlign = "center";
       for (let i = 0; i <= 4; i++) {
         const f = Math.round(vStart + (span * i) / 4);
         const tx = clamp(frameToX(f), x0 + 12, x1 - 12);
@@ -1676,10 +1713,10 @@ function renderCurveKeyList(tl, path) {
     const on = sel && Number(sel.frame) === Number(k.frame);
     const step = param.fallback ? 0.01 : (param.step >= 0.1 ? 0.1 : 0.01);
     return `<tr data-frame="${Number(k.frame)}"${on ? ' class="selected"' : ""}><td class="oe-kl-name" title="${esc(param.label)}">${esc(param.label)}</td>
-      <td><input class="form-control input-sm oe-kl-frame" data-field="frame" type="number" step="1" value="${Number(k.frame)}" aria-label="${esc(param.label)} key frame"></td>
-      <td><input class="form-control input-sm oe-kl-value" data-field="value" type="number" step="${step}" value="${+Number(k.value).toFixed(3)}" aria-label="${esc(param.label)} key value"></td>
-      <td><select class="form-select form-select-sm oe-kl-interp" data-field="interp" aria-label="${esc(param.label)} key interpolation">${opts(kind)}</select></td>
-      <td class="oe-kl-actions"><button class="btn btn-sm" type="button" data-action="jump" title="Move the playhead to this key">Go</button><button class="btn btn-sm oe-icon-only" type="button" data-action="delete" title="Delete this key" aria-label="Delete key on frame ${Number(k.frame)}"><span data-icon="trash"></span></button></td></tr>`;
+      <td><span class="spectrum-NumberField spectrum-NumberField--sizeS"><input class="spectrum-NumberField-input oe-kl-frame" data-field="frame" type="number" step="1" value="${Number(k.frame)}" aria-label="${esc(param.label)} key frame"></span></td>
+      <td><span class="spectrum-NumberField spectrum-NumberField--sizeS"><input class="spectrum-NumberField-input oe-kl-value" data-field="value" type="number" step="${step}" value="${+Number(k.value).toFixed(3)}" aria-label="${esc(param.label)} key value"></span></td>
+      <td><span class="spectrum-Picker spectrum-Picker--sizeS"><select class="spectrum-Picker-input oe-kl-interp" data-field="interp" aria-label="${esc(param.label)} key interpolation">${opts(kind)}</select></span></td>
+      <td class="oe-kl-actions"><button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" type="button" data-action="jump" title="Move the playhead to this key">Go</button><button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only" type="button" data-action="delete" title="Delete this key" aria-label="Delete key on frame ${Number(k.frame)}"><span data-icon="trash"></span></button></td></tr>`;
   }).join("");
   body.querySelectorAll("[data-icon]").forEach((el) => { el.innerHTML = icon(el.dataset.icon, 12); });
 }
@@ -1777,7 +1814,7 @@ function openCurveMenu(clientX, clientY, hit, point) {
   const kind = target ? (TIMELINE_INTERPS.includes(target.interpolation) ? target.interpolation : "linear") : null;
   const pasteFrame = clamp(Math.round(state.frame || 0), tl.start, tl.end);
   state.curveMenu = { path, frame: target ? Number(target.frame) : null };
-  const item = (action, label, extra = "", disabled = false) => `<button type="button" role="menuitem" class="oe-curve-menu-item${extra}" data-curve-action="${action}"${disabled ? " disabled" : ""}>${label}</button>`;
+  const item = (action, label, extra = "", disabled = false) => `<button type="button" role="menuitem" class="oe-curve-menu-item spectrum-Menu-item${extra}" data-curve-action="${action}"${disabled ? " disabled" : ""}>${label}</button>`;
   let h = `<div class="oe-curve-menu-title">${esc(curveParamInfo(path).label)} · ${target ? `key ${target.frame}` : esc(path)}</div>`;
   h += item("copy", target ? "Copy key" : "Copy key (select a key)", "", !target);
   h += item("paste", `Paste at frame ${pasteFrame}`, "", !state.keyClip);
@@ -1862,7 +1899,17 @@ function updateTimelineUi(force = false) {
     renderCurveEditor();
   }
 }
-const TL_TICK_COLORS = ["#e5534b", "#db6d28", "#d29922", "#3fb950", "#2bba9a", "#39c5cf", "#4a9eff", "#a371f7", "#db61a2", "#f0883e", "#8ddb8c", "#a5d6ff"];
+// Categorical tick colours come from the Spectrum 2 palette tokens, so they
+// follow the dark and light schemes. Read once on first use.
+const TL_TICK_COLOR_TOKENS = ["red", "orange", "yellow", "green", "celery", "seafoam", "cyan", "blue", "indigo", "purple", "magenta", "chartreuse"];
+let tlTickColors = null;
+function tickColors() {
+  if (!tlTickColors) {
+    const styles = getComputedStyle(document.documentElement);
+    tlTickColors = TL_TICK_COLOR_TOKENS.map((name) => (styles.getPropertyValue(`--spectrum-${name}-visual-color`) || "").trim());
+  }
+  return tlTickColors;
+}
 // A tick per key for every parameter in the selected menu group, drawn in a
 // thin rail above the key markers. Clicking a tick switches to that parameter
 // and selects the key.
@@ -1895,12 +1942,13 @@ function renderTimelineTicks(tl, pct) {
   const group = timelineScopeGroups().find((g) => g.scope === scope) || timelineScopeGroups()[0];
   const selected = state.tlSelected;
   group.params.forEach((p, idx) => {
-    const color = TL_TICK_COLORS[idx % TL_TICK_COLORS.length];
+    const colors = tickColors();
+    const color = colors[idx % colors.length] || "currentColor";
     for (const key of tl.keys.filter((k) => k.path === p.path).sort((a, b) => Number(a.frame) - Number(b.frame))) {
       const el = document.createElement("button");
       el.type = "button";
       const isSelected = Boolean(selected && selected.path === p.path && Number(selected.frame) === Number(key.frame));
-      el.className = `oe-tl-tick${isSelected ? " selected" : ""}`;
+      el.className = `oe-tl-tick spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet${isSelected ? " selected" : ""}`;
       el.style.left = pct(key.frame);
       el.style.background = color;
       el.dataset.path = p.path;
@@ -1937,7 +1985,7 @@ function renderTimelineKeys(tl, path, frame) {
     const el = document.createElement("button");
     el.type = "button";
     const isSelected = Boolean(selected && Number(selected.frame) === Number(key.frame));
-    el.className = `oe-tl-key ${kind}${Number(key.frame) === frame ? " current" : ""}${isSelected ? " selected" : ""}`;
+    el.className = `oe-tl-key spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet ${kind}${Number(key.frame) === frame ? " current" : ""}${isSelected ? " selected" : ""}`;
     el.style.left = pct(key.frame);
     el.dataset.frame = String(key.frame);
     el.dataset.path = path;
@@ -2282,7 +2330,7 @@ function showToast(text, kind = "info") {
   const toast = $("#toast");
   if (!toast) return;
   toast.textContent = text;
-  toast.className = "oe-toast" + (kind === "error" ? " is-error" : "");
+  toast.className = "oe-toast spectrum-Toast" + (kind === "error" ? " is-error" : "");
   toast.hidden = false;
   clearTimeout(state.toastTimer);
   state.toastTimer = setTimeout(() => { toast.hidden = true; }, kind === "error" ? 4600 : 2800);
@@ -2292,7 +2340,7 @@ function setFlash(text, kind = "warn") {
   if (!el) return;
   el.hidden = !text;
   el.textContent = text || "";
-  el.className = "flash " + (kind === "error" ? "flash-error" : kind === "ok" ? "flash-success" : "flash-warn");
+  el.className = "oe-flash spectrum-InLineAlert" + (kind === "error" ? " spectrum-InLineAlert--negative" : kind === "ok" ? " spectrum-InLineAlert--positive" : " spectrum-InLineAlert--notice");
 }
 function openModal(name) {
   $$(".oe-modal").forEach((m) => { m.hidden = m.id !== `modal-${name}`; });
@@ -2464,7 +2512,7 @@ async function exportFlipbook(stride) {
   const sheet = document.createElement("canvas");
   sheet.width = tileW * cols; sheet.height = tileH * rows;
   const ctx = sheet.getContext("2d");
-  ctx.fillStyle = "#000000";
+  ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--spectrum-background-base-color").trim();
   ctx.fillRect(0, 0, sheet.width, sheet.height);
   const canvasEl = $("#viewport");
   const startFrame = state.frame;
@@ -2556,11 +2604,11 @@ function renderStatus() {
   const mime = clipMime();
   body.innerHTML = `
     <div class="oe-status-head">
-      <span class="Label Label--accent">Web build</span>
-      <span class="Label">v${esc(state.build.version)}</span>
-      <span class="Label">${esc(state.build.commit || "local")}</span>
-      <span class="Label">${esc((state.build.builtAt || "").slice(0, 10))}</span>
-      <span class="Label ${st.software ? "Label--attention" : "Label--success"}">${st.api === "webgl2" ? "WebGL 2" : "WebGL 1 fallback"}${st.software ? " · software GL" : ""}</span>
+      <span class="spectrum-Badge spectrum-Badge--sizeS spectrum-Badge--accent">Web build</span>
+      <span class="spectrum-Badge spectrum-Badge--sizeS spectrum-Badge--neutral">v${esc(state.build.version)}</span>
+      <span class="spectrum-Badge spectrum-Badge--sizeS spectrum-Badge--neutral">${esc(state.build.commit || "local")}</span>
+      <span class="spectrum-Badge spectrum-Badge--sizeS spectrum-Badge--neutral">${esc((state.build.builtAt || "").slice(0, 10))}</span>
+      <span class="spectrum-Badge spectrum-Badge--sizeS ${st.software ? "spectrum-Badge--notice" : "spectrum-Badge--positive"}">${st.api === "webgl2" ? "WebGL 2" : "WebGL 1 fallback"}${st.software ? " · software GL" : ""}</span>
     </div>
     <dl class="oe-status-kv">
       <dt>Solver</dt><dd>openember-core ${esc(state.build.coreVersion)} CPU reference solver + openember-graph ${esc(state.build.coreVersion)} compiler, Rust → WebAssembly (${Math.round((state.build.wasmBytes || 0) / 1024)} KB); ${st.solver.mode === "worker" ? "playback, scrubbing and field packing run in a Web Worker" : "stepping runs on the page's main thread"}${st.solver.error ? ` (worker fallback: ${esc(st.solver.error)})` : ""}</dd>
@@ -2574,7 +2622,7 @@ function renderStatus() {
         <li>Emitters, all seven shape primitives, falloff, surface noise, masks and colliders from the project.</li>
         <li>Force nodes on the Simulation node act on the smoke volume on the CPU fields: all nine kinds with the channel mask, box falloff, Shape/Mask region cut and mask-chain strength scale, applied in every substep after advection (the GPU force pass runs in the same place). Particle Sparks' wind Force also shapes its sprites. This CPU cost is measured in the check.</li>
         <li>Timeline: the scrub bar moves to any frame in the range. The Key menu groups Volume (Exposure, Emission, Buoyancy, Turbulence, Vorticity), every Emitter node (Fuel, Rate ×, Temperature, Blend weight) and every Shape node (x/y/z position, pitch/yaw/roll, scale, density, temperature, velocity); selecting an Emitter or Shape in the graph opens its parameters. Add key / Update key / Remove key, the Linear/Smooth/Bezier/Step menu, and the solver, injector and renderer read the keys every frame. Drag a key marker sideways to move its frame and up/down to change its value; click a key to select it, then Delete or Remove key deletes it, or type an exact frame in the Frame field. A tick rail above the lane shows one tick per key for every parameter in the selected group; click a tick to select that key. Emitter and Shape keys use the desktop's shared paths (one key drives that parameter on every Emitter or Shape node). Keys save and reopen with the project; playback stops at the range end and looping restarts at the loop-in frame when a loop area is set, or at frame 0 otherwise.</li>
-        <li>Curve editor (button Curves or the backtick key): one Primer panel under the timeline with one row per animated channel, the sampled curve from the real Rust timeline, frame grid, playhead and loop shading. Drag a key sideways for its frame and up or down for its value (snapped to the snap step), double-click a row to add a key there, and drag the round handles of Bezier keys on the selected parameter. Reset handles returns the selected Bezier key to automatic handles. The key list table edits the selected parameter's keys: frame, value, interpolation, Jump (Go) and Delete. Right-click a curve row (or a key) for Copy key, Paste at the playhead, Delete key and Linear, Smooth, Bezier or Step; the Copy and Paste buttons and Ctrl+C / Ctrl+V do the same, and Paste puts the copied key's value, interpolation and handles on the selected parameter at the playhead (replacing a key already there). Particle Emitter and Burst params are keyed too (Particle / Burst scope: particle.fuel, particle.rate, particle.heat, particle.weight; burst.fuel, burst.heat, burst.weight). Snap is on by default with an optional snap step in frames; Loop in, Loop out and Clear loop set the playback loop area. Every curve edit is one undo step and saves in .ember.</li>
+        <li>Curve editor (button Curves or the backtick key): one curve panel under the timeline with one row per animated channel, the sampled curve from the real Rust timeline, frame grid, playhead and loop shading. Drag a key sideways for its frame and up or down for its value (snapped to the snap step), double-click a row to add a key there, and drag the round handles of Bezier keys on the selected parameter. Reset handles returns the selected Bezier key to automatic handles. The key list table edits the selected parameter's keys: frame, value, interpolation, Jump (Go) and Delete. Right-click a curve row (or a key) for Copy key, Paste at the playhead, Delete key and Linear, Smooth, Bezier or Step; the Copy and Paste buttons and Ctrl+C / Ctrl+V do the same, and Paste puts the copied key's value, interpolation and handles on the selected parameter at the playhead (replacing a key already there). Particle Emitter and Burst params are keyed too (Particle / Burst scope: particle.fuel, particle.rate, particle.heat, particle.weight; burst.fuel, burst.heat, burst.weight). Snap is on by default with an optional snap step in frames; Loop in, Loop out and Clear loop set the playback loop area. Every curve edit is one undo step and saves in .ember.</li>
         <li>Solver in a Web Worker: playback steps, timeline scrubs and field packing run the WebAssembly solver in a Web Worker, so the page stays responsive while it solves; grids up to 64³ are offered (56³ and 64³ are slow). The page's WebGL upload and draw still run on the main thread. <code>?worker=0</code> forces the old main-thread stepping.</li>
         <li>Particle sprites: the CPU puff flight of <code>openember-graph</code> (emission, forces, colliders, bounds) places sprites each frame, and the WebGL 2 renderer draws them as camera-facing radial cards over the volume (blend modes translucent, additive and translucent additive). The <em>Particle Sparks</em> preset shows it; WebGL 1 does not draw the sprite pass.</li>
         <li>Dynamic simulation domains: every domain of the Simulation node (name, resolution, substeps, projection preset, blend mode, bounds) runs in its own grid, cheapest first, and blends into the composite. The Domain view picker in the Simulation node shows Composite, one domain alone or the Boxes; the choice saves in the project under <code>web.domainView</code>. The Twin Domain preset is a 32³ Main domain plus a 16³ Add Embers domain.</li>
@@ -2603,8 +2651,8 @@ function renderStatus() {
       </ul></div>
       <div class="oe-status-card" id="status-solver-facts"><h3>${icon("info", 14)} Solver facts and benchmark (0.48.0)</h3><ul>
         <li><strong>Desktop, measured ${esc(SOLVER_FACTS.measuredAt)} on ${esc(SOLVER_FACTS.host)}</strong> (${esc(SOLVER_FACTS.machine)}; source <code>${esc(SOLVER_FACTS.source)}</code>): GPU solver memory accounting <strong>${SOLVER_FACTS.gpuBytesPerCell.now.toFixed(1)} bytes a cell</strong> at ${SOLVER_FACTS.gpuBytesPerCell.grid}³ (was ${SOLVER_FACTS.gpuBytesPerCell.before.toFixed(1)} on v0.47.0); 512³ solver memory <strong>${SOLVER_FACTS.gpuSolverMemory["512"].deviceGb.toFixed(2)} GB</strong> device (${SOLVER_FACTS.gpuSolverMemory["512"].deviceBytes.toLocaleString("en-US")} bytes) plus ${SOLVER_FACTS.gpuSolverMemory["512"].hostGb.toFixed(2)} GB host volume = <strong>${SOLVER_FACTS.gpuSolverMemory["512"].totalGb.toFixed(2)} GB</strong>; 768³ <strong>${SOLVER_FACTS.gpuSolverMemory["768"].deviceGb.toFixed(2)} GB</strong> (${SOLVER_FACTS.gpuSolverMemory["768"].deviceBytes.toLocaleString("en-US")} bytes); CPU reference solver at 128³, ${SOLVER_FACTS.cpu128.steps} steps, ${SOLVER_FACTS.cpu128.substeps} substep, ${SOLVER_FACTS.cpu128.runs} runs: 1 thread <strong>${SOLVER_FACTS.cpu128.threads["1"].median.toFixed(2)} ms/step</strong> (${SOLVER_FACTS.cpu128.threads["1"].min.toFixed(2)}–${SOLVER_FACTS.cpu128.threads["1"].max.toFixed(2)}), 2 threads <strong>${SOLVER_FACTS.cpu128.threads["2"].median.toFixed(2)} ms</strong> (${SOLVER_FACTS.cpu128.threads["2"].min.toFixed(2)}–${SOLVER_FACTS.cpu128.threads["2"].max.toFixed(2)}), 4 threads <strong>${SOLVER_FACTS.cpu128.threads["4"].median.toFixed(2)} ms</strong> (${SOLVER_FACTS.cpu128.threads["4"].min.toFixed(2)}–${SOLVER_FACTS.cpu128.threads["4"].max.toFixed(2)}) = ${SOLVER_FACTS.cpu128.speedup["2"].toFixed(2)}× and ${SOLVER_FACTS.cpu128.speedup["4"].toFixed(2)}×. The 2- and 4-thread ranges overlap on that host, so only 4 vs 1 is a clean step there.</li>
-        <li><strong>This page:</strong> the WebAssembly CPU solver runs on one thread here (wasm32 without threads). <button class="btn btn-sm" id="status-bench-run" type="button">Benchmark solver here</button> runs ${SOLVER_FACTS.cpu128.runs} runs × ${SOLVER_FACTS.cpu128.steps} steps at the current grid and reports median, min and max ms per step; the result stays in this page until reload and is included in the hardware report.</li>
-        <li><strong>Hardware GPU data needed:</strong> <button class="btn btn-sm" id="status-hw-copy" type="button">Copy hardware report</button> copies this page's build, WebGL renderer string and last benchmark as JSON. On the desktop, <code>openember benchmark --backend gpu --grid 256 --runs 8 --steps 1 --substeps 1 --allow-large --json</code> prints machine, adapter, driver and range. The 30 fps at 256³, 60 fps viewport and real GPU items stay open until a real GPU run is sent.</li>
+        <li><strong>This page:</strong> the WebAssembly CPU solver runs on one thread here (wasm32 without threads). <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" id="status-bench-run" type="button">Benchmark solver here</button> runs ${SOLVER_FACTS.cpu128.runs} runs × ${SOLVER_FACTS.cpu128.steps} steps at the current grid and reports median, min and max ms per step; the result stays in this page until reload and is included in the hardware report.</li>
+        <li><strong>Hardware GPU data needed:</strong> <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" id="status-hw-copy" type="button">Copy hardware report</button> copies this page's build, WebGL renderer string and last benchmark as JSON. On the desktop, <code>openember benchmark --backend gpu --grid 256 --runs 8 --steps 1 --substeps 1 --allow-large --json</code> prints machine, adapter, driver and range. The 30 fps at 256³, 60 fps viewport and real GPU items stay open until a real GPU run is sent.</li>
         <li id="status-bench-result">${esc(benchLineText())}</li>
         <li id="status-hw-note"></li>
       </ul></div>
@@ -2690,7 +2738,7 @@ function onDetailsInput(e) {
     const row = el.closest(".oe-row");
     row?.querySelectorAll("[data-bind]").forEach((other) => {
       if (other === el) return;
-      if (other.type === "range") other.value = String(value);
+      if (other.type === "range") { other.value = String(value); syncSliderFill(other); }
       else if (document.activeElement !== other || e.type === "change") other.value = String(value);
     });
     if (spec.get() === value) return;
@@ -3358,9 +3406,12 @@ function bindEvents() {
 
   $$(".oe-mobile-tab").forEach((b) => b.addEventListener("click", () => {
     state.mobilePanel = b.dataset.mobilePanel;
-    $("#main").dataset.mobilePanel = state.mobilePanel;
-    $$(".oe-mobile-tab").forEach((t) => t.classList.toggle("is-active", t === b));
-    if (state.mobilePanel === "graph") requestAnimationFrame(() => fitGraph());
+    const main = $("#main");
+    main.dataset.mobilePanel = state.mobilePanel;
+    // On a wide screen both panels stay visible; the tab picks the taller one.
+    main.dataset.panelFocus = state.mobilePanel;
+    $$(".oe-mobile-tab").forEach((t) => { t.classList.toggle("is-active", t === b); t.setAttribute("aria-selected", t === b ? "true" : "false"); });
+    requestAnimationFrame(() => { fitGraph(); resizeCanvas(); state.renderDirty = true; });
   }));
 
   // Graph pointer handling.

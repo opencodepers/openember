@@ -2129,10 +2129,8 @@ impl State {
         } else {
             egui::ThemePreference::Dark
         });
-        let mut dark_style = theme.style();
-        openember_ui::adopt::apply(&mut dark_style, false);
-        let mut light_style = openember_ui::theme::light_style();
-        openember_ui::adopt::apply(&mut light_style, true);
+        let dark_style = theme.style();
+        let light_style = openember_ui::theme::light_style();
         egui_ctx.set_style_of(egui::Theme::Dark, dark_style);
         egui_ctx.set_style_of(egui::Theme::Light, light_style);
         let egui_renderer = egui_wgpu::Renderer::new(

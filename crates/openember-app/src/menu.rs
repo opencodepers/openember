@@ -145,7 +145,12 @@ pub(crate) fn menu_bar(
             }
         });
         ui.menu_button("License", |ui| {
-            ui.label(RichText::new("GitHub Primer interface, MIT licence").small());
+            ui.label(
+                RichText::new(
+                    "Adobe Spectrum 2 interface (@adobe/spectrum-tokens 15.9.1, Apache-2.0)",
+                )
+                .small(),
+            );
             ui.label(RichText::new(format!("OpenEmber {}", env!("CARGO_PKG_VERSION"))).small());
             ui.separator();
             if ui.button("Preset library…").clicked() {
@@ -185,7 +190,7 @@ fn window_button(ui: &mut Ui, icon: &str, tip: &str) -> bool {
     icons::icon_button(ui, icon, 14.0, theme::muted(), tip).clicked()
 }
 
-/// Applies the light or dark Primer palette to the whole egui context.
+/// Applies the light or dark Spectrum 2 palette to the whole egui context.
 pub(crate) fn apply_palette(context: &egui::Context, light: bool) {
     use openember_ui::theme;
     theme::set_light_mode(light);
@@ -195,14 +200,12 @@ pub(crate) fn apply_palette(context: &egui::Context, light: bool) {
     } else {
         egui::ThemePreference::Dark
     });
-    let mut dark_style = current.style();
-    openember_ui::adopt::apply(&mut dark_style, false);
-    let mut light_style = if current.is_primer() || current.is_meridian() {
+    let dark_style = current.style();
+    let light_style = if current.is_spectrum2() || current.is_meridian() {
         theme::light_style()
     } else {
         current.style()
     };
-    openember_ui::adopt::apply(&mut light_style, true);
     context.set_style_of(egui::Theme::Dark, dark_style);
     context.set_style_of(egui::Theme::Light, light_style);
     context.request_repaint();
