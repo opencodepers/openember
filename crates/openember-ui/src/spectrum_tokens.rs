@@ -4211,3 +4211,16 @@ pub mod text {
     pub const TEXT_ALIGN_START: &str = "start";
     pub const VERTICAL_ALIGN_ITEMS: &str = "center";
 }
+
+/// Motion durations (seconds) and easing curves. @adobe/spectrum-tokens
+/// 15.9.1 has no motion tokens; these are the values @react-spectrum/s2
+/// 1.9.0 (Apache-2.0) uses: .13s, .15s (most controls), .2s, .3s.
+pub mod motion {
+    pub const DURATION_INSTANT_S: f32 = 0.13;
+    pub const DURATION_FAST_S: f32 = 0.15;
+    pub const DURATION_SLOW_S: f32 = 0.2;
+    pub const DURATION_SLOWER_S: f32 = 0.3;
+    pub const EASE_STANDARD: [f32; 4] = [0.45, 0.0, 0.4, 1.0];
+    pub const EASE_ENTER: [f32; 4] = [0.0, 0.0, 0.4, 1.0];
+    pub const EASE_EXIT: [f32; 4] = [0.5, 0.0, 1.0, 1.0];
+}

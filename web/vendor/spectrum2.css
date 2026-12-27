@@ -14,6 +14,17 @@
 :root {
   --spectrum-font-stack: "adobe-clean", "Adobe Clean", "Source Sans 3", "Inter", var(--spectrum-sans-serif-font-family), sans-serif;
   --spectrum-font-mono-stack: "Source Code Pro", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* Motion: @adobe/spectrum-tokens 15.9.1 has no motion tokens. These four
+     durations and three curves are the ones @react-spectrum/s2 1.9.0
+     (Apache-2.0) uses for its transitions: .13s, .15s (most controls),
+     .2s and .3s, with cubic-bezier(.45, 0, .4, 1), (0, 0, .4, 1) and (.5, 0, 1, 1). */
+  --spectrum-motion-duration-instant: 130ms;
+  --spectrum-motion-duration-fast: 150ms;
+  --spectrum-motion-duration-slow: 200ms;
+  --spectrum-motion-duration-slower: 300ms;
+  --spectrum-motion-easing-standard: cubic-bezier(0.45, 0, 0.4, 1);
+  --spectrum-motion-easing-enter: cubic-bezier(0, 0, 0.4, 1);
+  --spectrum-motion-easing-exit: cubic-bezier(0.5, 0, 1, 1);
   --spectrum-accessory-gap-2x-large: 9px;
   --spectrum-accessory-gap-affixed-2x-large: 7px;
   --spectrum-accessory-gap-affixed-extra-large: 6px;
