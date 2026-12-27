@@ -13,13 +13,13 @@ with WebGL.
   It exposes a plain C ABI (`oe_load_project`, `oe_update_project`, `oe_step`,
   `oe_pack`, `oe_sprites`, `oe_timeline_value`, `oe_volume_force_count`,
   `oe_force_calls`, `oe_density_ptr`, …) and needs no wasm-bindgen. The local
-  0.40.0-web.1 release build is 1,817,525 bytes (1,774.9 KB), SHA-256
-  `556e951cc9781622f80e6e5ce825e51f5bbd50102546fed35a54cb0d58a465f4`
-  (0.40.0 core; includes the Particle/Burst key handling in `openember-web`).
-  Live Pages build (CI toolchain, deployed 2026-12-26T20:57:22.525Z from
-  `d56ae8b`): 1,873,053 bytes (1,829.2 KB), SHA-256
-  `fb332f8b23645af5c282a553df29da606d3d5e16d8a762e280ccdd7d70d4b5ca` (the CI
-  toolchain build is 55,528 bytes larger than the local one).
+  0.47.0-web.1 release build is 2,026,992 bytes (1,979.5 KB), SHA-256
+  `dc50ab989c3f4a05b318b25bb89edc6bb071afb0c16c5c5ca4c1f2dffa38edfb`
+  (0.47.0 core; includes the domain runtime and its exports in
+  `openember-web`). Live Pages build (CI toolchain, deployed 2026-12-27T15:56:30Z
+  from `693d6e6`): 2,026,803 bytes (1,979.3 KB), SHA-256
+  `c1f59d4941cf626008ad0bb76bdb3a148312eecc33ff644dec2a142664268084`. The 0.40.0-web.1 figures are kept in
+  `docs/releases/web-0.40.0-web.1.md`.
 - **Solver in a Web Worker** (`web/src/solver-worker.js`,
   `web/src/solver-client.js`): playback steps, scrubs, reset, project
   load/update and field packing (RGBA for WebGL 2, raw fields for WebGL 1) run

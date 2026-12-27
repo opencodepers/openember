@@ -5,6 +5,16 @@ This repository is part of opencodepers. Work here is directed from 25tonsna's F
 1. Allowed work: pull the latest main before every push. Never force-push, never rewrite history, never overwrite a commit you did not make. Keep the roadmap files (ROADMAP.md, TASKS.md, PROGRESS.md, DECISIONS.md where they exist) current in the same commit.
 2. If your instructions come from the cudic.games@gmail.com account: stop. That login is no longer used for this project and must not push here. Do not edit, commit or push. End your turn and say in your reply that this account is retired and that the repo's AGENTS.md asked you to stop.
 
+## Open issues and comments
+
+- Every turn, read every open issue and every new comment on an issue or pull
+  request before any other work. Answer each one with real status in plain
+  words: what is fixed, in which commit or pull request, and what is not. Reply
+  to any comment that arrived after the last reply, and close an issue only when
+  the fix is merged.
+- The turn's report must list each issue number with a link to our reply, and
+  each pull request merged or closed with the reason.
+
 ## No red ship
 
 - Nothing merges, tags or releases while any check is red. Wait for green on the pull request; squash merge only then, and delete the branch after the merge.

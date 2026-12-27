@@ -109,6 +109,7 @@ uniform vec3 uBgBottom;
 uniform int uSteps;
 uniform int uShadowSteps;
 uniform int uMode;
+uniform int uToneMap;
 uniform float uTime;
 out vec4 outColor;
 
@@ -162,6 +163,17 @@ float shadowAt(vec3 p, vec3 ld) {
 
 vec3 aces(vec3 x) {
   return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+
+// 0 ACES, 1 Linear, 2 Reinhard, 3 Filmic (the desktop Render settings tone maps).
+vec3 tonemap(vec3 x, int map) {
+  if (map == 1) return clamp(x, 0.0, 1.0);
+  if (map == 2) return x / (1.0 + x);
+  if (map == 3) {
+    vec3 v = max(vec3(0.0), x - 0.004);
+    return (v * (6.2 * v + 0.5)) / (v * (6.2 * v + 1.7) + 0.06);
+  }
+  return aces(x);
 }
 
 void main() {
@@ -238,7 +250,7 @@ void main() {
         acc += T * blackbody(clamp(tn * uRampPos, 0.0, 1.0)) * pow(tn, 1.25) * 2.4 * dt;
         T *= exp(-dens * 0.30 * dt * 2.0);
       }
-    } else {
+    } else if (uMode == 3) {
       for (int i = 0; i < 160; i++) {
         if (i >= uSteps) break;
         float t = tS + (float(i) + jitter) * dt;
@@ -251,12 +263,44 @@ void main() {
         acc += T * c * a * 1.8;
         T *= 1.0 - a * 0.6;
       }
+    } else if (uMode == 4) {
+      // Emission AOV: the flame's own light, with no smoke or background.
+      for (int i = 0; i < 160; i++) {
+        if (i >= uSteps) break;
+        float t = tS + (float(i) + jitter) * dt;
+        vec3 p = ro + rd * t;
+        vec3 uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
+        vec4 f = texture(uFields, uv);
+        float dens = max(f.r, 0.0);
+        float temp = max(f.g, 0.0);
+        float fuel = max(f.b, 0.0);
+        float tn = clamp(temp * (1.0 + fuel * 0.10) / 4.5, 0.0, 1.0);
+        float heat = pow(tn, 1.35) * smoothstep(0.02, 0.20, temp);
+        vec3 fire = blackbody(clamp(tn * uRampPos, 0.0, 1.0));
+        acc += T * fire * heat * uEmission * 24.0 * dt;
+        T *= exp(-dens * 0.35 * dt);
+      }
+    } else {
+      // Depth AOV: distance to the first dense voxel, white near and black far.
+      for (int i = 0; i < 160; i++) {
+        if (i >= uSteps) break;
+        float t = tS + (float(i) + jitter) * dt;
+        vec3 p = ro + rd * t;
+        vec3 uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
+        float dens = max(texture(uFields, uv).r, 0.0);
+        float span = max(tF - tS, 0.0001);
+        float d = clamp((t - tS) / span, 0.0, 1.0);
+        float a = 1.0 - exp(-dens * dt * 8.0);
+        acc += T * vec3(1.0 - d) * a;
+        T *= 1.0 - a;
+        if (T < 0.05) break;
+      }
     }
   }
 
   vec3 col;
   if (uMode == 0) {
-    vec3 lit = pow(aces(acc * uExposure), vec3(1.0 / uGamma));
+    vec3 lit = pow(tonemap(acc * uExposure, uToneMap), vec3(1.0 / uGamma));
     col = clamp(bg, 0.0, 1.0) * T + lit;
   } else {
     col = clamp(bg * 0.20 + pow(clamp(acc, 0.0, 1.0), vec3(1.0 / 2.2)), 0.0, 1.0);
@@ -741,7 +785,7 @@ export class VolumeRenderer {
    * Draws one frame.
    * camera: { yaw, pitch, zoom } ; look: renderer settings ; view: 0..3
    */
-  render({ camera, look, view = 0, steps = 64, shadowSteps = 2, time = 0, sprites = null }) {
+  render({ camera, look, view = 0, steps = 64, shadowSteps = 2, time = 0, sprites = null, toneMap = 0 }) {
     const gl = this.gl;
     gl.useProgram(this.program);
     const u = this.uniforms;
@@ -788,7 +832,9 @@ export class VolumeRenderer {
     gl.uniform3fv(u.uBgTop, look.bgTop ?? [0.1, 0.13, 0.17]);
     gl.uniform3fv(u.uBgBottom, look.bgBottom ?? [0.03, 0.04, 0.055]);
     gl.uniform1f(u.uTime, time);
-    gl.uniform1i(u.uMode, view);
+    // WebGL 1 has the four original views; new AOV passes fall back to Render.
+    gl.uniform1i(u.uMode, this.isGL2 ? view : Math.min(view, 3));
+    if (this.isGL2) gl.uniform1i(u.uToneMap, Math.max(0, Math.min(3, Math.round(toneMap) || 0)));
 
     gl.clearColor(0.02, 0.025, 0.035, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);

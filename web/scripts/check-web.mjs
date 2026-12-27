@@ -465,6 +465,74 @@ try {
   numbers.particles = { sprites05: s0.count, sprites15: s1.count, sprites25: s2.count, firstRadius: s0.first[3], drawn: pStatAfter.sprites, brightPixels: pProbe.brightPixels, stepMs: pStatAfter.stepMs, renderMs: pStatAfter.renderMs };
   await page.screenshot({ path: path.join(CHECKS, "desktop-particles-1440.png") });
 
+  // ---- dynamic simulation domains, render settings and AOV passes
+  section("Domains, render settings and AOVs");
+  const selectByLabel = (label) => page.evaluate((text) => {
+    const lab = Array.from(document.querySelectorAll("#details label")).find((l) => l.textContent.trim() === text);
+    return lab ? lab.getAttribute("for") : null;
+  }, label);
+  const waitIdle = () => page.waitForFunction(() => { const s = window.__openember.status(); return !s.loading && !s.solver.busy; }, null, { timeout: 30000 });
+  const twinRenderId = JSON.parse(fs.readFileSync(path.join(here, "..", "dist", "presets", "twin-domain.ember"), "utf8")).document.graph.nodes.find((n) => n.type === "render").id;
+  await page.evaluate((id) => window.__openember.selectNode(id), twinRenderId);
+  await page.selectOption("#preset-select", "twin-domain");
+  await page.waitForFunction(() => { const s = window.__openember.status(); return !s.loading && s.preset === "twin-domain"; }, null, { timeout: 30000 });
+  await page.evaluate((id) => window.__openember.selectNode(id), twinRenderId);
+  await pause(page);
+  await page.evaluate(() => window.__openember.stepFrames(14));
+  const dStat = await page.evaluate(() => window.__openember.status());
+  const compositeProbe = await page.evaluate(() => window.__openember.renderNow());
+  const domainSelect = await selectByLabel("Domain view");
+  const domainLabels = domainSelect ? await page.locator(`#${domainSelect} option`).allTextContents() : [];
+  ok("dynamic simulation: the two domains of the Twin Domain scene step in one run, cheapest first", dStat.domains.count === 2 && dStat.domains.order.join(",") === "1,0" && dStat.domains.stepped === 2 && dStat.frame >= 14 && compositeProbe.brightPixels > 5,
+    `count ${dStat.domains.count}, order [${dStat.domains.order.join(", ")}], stepped ${dStat.domains.stepped}, frame ${dStat.frame}, composite ${compositeProbe.brightPixels} bright pixels, mean ${compositeProbe.mean}`);
+  const viewProbe = async (value) => {
+    await page.selectOption(`#${domainSelect}`, value);
+    await page.waitForFunction((v) => { const s = window.__openember.status(); return s.domains.view === v && !s.solver.busy; }, Number(value), { timeout: 30000 });
+    await page.waitForTimeout(120);
+    return page.evaluate(() => window.__openember.renderNow());
+  };
+  const mainProbe = await viewProbe("1");
+  const embersProbe = await viewProbe("2");
+  const boxesProbe = await viewProbe("255");
+  ok("domain view picker: Composite, Main, Embers and Boxes give different images from the worker", Boolean(domainSelect) && domainLabels.length === 4 && domainLabels[0].includes("Composite") && domainLabels[1].includes("Main") && domainLabels[2].includes("Embers") && domainLabels[3].includes("Boxes") && mainProbe.brightPixels > 5 && embersProbe.brightPixels > 5 && boxesProbe.brightPixels === 0 && (compositeProbe.mean !== mainProbe.mean || compositeProbe.warmPixels !== mainProbe.warmPixels),
+    `options ${domainLabels.join(" / ")}; bright pixels composite ${compositeProbe.brightPixels} (mean ${compositeProbe.mean}), Main ${mainProbe.brightPixels} (${mainProbe.mean}), Embers ${embersProbe.brightPixels} (${embersProbe.mean}), Boxes ${boxesProbe.brightPixels} (${boxesProbe.mean})`);
+  await viewProbe("0");
+  const aovSelect = await selectByLabel("AOV");
+  const toneSelect = await selectByLabel("Tone map");
+  const aovLabels = aovSelect ? await page.locator(`#${aovSelect} option`).allTextContents() : [];
+  const setAov = async (value) => { await page.selectOption(`#${aovSelect}`, value); await page.waitForTimeout(120); return page.evaluate(() => window.__openember.renderNow()); };
+  const emissionProbe = await setAov("emission");
+  const depthProbe = await setAov("depth");
+  const beautyProbe = await setAov("beauty");
+  const aovState = await page.evaluate(() => window.__openember.status());
+  ok("AOV passes: Emission and Depth draw different images and Beauty returns to the Render view", aovLabels.length === 6 && emissionProbe.brightPixels > 0 && depthProbe.brightPixels > 0 && emissionProbe.mean !== depthProbe.mean && beautyProbe.mean !== emissionProbe.mean && aovState.aov === "beauty" && aovState.view === 0,
+    `passes ${aovLabels.join(", ")}; mean emission ${emissionProbe.mean}, depth ${depthProbe.mean}, beauty ${beautyProbe.mean}; bright ${emissionProbe.brightPixels}/${depthProbe.brightPixels}`);
+  await page.selectOption(`#${toneSelect}`, "filmic");
+  await page.waitForTimeout(100);
+  const filmicProbe = await page.evaluate(() => window.__openember.renderNow());
+  const toneState = await page.evaluate(() => window.__openember.status());
+  await page.selectOption(`#${toneSelect}`, "aces");
+  await page.waitForTimeout(100);
+  const acesProbe = await page.evaluate(() => window.__openember.renderNow());
+  ok("tone map: Filmic changes the Render image and the choice is reported", toneState.web.tonemap === "filmic" && filmicProbe.mean !== acesProbe.mean,
+    `mean Filmic ${filmicProbe.mean} vs ACES ${acesProbe.mean}`);
+  const gammaSet = await page.evaluate(() => {
+    const lab = Array.from(document.querySelectorAll("#details label")).find((l) => l.textContent.trim() === "Gamma");
+    const el = lab ? document.getElementById(lab.getAttribute("for")) : null;
+    if (!el) return false;
+    el.value = "1.4";
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  });
+  await page.waitForTimeout(100);
+  const gammaProbe = await page.evaluate(() => window.__openember.renderNow());
+  const gammaState = await page.evaluate(() => window.__openember.status());
+  ok("gamma: the Gamma slider changes the Render image and saves the value", gammaSet && gammaState.web.gamma === 1.4 && gammaProbe.mean !== acesProbe.mean && gammaProbe.mean < acesProbe.mean,
+    `mean gamma 1.4 ${gammaProbe.mean} vs gamma 2.2 ${acesProbe.mean} (lower gamma darkens the image), saved ${gammaState.web.gamma}`);
+  numbers.domains = { count: dStat.domains.count, order: dStat.domains.order, stepped: dStat.domains.stepped, compositeBright: compositeProbe.brightPixels, compositeMean: compositeProbe.mean, mainBright: mainProbe.brightPixels, mainMean: mainProbe.mean, embersBright: embersProbe.brightPixels, embersMean: embersProbe.mean, boxesBright: boxesProbe.brightPixels, boxesMean: boxesProbe.mean };
+  numbers.renderSettings = { aovs: aovLabels, emissionMean: emissionProbe.mean, depthMean: depthProbe.mean, beautyMean: beautyProbe.mean, filmicMean: filmicProbe.mean, acesMean: acesProbe.mean, gamma14Mean: gammaProbe.mean };
+
   // ---- all scenes + new plume
   section("Scenes");
   const sceneStats = [];

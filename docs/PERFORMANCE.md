@@ -4,6 +4,41 @@ Release benchmark data for 0.30.0 (solver benchmark on `uw5bp8rgty`, real
 ffmpeg exports, chunked VDB 300³ round-trip): [docs/benchmarks/v0.30.0.md](benchmarks/v0.30.0.md)
 and [docs/benchmarks/v0.30.0.json](benchmarks/v0.30.0.json).
 
+## Hardware GPU data, reported in issue #7 (not measured by this project)
+
+Source: issue #7, RedOct75, 2026-12-27. Windows 11, NVIDIA GeForce RTX 4090,
+driver 610.88, Vulkan, OpenEmber v0.26.0 Windows release zip, `hardware_gpu=true`.
+
+| Command | Reported result |
+| --- | ---: |
+| `benchmark --res 256 --steps 1 --substeps 1 --allow-large --device --json` | 12.87 ms/step |
+| same, `--steps 30` | 19.03 ms/step |
+| default adaptive substeps (8), `--steps 10` | 90.6 ms/step |
+
+These numbers come from the reporter's machine and v0.26.0 build. They were not
+measured by this project and were not re-run on the current release here; this
+cloud VM has no hardware GPU. They are recorded as the first hardware data point
+for the 256³ solver. No 30 fps or 60 fps target is claimed from them.
+
+## Web and desktop speed pass on the 0.47.0 core (host `uw5bp8rgty`, 2026-12-27)
+
+Shared cloud VM, 4 vCPU (AMD Ryzen 7 3800X), 15 GiB RAM, Ubuntu 24.04, **no
+hardware GPU**; the browser runs headless Chromium with software GL
+(SwiftShader). Full commands and tables: `docs/measurements/0.47.0-web.1.md`.
+No speedup is claimed: this is a measurement pass of the new web code paths.
+
+| Measurement | Result |
+| --- | ---: |
+| Desktop CPU, release CLI 0.47.0, 64³ 20 steps, 1 substep, 4 threads (3 runs) | 11.99 median ms/step (11.89–12.05) |
+| Desktop CPU, same, 128³ 10 steps (3 runs) | 63.41 median ms/step (59.77–65.03) |
+| Web worker solver, 32³, Campfire Night single grid, 30 frames | 11.91 ms/frame wall (stepMs 9.4) |
+| Web worker solver, 32³, Twin Domain (32³ Main + 16³ Embers), 30 frames | 23.23 ms/frame wall (stepMs 23.2) |
+| Web render 1440×900 auto, software GL, mean of 3 draws: Beauty / Emission / Density / Temperature / Velocity / Depth | 176.1 / 125.8 / 117.9 / 147.1 / 122.6 / 130.5 ms |
+| Web render, tone maps ACES / Filmic / Reinhard / Linear | 167.6 / 174.7 / 157.1 / 175.0 ms |
+
+The browser check (131/131) measures playback at 32³ auto quality at
+9 fps, frame 95 ms, step 10 ms (software GL) in its own run.
+
 ## Solver performance pass, v0.48.0 (host `uw5bp8rgty`)
 
 Machine: cloud VM host `uw5bp8rgty`, AMD Ryzen 7 3800X (4 vCPU), 15 GiB RAM,

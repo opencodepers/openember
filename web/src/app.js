@@ -16,6 +16,14 @@ const SHAPE_KINDS = ["box", "sphere", "cylinder", "cone", "torus", "plane", "cap
 const RESOLUTIONS = [24, 32, 40, 48, 56, 64];
 const ACCEPTED_RES = RESOLUTIONS;
 const QUALITY_NAMES = ["auto", "low", "medium", "high"];
+// Render settings parity with the desktop Render settings (v0.46.0): the same
+// four tone maps and the AOV passes the CPU fields can show.
+const TONEMAPS = ["aces", "linear", "reinhard", "filmic"];
+const TONEMAP_LABELS = { aces: "ACES", linear: "Linear", reinhard: "Reinhard", filmic: "Filmic" };
+const AOVS = ["beauty", "emission", "density", "temperature", "velocity", "depth"];
+const AOV_LABELS = { beauty: "Beauty (view tab)", emission: "Emission", density: "Density", temperature: "Temperature", velocity: "Velocity", depth: "Depth" };
+const AOV_MODES = { emission: 4, density: 1, temperature: 2, velocity: 3, depth: 5 };
+const AOV_TABS = { beauty: 0, density: 1, temperature: 2, velocity: 3 };
 const THEMES = ["dark", "light", "auto"];
 // Parameters the timeline can key in the browser. The paths are the same
 // .ember timeline paths the desktop inspector writes. Volume paths drive the
@@ -110,14 +118,14 @@ const state = {
   // Solver Web Worker (web/src/solver-worker.js). When enabled, step, seek,
   // reset and field packing run there; state.engine stays the project/timeline
   // engine for synchronous calls.
-  solver: { enabled: false, client: null, payload: null, stats: null, error: null, stepPending: false, wrapPending: false, lastSolveMs: 0, lastStepDone: 0 },
+  solver: { enabled: false, client: null, payload: null, stats: null, error: null, stepPending: false, wrapPending: false, lastSolveMs: 0, lastStepDone: 0, domains: null },
   forceCalls: 0,
   renderer: null,
   build: { version: "dev", coreVersion: "", commit: "", builtAt: "", wasmBytes: 0 },
   checkReport: null,
   presets: [],
   project: null,
-  web: { version: 1, resolution: 32, quality: "auto" },
+  web: { version: 1, resolution: 32, quality: "auto", tonemap: "aces", gamma: null, aov: "beauty", domainView: 0 },
   camera: { yaw: 0.62, pitch: 0.36, zoom: 0.95 },
   selected: null,
   bindings: [],
@@ -416,6 +424,38 @@ function detailsForRender(node) {
     set: (v) => { state.web.quality = QUALITY_NAMES.includes(v) ? v : "auto"; syncWeb(); resizeCanvas(); },
   });
   h += selectHtml(qid, "Render quality", [{ value: "auto", label: "Auto" }, { value: "low", label: "Low" }, { value: "medium", label: "Medium" }, { value: "high", label: "High" }], state.web.quality, "Raymarch steps and render scale. Auto picks for the screen and the graphics device.");
+  const tid = addBinding({
+    kind: "select", label: "Tone map", rerender: false,
+    get: () => state.web.tonemap,
+    set: (v) => { state.web.tonemap = TONEMAPS.includes(v) ? v : "aces"; syncWeb(); state.renderDirty = true; state.lastRenderAt = 0; },
+  });
+  h += selectHtml(tid, "Tone map", TONEMAPS.map((t) => ({ value: t, label: TONEMAP_LABELS[t] })), state.web.tonemap, "Tone map for the Render view and the PNG and flipbook exports.");
+  const gammaSpec = {
+    kind: "range", label: "Gamma", min: 1, max: 3, step: 0.01, decimals: 2,
+    get: () => clamp(Number.isFinite(Number(state.web.gamma)) && state.web.gamma !== null ? Number(state.web.gamma) : num(renderNode()?.gamma, 2.2), 1, 3),
+    set: (v) => { state.web.gamma = clamp(Number(v) || 2.2, 1, 3); syncWeb(); state.renderDirty = true; state.lastRenderAt = 0; },
+  };
+  const gid = addBinding(gammaSpec);
+  const gv = gammaSpec.get().toFixed(2);
+  h += `<div class="oe-row"><div class="oe-row-head"><label for="${gid}" title="Display gamma after the tone map">Gamma</label></div>
+    <div class="oe-row-inputs"><input id="${gid}" class="oe-range" type="range" data-bind="${gid}" min="1" max="3" step="0.01" value="${gv}" aria-label="Gamma">
+    <input class="form-control input-sm oe-num" type="number" data-bind="${gid}" min="1" max="3" step="0.01" value="${gv}" aria-label="Gamma value" inputmode="decimal"></div></div>`;
+  const aid = addBinding({
+    kind: "select", label: "AOV", rerender: false,
+    get: () => state.web.aov,
+    set: (v) => setAov(v),
+  });
+  h += selectHtml(aid, "AOV", AOVS.map((a) => ({ value: a, label: AOV_LABELS[a] })), state.web.aov, "Render pass shown in the viewport and written by the PNG and flipbook exports. Fuel, Normal, Motion Vector, Shadow and Scattering AOVs are not drawn in the browser: the page injects emitter fuel straight as temperature and density and has no separate fuel field, and the last four need the desktop GPU renderer.");
+  const dnodes = domainNodes();
+  if (dnodes.length > 1) {
+    const did = addBinding({
+      kind: "select", label: "Domain view", rerender: false,
+      get: () => String(state.web.domainView),
+      set: (v) => applyDomainView(Number(v) || 0),
+    });
+    const dopts = [{ value: "0", label: "Composite" }, ...dnodes.map((d, i) => ({ value: String(i + 1), label: `${d.name || `Domain ${i + 1}`} (${d.resolution ?? "?"}³, ${d.blend ?? "replace"})` })), { value: "255", label: "Boxes" }];
+    h += selectHtml(did, "Domain view", dopts, String(state.web.domainView), "Dynamic simulation domains: the blended composite, one domain alone, or the boxes.");
+  }
   h += `<div class="oe-btn-row"><button class="btn btn-sm" type="button" data-action="reset-camera"><span data-icon="screen-full"></span> Reset camera</button></div>`;
   h += `</div>`;
   return h;
@@ -479,7 +519,33 @@ function renderDetails() {
 
 // ---------- state sync with the engine ----------
 function syncWeb() {
-  state.project.web = { version: 1, resolution: state.web.resolution, quality: state.web.quality };
+  const web = { version: 1, resolution: state.web.resolution, quality: state.web.quality, tonemap: state.web.tonemap, aov: state.web.aov, domainView: state.web.domainView };
+  if (Number.isFinite(Number(state.web.gamma)) && state.web.gamma !== null) web.gamma = Number(state.web.gamma);
+  state.project.web = web;
+}
+function aovView() {
+  const mode = AOV_MODES[state.web.aov];
+  return mode == null ? state.view : mode;
+}
+function toneMapIndex() {
+  const index = TONEMAPS.indexOf(state.web.tonemap);
+  return index < 0 ? 0 : index;
+}
+function domainNodes() {
+  const sim = simNode();
+  return Array.isArray(sim?.domains) ? sim.domains : [];
+}
+function applyDomainView(view) {
+  const next = view === 255 ? 255 : clamp(Math.round(Number(view) || 0), 0, Math.max(0, domainNodes().length));
+  state.web.domainView = next;
+  syncWeb();
+  try { state.engine.setDomainView(next); } catch (err) { state.web.domainView = 0; }
+  state.fieldsDirty = true;
+  state.renderDirty = true;
+  state.lastRenderAt = 0;
+  if (state.solver.enabled) {
+    solverPost("view", { view: state.web.domainView }).then(() => updateReadout()).catch((err) => workerFailed(err));
+  }
 }
 function projectForEngine() {
   return JSON.stringify({ ...state.project, history: { undo: [], redo: [] }, web: undefined });
@@ -816,7 +882,7 @@ function lookFromRender() {
     scatter: r.scattering === false ? 0 : num(r.scatter_amount, 1.0),
     ambient: num(r.ambient_light, 0.04),
     vignette: num(r.vignette_intensity, 0.22),
-    gamma: num(r.gamma, 2.2),
+    gamma: clamp(Number.isFinite(Number(state.web.gamma)) && state.web.gamma !== null ? Number(state.web.gamma) : num(r.gamma, 2.2), 1, 3),
     rampPos: num(r.blackbody_ramp_position, 1.0),
     lightAzimuth: num(r.light_azimuth, -38),
     lightElevation: num(r.light_elevation, 46),
@@ -886,6 +952,7 @@ function adoptSolverReply(r) {
     state.stepMs = state.stepMs ? state.stepMs * 0.75 + ms * 0.25 : ms;
   }
   if (r.stats) state.solver.stats = r.stats;
+  if (r.domains) state.solver.domains = r.domains;
   if (r.packed) {
     state.solver.payload = { kind: "webgl2", res: r.packed.res, cells: r.packed.cells, fields: r.packed.fields, velocity: r.packed.velocity };
     state.fieldsDirty = true;
@@ -920,7 +987,7 @@ function drawNow(time) {
     try { sprites = state.engine.sprites(t); } catch (err) { sprites = null; }
   }
   state.spriteCount = sprites ? sprites.count : 0;
-  state.renderer.render({ camera: state.camera, look: lookFromRender(), view: state.view, steps: q.steps, shadowSteps: q.shadow, time: t, sprites });
+  state.renderer.render({ camera: state.camera, look: lookFromRender(), view: aovView(), steps: q.steps, shadowSteps: q.shadow, time: t, sprites, toneMap: toneMapIndex() });
   const ms = performance.now() - t0;
   state.renderMs = state.renderMs ? state.renderMs * 0.75 + ms * 0.25 : ms;
   state.lastFrame = { frameMs: +ms.toFixed(2), uploadMs: +uploadMs.toFixed(2), drawMs: +(ms - uploadMs).toFixed(2), stepMs: +(state.lastStepMs || 0).toFixed(2) };
@@ -2120,13 +2187,28 @@ function resetSim() {
   state.fieldsDirty = true; state.renderDirty = true; state.lastRenderAt = 0;
   updateReadout();
 }
-function setView(view) {
-  state.view = clamp(Number(view) || 0, 0, 3);
+function paintViewTabs() {
   $$(".oe-view-tab").forEach((b) => {
     const on = Number(b.dataset.view) === state.view;
     b.classList.toggle("is-active", on);
     b.setAttribute("aria-selected", on ? "true" : "false");
   });
+}
+// The view tabs are quick channels: picking one clears a separate AOV pass.
+function setView(view) {
+  state.view = clamp(Number(view) || 0, 0, 3);
+  const tabAov = ["beauty", "density", "temperature", "velocity"][state.view];
+  if (state.web.aov !== tabAov) { state.web.aov = tabAov; syncWeb(); if (state.selected) renderDetails(); }
+  paintViewTabs();
+  state.renderDirty = true; state.lastRenderAt = 0;
+}
+// The AOV picker chooses the render pass; Density, Temperature and the beauty
+// view stay in step with the view tabs.
+function setAov(aov) {
+  state.web.aov = AOVS.includes(aov) ? aov : "beauty";
+  state.view = AOV_TABS[state.web.aov] ?? 0;
+  paintViewTabs();
+  syncWeb();
   state.renderDirty = true; state.lastRenderAt = 0;
 }
 function cameraFromProject(project) {
@@ -2214,8 +2296,18 @@ async function adoptProject(project, { presetId = null, description = "", title 
   state.loading = true;
   state.engine.loadProject(JSON.stringify(project), res);
   state.project = project;
-  state.web = { version: 1, resolution: res, quality };
+  const rawGamma = project.web?.gamma;
+  state.web = {
+    version: 1, resolution: res, quality,
+    tonemap: TONEMAPS.includes(project.web?.tonemap) ? project.web.tonemap : "aces",
+    gamma: rawGamma !== null && Number.isFinite(Number(rawGamma)) ? clamp(Number(rawGamma), 1, 3) : null,
+    aov: AOVS.includes(project.web?.aov) ? project.web.aov : "beauty",
+    domainView: Number.isFinite(Number(project.web?.domainView)) ? clamp(Math.round(Number(project.web.domainView)), 0, 255) : 0,
+  };
   syncWeb();
+  state.view = AOV_TABS[state.web.aov] ?? 0;
+  paintViewTabs();
+  try { state.engine.setDomainView(state.web.domainView); } catch (err) { state.web.domainView = 0; }
   state.camera = cameraFromProject(project);
   state.presetId = presetId;
   state.selected = { kind: "node", id: simNode()?.id };
@@ -2235,6 +2327,7 @@ async function adoptProject(project, { presetId = null, description = "", title 
       state.solver.payload = null;
       await solverPost("load", { json: JSON.stringify(project), res });
       state.frame = 0; state.substeps = 0; state.forceCalls = 0;
+      if (state.web.domainView) await solverPost("view", { view: state.web.domainView });
     } catch (err) {
       workerFailed(err);
     }
@@ -2325,9 +2418,10 @@ async function exportPngFrame(width, height) {
     state.renderer.resize(width, height);
     state.renderer.upload(fieldPayload());
     state.fieldsDirty = false;
-    state.renderer.render({ camera: state.camera, look: lookFromRender(), view: state.view, steps: 120, shadowSteps: 4, time: 0 });
+    state.renderer.render({ camera: state.camera, look: lookFromRender(), view: aovView(), steps: 120, shadowSteps: 4, time: 0, toneMap: toneMapIndex() });
     const blob = await canvasToBlob($("#viewport"), "image/png");
-    downloadBlob(blob, `${docName()}-frame-${String(state.frame).padStart(4, "0")}-${width}x${height}.png`);
+    const pass = state.web.aov && state.web.aov !== "beauty" ? `-${state.web.aov}` : "";
+    downloadBlob(blob, `${docName()}${pass}-frame-${String(state.frame).padStart(4, "0")}-${width}x${height}.png`);
     return blob;
   } finally {
     state.busy = false;
@@ -2353,7 +2447,7 @@ async function exportFlipbook(stride) {
     for (let i = 0; i < cols * rows; i++) {
       state.renderer.resize(tileW, tileH);
       state.renderer.upload(fieldPayload());
-      state.renderer.render({ camera: state.camera, look: lookFromRender(), view: state.view, steps: 96, shadowSteps: 3, time: 0 });
+      state.renderer.render({ camera: state.camera, look: lookFromRender(), view: aovView(), steps: 96, shadowSteps: 3, time: 0, toneMap: toneMapIndex() });
       ctx.drawImage(canvasEl, (i % cols) * tileW, Math.floor(i / cols) * tileH, tileW, tileH);
       if (i < cols * rows - 1) {
         if (state.solver.enabled) {
@@ -2458,8 +2552,10 @@ function renderStatus() {
         <li>Curve editor (button Curves or the backtick key): one Primer panel under the timeline with one row per animated channel, the sampled curve from the real Rust timeline, frame grid, playhead and loop shading. Drag a key sideways for its frame and up or down for its value (snapped to the snap step), double-click a row to add a key there, and drag the round handles of Bezier keys on the selected parameter. Reset handles returns the selected Bezier key to automatic handles. The key list table edits the selected parameter's keys: frame, value, interpolation, Jump (Go) and Delete. Right-click a curve row (or a key) for Copy key, Paste at the playhead, Delete key and Linear, Smooth, Bezier or Step; the Copy and Paste buttons and Ctrl+C / Ctrl+V do the same, and Paste puts the copied key's value, interpolation and handles on the selected parameter at the playhead (replacing a key already there). Particle Emitter and Burst params are keyed too (Particle / Burst scope: particle.fuel, particle.rate, particle.heat, particle.weight; burst.fuel, burst.heat, burst.weight). Snap is on by default with an optional snap step in frames; Loop in, Loop out and Clear loop set the playback loop area. Every curve edit is one undo step and saves in .ember.</li>
         <li>Solver in a Web Worker: playback steps, timeline scrubs and field packing run the WebAssembly solver in a Web Worker, so the page stays responsive while it solves; grids up to 64³ are offered (56³ and 64³ are slow). The page's WebGL upload and draw still run on the main thread. <code>?worker=0</code> forces the old main-thread stepping.</li>
         <li>Particle sprites: the CPU puff flight of <code>openember-graph</code> (emission, forces, colliders, bounds) places sprites each frame, and the WebGL 2 renderer draws them as camera-facing radial cards over the volume (blend modes translucent, additive and translucent additive). The <em>Particle Sparks</em> preset shows it; WebGL 1 does not draw the sprite pass.</li>
-        <li>Eight sample scenes, the Particle Sparks CPU particle scene and the built-in new plume. Node graph: drag nodes, add a linked Shape + Emitter, draw a wire, select and delete. Parameter editing with undo and redo.</li>
-        <li>Views: Render, Density, Temperature and Velocity. Orbit and zoom camera. WebGL 2 first, WebGL 1 fallback.</li>
+        <li>Dynamic simulation domains: every domain of the Simulation node (name, resolution, substeps, projection preset, blend mode, bounds) runs in its own grid, cheapest first, and blends into the composite. The Domain view picker in the Simulation node shows Composite, one domain alone or the Boxes; the choice saves in the project under <code>web.domainView</code>. The Twin Domain preset is a 32³ Main domain plus a 16³ Add Embers domain.</li>
+        <li>Render settings and AOVs: tone map (ACES, Linear, Reinhard, Filmic) and Gamma in the Render tab; AOV passes Beauty, Emission, Density, Temperature, Velocity and Depth in the viewport and in PNG and flipbook exports. Fuel is not drawn: the page injects emitter fuel straight as temperature and density and has no separate fuel field. Normal, Motion Vector, Shadow and Scattering AOVs are not drawn in the browser either, and WebGL 1 falls back to Render for Emission and Depth. The settings save in the project under <code>web</code>.</li>
+        <li>Nine sample scenes, the Particle Sparks CPU particle scene, the Twin Domain scene and the built-in new plume. Node graph: drag nodes, add a linked Shape + Emitter, draw a wire, select and delete. Parameter editing with undo and redo.</li>
+        <li>Views: Render, Density, Temperature and Velocity, plus the Emission, Fuel and Depth AOV passes. Orbit and zoom camera. WebGL 2 first, WebGL 1 fallback.</li>
         <li>No GPU (software GL): Auto lowers the raymarch to 24 steps, one shadow tap and a half-resolution buffer, and shows solver milliseconds, frame milliseconds and frames per second in the status line. The 3D view still runs on the CPU.</li>
         <li>PNG frame up to 1920 × 1080, 4 × 4 flipbook PNG, viewport clip (${mime ? esc(mime.split(";")[0]) : "not supported in this browser"}), and .ember project save and open checked by the repo's project reader.</li>
       </ul></div>
@@ -2468,6 +2564,7 @@ function renderStatus() {
         <li>The CPU force pass runs once per substep with the substep dt, like the GPU solver. The desktop CPU fallback does not run graph forces on the volume at all; this is a web-side CPU port.</li>
         <li>The sprite card shader is simpler than the desktop render pass (radial falloff, approximate tone map, no depth occlusion against the volume), and WebGL 1 skips sprites.</li>
         <li>Curve copy and paste handle one key at a time and use an in-page clipboard (not the OS clipboard); Paste replaces a key already on the target frame. No drag handles on the loop marks (loop in/out come from the buttons), and the key list shows the selected parameter's keys only. Emitter, Shape, Particle Emitter and Burst keys are shared paths, so one key drives that parameter on every node of that kind; for Particle Emitters only fuel, rate, heat and weight are keyed, and for Bursts only fuel, heat and weight (count, lifetime and burst time are not keyed). No curve zoom or pan (each row fits the timeline range and its key values).</li>
+        <li>Render AOVs: Fuel, Normal, Motion Vector, Shadow and Scattering are not drawn here. The page injects emitter fuel straight as temperature and density, so it has no separate fuel field, and the other four need the desktop GPU renderer. The browser renders one domain grid full-screen at 24³ to 64³ and steps the domains on the CPU; the desktop GPU solver runs 128³ to 768³.</li>
         <li>No EXR, OpenVDB, OBJ mesh import, MP4 through ffmpeg, zipped PNG sequence, Blender bridge, render farm, MCP server, keymap editor, project manager or the other 30-plus node kinds.</li>
       </ul></div>
       <div class="oe-status-card"><h3>${icon("alert", 14)} Not tested yet</h3><ul>
@@ -2475,7 +2572,7 @@ function renderStatus() {
         <li>Speed on a mid-range phone is not measured. The step cost shown in the viewport is measured live on your device.</li>
       </ul></div>
       <div class="oe-status-card"><h3>${icon("info", 14)} How it is checked</h3><ul>
-        <li><code>node web/scripts/check-web.mjs</code> serves the built page and drives headless Chromium: loads all eight scenes, the Particle Sparks CPU particle scene and the new plume, edits solver and look parameters and checks the fields and pixels change, adds and deletes a node, undoes and redoes, plays and steps, saves and reopens a .ember project, exports a PNG frame, a flipbook and a clip, and checks layout at 1440 and 390 px, dark and light, console errors and the WebGL 1 fallback.</li>
+        <li><code>node web/scripts/check-web.mjs</code> serves the built page and drives headless Chromium: loads all nine scenes, the Particle Sparks CPU particle scene, the Twin Domain scene and the new plume, edits solver and look parameters, switches render settings, AOV passes and domain views and checks the fields and pixels change, adds and deletes a node, undoes and redoes, plays and steps, saves and reopens a .ember project, exports a PNG frame, a flipbook and a clip, and checks layout at 1440 and 390 px, dark and light, console errors and the WebGL 1 fallback.</li>
         <li>GitHub Actions runs the same check on every push, and the browser app is deployed to GitHub Pages from the same repo.</li>
         <li id="status-guard-line">${esc(guardLineText())}</li>
       </ul></div>
@@ -2599,6 +2696,17 @@ const api = {
     selected: state.selected ? { ...state.selected } : null,
     nodes: graph()?.nodes.length || 0, links: graph()?.links.length || 0, emitters: emitterNodes().length,
     substeps: state.substeps || 0, stepMs: +(state.stepMs || 0).toFixed(2), renderMs: +(state.renderMs || 0).toFixed(1), frameMs: +(state.frameMs || 0).toFixed(1), quality: state.web.quality,
+    web: { ...state.web }, aov: state.web.aov, tonemap: state.web.tonemap,
+    domains: (() => {
+      const engine = state.engine;
+      const worker = state.solver.enabled ? state.solver.domains : null;
+      return {
+        count: engine?.domainCount?.() || 0,
+        view: worker?.view ?? engine?.domainView?.() ?? 0,
+        stepped: worker?.stepped ?? engine?.domainsStepped?.() ?? 0,
+        order: worker?.order ?? engine?.domainOrder?.() ?? [],
+      };
+    })(),
     theme: state.theme, camera: { ...state.camera }, build: state.build, sprites: state.spriteCount || 0, volumeForces: state.engine?.volumeForces?.() || 0, forceCalls: state.solver.enabled ? (state.forceCalls || 0) : (state.engine?.forceCalls?.() || 0),
     solver: { mode: state.solver.enabled ? "worker" : "main", error: state.solver.error || null, lastSolveMs: state.solver.lastSolveMs ? +state.solver.lastSolveMs.toFixed(2) : null, busy: Boolean(state.busy || state.solver.stepPending || state.solver.wrapPending) },
     guardLine: guardLineText(), checkReport: state.checkReport,
