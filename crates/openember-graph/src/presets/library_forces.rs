@@ -61,6 +61,7 @@ pub fn wind_bent_flame_document() -> Document {
         projection_relax: 1.0,
         subgrid_strength: 0.0,
         subgrid_scale: 4.0,
+        subgrid_octaves: 1,
     };
     let look = RenderParams {
         blackbody_ramp_position: 1.4,
@@ -125,6 +126,7 @@ pub fn vortex_spin_document() -> Document {
         projection_relax: 1.0,
         subgrid_strength: 0.0,
         subgrid_scale: 4.0,
+        subgrid_octaves: 1,
     };
     let look = RenderParams {
         blackbody_ramp_position: 0.5,

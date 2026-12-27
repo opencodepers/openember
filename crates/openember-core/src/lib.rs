@@ -4,6 +4,7 @@
 //! The field order of [`SimParams`] and the signatures of [`Solver`] and
 //! [`Exporter`] are part of the contract for every later phase.
 
+mod advection;
 mod collider;
 mod commands;
 mod cpu;
@@ -18,6 +19,7 @@ mod projection;
 mod solver;
 mod volume;
 
+pub use advection::AdvectionScheme;
 pub use collider::ColliderSolid;
 pub use commands::{
     ArgKind, ArgSpec, COMMANDS, CommandSpec, FlagSpec, MAX_VOXELS, PARAMETERS, ParamSpec, command,
@@ -35,6 +37,9 @@ pub use profile::{
     PROFILE_WARMUP_SKIP, PassTimes, ProfileAggregate, ProfileAggregates, ProfilePass,
     ProfileReport, Profiler, TimingSummary, aggregate_frames, elapsed_ms, now,
 };
-pub use projection::{ProjectionPreset, level_sweeps};
+pub use projection::{
+    MAX_PRESSURE_ITERATIONS, MIN_PRESSURE_ITERATIONS, ProjectionPreset, clamp_pressure_iterations,
+    level_sweeps,
+};
 pub use solver::Solver;
 pub use volume::Volume;

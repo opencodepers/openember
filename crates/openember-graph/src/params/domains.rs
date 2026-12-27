@@ -6,7 +6,7 @@
 //! have no `domains` field; they load with one `Main` domain copied from the
 //! node's grid resolution, substeps and projection preset.
 
-use openember_core::{DomainBlend as CoreBlend, DomainConfig, ProjectionPreset};
+use openember_core::{AdvectionScheme, DomainBlend as CoreBlend, DomainConfig, ProjectionPreset};
 use serde::{Deserialize, Serialize};
 
 /// The blend mode of a domain against the previous domains: replace, add,
@@ -22,20 +22,21 @@ pub enum DomainProjection {
     /// Balanced: the default 20 iterations.
     #[default]
     Balanced,
-    /// Accurate: 64 iterations with 0.9 relaxation.
-    Accurate,
+    /// Quality: 64 iterations with 0.9 relaxation and four sweeps per level.
+    #[serde(alias = "accurate", alias = "high")]
+    Quality,
 }
 
 impl DomainProjection {
     /// Every preset, in menu order.
-    pub const ALL: [Self; 3] = [Self::Fast, Self::Balanced, Self::Accurate];
+    pub const ALL: [Self; 3] = [Self::Fast, Self::Balanced, Self::Quality];
 
     /// The word shown in the panel.
     pub fn label(self) -> &'static str {
         match self {
             Self::Fast => "Fast",
             Self::Balanced => "Balanced",
-            Self::Accurate => "Accurate",
+            Self::Quality => "Quality",
         }
     }
 
@@ -44,17 +45,17 @@ impl DomainProjection {
         match self {
             Self::Fast => "fast",
             Self::Balanced => "balanced",
-            Self::Accurate => "accurate",
+            Self::Quality => "quality",
         }
     }
 
-    /// Parses the fast/balanced/accurate names and their draft/normal/high
-    /// aliases.
+    /// Parses the fast/balanced/quality names and their draft/normal/high
+    /// and accurate aliases.
     pub fn parse(text: &str) -> Option<Self> {
         match ProjectionPreset::parse(text)? {
             ProjectionPreset::Draft => Some(Self::Fast),
             ProjectionPreset::Normal => Some(Self::Balanced),
-            ProjectionPreset::High => Some(Self::Accurate),
+            ProjectionPreset::High => Some(Self::Quality),
         }
     }
 
@@ -63,7 +64,7 @@ impl DomainProjection {
         match self {
             Self::Fast => ProjectionPreset::Draft,
             Self::Balanced => ProjectionPreset::Normal,
-            Self::Accurate => ProjectionPreset::High,
+            Self::Quality => ProjectionPreset::High,
         }
     }
 
@@ -72,10 +73,13 @@ impl DomainProjection {
         match preset {
             ProjectionPreset::Draft => Self::Fast,
             ProjectionPreset::Normal => Self::Balanced,
-            ProjectionPreset::High => Self::Accurate,
+            ProjectionPreset::High => Self::Quality,
         }
     }
 }
+
+/// The advection scheme of one domain.
+pub type DomainAdvection = AdvectionScheme;
 
 /// One simulation domain of the Simulation node.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -104,6 +108,27 @@ pub struct SimDomain {
     pub blend: DomainBlend,
     /// Turbulence and ignition seed; zero uses the node's seed.
     pub seed: u32,
+    /// Pressure iteration count, 1 to 128. The preset sets the starting
+    /// value; the user's edit is kept for this domain alone. Old files
+    /// without this field use the preset count.
+    #[serde(default)]
+    pub pressure_iterations: u32,
+    /// Projection relaxation, 0.1 to 1.0. Zero in an old file uses the
+    /// preset relaxation.
+    #[serde(default)]
+    pub projection_relax: f32,
+    /// Advection scheme; absent in old files and then Semi-Lagrangian.
+    #[serde(default)]
+    pub advection: DomainAdvection,
+    /// Sub-grid curl-noise strength, 0 to 2.
+    #[serde(default)]
+    pub subgrid_strength: f32,
+    /// Sub-grid curl-noise wavelength, in cells, 0.1 to 4.
+    #[serde(default)]
+    pub subgrid_scale: f32,
+    /// Sub-grid curl-noise octaves, 1 to 4.
+    #[serde(default)]
+    pub subgrid_octaves: u32,
 }
 
 impl Default for SimDomain {
@@ -130,7 +155,36 @@ impl SimDomain {
             enabled: true,
             blend: DomainBlend::Replace,
             seed: 0,
+            pressure_iterations: projection.map_or(20, |preset| preset.iterations()),
+            projection_relax: projection.map_or(1.0, |preset| preset.relax()),
+            advection: DomainAdvection::SemiLagrangian,
+            subgrid_strength: 0.0,
+            subgrid_scale: 4.0,
+            subgrid_octaves: 1,
         }
+    }
+
+    /// Applies a projection preset as the starting point: its iteration
+    /// count and relaxation. Later edits to the iteration count stay.
+    pub fn set_projection(&mut self, preset: ProjectionPreset) {
+        self.projection = DomainProjection::from_preset(preset);
+        self.pressure_iterations = preset.iterations();
+        self.projection_relax = preset.relax();
+    }
+
+    /// The preset the domain's iteration count and relaxation name, if any.
+    pub fn projection_preset(&self) -> Option<ProjectionPreset> {
+        let iterations = if self.pressure_iterations == 0 {
+            self.projection.preset().iterations()
+        } else {
+            self.pressure_iterations
+        };
+        let relax = if self.projection_relax == 0.0 {
+            self.projection.preset().relax()
+        } else {
+            self.projection_relax
+        };
+        ProjectionPreset::from_settings(iterations, relax)
     }
 
     /// The same domain with another name.
@@ -166,6 +220,29 @@ impl SimDomain {
         }
         self.step_scale = self.step_scale.clamp(0.05, 8.0);
         self.substeps = self.substeps.clamp(1, 16);
+        self.pressure_iterations =
+            openember_core::clamp_pressure_iterations(if self.pressure_iterations == 0 {
+                self.projection.preset().iterations()
+            } else {
+                self.pressure_iterations
+            });
+        self.projection_relax = if self.projection_relax.is_finite() && self.projection_relax >= 0.1
+        {
+            self.projection_relax.clamp(0.1, 1.0)
+        } else {
+            self.projection.preset().relax()
+        };
+        self.subgrid_strength = if self.subgrid_strength.is_finite() {
+            self.subgrid_strength.clamp(0.0, 2.0)
+        } else {
+            0.0
+        };
+        self.subgrid_scale = if self.subgrid_scale.is_finite() && self.subgrid_scale > 0.0 {
+            self.subgrid_scale.clamp(0.1, 4.0)
+        } else {
+            4.0
+        };
+        self.subgrid_octaves = self.subgrid_octaves.clamp(1, 4);
         self
     }
 
@@ -181,6 +258,12 @@ impl SimDomain {
             step_scale: domain.step_scale,
             substeps: domain.substeps,
             projection: domain.projection.preset(),
+            pressure_iterations: domain.pressure_iterations,
+            projection_relax: domain.projection_relax,
+            advection: domain.advection,
+            subgrid_strength: domain.subgrid_strength,
+            subgrid_scale: domain.subgrid_scale,
+            subgrid_octaves: domain.subgrid_octaves,
             enabled: domain.enabled,
             blend: domain.blend,
             seed: if domain.seed == 0 {
@@ -194,13 +277,19 @@ impl SimDomain {
     /// One line for the CLI list.
     pub fn summary(&self) -> String {
         format!(
-            "{} {}³ {:.4} m/cell scale {:.2} {} substeps {} {} blend={} seed={}",
+            "{} {}³ {:.4} m/cell scale {:.2} {} substeps {} {} iters {} relax {:.2} {} subgrid {:.2}@{:.2}x{} blend={} seed={}",
             self.name,
             self.resolution,
             self.voxel_size,
             self.step_scale,
             self.substeps,
             self.projection.label(),
+            self.pressure_iterations,
+            self.projection_relax,
+            self.advection.key(),
+            self.subgrid_strength,
+            self.subgrid_scale,
+            self.subgrid_octaves,
             if self.enabled { "on" } else { "off" },
             self.blend.key(),
             self.seed

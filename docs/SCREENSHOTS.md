@@ -1,5 +1,33 @@
 # Screenshots from a real window
 
+`assets/screenshots/ui_primer_solver_dark_1440x900.png`,
+`ui_primer_solver_light_1440x900.png`,
+`ui_primer_solver_domain_dark_1440x900.png`,
+`ui_primer_solver_domain_light_1440x900.png`,
+`ui_primer_solver_running_dark_1440x900.png` and
+`ui_primer_solver_running_light_1440x900.png` (v0.45.0) are fresh headless UI
+captures at **1440x900** on Mesa lavapipe 25.2.8 software Vulkan on cloud VM
+`uw5bp8rgty` (no hardware GPU), taken from the release build with
+`--ui-shot --size 1440x900 --frame 20` and `--view solver`, `solver-domain`
+and `solver-running` (dark and light; `OPENEMBER_LIGHT=1` for light, exported
+so the process sees it). All six were viewed before release and their PNG
+headers read back as 1440x900. No typed glyphs or emoji are used; all icons
+are Octicons SVG, and Primer light and dark tokens are used throughout.
+
+The **solver** captures show the Simulation node's **Solver** tab: the
+**Fast**, **Balanced** and **Quality** presets, the Custom summary (48
+iterations, relaxation 0.90), the pressure iteration slider and number field
+(48), projection relaxation (0.900), the advection scheme dropdown on
+**MacCormack**, and the sub-grid strength (0.500), scale (2.500) and octaves
+(3) rows, with the Keyframes list below. The **solver-domain** captures show
+the two-domain Vortex Plume scene with the **Domain** tab open: the Domains
+list (`1 Core 24³ · Replace`, `2 Embers 16³ · Add`), and the Core domain
+settings with Projection **Custom**, pressure iterations 48, relaxation
+0.900, advection **MacCormack**, sub-grid 0.500 / 2.500 / 3. The
+**solver-running** captures show the same two-domain scene at frame 40 with
+the composite smoke and fire in the Scene viewport, the Solver tab open
+beside it and the timeline below.
+
 `assets/screenshots/ui_primer_domains_dark_1440x900.png`,
 `ui_primer_domains_light_1440x900.png`,
 `ui_primer_domain_single_dark_1440x900.png`,

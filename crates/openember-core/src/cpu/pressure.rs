@@ -14,8 +14,6 @@ const MAX_DIVERGENCE: f32 = 1.0e4;
 const MAX_PRESSURE: f32 = 1.0e6;
 /// Coarsest grid size; recursion stops at or below this on every axis.
 const COARSEST: u32 = 4;
-/// Jacobi sweeps before and after the coarse correction at every level.
-const SWEEPS: u32 = 2;
 
 /// One preallocated multigrid level.
 pub(crate) struct PressureLevel {
@@ -141,7 +139,10 @@ pub(crate) fn project_with_relax(
     pool: &Pool,
     options: PressureOptions,
 ) -> PressureOutcome {
-    let coarse_sweeps = if iterations <= 2 { 1 } else { SWEEPS };
+    let sweeps = crate::level_sweeps(iterations, relax).clamp(1, 8);
+    // One or two iterations keep the pre-0.45 one coarse sweep, so the
+    // low-iteration path used by the physics tests stays bit-identical.
+    let coarse_sweeps = if iterations <= 2 { 1 } else { sweeps };
     compute_divergence(velocity, grid_velocity, divergence, d, k, pool);
     let max_cycles = options.max_cycles.max(1);
     let measure = options.tolerance > 0.0;
@@ -162,7 +163,7 @@ pub(crate) fn project_with_relax(
             levels,
             0,
             divergence,
-            SWEEPS,
+            sweeps,
             coarse_sweeps,
             relax,
             pool,
@@ -176,7 +177,7 @@ pub(crate) fn project_with_relax(
                 levels,
                 0,
                 divergence,
-                SWEEPS,
+                sweeps,
                 coarse_sweeps,
                 relax,
                 pool,

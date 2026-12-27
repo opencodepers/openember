@@ -1,7 +1,8 @@
 # Dynamic simulation: domains
 
-Version 0.44.0 turns the Simulation node into an ordered list of simulation
-domains. Each domain has its own grid and settings, every enabled domain
+Version 0.44.0 turned the Simulation node into an ordered list of simulation
+domains; v0.45.0 gives every domain its own solver tuning (see
+[docs/SOLVERS.md](SOLVERS.md)). Each domain has its own grid and settings, every enabled domain
 advances in one frame step, and the viewport shows one domain, the composite or
 all domains as bounding boxes. Old `.ember` projects load silently with one
 `Main` domain copied from the node they were saved with.
@@ -19,7 +20,13 @@ Every domain stores:
 | `bounds_min`, `bounds_max` | The domain box in normalised scene space (0-1 on each axis). Moveable per domain; the composite samples the domain only inside this box. |
 | `step_scale` | Multiplier on the node's time step for this domain, 0.05-8. |
 | `substeps` | Substeps per frame for this domain, 1-16. |
-| `projection` | Projection quality preset: `fast` (6 iterations), `balanced` (20, default) or `accurate` (64 with 0.9 relaxation). |
+| `projection` | Projection quality preset: `fast` (6 iterations, 1 sweep), `balanced` (20, default, 2 sweeps) or `quality` (64 iterations, 0.9 relaxation, 4 sweeps). Old `accurate` files load as Quality. |
+| `pressure_iterations` | Pressure iteration count for the domain, 1-128. The preset writes the starting value; the user edit stays. |
+| `projection_relax` | Relaxation per Jacobi sweep, 0.1-1.0. |
+| `advection` | `semi-lagrangian` (default) or limited `mac-cormack`. |
+| `subgrid_strength` | Seeded curl-noise strength, 0-2; zero skips the pass. |
+| `subgrid_scale` | First-octave wavelength in cells, 0.1-4. |
+| `subgrid_octaves` | Number of curl-noise octaves, 1-4. |
 | `enabled` | False skips the domain in both the step and the composite. |
 | `blend` | How the domain combines with the result of the domains before it: `replace`, `add`, `max` or `over`. |
 | `seed` | Turbulence and ignition seed; 0 inherits the node's `turbulence_seed`. |

@@ -396,6 +396,12 @@ impl State {
             ShotView::Solver => {
                 app.shot_solver();
             }
+            ShotView::SolverDomain => {
+                app.shot_solver_domain();
+            }
+            ShotView::SolverRunning => {
+                app.shot_solver_running();
+            }
             ShotView::Tip => {
                 // The pointer sits on the Play button of the timeline, whose
                 // tip names Space. The tip shows at once, and the coordinates
@@ -531,9 +537,16 @@ impl State {
         if let Some(node) = self.document.graph.node_mut(id)
             && let openember_graph::NodeKind::Simulation(params) = &mut node.kind
         {
-            params.set_projection_preset(openember_core::ProjectionPreset::Normal);
-            params.mac_cormack = true;
-            params.subgrid_strength = 0.35;
+            // Quality as the starting point, then a custom count that stays,
+            // MacCormack advection and three octaves of sub-grid curl noise.
+            params.set_projection_preset(openember_core::ProjectionPreset::High);
+            params.set_pressure_iterations(48);
+            params.set_advection_scheme(openember_graph::DomainAdvection::MacCormack);
+            params.subgrid_strength = 0.5;
+            params.subgrid_scale = 2.5;
+            params.subgrid_octaves = 3;
+            let sim = params.to_sim_params();
+            self.ui.sim = sim;
         }
         self.ui.node_tab = 3;
         self.details_search.clear();
@@ -1544,6 +1557,95 @@ impl State {
         if !matches!(mode, 2) {
             self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
         }
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
+        self.reset_domains();
+    }
+
+    /// The v0.45.0 Domains tab with two domains on different presets,
+    /// pressure counts, advection schemes and sub-grid octaves.
+    fn shot_solver_domain(&mut self) {
+        self.shot_domains(2);
+        let Some(id) = self.selected_node else {
+            return;
+        };
+        if let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Simulation(params) = &mut node.kind
+        {
+            if let Some(core) = params.domains.get_mut(0) {
+                core.set_projection(openember_core::ProjectionPreset::High);
+                core.pressure_iterations = 48;
+                core.projection_relax = 0.9;
+                core.advection = openember_graph::DomainAdvection::MacCormack;
+                core.subgrid_strength = 0.5;
+                core.subgrid_scale = 2.5;
+                core.subgrid_octaves = 3;
+            }
+            if let Some(embers) = params.domains.get_mut(1) {
+                embers.set_projection(openember_core::ProjectionPreset::Normal);
+                embers.advection = openember_graph::DomainAdvection::MacCormack;
+                embers.subgrid_strength = 0.25;
+                embers.subgrid_scale = 3.5;
+                embers.subgrid_octaves = 2;
+            }
+        }
+        self.ui.node_tab = 0;
+        self.ui.domain_selected = 0;
+        self.ui.details_scroll = 0.0;
+        self.mode = ViewMode::Graph;
+        self.library.settings.splits.graph = 0.30;
+        self.library.settings.splits.top = 0.18;
+        self.library.settings.splits.timeline = 110.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        self.layout.maximized = Some(crate::layout::Pane::NodeInfo);
+        self.reset_domains();
+    }
+
+    /// The v0.45.0 two-domain scene running with MacCormack and three octaves
+    /// of sub-grid curl noise, the Solver tab open beside it.
+    fn shot_solver_running(&mut self) {
+        self.shot_domains(0);
+        let Some(id) = self.selected_node else {
+            return;
+        };
+        if let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Simulation(params) = &mut node.kind
+        {
+            params.set_projection_preset(openember_core::ProjectionPreset::High);
+            params.set_pressure_iterations(48);
+            params.set_advection_scheme(openember_graph::DomainAdvection::MacCormack);
+            params.subgrid_strength = 0.5;
+            params.subgrid_scale = 2.5;
+            params.subgrid_octaves = 3;
+            if let Some(core) = params.domains.get_mut(0) {
+                core.set_projection(openember_core::ProjectionPreset::High);
+                core.pressure_iterations = 48;
+                core.projection_relax = 0.9;
+                core.advection = openember_graph::DomainAdvection::MacCormack;
+                core.subgrid_strength = 0.5;
+                core.subgrid_scale = 2.5;
+                core.subgrid_octaves = 3;
+            }
+            if let Some(embers) = params.domains.get_mut(1) {
+                embers.set_projection(openember_core::ProjectionPreset::Normal);
+                embers.advection = openember_graph::DomainAdvection::MacCormack;
+                embers.subgrid_strength = 0.25;
+                embers.subgrid_scale = 3.5;
+                embers.subgrid_octaves = 2;
+            }
+            let sim = params.to_sim_params();
+            self.ui.sim = sim;
+        }
+        self.ui.node_tab = 3;
+        self.ui.details_scroll = 0.0;
+        self.ui.domain_selected = 0;
+        self.ui.playing = false;
+        self.ui.domain_view = openember_ui::DomainView::Composite;
+        self.mode = ViewMode::Viewport;
+        self.library.settings.splits.graph = 0.36;
+        self.library.settings.splits.top = 0.42;
+        self.library.settings.splits.timeline = 120.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
         self.canvas_needs_fit = true;
         self.rebuild_grids();
         self.reset_domains();

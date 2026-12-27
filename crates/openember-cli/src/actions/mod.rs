@@ -162,30 +162,22 @@ fn backend_text(backend: &Backend, res: u32) -> String {
 /// mutable set of simulation fields, described by closures.
 pub(crate) fn apply_solver_flags(
     parsed: &Parsed,
-    iterations: &mut u32,
-    relax: &mut f32,
-    mac_cormack: &mut bool,
-    subgrid_strength: &mut f32,
+    sim: &mut openember_core::SimParams,
 ) -> Result<(), CliError> {
     if let Some(text) = parsed.flag("--projection") {
         let preset = openember_core::ProjectionPreset::parse(text).ok_or_else(|| {
             CliError::usage(format!(
-                "--projection must be fast, balanced or accurate, got {text:?}"
+                "--projection must be fast, balanced or quality, got {text:?}"
             ))
         })?;
-        *iterations = preset.iterations();
-        *relax = preset.relax();
+        sim.pressure_iterations = preset.iterations();
+        sim.projection_relax = preset.relax();
     }
     if let Some(text) = parsed.flag("--pressure-iterations") {
         let value: u32 = text.parse().map_err(|_| {
             CliError::usage("--pressure-iterations needs a whole number from 1 to 128")
         })?;
-        if !(1..=128).contains(&value) {
-            return Err(CliError::usage(
-                "--pressure-iterations must be from 1 to 128",
-            ));
-        }
-        *iterations = value;
+        sim.pressure_iterations = openember_core::clamp_pressure_iterations(value);
     }
     if let Some(text) = parsed.flag("--projection-relax") {
         let value = parse_tuning_f32("--projection-relax", text)?;
@@ -194,7 +186,15 @@ pub(crate) fn apply_solver_flags(
                 "--projection-relax must be from 0.1 to 1.0",
             ));
         }
-        *relax = value;
+        sim.projection_relax = value;
+    }
+    if let Some(text) = parsed.flag("--advection") {
+        let scheme = openember_core::AdvectionScheme::parse(text).ok_or_else(|| {
+            CliError::usage(format!(
+                "--advection must be semi-lagrangian or mac-cormack, got {text:?}"
+            ))
+        })?;
+        sim.mac_cormack = scheme.mac_cormack();
     }
     if parsed.switch("--mac-cormack") && parsed.switch("--no-mac-cormack") {
         return Err(CliError::usage(
@@ -202,17 +202,33 @@ pub(crate) fn apply_solver_flags(
         ));
     }
     if parsed.switch("--mac-cormack") {
-        *mac_cormack = true;
+        sim.mac_cormack = true;
     }
     if parsed.switch("--no-mac-cormack") {
-        *mac_cormack = false;
+        sim.mac_cormack = false;
     }
     if let Some(text) = parsed.flag("--subgrid-strength") {
         let value = parse_tuning_f32("--subgrid-strength", text)?;
         if !(0.0..=2.0).contains(&value) {
             return Err(CliError::usage("--subgrid-strength must be from 0 to 2"));
         }
-        *subgrid_strength = value;
+        sim.subgrid_strength = value;
+    }
+    if let Some(text) = parsed.flag("--subgrid-scale") {
+        let value = parse_tuning_f32("--subgrid-scale", text)?;
+        if !(0.1..=4.0).contains(&value) {
+            return Err(CliError::usage("--subgrid-scale must be from 0.1 to 4"));
+        }
+        sim.subgrid_scale = value;
+    }
+    if let Some(text) = parsed.flag("--subgrid-octaves") {
+        let value: u32 = text
+            .parse()
+            .map_err(|_| CliError::usage("--subgrid-octaves needs a whole number from 1 to 4"))?;
+        if !(1..=4).contains(&value) {
+            return Err(CliError::usage("--subgrid-octaves must be from 1 to 4"));
+        }
+        sim.subgrid_octaves = value;
     }
     Ok(())
 }

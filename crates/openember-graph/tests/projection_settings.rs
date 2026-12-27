@@ -100,3 +100,76 @@ fn a_file_without_the_new_values_loads_with_the_defaults() {
     assert_eq!(node.projection_preset(), None);
     assert_eq!(openember_core::level_sweeps(16, 1.0), 2);
 }
+
+#[test]
+fn the_quality_preset_and_custom_iterations_are_kept() {
+    let mut node = SimulationParams::default();
+    node.set_projection_preset(ProjectionPreset::High);
+    assert_eq!(node.pressure_iterations, 64);
+    assert_eq!(node.projection_relax, 0.9);
+    // The user edits the count: the value stays, the preset reads Custom.
+    node.pressure_iterations = 33;
+    assert_eq!(node.projection_preset(), None);
+    assert_eq!(openember_core::level_sweeps(33, 0.9), 4);
+    let back: SimulationParams = serde_json::from_str(&json_of(&node)).expect("decode after edit");
+    assert_eq!(back.pressure_iterations, 33);
+    assert_eq!(back.projection_relax, 0.9);
+    // A preset sets the starting point again.
+    node.set_projection_preset(ProjectionPreset::Draft);
+    assert_eq!(node.pressure_iterations, 6);
+    assert_eq!(node.projection_preset(), Some(ProjectionPreset::Draft));
+}
+
+#[test]
+fn pressure_iterations_clamp_to_the_control_range() {
+    let mut node = SimulationParams::default();
+    node.set_pressure_iterations(0);
+    assert_eq!(node.pressure_iterations, 1);
+    node.set_pressure_iterations(900);
+    assert_eq!(node.pressure_iterations, 128);
+    node.set_pressure_iterations(12);
+    assert_eq!(node.pressure_iterations, 12);
+    assert_eq!(node.projection_preset(), None);
+}
+
+#[test]
+fn advection_scheme_and_subgrid_octaves_round_trip() {
+    let mut node = SimulationParams::default();
+    assert_eq!(
+        node.advection_scheme(),
+        openember_graph::DomainAdvection::SemiLagrangian
+    );
+    assert_eq!(node.subgrid_octaves, 1);
+    node.set_advection_scheme(openember_graph::DomainAdvection::MacCormack);
+    node.subgrid_octaves = 3;
+    node.subgrid_scale = 2.5;
+    let back: SimulationParams = serde_json::from_str(&json_of(&node)).expect("decode tuning");
+    assert_eq!(back, node);
+    assert_eq!(
+        back.advection_scheme(),
+        openember_graph::DomainAdvection::MacCormack
+    );
+    assert_eq!(back.subgrid_octaves, 3);
+    let sim = back.to_sim_params();
+    assert!(sim.mac_cormack);
+    assert_eq!(sim.subgrid_octaves, 3);
+    assert_eq!(sim.subgrid_scale, 2.5);
+}
+
+#[test]
+fn an_old_file_without_advection_or_octaves_uses_the_defaults() {
+    let text = r#"{
+        "gravity": [0.0, -9.81, 0.0],
+        "pressure_iterations": 20,
+        "subgrid_strength": 0.4
+    }"#;
+    let node: SimulationParams = serde_json::from_str(text).expect("decode an old file");
+    assert!(!node.mac_cormack);
+    assert_eq!(
+        node.advection_scheme(),
+        openember_graph::DomainAdvection::SemiLagrangian
+    );
+    assert_eq!(node.subgrid_octaves, 1);
+    assert_eq!(node.subgrid_strength, 0.4);
+    assert_eq!(node.subgrid_scale, 4.0);
+}

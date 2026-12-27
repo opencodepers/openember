@@ -227,6 +227,7 @@ fn buoyancy_change_alters_density_within_one_step() {
         projection_relax: 1.0,
         subgrid_strength: 0.0,
         subgrid_scale: 4.0,
+        subgrid_octaves: 1,
     };
     for _ in 0..10 {
         unchanged_solver

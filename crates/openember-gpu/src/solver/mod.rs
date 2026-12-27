@@ -85,7 +85,8 @@ struct Uniforms {
     subgrid_strength: f32,
     /// Sub-grid turbulence wavelength, in cells.
     subgrid_scale: f32,
-    _pad5: f32,
+    /// Sub-grid turbulence octaves, 1 to 4.
+    subgrid_octaves: u32,
     time: f32,
     wind_x: f32,
     wind_y: f32,
@@ -2465,7 +2466,7 @@ impl GpuSolver {
             relax: p.projection_relax,
             subgrid_strength: p.subgrid_strength,
             subgrid_scale: p.subgrid_scale,
-            _pad5: 0.0,
+            subgrid_octaves: p.subgrid_octaves.clamp(1, 4),
             time: self.time,
             wind_x: p.wind[0],
             wind_y: p.wind[1],

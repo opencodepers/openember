@@ -1,5 +1,11 @@
 # Solver tuning parity
 
+> **v0.45.0 update.** The presets are now Fast, Balanced and Quality, and every
+> control also lives per domain. See [docs/SOLVERS.md](SOLVERS.md) for the
+> current guide; this page records the v0.41.0 work. `accurate` and `high`
+> still parse as Quality aliases, and `subgrid_scale = 6.0` is clamped to 4.0
+> by the panel.
+
 Version 0.41.0 closes solver tuning parity across the Node Details panel, scene
 JSON, the CLI and the MCP server. The Simulation node's **Solver** tab has
 projection quality presets, the pressure iteration count, the MacCormack

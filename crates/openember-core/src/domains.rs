@@ -13,7 +13,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CpuSolver, Grid, ProjectionPreset, SimError, SimParams, Solver, Volume};
+use crate::{
+    AdvectionScheme, CpuSolver, Grid, ProjectionPreset, SimError, SimParams, Solver, Volume,
+};
 
 /// How a domain combines with the result of the previous domains.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,6 +87,19 @@ pub struct DomainConfig {
     pub substeps: u32,
     /// Pressure projection preset.
     pub projection: ProjectionPreset,
+    /// Pressure iteration count, 1 to 128. The preset sets the starting value
+    /// and the user's edit is kept for this domain alone.
+    pub pressure_iterations: u32,
+    /// Projection relaxation per Jacobi sweep, 0.1 to 1.0.
+    pub projection_relax: f32,
+    /// Advection scheme for this domain.
+    pub advection: AdvectionScheme,
+    /// Sub-grid curl-noise strength, 0 to 2.
+    pub subgrid_strength: f32,
+    /// Sub-grid curl-noise wavelength, in cells.
+    pub subgrid_scale: f32,
+    /// Sub-grid curl-noise octaves, 1 to 4.
+    pub subgrid_octaves: u32,
     /// False when the domain is skipped.
     pub enabled: bool,
     /// How the domain blends with the previous domains.
@@ -117,6 +132,29 @@ impl DomainConfig {
         }
         self.step_scale = self.step_scale.clamp(0.05, 8.0);
         self.substeps = self.substeps.clamp(1, 16);
+        self.pressure_iterations =
+            crate::clamp_pressure_iterations(if self.pressure_iterations == 0 {
+                self.projection.iterations()
+            } else {
+                self.pressure_iterations
+            });
+        self.projection_relax = if self.projection_relax.is_finite() && self.projection_relax >= 0.1
+        {
+            self.projection_relax.clamp(0.1, 1.0)
+        } else {
+            self.projection.relax()
+        };
+        self.subgrid_strength = if self.subgrid_strength.is_finite() {
+            self.subgrid_strength.clamp(0.0, 2.0)
+        } else {
+            0.0
+        };
+        self.subgrid_scale = if self.subgrid_scale.is_finite() && self.subgrid_scale > 0.0 {
+            self.subgrid_scale.clamp(0.1, 4.0)
+        } else {
+            4.0
+        };
+        self.subgrid_octaves = self.subgrid_octaves.clamp(1, 4);
         if self.seed == 0 {
             self.seed = fallback_seed;
         }
@@ -309,7 +347,12 @@ impl DomainRuntime {
             params.dt = base.dt * config.step_scale;
             params.substeps = config.substeps;
             params.turbulence_seed = config.seed;
-            config.projection.apply(&mut params);
+            params.pressure_iterations = config.pressure_iterations;
+            params.projection_relax = config.projection_relax;
+            params.mac_cormack = config.advection.mac_cormack();
+            params.subgrid_strength = config.subgrid_strength;
+            params.subgrid_scale = config.subgrid_scale;
+            params.subgrid_octaves = config.subgrid_octaves;
             slot.solver.step(&mut slot.volume, &params)?;
             if slot.solver.fuel().iter().all(|&value| value == 0.0)
                 && slot.volume.density.iter().all(|&value| value == 0.0)
@@ -652,6 +695,12 @@ mod tests {
             step_scale: 1.0,
             substeps: 1,
             projection: ProjectionPreset::Draft,
+            pressure_iterations: ProjectionPreset::Draft.iterations(),
+            projection_relax: ProjectionPreset::Draft.relax(),
+            advection: AdvectionScheme::SemiLagrangian,
+            subgrid_strength: 0.0,
+            subgrid_scale: 4.0,
+            subgrid_octaves: 1,
             enabled: true,
             blend: DomainBlend::Replace,
             seed,

@@ -126,32 +126,52 @@ jobs:
             dist/openember-${{ github.ref_name }}-macos-arm64.zip
             dist/openember-${{ github.ref_name }}-macos-arm64.zip.sha256
 
-  # Collects the three platform archives, builds the source archive from the
-  # tagged commit, writes SHA256SUMS over every archive and attaches the whole
-  # set to the GitHub Release for the tag.
+  macos-x86_64:
+    name: macOS x86_64
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build the app
+        run: cargo build --release -p openember-app
+
+      - name: Package the zip
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          name="openember-${tag}-macos-x86_64"
+          mkdir -p "dist/${name}"
+          cp target/release/openember "dist/${name}/"
+          cp README.md LICENSE CHANGELOG.md "dist/${name}/"
+          cd dist
+          zip -r -q "${name}.zip" "${name}"
+          shasum -a 256 "${name}.zip" > "${name}.zip.sha256"
+          cat "${name}.zip.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-x86_64-archive
+          path: |
+            dist/openember-${{ github.ref_name }}-macos-x86_64.zip
+            dist/openember-${{ github.ref_name }}-macos-x86_64.zip.sha256
+
+  # Collects the four platform archives, writes SHA256SUMS over every archive
+  # and attaches the nine files to the GitHub Release for the tag.
   publish:
-    name: Source archive and SHA256SUMS
-    needs: [linux, windows, macos]
+    name: SHA256SUMS and GitHub Release
+    needs: [linux, windows, macos, macos-x86_64]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
-
-      - name: Build the source archive
-        run: |
-          set -euo pipefail
-          tag="${GITHUB_REF_NAME}"
-          version="${tag#v}"
-          name="openember-${version}-source"
-          git archive --format=tar.gz --prefix="${name}/" -o "dist/${name}.tar.gz" HEAD
-          cd dist
-          sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256"
 
       - name: Write SHA256SUMS
         run: |

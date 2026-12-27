@@ -89,6 +89,8 @@ pub fn parse(args: &[String]) -> Option<Options> {
                     "preview" => ShotView::Preview,
                     "variations" => ShotView::Variations,
                     "solver" => ShotView::Solver,
+                    "solver-domain" => ShotView::SolverDomain,
+                    "solver-running" => ShotView::SolverRunning,
                     "manager" => ShotView::Manager,
                     "preset-card" => ShotView::PresetCard,
                     "key-list" | "curve-editor" => ShotView::KeyList,

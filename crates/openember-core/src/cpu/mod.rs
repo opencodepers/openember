@@ -396,6 +396,8 @@ impl CpuSolver {
                 &dims,
                 p.subgrid_strength,
                 p.subgrid_scale,
+                p.subgrid_octaves,
+                p.turbulence_seed,
                 dt,
                 &self.pool,
             );

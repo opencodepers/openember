@@ -2,6 +2,66 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.45.0] — 2026-12-27
+
+OpenEmber 0.45.0 is the solver tuning release. The Simulation node and every
+domain now expose real pressure quality, advection and sub-grid turbulence
+controls, saved in `.ember`, the CLI and the MCP tools. The default path and
+the golden look hashes are unchanged; new solver golden hashes cover the new
+schemes.
+
+### Added
+
+- Projection quality presets **Fast**, **Balanced** and **Quality** with real
+  pressure iteration counts (6, 20, 64), relaxation per Jacobi sweep
+  (1.0, 1.0, 0.9) and sweeps per multigrid level (1, 2, 4). The panel, files,
+  CLI and MCP use those names; `accurate` and `high` still parse as Quality.
+- Pressure iterations as its own control: a slider plus number field, clamped
+  to 1-128, with the preset as the starting point and the user's value kept
+  when edited. Custom counts derive their sweep depth from the count; the
+  Balanced default pair keeps two sweeps and the old bits.
+- Advection scheme dropdown **Semi-Lagrangian** / **MacCormack**. MacCormack
+  keeps its second-order correction clamped to the eight-cell first-order
+  stencil so fast-moving sharp fronts stay stable and bounded. The default
+  stays Semi-Lagrangian.
+- Sub-grid turbulence as seeded multi-octave curl noise: strength (0-2),
+  scale (0.1-4 cells) and octaves (1-4). It runs after advection and before
+  forces and projection, is deterministic per seed and is skipped at zero
+  strength. The GPU shader matches the CPU seeded octave field.
+- Every control per domain in the Domain tab and in `domains set` / `domains
+  list` (`pressure_iterations`, `projection_relax`, `advection`,
+  `subgrid_strength`, `subgrid_scale`, `subgrid_octaves`), plus CLI flags
+  `--advection`, `--subgrid-scale`, `--subgrid-octaves` on `run` and
+  `benchmark`, the `set` keys and the matching MCP tool inputs.
+- New `docs/SOLVERS.md` describing each control and how they interact.
+
+### Changed
+
+- `ProjectionPreset` labels and keys are Fast / Balanced / Quality; the
+  Quality preset runs four sweeps per level with 0.9 relaxation. The CPU
+  pressure solve now uses the sweep depth for every pair, with the default
+  pair at two sweeps so the default output is unchanged.
+- Per-domain presets write their starting iteration count and relaxation;
+  edits after that stay as Custom. Old `.ember` files and domains without the
+  new fields load with defaults (Balanced pair, Semi-Lagrangian, zero
+  sub-grid strength, scale 4, one octave).
+- Golden look hash `0x48a7b2e9b41e16c4` and full hash `0xef27bc9c0005b1fe`
+  held; new solver golden hashes: default `0x89d59cad62a81eeb`, Fast
+  `0x87bc883c975ae36e`, Quality `0xc9ff2c16a71ee93e`, MacCormack
+  `0x6ec37c1f8ce162f3`, three-octave sub-grid `0x01a5e74cbb55ff68`.
+- No solver throughput change changed floating-point order; rejected ideas
+  are listed in `docs/SOLVERS.md` and `docs/releases/v0.45.0.md`.
+
+### Docs and captures
+
+- README, ROADMAP (solver tuning box ticked), MCP, SIMULATION, SOLVER,
+  PERFORMANCE, SCREENSHOTS and `docs/releases/v0.45.0.md` updated; six
+  1440×900 captures (Solver tab, Domains tab with two different solver
+  settings, running two-domain scene, dark and light) viewed before release.
+- Release workflow gains a macOS x86_64 job on `macos-15-intel`; the release
+  has nine assets: Linux x86_64, Windows x86_64, macOS x86_64 and macOS arm64
+  archives, each with its `.sha256`, plus `SHA256SUMS`.
+
 ## [0.44.0] — 2026-12-27
 
 OpenEmber 0.44.0 is the dynamic simulation release. The Simulation node now

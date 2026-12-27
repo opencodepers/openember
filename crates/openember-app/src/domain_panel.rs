@@ -104,9 +104,19 @@ pub(crate) fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, state: &mut UiSt
                 let mut domain = SimDomain::main(params.grid_resolution, params.substeps, None)
                     .with_name(format!("Domain {}", domains.len() + 1));
                 domain.blend = DomainBlend::Add;
-                domain.projection = domains
-                    .last()
-                    .map_or(DomainProjection::Balanced, |last| last.projection);
+                let last = domains.last();
+                domain.set_projection(
+                    last.map_or(DomainProjection::Balanced, |last| last.projection)
+                        .preset(),
+                );
+                if let Some(last) = last {
+                    domain.pressure_iterations = last.pressure_iterations;
+                    domain.projection_relax = last.projection_relax;
+                    domain.advection = last.advection;
+                    domain.subgrid_strength = last.subgrid_strength;
+                    domain.subgrid_scale = last.subgrid_scale;
+                    domain.subgrid_octaves = last.subgrid_octaves;
+                }
                 domains.push(domain);
                 selected = domains.len() - 1;
                 changed = true;
@@ -248,6 +258,7 @@ pub(crate) fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, state: &mut UiSt
         domain.substeps = substeps;
         changed = true;
     }
+    let preset = domain.projection_preset();
     ui.horizontal(|ui| {
         ui.label(
             RichText::new("Projection")
@@ -255,21 +266,110 @@ pub(crate) fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, state: &mut UiSt
                 .color(theme::muted()),
         );
         egui::ComboBox::from_id_salt("openember_domain_projection")
-            .selected_text(RichText::new(domain.projection.label()).size(theme::FONT_SMALL))
+            .selected_text(
+                RichText::new(preset.map_or("Custom", |p| p.label())).size(theme::FONT_SMALL),
+            )
             .width(110.0)
             .show_ui(ui, |ui| {
-                for preset in DomainProjection::ALL {
+                for choice in DomainProjection::ALL {
                     if ui
-                        .selectable_label(domain.projection == preset, preset.label())
+                        .selectable_label(preset == Some(choice.preset()), choice.label())
+                        .on_hover_text(choice.preset().summary())
                         .clicked()
-                        && domain.projection != preset
+                        && preset != Some(choice.preset())
                     {
-                        domain.projection = preset;
+                        domain.set_projection(choice.preset());
                         changed = true;
                     }
                 }
             });
     });
+    // Pressure iterations: slider and number field, both clamped. The preset
+    // sets the starting value; the edit stays on this domain alone.
+    {
+        let mut iterations = domain.pressure_iterations;
+        let mut edited = ui
+            .horizontal(|ui| {
+                ui.label(
+                    RichText::new("Pressure iterations")
+                        .size(theme::FONT_SMALL)
+                        .color(theme::muted()),
+                );
+                let slider = ui.add(
+                    egui::Slider::new(&mut iterations, 1..=128)
+                        .clamping(egui::SliderClamping::Always)
+                        .show_value(false),
+                );
+                let number = ui.add(
+                    egui::DragValue::new(&mut iterations)
+                        .speed(1.0)
+                        .range(1..=128),
+                );
+                slider.changed() || number.changed()
+            })
+            .inner;
+        if edited {
+            domain.pressure_iterations = openember_core::clamp_pressure_iterations(iterations);
+            edited = true;
+            changed |= edited;
+        }
+    }
+    if num_row(
+        ui,
+        "Projection relaxation",
+        &mut domain.projection_relax,
+        0.01,
+        0.1..=1.0,
+    ) {
+        changed = true;
+    }
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Advection")
+                .size(theme::FONT_SMALL)
+                .color(theme::muted()),
+        );
+        egui::ComboBox::from_id_salt("openember_domain_advection")
+            .selected_text(RichText::new(domain.advection.label()).size(theme::FONT_SMALL))
+            .width(130.0)
+            .show_ui(ui, |ui| {
+                for scheme in openember_graph::DomainAdvection::ALL {
+                    if ui
+                        .selectable_label(domain.advection == scheme, scheme.label())
+                        .clicked()
+                        && domain.advection != scheme
+                    {
+                        domain.advection = scheme;
+                        changed = true;
+                    }
+                }
+            });
+    });
+    if num_row(
+        ui,
+        "Sub-grid strength",
+        &mut domain.subgrid_strength,
+        0.01,
+        0.0..=2.0,
+    ) {
+        changed = true;
+    }
+    if num_row(
+        ui,
+        "Sub-grid scale",
+        &mut domain.subgrid_scale,
+        0.01,
+        0.1..=4.0,
+    ) {
+        changed = true;
+    }
+    {
+        let mut octaves = domain.subgrid_octaves;
+        if int_row(ui, "Sub-grid octaves", &mut octaves, 1..=4) {
+            domain.subgrid_octaves = octaves;
+            changed = true;
+        }
+    }
     ui.horizontal(|ui| {
         ui.label(
             RichText::new("Blend")
@@ -474,7 +574,7 @@ mod tests {
         domain.bounds_max = [0.7, 0.8, 0.9];
         domain.step_scale = 1.5;
         domain.substeps = 3;
-        domain.projection = DomainProjection::Accurate;
+        domain.projection = DomainProjection::Quality;
         domain.blend = DomainBlend::Over;
         domain.seed = 123;
         let second = domain.clone().with_name("Embers");
@@ -490,7 +590,7 @@ mod tests {
         assert_eq!(stored.bounds_max, [0.7, 0.8, 0.9]);
         assert!((stored.step_scale - 1.5).abs() < 1.0e-6);
         assert_eq!(stored.substeps, 3);
-        assert_eq!(stored.projection, DomainProjection::Accurate);
+        assert_eq!(stored.projection, DomainProjection::Quality);
         assert_eq!(stored.blend, DomainBlend::Over);
         assert_eq!(stored.seed, 123);
         assert_eq!(params.domains[1].name, "Embers");

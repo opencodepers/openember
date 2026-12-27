@@ -2,8 +2,8 @@
 //! silent migration of an older project without a domain list.
 
 use openember_graph::{
-    DOCUMENT_VERSION, DomainBlend, DomainProjection, Graph, NodeKind, PROJECT_VERSION, Project,
-    RenderParams, SimDomain, SimulationParams,
+    DOCUMENT_VERSION, DomainAdvection, DomainBlend, DomainProjection, Graph, NodeKind,
+    PROJECT_VERSION, Project, RenderParams, SimDomain, SimulationParams,
 };
 
 fn project_with_sim() -> Project {
@@ -73,10 +73,16 @@ fn a_domain_clamps_its_fields_and_keeps_its_blend_and_projection() {
         bounds_max: [2.0, 1.0, 1.0],
         step_scale: 99.0,
         substeps: 99,
-        projection: DomainProjection::Accurate,
+        projection: DomainProjection::Quality,
         enabled: false,
         blend: DomainBlend::Over,
         seed: 17,
+        pressure_iterations: 999,
+        projection_relax: 9.0,
+        advection: openember_graph::DomainAdvection::MacCormack,
+        subgrid_strength: 9.0,
+        subgrid_scale: 99.0,
+        subgrid_octaves: 99,
     }
     .normalized();
     assert_eq!(domain.name, "Domain");
@@ -85,14 +91,23 @@ fn a_domain_clamps_its_fields_and_keeps_its_blend_and_projection() {
     assert!(domain.bounds_max[0] > domain.bounds_min[0]);
     assert_eq!(domain.step_scale, 8.0);
     assert_eq!(domain.substeps, 16);
-    assert_eq!(domain.projection, DomainProjection::Accurate);
+    assert_eq!(domain.projection, DomainProjection::Quality);
     assert_eq!(domain.blend, DomainBlend::Over);
     assert!(!domain.enabled);
     assert_eq!(domain.seed, 17);
     assert_eq!(domain.projection.preset().iterations(), 64);
+    assert_eq!(domain.pressure_iterations, 128);
+    assert_eq!(domain.projection_relax, 1.0);
+    assert_eq!(
+        domain.advection,
+        openember_graph::DomainAdvection::MacCormack
+    );
+    assert_eq!(domain.subgrid_strength, 2.0);
+    assert_eq!(domain.subgrid_scale, 4.0);
+    assert_eq!(domain.subgrid_octaves, 4);
     assert_eq!(
         DomainProjection::parse("accurate"),
-        Some(DomainProjection::Accurate)
+        Some(DomainProjection::Quality)
     );
     assert_eq!(DomainBlend::parse("max"), Some(DomainBlend::Max));
 }
@@ -123,6 +138,12 @@ fn every_domain_survives_save_load_and_reopen() {
                 enabled: true,
                 blend: DomainBlend::Replace,
                 seed: 11,
+                pressure_iterations: 7,
+                projection_relax: 0.85,
+                advection: openember_graph::DomainAdvection::MacCormack,
+                subgrid_strength: 0.4,
+                subgrid_scale: 2.5,
+                subgrid_octaves: 3,
             },
             SimDomain {
                 name: "Embers".to_string(),
@@ -132,10 +153,16 @@ fn every_domain_survives_save_load_and_reopen() {
                 bounds_max: [0.7, 0.8, 0.7],
                 step_scale: 1.25,
                 substeps: 1,
-                projection: DomainProjection::Accurate,
+                projection: DomainProjection::Quality,
                 enabled: false,
                 blend: DomainBlend::Over,
                 seed: 29,
+                pressure_iterations: 12,
+                projection_relax: 0.95,
+                advection: openember_graph::DomainAdvection::SemiLagrangian,
+                subgrid_strength: 0.0,
+                subgrid_scale: 4.0,
+                subgrid_octaves: 1,
             },
         ],
         ..SimulationParams::default()
@@ -242,4 +269,88 @@ fn an_old_bare_document_without_domains_also_loads() {
     assert_eq!(domains.len(), 1);
     assert_eq!(domains[0].name, "Main");
     assert_eq!(domains[0].resolution, 64);
+}
+
+#[test]
+fn per_domain_presets_and_solver_controls_are_independent() {
+    let mut params = SimulationParams::default();
+    params.ensure_domains();
+    params.add_domain();
+    params.add_domain();
+    assert_eq!(params.domains.len(), 3);
+
+    let mut first = params.domains[0].clone();
+    first.set_projection(openember_core::ProjectionPreset::High);
+    assert_eq!(first.pressure_iterations, 64);
+    assert_eq!(first.projection_relax, 0.9);
+    // The user's edit stays when the preset is read.
+    first.pressure_iterations = 48;
+    assert_eq!(first.projection_preset(), None);
+    assert_eq!(first.pressure_iterations, 48);
+    first.advection = DomainAdvection::MacCormack;
+    first.subgrid_strength = 0.7;
+    first.subgrid_scale = 2.0;
+    first.subgrid_octaves = 3;
+    params.domains[0] = first;
+
+    let second = params.domains[1].clone();
+    assert_eq!(second.projection, DomainProjection::Balanced);
+    assert_eq!(second.pressure_iterations, 20);
+    assert_eq!(second.projection_relax, 1.0);
+    assert_eq!(second.advection, DomainAdvection::SemiLagrangian);
+    assert_eq!(second.subgrid_strength, 0.0);
+    assert_eq!(second.subgrid_scale, 4.0);
+    assert_eq!(second.subgrid_octaves, 1);
+
+    // A preset switch rewrites the starting pair on that domain alone.
+    params.domains[2].set_projection(openember_core::ProjectionPreset::Draft);
+    assert_eq!(params.domains[2].pressure_iterations, 6);
+    assert_eq!(params.domains[2].projection_relax, 1.0);
+    assert_eq!(params.domains[0].pressure_iterations, 48);
+    assert_eq!(params.domains[1].pressure_iterations, 20);
+
+    let configs: Vec<_> = params
+        .domains
+        .iter()
+        .map(|domain| domain.config(params.turbulence_seed))
+        .collect();
+    assert_eq!(configs[0].pressure_iterations, 48);
+    assert_eq!(
+        configs[0].advection,
+        openember_graph::DomainAdvection::MacCormack
+    );
+    assert_eq!(configs[0].subgrid_octaves, 3);
+    assert_eq!(configs[1].subgrid_strength, 0.0);
+    assert_eq!(configs[2].pressure_iterations, 6);
+}
+
+#[test]
+fn an_old_domain_without_the_new_controls_loads_with_defaults() {
+    let text = r#"{
+        "name": "Legacy",
+        "resolution": 32,
+        "voxel_size": 0.0675,
+        "bounds_min": [0.0, 0.0, 0.0],
+        "bounds_max": [1.0, 1.0, 1.0],
+        "step_scale": 1.0,
+        "substeps": 2,
+        "projection": "accurate",
+        "enabled": true,
+        "blend": "replace",
+        "seed": 5
+    }"#;
+    let domain: SimDomain = serde_json::from_str(text).expect("old domain loads");
+    assert_eq!(domain.projection, DomainProjection::Quality);
+    // Missing controls fall back to the preset pair and the safe defaults.
+    let domain = domain.normalized();
+    assert_eq!(domain.pressure_iterations, 64);
+    assert_eq!(domain.projection_relax, 0.9);
+    assert_eq!(domain.advection, DomainAdvection::SemiLagrangian);
+    assert_eq!(domain.subgrid_strength, 0.0);
+    assert_eq!(domain.subgrid_scale, 4.0);
+    assert_eq!(domain.subgrid_octaves, 1);
+    assert_eq!(
+        domain.projection_preset(),
+        Some(openember_core::ProjectionPreset::High)
+    );
 }

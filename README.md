@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.44.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.44.0)
+[![Release](https://img.shields.io/badge/release-v0.45.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.45.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.44.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.45.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -60,7 +60,7 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > `timeline show` and `timeline edit` in the CLI and MCP), the v0.39.0 profiler
 > and solver performance release, the v0.40.0 oscillators, modulators and
 > parameter overrides release, the v0.41.0 export variations and solver tuning
-> parity release, the v0.42.0 navigation and keyboard parity release, the v0.43.0 render side release (per-pass view dropdowns, AOV export, shadows/scattering/ramp render settings with gradient editors, `--aov` in the CLI and MCP), the v0.44.0 dynamic simulation release (ordered simulation domains with per-domain grids, bounds, step scale, substeps, projection preset, enabled toggle and blend mode, a viewport domain picker, `domains list` and `domains set` in the CLI and MCP, and measured CPU throughput work), and the browser build (0.40.0-web.1) that runs the CPU
+> parity release, the v0.42.0 navigation and keyboard parity release, the v0.43.0 render side release (per-pass view dropdowns, AOV export, shadows/scattering/ramp render settings with gradient editors, `--aov` in the CLI and MCP), the v0.44.0 dynamic simulation release (ordered simulation domains with per-domain grids, bounds, step scale, substeps, projection preset, enabled toggle and blend mode, a viewport domain picker, `domains list` and `domains set` in the CLI and MCP, and measured CPU throughput work), the v0.45.0 solver tuning release (Fast/Balanced/Quality projection presets, a clamped pressure iteration slider and number field, the MacCormack scheme dropdown with its limited step, seeded multi-octave curl-noise sub-grid turbulence, every control per domain and in `.ember`, the CLI and MCP, with new solver golden hashes), and the browser build (0.40.0-web.1) that runs the CPU
 > reference solver in WebAssembly in a Web Worker with a WebGL 2 volume
 > viewport, a timeline with keyframes, curve keys with copy/paste and a
 > right-click menu, Particle Emitter and Burst keys, and grids up to 64³.
@@ -145,14 +145,13 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-v0.44.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.44.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
-| `openember-v0.44.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-0.44.0-source.tar.gz` | Any platform (Rust 1.95+) | source tree from the `v0.44.0` tag |
+| `openember-v0.45.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.45.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
+| `openember-v0.45.0-macos-x86_64.zip` | macOS x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.45.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
 
 Windows, macOS and Linux builds are attached to the release, each with a
-`.sha256` file, next to the source archive and a `SHA256SUMS` file that lists
-every archive. To check a download, run
+`.sha256` file, and a `SHA256SUMS` file that lists every archive. To check a download, run
 `sha256sum -c SHA256SUMS --ignore-missing` or compare the hash with the `.sha256`
 file.
 
@@ -284,6 +283,42 @@ captures:
 ![A lit render of the Campfire Ring preset with a Volumetric Light shining through the smoke, dark theme](assets/screenshots/ui_primer_lit_render_dark_1440x900.png)
 
 ![The same lit render in the light theme](assets/screenshots/ui_primer_lit_render_light_1440x900.png)
+
+## Solver tuning (0.45.0)
+
+Version 0.45.0 adds real controls for the pressure solve, advection and
+sub-grid turbulence. The Simulation node's **Solver** tab and every domain in
+the **Domain** tab share the same controls: projection quality presets **Fast**
+(6 iterations, 1 sweep per level), **Balanced** (20 iterations, 2 sweeps, the
+default) and **Quality** (64 iterations, 0.9 relaxation, 4 sweeps); pressure
+iterations as a slider plus number field clamped to 1 through 128, with the
+preset as the starting point and the user's edit kept; an advection scheme
+dropdown (**Semi-Lagrangian** or limited **MacCormack**); and sub-grid
+turbulence as seeded multi-octave curl noise with strength, scale and 1 to 4
+octaves. Sub-grid turbulence runs before the pressure projection and stays
+deterministic per seed.
+
+The controls save in `.ember` (old files load with defaults), round-trip in
+the CLI `run`, `benchmark`, `set` and `domains` commands and the MCP tools,
+and are listed in [docs/MCP.md](docs/MCP.md). The full guide is
+[docs/SOLVERS.md](docs/SOLVERS.md). Golden look hash `0x48a7b2e9b41e16c4` and
+full look hash `0xef27bc9c0005b1fe` are unchanged; new solver golden hashes
+cover the Fast, Quality, MacCormack and three-octave sub-grid paths, and a
+60-step MacCormack stability check holds on a fast-moving sharp block. ABBA
+release timings on `uw5bp8rgty` are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md)
+and [docs/releases/v0.45.0.md](docs/releases/v0.45.0.md).
+
+![The Solver tab with a custom 48-iteration pressure count, relaxation 0.90, MacCormack advection and three sub-grid octaves, dark theme](assets/screenshots/ui_primer_solver_dark_1440x900.png)
+
+![The Solver tab in the light theme](assets/screenshots/ui_primer_solver_light_1440x900.png)
+
+![The Domains tab with two domains on different solver controls, dark theme](assets/screenshots/ui_primer_solver_domain_dark_1440x900.png)
+
+![The Domains tab in the light theme](assets/screenshots/ui_primer_solver_domain_light_1440x900.png)
+
+![The two-domain scene running with MacCormack and curl-noise sub-grid turbulence, dark theme](assets/screenshots/ui_primer_solver_running_dark_1440x900.png)
+
+![The running two-domain scene in the light theme](assets/screenshots/ui_primer_solver_running_light_1440x900.png)
 
 ## Dynamic simulation (0.44.0)
 
@@ -426,14 +461,16 @@ its byte size and FNV-1a 64 hash. The same seed gives byte-identical rows,
 frames and manifests; a CLI test proves it by rendering the same plan twice
 and comparing every byte.
 
-Solver tuning now has parity everywhere. The Simulation node's **Solver** tab
-has **Fast**, **Balanced** and **Accurate** projection quality presets, the
-pressure iteration count, projection smooth weight, **MacCormack advection**
-on/off and sub-grid turbulence strength and scale, using Primer controls and
-Octicon badges only. The same fields round-trip in scene JSON, the `set`
-command and the CLI and MCP `run` and `benchmark` flags (`--projection`,
-`--pressure-iterations`, `--projection-relax`, `--mac-cormack`,
-`--no-mac-cormack`, `--subgrid-strength`). CLI and MCP add
+Solver tuning has parity everywhere. The Simulation node's **Solver** tab and
+every domain have **Fast**, **Balanced** and **Quality** projection presets,
+the pressure iteration slider and number field, projection relaxation, the
+advection scheme dropdown (**Semi-Lagrangian** / **MacCormack**) and sub-grid
+turbulence strength, scale and octaves, using Primer controls and Octicon
+badges only. The same fields round-trip in scene JSON, the `set` command and
+the CLI and MCP `run` and `benchmark` flags (`--projection`,
+`--pressure-iterations`, `--projection-relax`, `--advection`,
+`--mac-cormack`, `--no-mac-cormack`, `--subgrid-strength`,
+`--subgrid-scale`, `--subgrid-octaves`). CLI and MCP add
 `openember variations plan` and `openember variations run`. Golden look hash
 `0x48a7b2e9b41e16c4` and full hash `0xef27bc9c0005b1fe` are unchanged at
 default tuning. Measured before/after numbers on `uw5bp8rgty` (no hardware
@@ -681,13 +718,16 @@ and an animated render stays byte-identical on a second run. The guide is
   its own cell size, and a VDB run writes each one's density as its own file
   beside the main one, named after the grid. The export view lists the extra
   grids, off by default.
-- **Solver tuning.** The Simulation details tab has a projection quality row
-  next to the Jacobi iterations: Draft smooths the pressure once a level, Normal
-  twice, and High four times with a gentler relaxation, so a preview runs
-  quicker and a final render runs tighter. A MacCormack checkbox adds the
-  second-order advection correction; its result is clamped to the cells the
-  backtrace came from, so a grid cut into slabs stays bounded too. Sub-grid strength and
-  scale add the eddies a grid cannot hold, after advection. Every one of them is
+- **Solver tuning.** The Simulation details **Solver** tab and every domain
+  have a projection quality row: Fast smooths the pressure once a level,
+  Balanced twice, and Quality four times with a gentler relaxation, so a
+  preview runs quicker and a final render runs tighter. The pressure iteration
+  count is a slider and a number field, clamped and kept as Custom when edited.
+  The advection dropdown adds **MacCormack** second-order advection; its
+  result is clamped to the cells the backtrace came from, so a grid cut into
+  slabs stays bounded too. Sub-grid strength, scale and octaves add seeded
+  curl-noise eddies a grid cannot hold, after advection and before the
+  projection. Every one of them is
   off or at the old value by default, so an older project steps to the same
   numbers it did.
 - **Render settings.** The render panel has a Shadows group (on/off, shadow
@@ -971,7 +1011,7 @@ claim.
 
 ![The export view on VDB: each extra grid of the node listed with its size and cell, off by default](assets/screenshots/ui_export_extra_grids.png)
 
-![The Simulation details tab: the projection preset row with High picked, its relaxation, and the MacCormack checkbox](assets/screenshots/ui_projection_quality.png)
+![The Simulation details Solver tab: the Fast, Balanced and Quality presets, the pressure iteration slider and number field, the advection scheme dropdown, and the sub-grid strength, scale and octaves rows](assets/screenshots/ui_primer_solver_dark_1440x900.png)
 
 ![The Render settings rows: shadows, self shadow, scattering, the emission ramp and the tone map](assets/screenshots/ui_render_settings.png)
 

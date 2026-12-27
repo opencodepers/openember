@@ -67,6 +67,8 @@ pub struct SimulationParams {
     pub subgrid_strength: f32,
     /// Wavelength of the sub-grid turbulence, in cells.
     pub subgrid_scale: f32,
+    /// Sub-grid turbulence octaves, 1 to 4.
+    pub subgrid_octaves: u32,
     /// The ordered simulation domains. Missing in older files.
     #[serde(default)]
     pub domains: Vec<SimDomain>,
@@ -115,6 +117,7 @@ impl SimulationParams {
             projection_relax: params.projection_relax,
             subgrid_strength: params.subgrid_strength,
             subgrid_scale: params.subgrid_scale,
+            subgrid_octaves: params.subgrid_octaves,
             domains: vec![SimDomain::main(
                 grid_resolution,
                 params.substeps,
@@ -153,15 +156,40 @@ impl SimulationParams {
     pub fn ensure_domains(&mut self) -> bool {
         if self.domains.is_empty() {
             let projection = self.projection_preset();
-            self.domains = vec![SimDomain::main(
-                self.grid_resolution,
-                self.substeps,
-                projection,
-            )];
+            let mut domain = SimDomain::main(self.grid_resolution, self.substeps, projection);
+            self.copy_solver_to(&mut domain);
+            self.domains = vec![domain];
             true
         } else {
             false
         }
+    }
+
+    /// Copies the node's solver controls onto a domain. Used when an old
+    /// file gains its first domain and when a new domain is added.
+    fn copy_solver_to(&self, domain: &mut SimDomain) {
+        domain.pressure_iterations = self.pressure_iterations;
+        domain.projection_relax = self.projection_relax;
+        domain.advection = DomainAdvection::from_mac_cormack(self.mac_cormack);
+        domain.subgrid_strength = self.subgrid_strength;
+        domain.subgrid_scale = self.subgrid_scale;
+        domain.subgrid_octaves = self.subgrid_octaves;
+    }
+
+    /// The advection scheme the node's MacCormack switch names.
+    pub fn advection_scheme(&self) -> DomainAdvection {
+        DomainAdvection::from_mac_cormack(self.mac_cormack)
+    }
+
+    /// Sets the advection scheme of the node.
+    pub fn set_advection_scheme(&mut self, scheme: DomainAdvection) {
+        self.mac_cormack = scheme.mac_cormack();
+    }
+
+    /// Sets the pressure iteration count, clamped to 1 through 128. The
+    /// value the user enters stays until a preset is pressed again.
+    pub fn set_pressure_iterations(&mut self, iterations: u32) {
+        self.pressure_iterations = openember_core::clamp_pressure_iterations(iterations);
     }
 
     /// Adds a fresh domain after the last one and returns its index.
@@ -175,6 +203,7 @@ impl SimulationParams {
             .domains
             .last()
             .map_or(DomainProjection::Balanced, |last| last.projection);
+        self.copy_solver_to(&mut domain);
         self.domains.push(domain);
         self.domains.len() - 1
     }
@@ -246,6 +275,7 @@ impl SimulationParams {
             projection_relax: self.projection_relax,
             subgrid_strength: self.subgrid_strength,
             subgrid_scale: self.subgrid_scale,
+            subgrid_octaves: self.subgrid_octaves,
         }
     }
 
@@ -313,4 +343,4 @@ impl SimulationParams {
     }
 }
 
-use crate::params::domains::DomainProjection;
+use crate::params::domains::{DomainAdvection, DomainProjection};

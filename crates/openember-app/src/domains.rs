@@ -28,8 +28,17 @@ impl State {
     /// True when the domains run on the CPU domain runtime instead of the
     /// single main GPU solver.
     pub(crate) fn domains_active(&self, configs: &[DomainConfig]) -> bool {
+        let main_differs = configs.first().is_some_and(|config| {
+            config.pressure_iterations != self.ui.sim.pressure_iterations
+                || (config.projection_relax - self.ui.sim.projection_relax).abs() > 1.0e-6
+                || config.advection.mac_cormack() != self.ui.sim.mac_cormack
+                || (config.subgrid_strength - self.ui.sim.subgrid_strength).abs() > 1.0e-6
+                || (config.subgrid_scale - self.ui.sim.subgrid_scale).abs() > 1.0e-6
+                || config.subgrid_octaves != self.ui.sim.subgrid_octaves
+        });
         configs.len() > 1
             || configs.first().is_some_and(|config| config.name != "Main")
+            || main_differs
             || self.ui.domain_view != DomainView::Composite
     }
 

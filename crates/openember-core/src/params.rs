@@ -52,6 +52,10 @@ pub struct SimParams {
     pub subgrid_strength: f32,
     /// Wavelength of the sub-grid turbulence, in cells.
     pub subgrid_scale: f32,
+    /// Number of sub-grid turbulence octaves, from 1 to 4. Each further
+    /// octave halves the wavelength and its amplitude. One is the field every
+    /// release before the octave control used.
+    pub subgrid_octaves: u32,
 }
 
 impl Default for SimParams {
@@ -79,6 +83,7 @@ impl Default for SimParams {
             projection_relax: 1.0,
             subgrid_strength: 0.0,
             subgrid_scale: 4.0,
+            subgrid_octaves: 1,
         }
     }
 }

@@ -242,7 +242,7 @@ fn a_client_can_make_run_tune_export_and_render() {
     let params = client.request("resources/read", json!({"uri": "openember://params"}));
     let text = params["result"]["contents"][0]["text"].as_str().unwrap();
     let schema: Value = serde_json::from_str(text).unwrap();
-    assert_eq!(schema["count"], 23);
+    assert_eq!(schema["count"], 28);
     assert_eq!(schema["defaults"]["buoyancy"], 1.0);
     assert_eq!(schema["defaults"]["burner_holes"], 1);
 

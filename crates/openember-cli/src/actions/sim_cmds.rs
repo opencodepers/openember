@@ -17,13 +17,9 @@ use super::{Output, backend_text, backend_value, export_error, read_scene};
 /// Runs a scene and writes a PNG per frame plus a contact sheet.
 pub fn run(parsed: &Parsed) -> Result<Output, CliError> {
     let (mut scene, scene_path) = read_scene(parsed.arg(0))?;
-    super::apply_solver_flags(
-        parsed,
-        &mut scene.sim.pressure_iterations,
-        &mut scene.sim.projection_relax,
-        &mut scene.sim.mac_cormack,
-        &mut scene.sim.subgrid_strength,
-    )?;
+    let mut sim = scene.sim.to_params();
+    super::apply_solver_flags(parsed, &mut sim)?;
+    scene.sim = openember_io::SceneSim::from(&sim);
     let frames = parsed.number("--frames");
     let size = parsed.number("--size");
     if frames == 0 {
@@ -80,8 +76,11 @@ pub fn run(parsed: &Parsed) -> Result<Output, CliError> {
             "projection": openember_core::ProjectionPreset::from_settings(scene.sim.pressure_iterations, scene.sim.projection_relax).map(|preset| preset.key()),
             "pressure_iterations": scene.sim.pressure_iterations,
             "projection_relax": scene.sim.projection_relax,
+            "advection": openember_core::AdvectionScheme::from_mac_cormack(scene.sim.mac_cormack).key(),
             "mac_cormack": scene.sim.mac_cormack,
             "subgrid_strength": scene.sim.subgrid_strength,
+            "subgrid_scale": scene.sim.subgrid_scale,
+            "subgrid_octaves": scene.sim.subgrid_octaves,
         }),
     );
     Ok(Output { text, value })
@@ -178,12 +177,26 @@ fn apply(scene: &mut Scene, key: &str, value: &str) -> Result<(), CliError> {
         "ignition_temperature" => scene.sim.ignition_temperature = parse_f32(key, value)?,
         "turbulence" => scene.sim.turbulence = parse_f32(key, value)?,
         "velocity_damping" => scene.sim.velocity_damping = parse_f32(key, value)?,
-        "pressure_iterations" => scene.sim.pressure_iterations = parse_u32(key, value)?,
+        "pressure_iterations" => {
+            scene.sim.pressure_iterations =
+                openember_core::clamp_pressure_iterations(parse_u32(key, value)?);
+        }
         "mac_cormack" => scene.sim.mac_cormack = parse_bool(key, value)?,
+        "advection" => {
+            let scheme = openember_core::AdvectionScheme::parse(value).ok_or_else(|| {
+                CliError::usage(format!(
+                    "{key} needs semi-lagrangian or mac-cormack, got {value:?}"
+                ))
+            })?;
+            scene.sim.mac_cormack = scheme.mac_cormack();
+        }
+        "subgrid_octaves" => {
+            scene.sim.subgrid_octaves = parse_u32(key, value)?.clamp(1, 4);
+        }
         "projection" | "projection_preset" => {
             let preset = openember_core::ProjectionPreset::parse(value).ok_or_else(|| {
                 CliError::usage(format!(
-                    "{key} needs fast, balanced or accurate, got {value:?}"
+                    "{key} needs fast, balanced or quality, got {value:?}"
                 ))
             })?;
             scene.sim.pressure_iterations = preset.iterations();
@@ -191,8 +204,12 @@ fn apply(scene: &mut Scene, key: &str, value: &str) -> Result<(), CliError> {
         }
         "turbulence_seed" => scene.sim.turbulence_seed = parse_u32(key, value)?,
         "projection_relax" => scene.sim.projection_relax = parse_f32(key, value)?,
-        "subgrid_strength" => scene.sim.subgrid_strength = parse_f32(key, value)?,
-        "subgrid_scale" => scene.sim.subgrid_scale = parse_f32(key, value)?,
+        "subgrid_strength" => {
+            scene.sim.subgrid_strength = parse_f32(key, value)?.clamp(0.0, 2.0);
+        }
+        "subgrid_scale" => {
+            scene.sim.subgrid_scale = parse_f32(key, value)?.clamp(0.1, 4.0);
+        }
         "exposure" => scene.render.exposure = parse_f32(key, value)?,
         "smoke_sigma" => scene.render.smoke_sigma = parse_f32(key, value)?,
         "emission" => scene.render.emission = parse_f32(key, value)?,

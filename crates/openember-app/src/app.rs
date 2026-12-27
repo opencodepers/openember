@@ -444,6 +444,10 @@ pub(crate) enum ShotView {
     PassSix,
     /// The v0.43.0 Render Settings panel with both ramp gradient editors on.
     Gradient,
+    /// The v0.45.0 Domains tab with two domains on different solver settings.
+    SolverDomain,
+    /// The v0.45.0 two-domain scene running with the Solver tab open.
+    SolverRunning,
     /// The v0.44.0 two-domain scene in the Simulation view.
     Domains,
     /// The same two domains drawn as bounding boxes only.

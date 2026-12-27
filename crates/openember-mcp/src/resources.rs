@@ -99,8 +99,10 @@ fn parameter_schema(server: &Server) -> Value {
         "burner_spacing": sim.burner_spacing,
         "confinement": sim.confinement,
         "projection_relax": sim.projection_relax,
+        "advection": if sim.mac_cormack { "mac-cormack" } else { "semi-lagrangian" },
         "subgrid_strength": sim.subgrid_strength,
         "subgrid_scale": sim.subgrid_scale,
+        "subgrid_octaves": sim.subgrid_octaves,
         "exposure": render.exposure,
         "smoke_sigma": render.smoke_sigma,
         "emission": render.emission,
@@ -131,6 +133,13 @@ fn parameter_schema(server: &Server) -> Value {
 fn current_value(server: &Server, name: &str) -> Value {
     let sim = serde_json::to_value(server.scene.sim).unwrap_or(Value::Null);
     let render = serde_json::to_value(server.scene.render).unwrap_or(Value::Null);
+    if name == "advection" {
+        return json!(if server.scene.sim.mac_cormack {
+            "mac-cormack"
+        } else {
+            "semi-lagrangian"
+        });
+    }
     sim.get(name)
         .or_else(|| render.get(name))
         .cloned()

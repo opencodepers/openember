@@ -78,6 +78,13 @@ pub struct SceneSim {
     /// Sub-grid turbulence wavelength, in cells.
     #[serde(default = "default_subgrid_scale")]
     pub subgrid_scale: f32,
+    /// Sub-grid turbulence octaves.
+    #[serde(default = "default_subgrid_octaves")]
+    pub subgrid_octaves: u32,
+}
+
+fn default_subgrid_octaves() -> u32 {
+    1
 }
 
 fn default_relax() -> f32 {
@@ -120,6 +127,7 @@ impl From<&SimParams> for SceneSim {
             projection_relax: params.projection_relax,
             subgrid_strength: params.subgrid_strength,
             subgrid_scale: params.subgrid_scale,
+            subgrid_octaves: params.subgrid_octaves,
         }
     }
 }
@@ -150,6 +158,7 @@ impl SceneSim {
             projection_relax: self.projection_relax,
             subgrid_strength: self.subgrid_strength,
             subgrid_scale: self.subgrid_scale,
+            subgrid_octaves: self.subgrid_octaves,
         }
     }
 }

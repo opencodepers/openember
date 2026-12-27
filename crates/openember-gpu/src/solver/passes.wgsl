@@ -38,7 +38,7 @@ struct Uniforms {
     relax: f32,
     subgrid_strength: f32,
     subgrid_scale: f32,
-    pad7: f32,
+    subgrid_octaves: u32,
     // Simulation time in seconds, used by the slow secondary shear.
     time: f32,
     wind_x: f32,
@@ -709,19 +709,45 @@ fn advect_age(@builtin(global_invocation_id) gid: vec3<u32>) {
 // cannot hold. Each velocity component is a function of the two axes it does
 // not run along, so the field adds no divergence and the projection has little
 // to remove. Strength zero skips the pass, so a project without it is unchanged.
+fn subgrid_mix(v: u32) -> u32 {
+    var h = v;
+    h = h ^ (h >> 16u);
+    h = h * 0x7feb352du;
+    h = h ^ (h >> 15u);
+    h = h * 0x846ca68bu;
+    return h ^ (h >> 16u);
+}
+
+fn subgrid_phase(octave: u32, lane: u32) -> f32 {
+    let h = subgrid_mix(u.seed ^ (octave * 0x9e3779b9u + lane * 0x85ebca6bu));
+    return f32(h) / 4294967295.0 * 6.2831853;
+}
+
 @compute @workgroup_size(8, 8, 2)
 fn subgrid(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
         return;
     }
     let scale = max(u.subgrid_scale, 1.0);
-    let freq = 6.2831853 / scale;
+    let octaves = clamp(u.subgrid_octaves, 1u, 4u);
     let p = vec3<f32>(gid) + vec3<f32>(0.5);
-    var a = vec3<f32>(
-        sin(p.z * freq) + cos(p.y * freq),
-        sin(p.x * freq) + cos(p.z * freq),
-        sin(p.y * freq) + cos(p.x * freq),
-    ) * (u.subgrid_strength * u.dt);
+    var a = vec3<f32>(0.0);
+    var amplitude = u.subgrid_strength * u.dt;
+    var wavelength = scale;
+    for (var octave = 1u; octave <= octaves; octave = octave + 1u) {
+        let freq = 6.2831853 / max(wavelength, 1.0);
+        let q = p * freq;
+        // Curl of the vector potential for this seeded octave.
+        let vx = sin(q.x + subgrid_phase(octave, 5u)) * cos(q.y + subgrid_phase(octave, 6u))
+            - cos(q.z + subgrid_phase(octave, 3u)) * sin(q.x + subgrid_phase(octave, 4u));
+        let vy = sin(q.y + subgrid_phase(octave, 1u)) * cos(q.z + subgrid_phase(octave, 2u))
+            - cos(q.x + subgrid_phase(octave, 5u)) * sin(q.y + subgrid_phase(octave, 6u));
+        let vz = cos(q.x + subgrid_phase(octave, 4u)) * sin(q.z + subgrid_phase(octave, 3u))
+            - sin(q.y + subgrid_phase(octave, 1u)) * cos(q.z + subgrid_phase(octave, 2u));
+        a = a + vec3<f32>(vx, vy, vz) * amplitude;
+        amplitude = amplitude * 0.5;
+        wavelength = wavelength * 0.5;
+    }
     // The same cap the force pass uses, so one substep cannot blow the grid up.
     let added = length(a);
     if (added > 1.5) {

@@ -40,8 +40,10 @@ Result fields:
 - `count`: number of domains.
 - `domains`: array in list order. Each entry has `index`, `name`,
   `resolution`, `voxel_size`, `bounds_min`, `bounds_max`, `step_scale`,
-  `substeps`, `projection` (`fast`, `balanced`, `accurate`), `enabled`,
-  `blend` (`replace`, `add`, `max`, `over`) and `seed`.
+  `substeps`, `projection` (`fast`, `balanced`, `quality`), `enabled`,
+  `blend` (`replace`, `add`, `max`, `over`), `seed`, `pressure_iterations`,
+  `projection_relax`, `advection` (`semi-lagrangian` or `mac-cormack`),
+  `subgrid_strength`, `subgrid_scale` and `subgrid_octaves`.
 
 Example MCP call:
 
@@ -74,7 +76,13 @@ Example result `structuredContent`:
       "projection": "balanced",
       "enabled": true,
       "blend": "replace",
-      "seed": 0
+      "seed": 0,
+      "pressure_iterations": 20,
+      "projection_relax": 1.0,
+      "advection": "semi-lagrangian",
+      "subgrid_strength": 0.0,
+      "subgrid_scale": 4.0,
+      "subgrid_octaves": 1
     },
     {
       "index": 1,
@@ -88,7 +96,13 @@ Example result `structuredContent`:
       "projection": "fast",
       "enabled": true,
       "blend": "add",
-      "seed": 29
+      "seed": 29,
+      "pressure_iterations": 6,
+      "projection_relax": 1.0,
+      "advection": "semi-lagrangian",
+      "subgrid_strength": 0.0,
+      "subgrid_scale": 4.0,
+      "subgrid_octaves": 1
     }
   ]
 }
@@ -131,10 +145,16 @@ Settable fields:
 | `bounds_max` | Three comma-separated numbers (aliases `max`). |
 | `step_scale` | Number 0.05-8 (alias `step`). |
 | `substeps` | Whole number 1-16. |
-| `projection` | `fast`, `balanced` or `accurate` (aliases `draft`, `normal`, `high`; field alias `quality`). |
+| `projection` | `fast`, `balanced` or `quality` (aliases `draft`, `normal`, `accurate`, `high`; field alias `quality`). Writes the preset's starting pressure pair. |
 | `enabled` | `true`/`false` (`1`/`0`, `on`/`off`, `yes`/`no`; field alias `enable`). |
 | `blend` | `replace`, `add`, `max` or `over` (field alias `blend_mode`). |
 | `seed` | Whole number; 0 inherits the node's turbulence seed. |
+| `pressure_iterations` | Whole number, clamped 1-128. Kept when edited; reads as Custom when it leaves the preset pair. |
+| `projection_relax` | Number 0.1-1.0. |
+| `advection` | `semi-lagrangian` or `mac-cormack` (aliases `semi`, `mac`). |
+| `subgrid_strength` | Number 0-2. Zero skips the sub-grid pass. |
+| `subgrid_scale` | Number 0.1-4, wavelength in cells. |
+| `subgrid_octaves` | Whole number 1-4. |
 
 The result has `project`, `set` (the applied edits, in order), `count` and the
 updated `domains` array in the same shape as `domains list`. Bad field names,
@@ -171,9 +191,56 @@ To swap the composite order after that call:
 }
 ```
 
+`domains set` writes and reads every per-domain solver control, for example:
+
+```json
+{
+  "name": "domains set",
+  "arguments": {
+    "project": "scene.ember",
+    "assignments": [
+      "0.projection=quality",
+      "0.pressure_iterations=48",
+      "0.projection_relax=0.8",
+      "0.advection=mac-cormack",
+      "0.subgrid_strength=0.6",
+      "0.subgrid_scale=2.5",
+      "0.subgrid_octaves=3",
+      "1.pressure_iterations=999"
+    ]
+  }
+}
+```
+
+The last edit clamps to 128. The other domain keeps its own controls.
+
+## Solver tuning on `run`, `benchmark` and `set` (v0.45.0)
+
+The shared command table also puts the solver tuning flags on the MCP `run`
+and `benchmark` tools, and the tuning keys on `set` and on the parameter
+schema resource:
+
+| MCP input | Type | Meaning |
+| --- | --- | --- |
+| `projection` | string | `fast`, `balanced` or `quality` (aliases `draft`, `normal`, `accurate`, `high`). |
+| `pressure_iterations` | integer | Clamped 1-128; later than `projection`, so it makes the tuning Custom. |
+| `projection_relax` | string number | 0.1 to 1.0. |
+| `advection` | string | `semi-lagrangian` or `mac-cormack`. |
+| `mac_cormack`, `no_mac_cormack` | boolean | Aliases of the scheme; not both. |
+| `subgrid_strength` | string number | 0 to 2. |
+| `subgrid_scale` | string number | 0.1 to 4. |
+| `subgrid_octaves` | integer | 1 to 4. |
+
+The result `solver` object reports `projection` (preset key or `null` for
+Custom), `pressure_iterations`, `projection_relax`, `advection`,
+`mac_cormack`, `subgrid_strength`, `subgrid_scale` and `subgrid_octaves`. The
+`set` tool accepts the same keys as `key=value` pairs; the `openember://parameters`
+resource lists them with defaults and current values. Full descriptions are in
+[docs/SOLVERS.md](SOLVERS.md).
+
 ## Other domain-facing tools
 
-The rest of the 0.44.0 behaviour uses existing tools:
+The rest of the 0.44.0 and 0.45.0 behaviour uses existing tools:
 
 - `graph tree` lists the Simulation node in section `Sim` with its parameter
   count, which now includes the numeric fields of every domain.

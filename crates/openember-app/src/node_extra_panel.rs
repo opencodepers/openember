@@ -430,17 +430,17 @@ pub(crate) fn solver_tab(ui: &mut Ui, params: &mut openember_graph::SimulationPa
             (
                 ProjectionPreset::Draft,
                 "rocket",
-                "Fast: 6 iterations, 1 sweep per level",
+                "Fast: 6 iterations, relaxation 1.0, 1 sweep per level",
             ),
             (
                 ProjectionPreset::Normal,
                 "sliders",
-                "Balanced: 20 iterations, 2 sweeps per level",
+                "Balanced: 20 iterations, relaxation 1.0, 2 sweeps per level",
             ),
             (
                 ProjectionPreset::High,
                 "beaker",
-                "Accurate: 64 iterations, 0.9 relaxation, 4 sweeps per level",
+                "Quality: 64 iterations, relaxation 0.9, 4 sweeps per level",
             ),
         ] {
             let selected = params.projection_preset() == Some(preset);
@@ -479,31 +479,84 @@ pub(crate) fn solver_tab(ui: &mut Ui, params: &mut openember_graph::SimulationPa
             .size(theme::FONT_SMALL)
             .color(theme::muted()),
     );
-    changed |= icon_int_row(
-        ui,
-        "hash",
-        "Pressure iterations",
-        &mut params.pressure_iterations,
-        1..=128,
-    );
+    // Pressure iterations: a slider for the sweep and a number field for the
+    // exact value. Both clamp to 1 through 128. A preset writes the starting
+    // value; an edit here stays until a preset is pressed again.
+    if openember_ui::details::row_visible(ui, "Pressure iterations") {
+        ui.horizontal(|ui| {
+            openember_ui::icons::icon(ui, "hash", 14.0, theme::muted());
+            ui.label(
+                RichText::new("Pressure iterations")
+                    .size(theme::FONT_LABEL)
+                    .color(theme::text()),
+            );
+            ui.add_space(theme::SPACE_8);
+            let slider = ui.add(
+                egui::Slider::new(&mut params.pressure_iterations, 1..=128)
+                    .clamping(egui::SliderClamping::Always)
+                    .show_value(false),
+            );
+            let number = ui.add(
+                egui::DragValue::new(&mut params.pressure_iterations)
+                    .speed(1.0)
+                    .range(1..=128),
+            );
+            if slider.changed() || number.changed() {
+                params.set_pressure_iterations(params.pressure_iterations);
+                changed = true;
+            }
+            openember_ui::details::chip(ui, "Pressure iterations");
+        });
+    }
     changed |= icon_num_row(
         ui,
         "sliders",
-        "Projection smooth weight",
+        "Projection relaxation",
         &mut params.projection_relax,
         0.01,
         0.1..=1.0,
     );
-    changed |= icon_bool_row(
-        ui,
-        "workflow",
-        "MacCormack advection",
-        &mut params.mac_cormack,
-    );
+    if openember_ui::details::row_visible(ui, "Advection scheme") {
+        ui.horizontal(|ui| {
+            openember_ui::icons::icon(ui, "workflow", 14.0, theme::muted());
+            ui.label(
+                RichText::new("Advection scheme")
+                    .size(theme::FONT_LABEL)
+                    .color(theme::text()),
+            );
+            ui.add_space(theme::SPACE_8);
+            egui::ComboBox::from_id_salt("openember_node_advection")
+                .selected_text(
+                    RichText::new(params.advection_scheme().label()).size(theme::FONT_SMALL),
+                )
+                .width(130.0)
+                .show_ui(ui, |ui| {
+                    for scheme in openember_graph::DomainAdvection::ALL {
+                        if ui
+                            .selectable_label(params.advection_scheme() == scheme, scheme.label())
+                            .on_hover_text(match scheme {
+                                openember_graph::DomainAdvection::SemiLagrangian => {
+                                    "first-order backtrace; the default"
+                                }
+                                openember_graph::DomainAdvection::MacCormack => {
+                                    "second-order correction, limited to the local stencil"
+                                }
+                            })
+                            .clicked()
+                            && params.advection_scheme() != scheme
+                        {
+                            params.set_advection_scheme(scheme);
+                            changed = true;
+                        }
+                    }
+                });
+            openember_ui::details::chip(ui, "Advection scheme");
+        });
+    }
     changed |= icon_num_row(
         ui,
         "graph",
-        "Sub-grid turbulence strength",
+        "Sub-grid strength",
         &mut params.subgrid_strength,
         0.01,
         0.0..=2.0,
@@ -511,13 +564,20 @@ pub(crate) fn solver_tab(ui: &mut Ui, params: &mut openember_graph::SimulationPa
     changed |= icon_num_row(
         ui,
         "diamond",
-        "Sub-grid turbulence scale",
+        "Sub-grid scale",
         &mut params.subgrid_scale,
         0.01,
         0.1..=4.0,
     );
+    changed |= icon_int_row(
+        ui,
+        "graph",
+        "Sub-grid octaves",
+        &mut params.subgrid_octaves,
+        1..=4,
+    );
     ui.label(
-        RichText::new("MacCormack and sub-grid turbulence default to off and zero; the golden solver hashes hold at those defaults.")
+        RichText::new("Semi-Lagrangian advection and zero sub-grid strength are the defaults; the golden solver hashes hold there.")
             .size(theme::FONT_SMALL)
             .color(theme::faint()),
     );
@@ -573,19 +633,6 @@ fn icon_int_row(
         let changed = ui
             .add(egui::DragValue::new(value).speed(1.0).range(range))
             .changed();
-        openember_ui::details::chip(ui, label);
-        changed
-    })
-    .inner
-}
-
-fn icon_bool_row(ui: &mut Ui, icon: &str, label: &str, value: &mut bool) -> bool {
-    if !openember_ui::details::row_visible(ui, label) {
-        return false;
-    }
-    ui.horizontal(|ui| {
-        openember_ui::icons::icon(ui, icon, 14.0, theme::muted());
-        let changed = ui.checkbox(value, label).changed();
         openember_ui::details::chip(ui, label);
         changed
     })

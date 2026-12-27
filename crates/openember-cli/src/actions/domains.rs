@@ -103,6 +103,12 @@ fn domain_json(index: usize, domain: &SimDomain) -> Value {
         "step_scale": domain.step_scale,
         "substeps": domain.substeps,
         "projection": domain.projection.key(),
+        "pressure_iterations": domain.pressure_iterations,
+        "projection_relax": domain.projection_relax,
+        "advection": domain.advection.key(),
+        "subgrid_strength": domain.subgrid_strength,
+        "subgrid_scale": domain.subgrid_scale,
+        "subgrid_octaves": domain.subgrid_octaves,
         "enabled": domain.enabled,
         "blend": domain.blend.key(),
         "seed": domain.seed,
@@ -222,11 +228,35 @@ fn set_field(domain: &mut SimDomain, field: &str, value: &str) -> Result<String,
         "step_scale" | "step" => domain.step_scale = parse_f32(value, field)?.clamp(0.05, 8.0),
         "substeps" => domain.substeps = parse_u32(value, field)?.clamp(1, 16),
         "projection" | "quality" => {
-            domain.projection = DomainProjection::parse(value).ok_or_else(|| {
+            let preset = DomainProjection::parse(value).ok_or_else(|| {
                 CliError::usage(format!(
-                    "projection needs fast, balanced or accurate, got {value:?}"
+                    "projection needs fast, balanced or quality, got {value:?}"
                 ))
             })?;
+            domain.set_projection(preset.preset());
+        }
+        "pressure_iterations" => {
+            domain.pressure_iterations =
+                openember_core::clamp_pressure_iterations(parse_u32(value, field)?);
+        }
+        "projection_relax" => {
+            domain.projection_relax = parse_f32(value, field)?.clamp(0.1, 1.0);
+        }
+        "advection" => {
+            domain.advection = openember_core::AdvectionScheme::parse(value).ok_or_else(|| {
+                CliError::usage(format!(
+                    "advection needs semi-lagrangian or mac-cormack, got {value:?}"
+                ))
+            })?;
+        }
+        "subgrid_strength" => {
+            domain.subgrid_strength = parse_f32(value, field)?.clamp(0.0, 2.0);
+        }
+        "subgrid_scale" => {
+            domain.subgrid_scale = parse_f32(value, field)?.clamp(0.1, 4.0);
+        }
+        "subgrid_octaves" => {
+            domain.subgrid_octaves = parse_u32(value, field)?.clamp(1, 4);
         }
         "enabled" | "enable" => domain.enabled = parse_bool(value, field)?,
         "blend" | "blend_mode" => {
@@ -239,7 +269,7 @@ fn set_field(domain: &mut SimDomain, field: &str, value: &str) -> Result<String,
         "seed" => domain.seed = parse_u32(value, field)?,
         other => {
             return Err(CliError::usage(format!(
-                "unknown domain field {other:?}; expected name, resolution, voxel_size, bounds_min, bounds_max, step_scale, substeps, projection, enabled, blend or seed"
+                "unknown domain field {other:?}; expected name, resolution, voxel_size, bounds_min, bounds_max, step_scale, substeps, projection, pressure_iterations, projection_relax, advection, subgrid_strength, subgrid_scale, subgrid_octaves, enabled, blend or seed"
             )));
         }
     }

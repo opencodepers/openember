@@ -332,3 +332,114 @@ fn solver_flags_work_on_run_and_benchmark() {
     assert_ne!(bad.status.code(), Some(0));
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn quality_preset_advection_scheme_and_subgrid_octaves_are_in_run_and_benchmark() {
+    let root = temp_root("solver_v045");
+    let scene = base_scene(&root);
+    let scene_text = scene.display().to_string();
+    let run_out = root.join("frames45").display().to_string();
+    let output = run(
+        &root,
+        &[
+            "run",
+            &scene_text,
+            "--frames",
+            "1",
+            "--size",
+            "32",
+            "--res",
+            "24",
+            "--out",
+            &run_out,
+            "--projection",
+            "quality",
+            "--pressure-iterations",
+            "14",
+            "--projection-relax",
+            "0.8",
+            "--advection",
+            "mac-cormack",
+            "--subgrid-strength",
+            "0.5",
+            "--subgrid-scale",
+            "2.5",
+            "--subgrid-octaves",
+            "3",
+            "--json",
+        ],
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "run failed: {}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let value = json(&output);
+    let solver = &value["solver"];
+    assert_eq!(solver["projection"], Value::Null);
+    assert_eq!(solver["pressure_iterations"], 14);
+    assert!((solver["projection_relax"].as_f64().unwrap() - 0.8).abs() < 1.0e-5);
+    assert_eq!(solver["advection"], "mac-cormack");
+    assert_eq!(solver["mac_cormack"], true);
+    assert!((solver["subgrid_scale"].as_f64().unwrap() - 2.5).abs() < 1.0e-5);
+    assert_eq!(solver["subgrid_octaves"], 3);
+
+    let output = run(
+        &root,
+        &[
+            "benchmark",
+            "--backend",
+            "cpu",
+            "--res",
+            "24",
+            "--steps",
+            "1",
+            "--projection",
+            "quality",
+            "--json",
+        ],
+    );
+    assert_eq!(output.status.code(), Some(0));
+    let value = json(&output);
+    assert_eq!(value["solver"]["projection"], "quality");
+    assert_eq!(value["solver"]["pressure_iterations"], 64);
+    assert_eq!(value["solver"]["advection"], "semi-lagrangian");
+    assert_eq!(value["solver"]["subgrid_octaves"], 1);
+
+    // Clamps and range errors on the new flags.
+    let output = run(
+        &root,
+        &[
+            "benchmark",
+            "--backend",
+            "cpu",
+            "--res",
+            "24",
+            "--steps",
+            "1",
+            "--pressure-iterations",
+            "999",
+            "--advection",
+            "mac-cormack",
+            "--subgrid-octaves",
+            "4",
+            "--json",
+        ],
+    );
+    assert_eq!(output.status.code(), Some(0));
+    let value = json(&output);
+    assert_eq!(value["solver"]["pressure_iterations"], 128);
+    assert_eq!(value["solver"]["advection"], "mac-cormack");
+    assert_eq!(value["solver"]["subgrid_octaves"], 4);
+
+    for args in [
+        vec!["benchmark", "--advection", "warp", "--json"],
+        vec!["benchmark", "--subgrid-octaves", "9", "--json"],
+        vec!["benchmark", "--subgrid-scale", "99", "--json"],
+    ] {
+        let bad = run(&root, &args);
+        assert_ne!(bad.status.code(), Some(0), "{args:?} must fail");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

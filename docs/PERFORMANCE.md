@@ -4,6 +4,75 @@ Release benchmark data for 0.30.0 (solver benchmark on `uw5bp8rgty`, real
 ffmpeg exports, chunked VDB 300³ round-trip): [docs/benchmarks/v0.30.0.md](benchmarks/v0.30.0.md)
 and [docs/benchmarks/v0.30.0.json](benchmarks/v0.30.0.json).
 
+## Dynamic simulation, v0.45.0 (host `uw5bp8rgty`)
+
+Machine: cloud VM host `uw5bp8rgty`, AMD Ryzen 7 3800X (4 vCPU), 15 GiB RAM,
+Ubuntu 24.04, **no hardware GPU**. Release builds of the v0.44.0 tag and the
+v0.45.0 working tree, run from separate build directories on the same host.
+Interleaved ABBA runs (A = v0.44.0 before, B = v0.45.0 after) while nothing
+else was started by this session. v0.45.0 adds solver controls but keeps the
+default path's arithmetic: the default pressure pair still gives two sweeps
+per multigrid level on the CPU, sub-grid strength zero still skips the pass and
+advection stays Semi-Lagrangian. There is no solver throughput change to
+measure, so these runs check that the default benchmark did not regress.
+
+### Default solver before and after: CPU
+
+Fixed one substep, 4 worker threads, `--backend cpu --json`. Command shape:
+
+```sh
+OPENEMBER_CPU=1 openember-cli benchmark --backend cpu --threads 4 \
+  --res 64 --steps 20 --substeps 1 --json
+```
+
+64³, 20 steps, 8 runs each (ABBA order, 4 pairs):
+
+| Build | min ms | median ms | mean ms | max ms | raw runs (ms) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| v0.44.0 before | 16.34 | 17.27 | 17.46 | 19.14 | 16.71, 19.14, 18.52, 16.34, 16.70, 17.71, 17.23, 17.31 |
+| v0.45.0 after | 14.89 | 17.42 | 17.41 | 19.53 | 16.10, 17.37, 19.53, 16.55, 18.39, 14.89, 18.99, 17.47 |
+
+128³, 10 steps, 6 runs each (ABBA order, 3 pairs):
+
+| Build | min ms | median ms | mean ms | max ms | raw runs (ms) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| v0.44.0 before | 111.43 | 119.64 | 117.40 | 120.56 | 119.74, 120.08, 119.53, 111.43, 113.03, 120.56 |
+| v0.45.0 after | 108.63 | 115.70 | 115.54 | 121.44 | 121.35, 110.45, 116.75, 121.44, 114.65, 108.63 |
+
+The 64³ median moved +0.15 ms (+0.9%) and the 128³ median moved -3.94 ms
+(-3.3%). The before and after ranges overlap widely (64³ before 16.34-19.14,
+after 14.89-19.53; 128³ before 111.43-120.56, after 108.63-121.44), so **no
+speedup is claimed** and no regression is claimed either. The 64³ medians are
+inside each other's ranges and the 128³ spread spans both medians.
+
+### Default solver before and after: software Vulkan
+
+The adapter is **software Vulkan**: llvmpipe (LLVM 20.1.2, 256 bits), Vulkan,
+device type Cpu, driver Mesa 25.2.8-0ubuntu0.24.04.5 through lavapipe. It is
+not a hardware GPU and no hardware-GPU number is claimed.
+
+```sh
+openember-cli benchmark --backend gpu --device --res 32 \
+  --steps 8 --substeps 1 --json
+```
+
+32³, 8 device-only steps, 8 runs each (ABBA order, 4 pairs):
+
+| Build | min ms | median ms | mean ms | max ms | raw runs (ms) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| v0.44.0 before | 8.25 | 9.14 | 9.25 | 10.60 | 8.88, 8.40, 10.03, 9.54, 9.09, 10.60, 9.18, 8.25 |
+| v0.45.0 after | 8.03 | 9.39 | 9.73 | 13.37 | 13.37, 8.96, 9.66, 8.03, 10.81, 9.32, 9.47, 8.23 |
+
+The median moved +0.25 ms (+2.7%), inside overlapping ranges (before
+8.25-10.60, after 8.03-13.37) and with one 13.37 ms after run outside the
+before range. **No speedup is claimed.** The captures and this table are
+software Vulkan, not hardware GPU.
+
+New controls change the work when selected: Fast solves fewer pressure
+sweeps, Quality more, MacCormack adds a correction pass and sub-grid strength
+above zero adds a curl-noise pass. Their cost was not benchmarked separately;
+the golden solver hashes and the stability test cover their behaviour.
+
 ## Dynamic simulation, v0.44.0 (host `uw5bp8rgty`)
 
 Machine: cloud VM host `uw5bp8rgty`, AMD Ryzen 7 3800X (4 vCPU), 15 GiB RAM,

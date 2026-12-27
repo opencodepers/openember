@@ -108,7 +108,7 @@ const PROJECTION: FlagSpec = FlagSpec {
     name: "--projection",
     kind: Some(ArgKind::Text),
     default: None,
-    help: "Projection quality preset: fast, balanced or accurate. Writes its pressure iterations and smooth weight.",
+    help: "Projection quality preset: fast, balanced or quality (accurate is an alias). Writes its pressure iterations and relaxation.",
 };
 const PRESSURE_ITERATIONS: FlagSpec = FlagSpec {
     name: "--pressure-iterations",
@@ -134,11 +134,29 @@ const SUBGRID_STRENGTH: FlagSpec = FlagSpec {
     default: None,
     help: "Sub-grid turbulence strength in metres per second squared, 0 to 2.",
 };
+const SUBGRID_SCALE: FlagSpec = FlagSpec {
+    name: "--subgrid-scale",
+    kind: Some(ArgKind::Text),
+    default: None,
+    help: "Sub-grid curl-noise wavelength in cells, 0.1 to 4.",
+};
+const SUBGRID_OCTAVES: FlagSpec = FlagSpec {
+    name: "--subgrid-octaves",
+    kind: Some(ArgKind::UInt),
+    default: None,
+    help: "Sub-grid curl-noise octaves, 1 to 4.",
+};
+const ADVECTION: FlagSpec = FlagSpec {
+    name: "--advection",
+    kind: Some(ArgKind::Text),
+    default: None,
+    help: "Advection scheme: semi-lagrangian or mac-cormack.",
+};
 const PROJECTION_RELAX: FlagSpec = FlagSpec {
     name: "--projection-relax",
     kind: Some(ArgKind::Text),
     default: None,
-    help: "Projection smooth weight, 0.1 to 1.0.",
+    help: "Projection relaxation per Jacobi sweep, 0.1 to 1.0.",
 };
 
 /// Every command the CLI accepts, in help order.
@@ -205,10 +223,13 @@ pub const COMMANDS: &[CommandSpec] = &[
             ALLOW_LARGE,
             PROJECTION,
             PRESSURE_ITERATIONS,
+            PROJECTION_RELAX,
+            ADVECTION,
             MAC_CORMACK,
             NO_MAC_CORMACK,
             SUBGRID_STRENGTH,
-            PROJECTION_RELAX,
+            SUBGRID_SCALE,
+            SUBGRID_OCTAVES,
         ],
     },
     CommandSpec {
@@ -1251,10 +1272,13 @@ pub const COMMANDS: &[CommandSpec] = &[
             },
             PROJECTION,
             PRESSURE_ITERATIONS,
+            PROJECTION_RELAX,
+            ADVECTION,
             MAC_CORMACK,
             NO_MAC_CORMACK,
             SUBGRID_STRENGTH,
-            PROJECTION_RELAX,
+            SUBGRID_SCALE,
+            SUBGRID_OCTAVES,
         ],
     },
     CommandSpec {
@@ -1540,13 +1564,43 @@ pub const PARAMETERS: &[ParamSpec] = &[
         name: "pressure_iterations",
         kind: "u32",
         default: "20",
-        help: "Coarse multigrid Jacobi sweeps per substep.",
+        help: "Pressure solve iteration count, 1 to 128; the preset sets the starting value.",
+    },
+    ParamSpec {
+        name: "projection_relax",
+        kind: "f32",
+        default: "1.0",
+        help: "Projection relaxation per Jacobi sweep, 0.1 to 1.0.",
+    },
+    ParamSpec {
+        name: "advection",
+        kind: "text",
+        default: "semi-lagrangian",
+        help: "Advection scheme: semi-lagrangian or mac-cormack.",
     },
     ParamSpec {
         name: "mac_cormack",
         kind: "bool",
         default: "false",
         help: "Second-order advection correction.",
+    },
+    ParamSpec {
+        name: "subgrid_strength",
+        kind: "f32",
+        default: "0.0",
+        help: "Sub-grid curl-noise strength, 0 to 2.",
+    },
+    ParamSpec {
+        name: "subgrid_scale",
+        kind: "f32",
+        default: "4.0",
+        help: "Sub-grid curl-noise wavelength in cells, 0.1 to 4.",
+    },
+    ParamSpec {
+        name: "subgrid_octaves",
+        kind: "u32",
+        default: "1",
+        help: "Sub-grid curl-noise octaves, 1 to 4.",
     },
     ParamSpec {
         name: "turbulence_seed",
