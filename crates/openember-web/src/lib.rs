@@ -30,7 +30,7 @@
 
 use std::cell::RefCell;
 
-use openember_core::{CpuSolver, Grid, SimParams, Volume};
+use openember_core::{CpuSolver, DomainConfig, DomainRuntime, Grid, SimParams, Volume};
 use openember_graph::sample::sprite_puffs_with_scene;
 use openember_graph::{
     ColliderParams, CompiledForce, CompiledMask, EmitterSource, NodeKind, ParticleRender, Project,
@@ -93,6 +93,15 @@ struct Engine {
     substeps: u32,
     /// Force passes that ran in the last output frame (substeps × active forces).
     force_calls: u32,
+    /// Dynamic simulation domains of the Simulation node (v0.44.0 parity).
+    domains: DomainRuntime,
+    domain_configs: Vec<DomainConfig>,
+    /// 0 composite, 1..=count one domain, 255 boxes (no volume).
+    domain_view: u32,
+    /// Domains stepped in the last output frame.
+    domain_steps: u32,
+    /// Domain indices in the order they stepped, cheapest first.
+    domain_order: Vec<u32>,
 }
 
 impl Engine {
@@ -111,6 +120,13 @@ impl Engine {
         let solver = CpuSolver::new(grid).map_err(|error| format!("solver: {error}"))?;
         let volume = empty(grid);
         let emitter_bases = emitter_bases(&project, &compiled.emitters);
+        let domain_configs = project
+            .document
+            .graph
+            .domains()
+            .iter()
+            .map(|domain| domain.config(compiled.params.turbulence_seed))
+            .collect();
         Ok(Self {
             timeline: project.document.timeline.clone(),
             project,
@@ -129,6 +145,11 @@ impl Engine {
             frame: 0,
             substeps: 1,
             force_calls: 0,
+            domains: DomainRuntime::new(),
+            domain_configs,
+            domain_view: 0,
+            domain_steps: 0,
+            domain_order: Vec::new(),
         })
     }
 
@@ -153,6 +174,17 @@ impl Engine {
         self.colliders = compiled.colliders;
         self.masks = compiled.masks;
         self.solids = solids;
+        self.domain_configs = self
+            .project
+            .document
+            .graph
+            .domains()
+            .iter()
+            .map(|domain| domain.config(self.base_sim.turbulence_seed))
+            .collect();
+        if self.domain_view != 255 && self.domain_view as usize > self.domain_configs.len() {
+            self.domain_view = 0;
+        }
         Ok(())
     }
 
@@ -225,6 +257,9 @@ impl Engine {
         self.frame = 0;
         self.substeps = 1;
         self.force_calls = 0;
+        self.domains.reset();
+        self.domain_steps = 0;
+        self.domain_order.clear();
         Ok(())
     }
 
@@ -336,7 +371,68 @@ impl Engine {
             .map_err(|error| format!("step: {error}"))?;
         self.force_calls = force_steps;
         self.substeps = substeps;
+        if self.domains_active() {
+            self.step_domains()?;
+        }
         self.frame += 1;
+        Ok(())
+    }
+
+    /// True when the desktop domain runtime runs instead of the single grid:
+    /// more than one domain, a renamed first domain, or a view other than the
+    /// composite.
+    fn domains_active(&self) -> bool {
+        self.domain_configs.len() > 1
+            || self
+                .domain_configs
+                .first()
+                .is_some_and(|config| config.name != "Main")
+            || self.domain_view != 0
+    }
+
+    /// Steps every enabled domain once (cheapest first), then puts the picked
+    /// view into `self.volume`: the composite, one domain, or nothing for the
+    /// box view. The same `DomainRuntime` the desktop CPU path uses.
+    fn step_domains(&mut self) -> Result<(), String> {
+        let configs = self.domain_configs.clone();
+        let stats = self
+            .domains
+            .step(&configs, &self.sim, self.grid)
+            .map_err(|error| format!("domains: {error}"))?;
+        self.domain_steps = stats.stepped as u32;
+        self.domain_order = stats.order.iter().map(|index| *index as u32).collect();
+        self.apply_domain_view();
+        Ok(())
+    }
+
+    /// Rebuilds `self.volume` from the runtime's current fields for the picked
+    /// view, without stepping.
+    fn apply_domain_view(&mut self) {
+        if !self.domains_active() {
+            return;
+        }
+        let configs = self.domain_configs.clone();
+        let seed = self.sim.turbulence_seed;
+        self.volume = match self.domain_view {
+            0 => self.domains.composite(&configs, self.grid, seed),
+            255 => empty(self.grid),
+            view => self
+                .domains
+                .composite_one(&configs, view as usize - 1, self.grid, seed)
+                .unwrap_or_else(|| empty(self.grid)),
+        };
+    }
+
+    /// Picks the view: 0 composite, 1..=count one domain, 255 boxes.
+    fn set_domain_view(&mut self, view: u32) -> Result<(), String> {
+        let count = self.domain_configs.len() as u32;
+        if view != 255 && view > count {
+            return Err(format!(
+                "domain view {view} is out of range: 0 is the composite, 1..={count} one domain, 255 the boxes"
+            ));
+        }
+        self.domain_view = view;
+        self.apply_domain_view();
         Ok(())
     }
 }
@@ -836,6 +932,63 @@ pub extern "C" fn oe_force_calls() -> u32 {
     })
 }
 
+/// Number of simulation domains on the first Simulation node (1 for an old
+/// project without a domain list).
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_domain_count() -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine.domain_configs.len() as u32,
+        None => 0,
+    })
+}
+
+/// Picks the domain view: 0 the composite, 1..=count one domain, 255 boxes.
+/// Returns 0 on success and writes a message on an out-of-range view.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_domain_set_view(view: u32) -> i32 {
+    let result = SHARED.with(|shared| match shared.borrow_mut().engine.as_mut() {
+        Some(engine) => engine.set_domain_view(view),
+        None => Err("no project is loaded".to_owned()),
+    });
+    finish(result)
+}
+
+/// The picked domain view.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_domain_view() -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine.domain_view,
+        None => 0,
+    })
+}
+
+/// Domains stepped in the last output frame.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_domains_stepped() -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine.domain_steps,
+        None => 0,
+    })
+}
+
+/// Number of indices in the last step order, at [`oe_domain_order_ptr`].
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_domain_order_len() -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine.domain_order.len() as u32,
+        None => 0,
+    })
+}
+
+/// Address of the last step order as `u32` indices, cheapest first.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_domain_order_ptr() -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine.domain_order.as_ptr() as usize as u32,
+        None => 0,
+    })
+}
+
 /// Address of the smoke density field, one `f32` per cell.
 #[unsafe(no_mangle)]
 pub extern "C" fn oe_density_ptr() -> u32 {
@@ -891,10 +1044,17 @@ pub extern "C" fn oe_pack() -> i32 {
         velocity.resize(cells * 4, 0.0);
         if let Some(engine) = shared.engine.as_ref() {
             let fuel = engine.solver.fuel();
+            let domains = engine.domains_active();
             for i in 0..cells {
                 fields[i * 4] = engine.volume.density[i];
                 fields[i * 4 + 1] = engine.volume.temperature[i];
-                fields[i * 4 + 2] = fuel.get(i).copied().unwrap_or(0.0);
+                // A domain composite carries density, temperature and velocity;
+                // the single-grid path also packs the solver's fuel field.
+                fields[i * 4 + 2] = if domains {
+                    0.0
+                } else {
+                    fuel.get(i).copied().unwrap_or(0.0)
+                };
                 let v = engine.volume.velocity[i];
                 velocity[i * 4] = v[0];
                 velocity[i * 4 + 1] = v[1];
@@ -1360,5 +1520,45 @@ mod tests {
         let canonical = output_text();
         assert!(!canonical.contains("\"web\""));
         assert!(canonical.contains("\"format\": \"ember-project\""));
+    }
+
+    #[test]
+    fn dynamic_domains_step_cheapest_first_and_the_view_switches() {
+        use openember_graph::{Document, DomainBlend, Project, SimDomain, SimulationParams};
+        let mut graph = openember_graph::Graph::default();
+        let sim = graph
+            .add_node(NodeKind::Simulation(SimulationParams::default()))
+            .expect("sim");
+        if let Some(node) = graph.node_mut(sim)
+            && let NodeKind::Simulation(params) = &mut node.kind
+        {
+            let mut embers = SimDomain::main(10, 1, None).with_name("Embers");
+            embers.blend = DomainBlend::Add;
+            params.domains = vec![SimDomain::main(16, 1, None), embers];
+        }
+        let project = Project::new(Document::new("domains", graph));
+        let mut engine = Engine::new(project, 16).expect("engine");
+        assert_eq!(engine.domain_configs.len(), 2);
+        engine.step_once().expect("step");
+        assert_eq!(engine.domain_steps, 2);
+        assert_eq!(engine.domain_order, vec![1, 0], "10^3 steps before 16^3");
+        let sum = |engine: &Engine| -> f32 { engine.volume.density.iter().sum() };
+        let composite = sum(&engine);
+        assert!(composite > 0.0, "the composite has density {composite}");
+        engine.set_domain_view(1).expect("first domain");
+        let main = sum(&engine);
+        engine.set_domain_view(2).expect("second domain");
+        let embers = sum(&engine);
+        engine.set_domain_view(255).expect("boxes");
+        assert_eq!(sum(&engine), 0.0, "the box view draws no volume");
+        assert!(main > 0.0 && embers > 0.0, "main {main} embers {embers}");
+        assert!(
+            composite > main,
+            "the composite adds Embers: {composite} vs {main}"
+        );
+        assert!(engine.set_domain_view(3).is_err(), "out of range");
+        engine.set_domain_view(0).expect("composite");
+        engine.step_once().expect("step again");
+        assert_eq!(engine.domain_steps, 2);
     }
 }

@@ -30,6 +30,7 @@ const SAMPLES = [
   { id: "jet-afterburner", title: "Jet Afterburner", description: "A hot exhaust that shoots sideways and down. High velocity, low buoyancy, emission 1.7." },
   { id: "candle-study", title: "Candle Study", description: "A small steady flame with gentle turbulence wobble. Buoyancy 6.0, temperature 3.0." },
   { id: "particle-sparks", title: "Particle Sparks (CPU particles)", description: "The repo particle example: a Particle Emitter with a Force node. The CPU puff flight places the sprites and WebGL 2 draws them over the volume.", src: "assets/examples/particle-sparks.ember" },
+  { id: "twin-domain", title: "Twin Domain (dynamic simulation)", description: "Two simulation domains on one Simulation node: a 32-cubed Main domain that replaces and a 16-cubed Embers domain that adds. Compare Composite, one domain alone and the Boxes in the Domain view picker.", src: "web/assets/samples/twin-domain.ember" },
 ];
 
 function readJson(file) { return JSON.parse(fs.readFileSync(file, "utf8")); }

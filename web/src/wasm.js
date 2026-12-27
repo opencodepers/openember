@@ -83,6 +83,19 @@ export async function loadEngine(url) {
       return { count, data };
     },
 
+    /** Dynamic simulation domains of the loaded project's Simulation node. */
+    domainCount: () => ex.oe_domain_count(),
+    domainView: () => ex.oe_domain_view(),
+    domainsStepped: () => ex.oe_domains_stepped(),
+    domainOrder() {
+      const n = ex.oe_domain_order_len();
+      return n > 0 ? Array.from(new Uint32Array(memory(), ex.oe_domain_order_ptr(), n).slice()) : [];
+    },
+    /** 0 composite, 1..=count one domain, 255 boxes. */
+    setDomainView(view) {
+      call(ex.oe_domain_set_view(Number(view) || 0));
+    },
+
     /** Evaluates a timeline path at `frame`; NaN when the path has no key. */
     timelineValue(path, frame) {
       return ex.oe_timeline_value(writeInput(String(path)), Number(frame) || 0);

@@ -7,7 +7,7 @@
 // state: fields, frame counter and packing for the renderer.
 //
 // Messages in:  { id, cmd, args }
-//   init, load {json,res}, update {json}, reset, step {n,fields}, seek {reset,n}
+//   init, load {json,res}, update {json}, reset, step {n,fields}, seek {reset,n}, view {view}
 // Messages out: { ok: true, frame, res, cells, substeps, forceCalls, steps,
 //                 solveMs, stats?, packed? | raw? } or { ok: false, error }
 //
@@ -43,6 +43,10 @@ function snapshot(steps, solveMs, withFields, raw) {
     frame: engine.frame(), res: engine.res(), cells: engine.cells(),
     substeps: engine.lastSubsteps(), forceCalls: engine.forceCalls(),
     volumeForces: engine.volumeForces(), steps, solveMs,
+    domains: {
+      count: engine.domainCount(), view: engine.domainView(),
+      stepped: engine.domainsStepped(), order: engine.domainOrder(),
+    },
   };
   const transfer = [];
   if (withFields) {
@@ -85,6 +89,12 @@ async function handle({ id, cmd, args = {} }) {
       const t0 = performance.now();
       engine.updateProject(args.json);
       const { out, transfer } = snapshot(0, performance.now() - t0, Boolean(args.withFields), Boolean(args.raw));
+      post(id, out, transfer);
+    } else if (cmd === "view") {
+      // Domain picker: composite, one domain, or boxes. Repacks the same
+      // fields, no solver step.
+      engine.setDomainView(Number(args.view) || 0);
+      const { out, transfer } = snapshot(0, 0, true, Boolean(args.raw));
       post(id, out, transfer);
     } else if (cmd === "reset") {
       engine.reset();
