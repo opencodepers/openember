@@ -46,7 +46,7 @@ pub fn gradient(ui: &mut Ui, id_salt: &str, stops: &mut [[f32; 4]; 4]) -> bool {
     let width = ui.available_width().clamp(200.0, 460.0);
     let (bar, response) = ui.allocate_exact_size(egui::vec2(width, 28.0), Sense::click_and_drag());
     let painter = ui.painter_at(bar);
-    let rounding = theme::RADIUS_SMALL as u8;
+    let rounding = theme::RADIUS_SMALL;
     painter.rect_filled(bar, rounding, theme::overlay());
     let stripes = 56;
     for stripe in 0..stripes {
