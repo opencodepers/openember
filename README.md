@@ -22,7 +22,7 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > Project manager, an editable keymap with preferences, a headless render farm
 > CLI, a Blender bridge, a turbulence and noise library, one example for every
 > node kind, the v0.23.0 look polish (golden fire core, blue rim on backlit
-> smoke, campfire ring), the v0.24.0 GitHub Primer interface with real
+> smoke, campfire ring), the v0.24.0 shared interface with real
 > Octicons and a light/dark toggle, the v0.25.0 multi-emitter blend weights
 > and faster 256³ solver, and the v0.26.0 interactive scrubbing and resolution
 > setting, trustworthy device benchmark JSON, real OpenVDB read/write and
@@ -66,9 +66,9 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > right-click menu, Particle Emitter and Burst keys, and grids up to 64³.
 > Expect things to move. See [Roadmap](#roadmap).
 
-![The OpenEmber window in the Primer dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_primer_interactive_dark_1600x1200.png)
+![The OpenEmber window in the Adobe Spectrum 2 dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_spectrum2_dark_1600x1200.png)
 
-![The same OpenEmber window in the Primer light theme](assets/screenshots/ui_primer_interactive_light_1600x1200.png)
+![The same OpenEmber window in the Spectrum 2 light theme](assets/screenshots/ui_spectrum2_light_1600x1200.png)
 
 Both pictures are captures of the real window taken headless under Xvfb and
 software Vulkan; see [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md).
@@ -82,6 +82,15 @@ build steps: [web/README.md](web/README.md).
 ![OpenEmber Web in the desktop dark theme: the Campfire Night sample in the WebGL viewport, the node graph next to it and the Render look controls below](web/checks/desktop-dark-1440.png)
 
 ![OpenEmber Web on a phone in the light theme](web/checks/phone-light-390.png)
+
+OpenEmber Web and the desktop app are both on **Adobe Spectrum 2** since
+0.48.0-web.2: tokens generated from `@adobe/spectrum-tokens` 15.9.1, S2
+components and states on every control, and the one-screen layout from the
+mockup (top bar, left graph and properties column, big viewport, full-width
+timeline). See [docs/SPECTRUM2.md](docs/SPECTRUM2.md) for every control and its
+S2 component, the token count and the checks, [docs/DESIGN_AUDIT.md](docs/DESIGN_AUDIT.md)
+for the audit and before/after pictures in `docs/measurements/`, and
+[docs/spectrum2-gallery.html](docs/spectrum2-gallery.html) for the component gallery.
 
 It is not a video or a mock. The simulation runs the repository's own CPU
 reference solver (`openember-core`) and graph compiler (`openember-graph`),

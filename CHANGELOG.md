@@ -2,6 +2,38 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.48.0-web.2] — 2026-12-27
+
+The Adobe Spectrum 2 rebuild of OpenEmber Web and the desktop app, together
+with the one-screen layout from 25tonsna's mockup (`openember-layout.png`).
+
+### Changed
+
+- **Tokens:** generated from the pinned `@adobe/spectrum-tokens` **15.9.1**
+  (Apache-2.0, 2,724 tokens vendored under `design/spectrum-tokens/`).
+  `design/gen-spectrum2.mjs` writes `web/vendor/spectrum2.css` (2,793 custom
+  properties, dark and light, desktop and mobile scales) and
+  `crates/openember-ui/src/spectrum_tokens.rs`; motion values from pinned
+  `@react-spectrum/s2` 1.9.0.
+- **Web:** Primer CSS deleted. `index.html`, `app.css` and `app.js` rebuilt on
+  S2: top bar, left column (node graph above, properties below), big viewport
+  with corner frame, orbit hint and zoom buttons, full-width timeline; dialogs
+  in the S2 dialog shape. Every control is a Spectrum 2 component (Button,
+  ActionButton, Slider + NumberField, Picker, Tabs, Switch, Checkbox,
+  Disclosure, Badge, Toast, InLineAlert, Link, Menu item, Dialog, Tooltip).
+  Fonts: Adobe Clean first (not bundled), then Source Sans 3 (draws where
+  Adobe Clean is missing), then Inter.
+- **Desktop:** `Theme::Spectrum2` default; `primer.rs` and `adopt.rs` deleted;
+  `opencodepers-ui` dependency removed; widgets and Preferences dialog rebuilt
+  to the S2 spec from the generated tokens; new `ui_spectrum2_*` captures.
+- **Checks:** `web/scripts/check-spectrum.mjs` (static: generated files current,
+  no Primer, no hard-coded colour / font size / spacing in `app.css` or the JS
+  styles, S2 class on every control) runs in CI before the browser check; the
+  browser check scans every visible control on desktop and phone (139/139
+  pass). `docs/SPECTRUM2.md`, `docs/DESIGN_AUDIT.md`,
+  `docs/spectrum2-gallery.html` and before/after pictures in
+  `docs/measurements/`.
+
 ## [0.48.0-web.1] — 2026-12-27
 
 The web build on the 0.48.0 core (tag `web-v0.48.0-web.1`). Desktop and web

@@ -120,8 +120,11 @@ function cssBlock(entries, mode, out) {
       }
       continue;
     }
-    const s = cssValue(v);
+    let s = cssValue(v);
     if (s === null) continue;
+    // corner-radius-1000 is a multiplier token (0.5): as a CSS length it is
+    // 0.5rem = 8px, the pill radius used for round handles, tracks and badges.
+    if (/^corner-radius-/.test(name) && /^\d*\.?\d+$/.test(String(s))) s = `${s}rem`;
     out.push(`  --spectrum-${name}: ${s};`);
   }
 }
