@@ -63,10 +63,10 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
                         let active = params.volume.source == source;
                         openember_ui::icons::icon(
                             ui,
-                            if source == openember_graph::VdbSource::Density {
-                                "flame"
-                            } else {
-                                "beaker"
+                            match source {
+                                openember_graph::VdbSource::Density
+                                | openember_graph::VdbSource::Fuel => "flame",
+                                openember_graph::VdbSource::Temperature => "beaker",
                             },
                             14.0,
                             if active {
@@ -78,8 +78,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
                         if ui
                             .selectable_label(active, source.label())
                             .on_hover_text(format!(
-                                "read the {} grid and seed the simulation's {} field",
-                                source.grid_name(),
+                                "read the mapped grid and seed the simulation's {} field",
                                 source.name()
                             ))
                             .clicked()
@@ -196,7 +195,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
                             params.volume.size[0],
                             params.volume.size[1],
                             params.volume.size[2],
-                            params.volume.source.name(),
+                            params.volume.field_map.grid_for(params.volume.source),
                             params.volume.minimum,
                             params.volume.maximum
                         ))

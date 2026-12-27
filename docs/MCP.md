@@ -302,29 +302,64 @@ Result fields: `version`, `command`, `ok`, `scene`, `out`, `bytes`,
 
 ### `import vdb`
 
-Inspects a `.vdb` for grid names and statistics, and with `project` adds a
-**VDB Import** source node whose source is Density or Temperature.
+Inspects one `.vdb` file or a numbered sequence for grid names and
+statistics, and with `project` adds a **VDB Import** source node whose source
+is Density, Temperature or Fuel. The argument names are the same as the CLI
+flags in `openember-core`'s command table.
 
 | Argument | Type | Meaning |
 | --- | --- | --- |
-| `file` | string, required | `.vdb` file to read. |
+| `file` | string, required | `.vdb` file to read, or a numbered file / `{frame}` template with `sequence`. |
 | `project` | string | `.ember` project to add the VDB Import node to. Omit to inspect only. |
 | `out` | string | Where to save the edited project; default writes the project in place. |
-| `source` | string | `density` (default) or `temperature`. Temperature needs a temperature grid in the file. |
+| `source` | string | `density` (default), `temperature` or `fuel`. The mapped grid must exist in every file. |
+| `sequence` | boolean | Read the path as a numbered sequence. Without `frames`, a numbered file scans its contiguous numbered neighbours. |
+| `frames` | string | Sequence range `start..end`, `start-end`, or one number `N` meaning `N..N`. Needs `sequence`. |
+| `remap` | string | `nearest` or `trilinear` alone, or comma-separated pairs such as `density=temperature,fuel=temperature,resample=trilinear`. |
+| `composite` | string | `union` (default), `add` or `max`: how the import combines with the live sim volume. |
 | `scale` | number | Import scale (default 1.0). |
 | `threshold` | number | Cells below this stay clear (default 0.0). |
 | `offset` | string | Position offset `x,y,z` in metres (default `0,0,0`). |
 
 Result fields: `version`, `command`, `ok`, `file`, `bytes`, `grid` (`size`,
-`cell_size`), `grids`, `source`, `stats`, `minimum`, `maximum`; with `project`
-also `project`, `out`, `node_id`, `node`, `type`. Example:
+`cell_size`), `grids`, `scalar_grids`, `source`, `source_grid`, `field_map`
+(`density`, `temperature`, `fuel`), `resample`, `composite`, `sequence`
+(`null` for a single file, else `enabled`, `first_frame`, `last_frame`,
+`frames`, `frame_padding`, `files`, `detail` with per-frame `frame`, `file`,
+`bytes`, `grid`, `grids`, `scalar_grids`, `source_grid`, `stats`, `minimum`,
+`maximum`), `stats`, `minimum`, `maximum`; with `project` also `project`,
+`out`, `node_id`, `node`, `type`. Errors for a bad remap field, a missing
+mapped grid or `frames` without `sequence` use the `usage` or `vdb` code and
+name the scalar grids found in the file.
+
+Sequence example (the same call works through the CLI as `openember-cli
+import vdb ...` with the matching flags):
+
+```json
+{
+  "name": "import vdb",
+  "arguments": {
+    "file": "fireball_0000.vdb",
+    "project": "scene.ember",
+    "source": "density",
+    "sequence": true,
+    "frames": "0..2",
+    "remap": "density=temperature,fuel=temperature,resample=trilinear",
+    "composite": "max",
+    "scale": 1.0,
+    "threshold": 0.001,
+    "offset": "0,0,0"
+  }
+}
+```
+
+A single-file example is unchanged:
 
 ```json
 {
   "name": "import vdb",
   "arguments": {
     "file": "fireball_0002.vdb",
-    "project": "scene.ember",
     "source": "density",
     "scale": 1.0,
     "threshold": 0.001,

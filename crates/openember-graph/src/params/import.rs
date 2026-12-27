@@ -480,17 +480,20 @@ pub enum VdbSource {
     Density,
     /// The file's temperature grid seeds temperature.
     Temperature,
+    /// The file's fuel grid seeds fuel.
+    Fuel,
 }
 
 impl VdbSource {
     /// Every source, in menu order.
-    pub const ALL: [Self; 2] = [Self::Density, Self::Temperature];
+    pub const ALL: [Self; 3] = [Self::Density, Self::Temperature, Self::Fuel];
 
     /// Stable name used in JSON, the CLI and MCP.
     pub fn name(self) -> &'static str {
         match self {
             Self::Density => "density",
             Self::Temperature => "temperature",
+            Self::Fuel => "fuel",
         }
     }
 
@@ -499,10 +502,11 @@ impl VdbSource {
         match self {
             Self::Density => "Density",
             Self::Temperature => "Temperature",
+            Self::Fuel => "Fuel",
         }
     }
 
-    /// Grid this source reads from the VDB file.
+    /// Grid this source reads from the VDB file by default.
     pub fn grid_name(self) -> &'static str {
         self.name()
     }
@@ -515,15 +519,164 @@ impl VdbSource {
     }
 }
 
+/// How a foreign voxel size is sampled onto the scene grid.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VdbResample {
+    /// Take the nearest source cell to each scene cell centre.
+    #[default]
+    Nearest,
+    /// Interpolate the eight source cells around each scene cell centre.
+    Trilinear,
+}
+
+impl VdbResample {
+    /// Every choice, in menu order.
+    pub const ALL: [Self; 2] = [Self::Nearest, Self::Trilinear];
+
+    /// Stable name used in JSON, the CLI and MCP.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Nearest => "nearest",
+            Self::Trilinear => "trilinear",
+        }
+    }
+
+    /// Name shown in the interface.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Nearest => "Nearest",
+            Self::Trilinear => "Trilinear",
+        }
+    }
+
+    /// Parses [`VdbResample::name`].
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|choice| choice.name().eq_ignore_ascii_case(name.trim()))
+    }
+}
+
+/// How an imported volume combines with the simulation volume.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VdbComposite {
+    /// Imported cells replace the simulation where the import has a value.
+    #[default]
+    Union,
+    /// Imported cells are added to the simulation.
+    Add,
+    /// The larger of the imported and simulation value is kept.
+    Max,
+}
+
+impl VdbComposite {
+    /// Every choice, in menu order.
+    pub const ALL: [Self; 3] = [Self::Union, Self::Add, Self::Max];
+
+    /// Stable name used in JSON, the CLI and MCP.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Union => "union",
+            Self::Add => "add",
+            Self::Max => "max",
+        }
+    }
+
+    /// Name shown in the interface.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Union => "Union",
+            Self::Add => "Add",
+            Self::Max => "Max",
+        }
+    }
+
+    /// Parses [`VdbComposite::name`].
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|choice| choice.name().eq_ignore_ascii_case(name.trim()))
+    }
+}
+
+/// Which imported scalar grid drives each simulation field.
+///
+/// An empty name means the grid with the same name as the field. A mapping
+/// such as `density = "temperature"` reads the file's temperature grid and
+/// writes it into the scene's density field.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VdbFieldMap {
+    /// Grid read for the density field.
+    pub density: String,
+    /// Grid read for the temperature field.
+    pub temperature: String,
+    /// Grid read for the fuel field.
+    pub fuel: String,
+}
+
+impl VdbFieldMap {
+    /// The grid name for one target field, defaulting to the field's own name.
+    pub fn grid_for(&self, source: VdbSource) -> &str {
+        let name = match source {
+            VdbSource::Density => &self.density,
+            VdbSource::Temperature => &self.temperature,
+            VdbSource::Fuel => &self.fuel,
+        };
+        let name = name.trim();
+        if name.is_empty() {
+            source.grid_name()
+        } else {
+            name
+        }
+    }
+
+    /// Replaces the grid name for one target field. An empty name resets it.
+    pub fn set(&mut self, source: VdbSource, grid: &str) {
+        let slot = match source {
+            VdbSource::Density => &mut self.density,
+            VdbSource::Temperature => &mut self.temperature,
+            VdbSource::Fuel => &mut self.fuel,
+        };
+        *slot = grid.trim().to_owned();
+    }
+
+    /// True when every field reads its same-named grid.
+    pub fn is_identity(&self) -> bool {
+        self.density.trim().is_empty()
+            && self.temperature.trim().is_empty()
+            && self.fuel.trim().is_empty()
+    }
+}
+
 /// A volume grid read from a file, placed in the box as a starting volume.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct VdbImportParams {
-    /// The grid file, relative to the working folder.
+    /// The grid file, relative to the working folder. For a sequence this may
+    /// hold the `{frame}` token; a numbered file name works too.
     pub path: String,
-    /// Which simulation field the imported scalar grid feeds: density or
-    /// temperature. Older projects without this row read density.
+    /// Which simulation field the imported scalar grid feeds: density,
+    /// temperature or fuel. Older projects without this row read density.
     pub source: VdbSource,
+    /// Which file grid drives each field. Empty rows read the same-named grid.
+    pub field_map: VdbFieldMap,
+    /// How a foreign voxel size is sampled onto the scene grid.
+    pub resample: VdbResample,
+    /// How the imported volume combines with the simulation volume.
+    pub composite: VdbComposite,
+    /// True reads a numbered `.vdb` sequence instead of one file.
+    pub sequence: bool,
+    /// First file number of the sequence (absolute frame number).
+    pub first_frame: u32,
+    /// Last file number of the sequence, inclusive.
+    pub last_frame: u32,
+    /// Digits in the frame number (`fireball_0002.vdb` uses 4).
+    pub frame_padding: u32,
+    /// What happens outside the frame range or after the last frame.
+    pub playback: MeshPlayback,
     /// How much of the file's grid is written into the box.
     pub scale: f32,
     /// Density below this is left out, so a thin floor of noise stays out.
@@ -533,12 +686,24 @@ pub struct VdbImportParams {
     /// Cells along the longest side of the file, 0 until it loads. Not saved.
     #[serde(skip)]
     pub size: [u32; 3],
-    /// Smallest density in the file, once loaded. Not saved.
+    /// Cell size of the file in metres, 0 until it loads. Not saved.
+    #[serde(skip)]
+    pub cell_size: f32,
+    /// Smallest value in the mapped source grid, once loaded. Not saved.
     #[serde(skip)]
     pub minimum: f32,
-    /// Largest density in the file, once loaded. Not saved.
+    /// Largest value in the mapped source grid, once loaded. Not saved.
     #[serde(skip)]
     pub maximum: f32,
+    /// Scalar grids present in the first frame. Not saved.
+    #[serde(skip)]
+    pub available_grids: Vec<String>,
+    /// Sequence frames read on the last load. Not saved.
+    #[serde(skip)]
+    pub frames_loaded: u32,
+    /// File number shown in the viewport on the last update. Not saved.
+    #[serde(skip)]
+    pub loaded_frame: u32,
     /// Why the file could not be read, when it could not. Not saved.
     pub error: Option<String>,
 }
@@ -548,12 +713,24 @@ impl Default for VdbImportParams {
         Self {
             path: String::new(),
             source: VdbSource::Density,
+            field_map: VdbFieldMap::default(),
+            resample: VdbResample::Nearest,
+            composite: VdbComposite::Union,
+            sequence: false,
+            first_frame: 0,
+            last_frame: 0,
+            frame_padding: 4,
+            playback: MeshPlayback::Loop,
             scale: 1.0,
             threshold: 0.0,
             offset: [0.0; 3],
             size: [0; 3],
+            cell_size: 0.0,
             minimum: 0.0,
             maximum: 0.0,
+            available_grids: Vec::new(),
+            frames_loaded: 0,
+            loaded_frame: 0,
             error: None,
         }
     }
@@ -565,14 +742,30 @@ impl VdbImportParams {
         if self.path.trim().is_empty() {
             "no file yet".to_string()
         } else if self.size[0] > 0 {
-            format!(
+            let mut text = format!(
                 "{}×{}×{} · {} source · scale {:.2}",
                 self.size[0],
                 self.size[1],
                 self.size[2],
                 self.source.name(),
                 self.scale
-            )
+            );
+            if self.sequence {
+                text.push_str(&format!(
+                    " · frames {}–{} ({})",
+                    self.first_frame,
+                    self.last_frame.max(self.first_frame),
+                    self.sequence_count()
+                ));
+            }
+            let grid = self.field_map.grid_for(self.source);
+            if grid != self.source.grid_name() {
+                text.push_str(&format!(" · grid {grid}"));
+            }
+            if self.resample == VdbResample::Trilinear {
+                text.push_str(" · trilinear");
+            }
+            text
         } else {
             self.path.clone()
         }
@@ -581,6 +774,82 @@ impl VdbImportParams {
     /// True when the node should read a file.
     pub fn active(&self) -> bool {
         !self.path.trim().is_empty()
+    }
+
+    /// Number of files in the selected sequence (at least 1).
+    pub fn sequence_count(&self) -> u32 {
+        if self.sequence {
+            self.last_frame
+                .max(self.first_frame)
+                .saturating_sub(self.first_frame)
+                .saturating_add(1)
+        } else {
+            1
+        }
+    }
+
+    /// File number shown at a timeline frame. Frame numbers are absolute, so
+    /// a sequence exported for frames 2 to 4 plays files 2, 3 and 4 at scene
+    /// frames 2, 3 and 4 and cycles outside that range.
+    pub fn frame_at(&self, timeline_frame: u32) -> u32 {
+        let count = self.sequence_count();
+        if !self.sequence || count <= 1 {
+            return self.first_frame;
+        }
+        let raw = timeline_frame.saturating_sub(self.first_frame);
+        let phase = match self.playback {
+            MeshPlayback::Loop => raw % count,
+            MeshPlayback::Once => raw.min(count - 1),
+            MeshPlayback::PingPong => {
+                let period = (count - 1) * 2;
+                let phase = raw % period;
+                if phase < count { phase } else { period - phase }
+            }
+        };
+        self.first_frame.saturating_add(phase)
+    }
+
+    /// Path of one frame of the sequence (or the static path when the sequence
+    /// switch is off). A `{frame}` token is replaced with the padded number;
+    /// otherwise trailing digits before `.vdb` are replaced, and a path with
+    /// no number gets `_0000` before `.vdb`.
+    pub fn frame_path(&self, frame: u32) -> String {
+        if !self.sequence {
+            return self.path.clone();
+        }
+        let width = self.frame_padding.clamp(1, 8) as usize;
+        let padded = format!("{frame:0width$}");
+        if self.path.contains("{frame}") {
+            return self.path.replace("{frame}", &padded);
+        }
+        let (folder, name) = match self.path.rfind(['/', '\\']) {
+            Some(at) => (&self.path[..=at], &self.path[at + 1..]),
+            None => ("", self.path.as_str()),
+        };
+        let (stem, extension) = match name.rfind('.') {
+            Some(dot) => (&name[..dot], &name[dot..]),
+            None => (name, ""),
+        };
+        let digits = stem.len() - stem.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+        if digits > 0 {
+            format!(
+                "{folder}{}{padded}{extension}",
+                &stem[..stem.len() - digits]
+            )
+        } else {
+            format!("{folder}{stem}_{padded}{extension}")
+        }
+    }
+
+    /// File number and path for the current document state, or `(0, path)` for
+    /// a static file.
+    pub fn path_at(&self, timeline_frame: u32) -> (u32, String) {
+        if self.sequence {
+            let frame = self.frame_at(timeline_frame);
+            (frame, self.frame_path(frame))
+        } else {
+            (self.first_frame, self.path.clone())
+        }
     }
 
     /// How many cells of the file pass the threshold.
@@ -801,5 +1070,143 @@ impl CameraImportParams {
     /// True when the node should read a file.
     pub fn active(&self) -> bool {
         self.enabled && !self.path.trim().is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sequence() -> VdbImportParams {
+        VdbImportParams {
+            path: "shots/fireball_0002.vdb".to_string(),
+            sequence: true,
+            first_frame: 2,
+            last_frame: 4,
+            frame_padding: 4,
+            ..VdbImportParams::default()
+        }
+    }
+
+    #[test]
+    fn a_sequence_holds_absolute_frame_timing() {
+        let params = sequence();
+        assert_eq!(params.sequence_count(), 3);
+        assert_eq!(params.frame_path(2), "shots/fireball_0002.vdb");
+        assert_eq!(params.frame_path(4), "shots/fireball_0004.vdb");
+        assert_eq!(
+            params.path_at(3),
+            (3, "shots/fireball_0003.vdb".to_string())
+        );
+        assert_eq!(
+            params.frame_at(0),
+            2,
+            "before the first frame it holds the first file"
+        );
+        assert_eq!(params.frame_at(2), 2);
+        assert_eq!(params.frame_at(3), 3);
+        assert_eq!(params.frame_at(4), 4);
+        assert_eq!(params.frame_at(5), 2, "after the last frame it loops");
+        assert_eq!(params.frame_at(7), 4);
+
+        let mut once = sequence();
+        once.playback = MeshPlayback::Once;
+        assert_eq!(
+            once.frame_at(1),
+            2,
+            "once holds the first file before the start"
+        );
+        assert_eq!(once.frame_at(9), 4, "once holds the last file");
+        once.first_frame = 0;
+        once.last_frame = 2;
+        assert_eq!(once.frame_at(0), 0);
+        assert_eq!(once.frame_at(1), 1);
+        assert_eq!(once.frame_at(2), 2);
+        assert_eq!(once.frame_at(9), 2);
+
+        let mut ping = sequence();
+        ping.playback = MeshPlayback::PingPong;
+        ping.first_frame = 0;
+        ping.last_frame = 2;
+        let played: Vec<u32> = (0..7).map(|frame| ping.frame_at(frame)).collect();
+        assert_eq!(played, vec![0, 1, 2, 1, 0, 1, 2]);
+
+        let mut token = sequence();
+        token.path = "shots/fireball_{frame}.vdb".to_string();
+        assert_eq!(token.frame_path(12), "shots/fireball_0012.vdb");
+        token.path = "shots/plume.vdb".to_string();
+        assert_eq!(token.frame_path(12), "shots/plume_0012.vdb");
+        token.sequence = false;
+        assert_eq!(token.frame_path(12), "shots/plume.vdb");
+    }
+
+    #[test]
+    fn field_mapping_reads_named_grids_and_falls_back_to_the_source_name() {
+        let mut map = VdbFieldMap::default();
+        assert!(map.is_identity());
+        assert_eq!(map.grid_for(VdbSource::Density), "density");
+        assert_eq!(map.grid_for(VdbSource::Temperature), "temperature");
+        assert_eq!(map.grid_for(VdbSource::Fuel), "fuel");
+        map.set(VdbSource::Density, "temperature");
+        map.set(VdbSource::Fuel, "temperature");
+        assert!(!map.is_identity());
+        assert_eq!(map.grid_for(VdbSource::Density), "temperature");
+        assert_eq!(map.grid_for(VdbSource::Temperature), "temperature");
+        assert_eq!(map.grid_for(VdbSource::Fuel), "temperature");
+        map.set(VdbSource::Density, "");
+        assert_eq!(map.grid_for(VdbSource::Density), "density");
+        assert_eq!(VdbResample::ALL.len(), 2);
+        assert_eq!(VdbResample::default(), VdbResample::Nearest);
+        assert_eq!(VdbComposite::ALL.len(), 3);
+        assert_eq!(VdbComposite::default(), VdbComposite::Union);
+    }
+
+    #[test]
+    fn a_vdb_import_node_round_trips_through_a_project_file() {
+        let mut params = sequence();
+        params.source = VdbSource::Fuel;
+        params.field_map = VdbFieldMap {
+            density: "temperature".to_string(),
+            temperature: String::new(),
+            fuel: "temperature".to_string(),
+        };
+        params.resample = VdbResample::Trilinear;
+        params.composite = VdbComposite::Add;
+        params.playback = MeshPlayback::PingPong;
+        params.scale = 1.25;
+        params.threshold = 0.05;
+        params.offset = [0.1, -0.2, 0.3];
+        let mut project = crate::Project::new_empty("vdb sequence");
+        let id = project
+            .document
+            .graph
+            .add_node(crate::NodeKind::VdbImport(params.clone()))
+            .expect("add node");
+        let folder =
+            std::env::temp_dir().join(format!("openember-vdb-project-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("folder");
+        let path = folder.join("scene.ember");
+        project.save(&path).expect("save project");
+        let loaded = crate::Project::load(&path).expect("load project");
+        let node = loaded.document.graph.node(id).expect("node kept");
+        match &node.kind {
+            crate::NodeKind::VdbImport(loaded) => {
+                assert_eq!(loaded.source, VdbSource::Fuel);
+                assert_eq!(loaded.field_map, params.field_map);
+                assert_eq!(loaded.resample, VdbResample::Trilinear);
+                assert_eq!(loaded.composite, VdbComposite::Add);
+                assert!(loaded.sequence);
+                assert_eq!(loaded.first_frame, 2);
+                assert_eq!(loaded.last_frame, 4);
+                assert_eq!(loaded.frame_padding, 4);
+                assert_eq!(loaded.playback, MeshPlayback::PingPong);
+                assert_eq!(loaded.scale, 1.25);
+                assert_eq!(loaded.threshold, 0.05);
+                assert_eq!(loaded.offset, [0.1, -0.2, 0.3]);
+                assert_eq!(loaded.path, "shots/fireball_0002.vdb");
+            }
+            other => panic!("expected VdbImport, got {other:?}"),
+        }
+        let _ = std::fs::remove_file(path);
     }
 }

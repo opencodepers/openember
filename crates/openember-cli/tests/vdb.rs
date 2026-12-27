@@ -596,3 +596,200 @@ fn vdb_read_decodes_the_level_set_sample() {
     assert!(text.contains("levelset (level set"), "{text}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn import_vdb_sequence_remap_and_composite_flags_work() {
+    let root = temp_root("import-sequence");
+    let source = json!({
+        "size": [4, 4, 4],
+        "cell_size": 0.25,
+        "density": vec![1.0f32; 64],
+        "temperature": vec![4.0f32; 64],
+        "fuel": vec![9.0f32; 64],
+    });
+    let input = root.join("volume.json");
+    std::fs::write(&input, serde_json::to_string(&source).unwrap()).expect("write input");
+    let first = root.join("fireball_0002.vdb");
+    let written = run(
+        &root,
+        &[
+            "vdb",
+            "write",
+            input.to_str().unwrap(),
+            "--out",
+            first.to_str().unwrap(),
+            "--json",
+        ],
+    );
+    assert!(written.status.success(), "write failed: {written:?}");
+    for frame in 3..=4u32 {
+        std::fs::copy(&first, root.join(format!("fireball_{frame:04}.vdb"))).expect("copy frame");
+    }
+
+    // Named range, fuel source, mapped grids, trilinear resampling and max.
+    let inspected = run(
+        &root,
+        &[
+            "import",
+            "vdb",
+            first.to_str().unwrap(),
+            "--sequence",
+            "--frames",
+            "2..4",
+            "--source",
+            "fuel",
+            "--remap",
+            "density=temperature,fuel=temperature,resample=trilinear",
+            "--composite",
+            "max",
+            "--json",
+        ],
+    );
+    assert!(inspected.status.success(), "import failed: {inspected:?}");
+    let value = json(&inspected);
+    assert_eq!(value["source"], "fuel");
+    assert_eq!(value["source_grid"], "temperature");
+    assert_eq!(value["resample"], "trilinear");
+    assert_eq!(value["composite"], "max");
+    assert_eq!(value["field_map"]["density"], "temperature");
+    assert_eq!(value["field_map"]["temperature"], "temperature");
+    assert_eq!(value["field_map"]["fuel"], "temperature");
+    assert_eq!(value["stats"]["max"], 4.0);
+    assert_eq!(value["sequence"]["first_frame"], 2);
+    assert_eq!(value["sequence"]["last_frame"], 4);
+    assert_eq!(value["sequence"]["frames"], 3);
+    let detail = value["sequence"]["detail"].as_array().expect("detail");
+    assert_eq!(detail.len(), 3);
+    for (at, frame) in detail.iter().enumerate() {
+        assert_eq!(frame["frame"], json!(2 + at as u64));
+        assert_eq!(frame["source_grid"], "temperature");
+        assert_eq!(frame["stats"]["max"], 4.0);
+        assert_eq!(frame["grid"]["size"], json!([4, 4, 4]));
+    }
+
+    // Without --frames the numbered file is scanned for its contiguous range.
+    let detected = run(
+        &root,
+        &[
+            "import",
+            "vdb",
+            &root.join("fireball_0003.vdb").to_string_lossy(),
+            "--sequence",
+            "--source",
+            "density",
+            "--remap",
+            "nearest",
+            "--json",
+        ],
+    );
+    assert!(detected.status.success(), "detect failed: {detected:?}");
+    let value = json(&detected);
+    assert_eq!(value["sequence"]["first_frame"], 2);
+    assert_eq!(value["sequence"]["last_frame"], 4);
+    assert_eq!(value["sequence"]["frames"], 3);
+    assert_eq!(value["resample"], "nearest");
+
+    // Saving the node into a project keeps every new setting.
+    let project = root.join("scene.ember");
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/samples/candle-flame.ember"),
+        &project,
+    )
+    .expect("copy sample project");
+    let added = run(
+        &root,
+        &[
+            "import",
+            "vdb",
+            first.to_str().unwrap(),
+            "--project",
+            project.to_str().unwrap(),
+            "--sequence",
+            "--frames",
+            "2..4",
+            "--source",
+            "fuel",
+            "--remap",
+            "density=temperature,fuel=temperature,resample=trilinear",
+            "--composite",
+            "max",
+            "--scale",
+            "0.75",
+            "--json",
+        ],
+    );
+    assert!(added.status.success(), "project add failed: {added:?}");
+    let added = json(&added);
+    assert!(added["node_id"].as_u64().is_some());
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&project).expect("saved"))
+        .expect("saved project is JSON");
+    let nodes = saved["document"]["graph"]["nodes"]
+        .as_array()
+        .expect("graph nodes");
+    let node = nodes
+        .iter()
+        .find(|node| node["type"] == "vdb_import")
+        .expect("vdb import node in the saved project");
+    let kind = node;
+    assert_eq!(kind["source"], "fuel");
+    assert_eq!(kind["field_map"]["density"], "temperature");
+    assert_eq!(kind["field_map"]["fuel"], "temperature");
+    assert_eq!(kind["resample"], "trilinear");
+    assert_eq!(kind["composite"], "max");
+    assert_eq!(kind["sequence"], true);
+    assert_eq!(kind["first_frame"], 2);
+    assert_eq!(kind["last_frame"], 4);
+    assert_eq!(kind["frame_padding"], 4);
+    assert_eq!(kind["playback"], "loop");
+    assert_eq!(kind["scale"], 0.75);
+    assert!(
+        kind["path"].as_str().unwrap().contains("{frame}"),
+        "the saved path is a frame template: {}",
+        kind["path"]
+    );
+
+    // Bad remap text and a mapped grid missing from the file give plain errors.
+    let bad_field = run(
+        &root,
+        &[
+            "import",
+            "vdb",
+            first.to_str().unwrap(),
+            "--remap",
+            "smoke=density",
+            "--json",
+        ],
+    );
+    assert!(!bad_field.status.success());
+    let message = json(&bad_field)["error"]["message"].to_string();
+    assert!(message.contains("unknown --remap field"), "{message}");
+    let bad_grid = run(
+        &root,
+        &[
+            "import",
+            "vdb",
+            first.to_str().unwrap(),
+            "--remap",
+            "density=smoke",
+            "--json",
+        ],
+    );
+    assert!(!bad_grid.status.success());
+    let message = json(&bad_grid)["error"]["message"].to_string();
+    assert!(message.contains("no smoke scalar grid"), "{message}");
+    assert!(message.contains("density, temperature, fuel"), "{message}");
+    let bad_frames = run(
+        &root,
+        &[
+            "import",
+            "vdb",
+            first.to_str().unwrap(),
+            "--frames",
+            "2..4",
+            "--json",
+        ],
+    );
+    assert!(!bad_frames.status.success());
+    let message = json(&bad_frames)["error"]["message"].to_string();
+    assert!(message.contains("--frames needs --sequence"), "{message}");
+}

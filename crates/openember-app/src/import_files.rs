@@ -28,6 +28,9 @@ pub(crate) struct VolumeGrid {
     /// Temperature per cell from a real OpenVDB file, x-major. `None` when
     /// the file has no temperature grid or is a legacy VDB-lite container.
     pub temperature: Option<Vec<f32>>,
+    /// Fuel per cell from a real OpenVDB file, x-major. `None` when the file
+    /// has no fuel grid or is a legacy VDB-lite container.
+    pub fuel: Option<Vec<f32>>,
 }
 
 impl VolumeGrid {
@@ -43,21 +46,38 @@ impl VolumeGrid {
         self.density.iter().copied().fold(0.0f32, f32::max)
     }
 
-    /// Values of the grid this import source reads: density or temperature.
-    /// `None` when the file has no temperature grid and temperature is asked
-    /// for, or for a source this importer does not map to a scalar field.
-    pub fn values_for(&self, source: openember_graph::VdbSource) -> Option<&[f32]> {
-        match source {
-            openember_graph::VdbSource::Density => Some(&self.density),
-            openember_graph::VdbSource::Temperature => self.temperature.as_deref(),
+    /// Scalar grid names present in the file, in canonical order.
+    pub fn grid_names(&self) -> Vec<String> {
+        let mut names = vec!["density".to_string()];
+        if self.temperature.is_some() {
+            names.push("temperature".to_string());
+        }
+        if self.fuel.is_some() {
+            names.push("fuel".to_string());
+        }
+        names
+    }
+
+    /// Values of one named scalar grid. `None` when the file has no grid of
+    /// that name.
+    pub fn values_for_grid(&self, grid: &str) -> Option<&[f32]> {
+        match grid.trim() {
+            "density" => Some(&self.density),
+            "temperature" => self.temperature.as_deref(),
+            "fuel" => self.fuel.as_deref(),
+            _ => None,
         }
     }
 
+    /// Values of the grid this import source reads with no remapping.
+    #[allow(dead_code)]
+    pub fn values_for(&self, source: openember_graph::VdbSource) -> Option<&[f32]> {
+        self.values_for_grid(source.grid_name())
+    }
+
     /// Writes the cells that pass `threshold` into a volume of `grid_size`,
-    /// with `scale` and `offset` placing the file in the box.
-    ///
-    /// `offset` is in metres from the centre of the box. A cell the file does
-    /// not cover is left alone.
+    /// with `scale` and `offset` placing the file in the box. Nearest sampling
+    /// and union composition are used.
     #[allow(dead_code)]
     pub fn write_into(
         &self,
@@ -79,8 +99,8 @@ impl VolumeGrid {
         );
     }
 
-    /// Writes one scalar field of the file into `out` with the placement and
-    /// threshold rules of [`VolumeGrid::write_into`].
+    /// Writes one scalar field of the file into `out` with nearest sampling
+    /// and union composition.
     #[allow(clippy::too_many_arguments)]
     pub fn write_values_into(
         &self,
@@ -92,63 +112,150 @@ impl VolumeGrid {
         threshold: f32,
         offset: [f32; 3],
     ) -> bool {
+        self.resample_into(
+            values,
+            out,
+            grid_size,
+            cell_size,
+            scale,
+            threshold,
+            offset,
+            openember_graph::VdbResample::Nearest,
+            openember_graph::VdbComposite::Union,
+        )
+    }
+
+    /// Samples one scalar field at scene cell centres and composes it into
+    /// `out`.
+    ///
+    /// Sampling uses the source cell size in metres: a scene cell at `p` maps
+    /// to source index `(p - offset) / (cell_size * scale) + (size - 1) / 2`.
+    /// `nearest` rounds that index; `trilinear` blends the eight neighbouring
+    /// cells. A point outside the source extent has no imported value. Values
+    /// below `threshold` and exact zeros have no imported value. Composition
+    /// modes are union (imported value replaces the scene value where it has a
+    /// value), add (scene plus imported) and max (larger value kept).
+    #[allow(clippy::too_many_arguments)]
+    pub fn resample_into(
+        &self,
+        values: &[f32],
+        out: &mut [f32],
+        grid_size: [u32; 3],
+        cell_size: f32,
+        scale: f32,
+        threshold: f32,
+        offset: [f32; 3],
+        resample: openember_graph::VdbResample,
+        composite: openember_graph::VdbComposite,
+    ) -> bool {
         let scale = if scale.is_finite() && scale > 0.0 {
             scale
         } else {
             1.0
         };
-        let before = out.iter().copied().fold(0.0f32, f32::max);
-        let box_extent = [
+        let source_cell = self.cell_size * scale;
+        if !source_cell.is_finite() || source_cell <= 0.0 || self.size.contains(&0) {
+            return false;
+        }
+        let target_cells = grid_size[0] as usize * grid_size[1] as usize * grid_size[2] as usize;
+        if out.len() != target_cells
+            || values.len() != self.size[0] as usize * self.size[1] as usize * self.size[2] as usize
+        {
+            return false;
+        }
+        let extent = [
             grid_size[0] as f32 * cell_size,
             grid_size[1] as f32 * cell_size,
             grid_size[2] as f32 * cell_size,
         ];
+        let half = [
+            (self.size[0] as f32 - 1.0) * 0.5,
+            (self.size[1] as f32 - 1.0) * 0.5,
+            (self.size[2] as f32 - 1.0) * 0.5,
+        ];
+        let mut changed = false;
         for z in 0..grid_size[2] {
             for y in 0..grid_size[1] {
                 for x in 0..grid_size[0] {
                     let point = [
-                        (x as f32 + 0.5) * cell_size - box_extent[0] * 0.5,
-                        (y as f32 + 0.5) * cell_size - box_extent[1] * 0.5,
-                        (z as f32 + 0.5) * cell_size - box_extent[2] * 0.5,
+                        (x as f32 + 0.5) * cell_size - extent[0] * 0.5,
+                        (y as f32 + 0.5) * cell_size - extent[1] * 0.5,
+                        (z as f32 + 0.5) * cell_size - extent[2] * 0.5,
                     ];
-                    let file = [
-                        (point[0] - offset[0]) / (cell_size * scale),
-                        (point[1] - offset[1]) / (cell_size * scale),
-                        (point[2] - offset[2]) / (cell_size * scale),
+                    let index = [
+                        (point[0] - offset[0]) / source_cell + half[0],
+                        (point[1] - offset[1]) / source_cell + half[1],
+                        (point[2] - offset[2]) / source_cell + half[2],
                     ];
-                    let fx = file[0] + self.size[0] as f32 * 0.5;
-                    let fy = file[1] + self.size[1] as f32 * 0.5;
-                    let fz = file[2] + self.size[2] as f32 * 0.5;
-                    if fx < 0.0
-                        || fy < 0.0
-                        || fz < 0.0
-                        || fx >= self.size[0] as f32
-                        || fy >= self.size[1] as f32
-                        || fz >= self.size[2] as f32
-                    {
-                        continue;
-                    }
-                    let source = [
-                        fx.floor() as usize,
-                        fy.floor() as usize,
-                        fz.floor() as usize,
-                    ];
-                    let index = source[0]
-                        + self.size[0] as usize * (source[1] + self.size[1] as usize * source[2]);
-                    let Some(&value) = values.get(index) else {
+                    let sample = match resample {
+                        openember_graph::VdbResample::Nearest => {
+                            nearest_sample(values, self.size, index)
+                        }
+                        openember_graph::VdbResample::Trilinear => {
+                            trilinear_sample(values, self.size, index)
+                        }
+                    };
+                    let Some(value) = sample else {
                         continue;
                     };
-                    if value < threshold {
+                    if value < threshold || value == 0.0 {
                         continue;
                     }
                     let target = x as usize
                         + grid_size[0] as usize * (y as usize + grid_size[1] as usize * z as usize);
-                    out[target] = out[target].max(value);
+                    let before = out[target];
+                    out[target] = match composite {
+                        openember_graph::VdbComposite::Union => value,
+                        openember_graph::VdbComposite::Add => before + value,
+                        openember_graph::VdbComposite::Max => before.max(value),
+                    };
+                    changed |= out[target] != before;
                 }
             }
         }
-        out.iter().copied().fold(0.0f32, f32::max) > before
+        changed
     }
+}
+
+/// One source cell by nearest index. `None` outside the source extent.
+fn nearest_sample(values: &[f32], size: [u32; 3], index: [f32; 3]) -> Option<f32> {
+    let mut cell = [0usize; 3];
+    for axis in 0..3 {
+        if index[axis] < -0.5 || index[axis] > size[axis] as f32 - 0.5 {
+            return None;
+        }
+        cell[axis] = (index[axis] + 0.5)
+            .floor()
+            .clamp(0.0, size[axis] as f32 - 1.0) as usize;
+    }
+    let at = cell[0] + size[0] as usize * (cell[1] + size[1] as usize * cell[2]);
+    values.get(at).copied()
+}
+
+/// Trilinear blend of the eight source cells around `index`. `None` outside
+/// the source extent.
+fn trilinear_sample(values: &[f32], size: [u32; 3], index: [f32; 3]) -> Option<f32> {
+    let mut low = [0usize; 3];
+    let mut high = [0usize; 3];
+    let mut t = [0.0f32; 3];
+    for axis in 0..3 {
+        if index[axis] < -0.5 || index[axis] > size[axis] as f32 - 0.5 {
+            return None;
+        }
+        let base = index[axis].floor();
+        t[axis] = index[axis] - base;
+        low[axis] = base.clamp(0.0, size[axis] as f32 - 1.0) as usize;
+        high[axis] = (base + 1.0).clamp(0.0, size[axis] as f32 - 1.0) as usize;
+    }
+    let at =
+        |x: usize, y: usize, z: usize| values[x + size[0] as usize * (y + size[1] as usize * z)];
+    let x00 = at(low[0], low[1], low[2]) * (1.0 - t[0]) + at(high[0], low[1], low[2]) * t[0];
+    let x10 = at(low[0], high[1], low[2]) * (1.0 - t[0]) + at(high[0], high[1], low[2]) * t[0];
+    let x01 = at(low[0], low[1], high[2]) * (1.0 - t[0]) + at(high[0], low[1], high[2]) * t[0];
+    let x11 = at(low[0], high[1], high[2]) * (1.0 - t[0]) + at(high[0], high[1], high[2]) * t[0];
+    let y0 = x00 * (1.0 - t[1]) + x10 * t[1];
+    let y1 = x01 * (1.0 - t[1]) + x11 * t[1];
+    Some(y0 * (1.0 - t[2]) + y1 * t[2])
 }
 
 /// A camera shot read from a JSON file.
@@ -216,6 +323,7 @@ pub(crate) fn read_volume(path: &Path) -> Result<VolumeGrid, String> {
                 .temperature
                 .as_ref()
                 .map(|_| decoded.volume.temperature),
+            fuel: decoded.fuel_values,
         });
     }
     if bytes.len() < 24 {
@@ -280,6 +388,7 @@ pub(crate) fn read_volume(path: &Path) -> Result<VolumeGrid, String> {
         cell_size,
         density,
         temperature: None,
+        fuel: None,
     })
 }
 
@@ -289,6 +398,12 @@ pub(crate) struct VolumeSeed {
     pub grid: VolumeGrid,
     /// Which simulation field the imported scalar grid feeds.
     pub source: openember_graph::VdbSource,
+    /// Which file grid drives each field.
+    pub field_map: openember_graph::VdbFieldMap,
+    /// Nearest or trilinear sampling onto the scene grid.
+    pub resample: openember_graph::VdbResample,
+    /// How the imported volume combines with the simulation volume.
+    pub composite: openember_graph::VdbComposite,
     /// How much of the file goes into the box.
     pub scale: f32,
     /// Cells under this threshold stay out.
@@ -297,27 +412,73 @@ pub(crate) struct VolumeSeed {
     pub offset: [f32; 3],
 }
 
-/// The volume file a document asks for, when one is wired and reads.
-pub(crate) fn volume_seed(document: &Document, root: &Path) -> Option<VolumeSeed> {
-    // An import node's volume wins over a VDB import, so one node can carry
-    // both files.
-    let found = document
-        .graph
-        .nodes()
-        .iter()
-        .find_map(|node| match &node.kind {
-            NodeKind::Import(params) if params.volume_active() => Some(params.volume.clone()),
-            NodeKind::VdbImport(params) if params.active() => Some(params.clone()),
-            _ => None,
-        })?;
-    let grid = read_volume(&resolve(root, &found.path)).ok()?;
+/// Converts a VDB Import parameter block and its file into a seed.
+fn seed_from_params(
+    root: &Path,
+    params: &openember_graph::VdbImportParams,
+    timeline_frame: u32,
+) -> Option<VolumeSeed> {
+    let (_, shown) = params.path_at(timeline_frame);
+    let grid = read_volume(&resolve(root, &shown)).ok()?;
     Some(VolumeSeed {
         grid,
-        source: found.source,
-        scale: found.scale,
-        threshold: found.threshold,
-        offset: found.offset,
+        source: params.source,
+        field_map: params.field_map.clone(),
+        resample: params.resample,
+        composite: params.composite,
+        scale: params.scale,
+        threshold: params.threshold,
+        offset: params.offset,
     })
+}
+
+/// The first volume file a document asks for at frame 0.
+#[allow(dead_code)]
+pub(crate) fn volume_seed(document: &Document, root: &Path) -> Option<VolumeSeed> {
+    volume_seeds_at(document, root, 0).into_iter().next()
+}
+
+/// Writes the file number shown at `timeline_frame` into each volume node so
+/// the panel can show the frame that was last loaded.
+pub(crate) fn sync_loaded_frames(document: &mut Document, timeline_frame: u32) {
+    let ids: Vec<NodeId> = document.graph.nodes().iter().map(|node| node.id).collect();
+    for id in ids {
+        let Some(node) = document.graph.node_mut(id) else {
+            continue;
+        };
+        let params = match &mut node.kind {
+            NodeKind::Import(params) if params.use_volume => &mut params.volume,
+            NodeKind::VdbImport(params) => params,
+            _ => continue,
+        };
+        if params.active() {
+            params.loaded_frame = if params.sequence {
+                params.frame_at(timeline_frame)
+            } else {
+                0
+            };
+        }
+    }
+}
+
+/// Every active volume import in the document, read at `timeline_frame`.
+pub(crate) fn volume_seeds_at(
+    document: &Document,
+    root: &Path,
+    timeline_frame: u32,
+) -> Vec<VolumeSeed> {
+    let mut seeds = Vec::new();
+    for node in document.graph.nodes() {
+        let params = match &node.kind {
+            NodeKind::Import(params) if params.volume_active() => &params.volume,
+            NodeKind::VdbImport(params) if params.active() => params,
+            _ => continue,
+        };
+        if let Some(seed) = seed_from_params(root, params, timeline_frame) {
+            seeds.push(seed);
+        }
+    }
+    seeds
 }
 
 /// True when a panel clicked Reload on an import node. Clears the flags.
@@ -343,10 +504,11 @@ pub(crate) fn take_reload(document: &mut Document) -> bool {
 /// Returns `None` when the file has no grid for that source or every value is
 /// under the threshold.
 pub(crate) fn seed_source(seed: &VolumeSeed, grid: openember_core::Grid) -> Option<Vec<f32>> {
-    let values = seed.grid.values_for(seed.source)?;
+    let grid_name = seed.field_map.grid_for(seed.source);
+    let values = seed.grid.values_for_grid(grid_name)?;
     let mut out = vec![0.0f32; grid.cell_count()];
     seed.grid
-        .write_values_into(
+        .resample_into(
             values,
             &mut out,
             grid.size,
@@ -354,22 +516,61 @@ pub(crate) fn seed_source(seed: &VolumeSeed, grid: openember_core::Grid) -> Opti
             seed.scale,
             seed.threshold,
             seed.offset,
+            seed.resample,
+            openember_graph::VdbComposite::Union,
         )
         .then_some(out)
 }
 
+/// Combines an imported-only target array with the live simulation field.
+/// Union keeps the simulation where the import is zero and replaces it where
+/// the import has a value; add sums the two; max keeps the larger value.
+pub(crate) fn compose_values(
+    existing: &mut [f32],
+    imported: &[f32],
+    composite: openember_graph::VdbComposite,
+) -> bool {
+    let mut changed = false;
+    for (live, imported) in existing.iter_mut().zip(imported) {
+        let before = *live;
+        *live = match composite {
+            openember_graph::VdbComposite::Union => {
+                if *imported != 0.0 {
+                    *imported
+                } else {
+                    *live
+                }
+            }
+            openember_graph::VdbComposite::Add => *live + *imported,
+            openember_graph::VdbComposite::Max => live.max(*imported),
+        };
+        changed |= *live != before;
+    }
+    changed
+}
+
 /// Smallest and largest value of one scalar field of a file.
+#[allow(dead_code)]
 pub(crate) fn source_range(
     grid: &VolumeGrid,
     source: openember_graph::VdbSource,
     path: &Path,
 ) -> Result<(f32, f32), String> {
-    let Some(values) = grid.values_for(source) else {
+    range_for_grid(grid, source.grid_name(), path)
+}
+
+/// Smallest and largest value of a named scalar grid in a file.
+pub(crate) fn range_for_grid(
+    grid: &VolumeGrid,
+    grid_name: &str,
+    path: &Path,
+) -> Result<(f32, f32), String> {
+    let Some(values) = grid.values_for_grid(grid_name) else {
         return Err(format!(
-            "volume {} has no {} grid; choose a file with a 32-bit float {} grid",
+            "volume {} has no {} grid; scalar grids in the file: {}; choose a 32-bit float grid",
             path.display(),
-            source.grid_name(),
-            source.grid_name()
+            grid_name,
+            grid.grid_names().join(", ")
         ));
     };
     let min = values.iter().copied().fold(f32::INFINITY, f32::min);
@@ -461,6 +662,59 @@ fn load_flow(
     Ok(loaded)
 }
 
+/// Reads the stats and grid list of one VDB Import block. For a sequence,
+/// checks that every numbered frame file exists and reads the first one.
+fn inspect_volume(
+    root: &Path,
+    params: &mut openember_graph::VdbImportParams,
+) -> Result<(), String> {
+    params.size = [0; 3];
+    params.cell_size = 0.0;
+    params.minimum = 0.0;
+    params.maximum = 0.0;
+    params.available_grids.clear();
+    params.frames_loaded = 0;
+    params.loaded_frame = 0;
+    if !params.active() {
+        return Ok(());
+    }
+    if params.sequence {
+        if params.last_frame < params.first_frame {
+            return Err(format!(
+                "volume sequence frames {}..{} end before they start",
+                params.first_frame, params.last_frame
+            ));
+        }
+        for frame in params.first_frame..=params.last_frame {
+            let shown = params.frame_path(frame);
+            let path = resolve(root, &shown);
+            if !path.is_file() {
+                return Err(format!(
+                    "volume sequence frame {frame} is missing: {}",
+                    path.display()
+                ));
+            }
+            params.frames_loaded += 1;
+        }
+    }
+    let first = params.first_frame;
+    let shown = params.frame_path(first);
+    let path = resolve(root, &shown);
+    let grid = read_volume(&path)?;
+    let grid_name = params.field_map.grid_for(params.source);
+    let (minimum, maximum) = range_for_grid(&grid, grid_name, &path)?;
+    params.size = grid.size;
+    params.cell_size = grid.cell_size;
+    params.available_grids = grid.grid_names();
+    params.minimum = minimum;
+    params.maximum = maximum;
+    params.loaded_frame = if params.sequence { first } else { 0 };
+    if !params.sequence {
+        params.frames_loaded = 1;
+    }
+    Ok(())
+}
+
 /// Reads every import file a document points at and fills the node.
 pub(crate) fn load_all(document: &mut Document, root: &Path) {
     let ids: Vec<NodeId> = document.graph.nodes().iter().map(|node| node.id).collect();
@@ -496,28 +750,7 @@ pub(crate) fn load_all(document: &mut Document, root: &Path) {
                 }
             }
             NodeKind::VdbImport(params) => {
-                if !params.active() {
-                    params.size = [0; 3];
-                    params.error = None;
-                    continue;
-                }
-                let path = resolve(root, &params.path);
-                match read_volume(&path)
-                    .and_then(|grid| source_range(&grid, params.source, &path).map(|r| (grid, r)))
-                {
-                    Ok((grid, (minimum, maximum))) => {
-                        params.size = grid.size;
-                        params.minimum = minimum;
-                        params.maximum = maximum;
-                        params.error = None;
-                    }
-                    Err(error) => {
-                        params.size = [0; 3];
-                        params.minimum = 0.0;
-                        params.maximum = 0.0;
-                        params.error = Some(error);
-                    }
-                }
+                params.error = inspect_volume(root, params).err();
             }
             // The import node reads both files at once, and a click on Reload
             // clears it back to this pass.
@@ -555,25 +788,12 @@ pub(crate) fn load_all(document: &mut Document, root: &Path) {
                     params.mesh_error = None;
                 }
                 if params.volume_active() {
-                    let path = resolve(root, &params.volume.path);
-                    match read_volume(&path).and_then(|grid| {
-                        source_range(&grid, params.volume.source, &path).map(|r| (grid, r))
-                    }) {
-                        Ok((grid, (minimum, maximum))) => {
-                            params.volume.size = grid.size;
-                            params.volume.minimum = minimum;
-                            params.volume.maximum = maximum;
-                            params.volume.error = None;
-                        }
-                        Err(error) => {
-                            params.volume.size = [0; 3];
-                            params.volume.minimum = 0.0;
-                            params.volume.maximum = 0.0;
-                            params.volume.error = Some(error);
-                        }
-                    }
+                    params.volume.error = inspect_volume(root, &mut params.volume).err();
                 } else {
                     params.volume.size = [0; 3];
+                    params.volume.cell_size = 0.0;
+                    params.volume.available_grids.clear();
+                    params.volume.frames_loaded = 0;
                     params.volume.error = None;
                 }
             }
@@ -830,6 +1050,7 @@ mod tests {
             cell_size: 0.05,
             density,
             temperature: None,
+            fuel: None,
         }
     }
 
@@ -905,6 +1126,9 @@ mod tests {
         let seed = VolumeSeed {
             grid: read,
             source: openember_graph::VdbSource::Temperature,
+            field_map: openember_graph::VdbFieldMap::default(),
+            resample: openember_graph::VdbResample::Nearest,
+            composite: openember_graph::VdbComposite::Union,
             scale: 1.0,
             threshold: 0.0,
             offset: [0.0; 3],
@@ -982,6 +1206,7 @@ mod tests {
             cell_size: 0.1,
             density: vec![0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.9],
             temperature: None,
+            fuel: None,
         };
         grid.write_into(&mut boxed, [8, 8, 8], 0.1, 1.0, 0.6, [0.0; 3]);
         let lit: Vec<usize> = boxed
@@ -1018,5 +1243,214 @@ mod tests {
         let error = read_camera(&path).expect_err("refused");
         assert!(error.contains("shot.json"), "{error}");
         assert!(error.contains("field of view"), "{error}");
+    }
+    #[test]
+    fn resample_nearest_and_trilinear_match_a_known_linear_grid() {
+        // A 4x4x4 source with cell size 0.1 m whose value is its x index.
+        let mut values = vec![0.0f32; 64];
+        for z in 0..4usize {
+            for y in 0..4usize {
+                for x in 0..4usize {
+                    values[x + 4 * (y + 4 * z)] = x as f32;
+                }
+            }
+        }
+        let grid = VolumeGrid {
+            size: [4, 4, 4],
+            cell_size: 0.1,
+            density: values.clone(),
+            temperature: None,
+            fuel: None,
+        };
+        // A 3x3x3 scene at the same cell size. Its centre cell sits at source
+        // x index 1.5: nearest snaps to 2, trilinear blends 1 and 2 to 1.5.
+        let mut nearest = vec![0.0f32; 27];
+        assert!(grid.resample_into(
+            &values,
+            &mut nearest,
+            [3, 3, 3],
+            0.1,
+            1.0,
+            0.0,
+            [0.0; 3],
+            openember_graph::VdbResample::Nearest,
+            openember_graph::VdbComposite::Union,
+        ));
+        let mut trilinear = vec![0.0f32; 27];
+        assert!(grid.resample_into(
+            &values,
+            &mut trilinear,
+            [3, 3, 3],
+            0.1,
+            1.0,
+            0.0,
+            [0.0; 3],
+            openember_graph::VdbResample::Trilinear,
+            openember_graph::VdbComposite::Union,
+        ));
+        let centre = 1 + 3 * (1 + 3);
+        assert!(
+            (nearest[centre] - 2.0).abs() < 1.0e-6,
+            "nearest {}",
+            nearest[centre]
+        );
+        assert!(
+            (trilinear[centre] - 1.5).abs() < 1.0e-6,
+            "trilinear {}",
+            trilinear[centre]
+        );
+        // Edge cells blend from the source edge with a zero neighbour.
+        assert!(
+            (trilinear[0] - 0.5).abs() < 1.0e-6,
+            "edge trilinear {}",
+            trilinear[0]
+        );
+
+        // Trilinear must not exceed the source range.
+        assert!(trilinear.iter().all(|value| *value >= 0.0 && *value <= 3.0));
+    }
+
+    #[test]
+    fn field_mapping_reads_the_chosen_grid_and_fuel_sources_work() {
+        let grid = VolumeGrid {
+            size: [2, 2, 2],
+            cell_size: 0.2,
+            density: vec![1.0; 8],
+            temperature: Some(vec![3.0; 8]),
+            fuel: Some(vec![5.0; 8]),
+        };
+        let scene = openember_core::Grid {
+            size: [2, 2, 2],
+            cell_size: 0.2,
+        };
+        let mut seed = VolumeSeed {
+            grid: grid.clone(),
+            source: openember_graph::VdbSource::Fuel,
+            field_map: openember_graph::VdbFieldMap::default(),
+            resample: openember_graph::VdbResample::Nearest,
+            composite: openember_graph::VdbComposite::Union,
+            scale: 1.0,
+            threshold: 0.0,
+            offset: [0.0; 3],
+        };
+        let fuel = seed_source(&seed, scene).expect("fuel seed");
+        assert!(fuel.iter().all(|value| (*value - 5.0).abs() < 1.0e-6));
+
+        // Map the density source onto the imported temperature grid.
+        seed.source = openember_graph::VdbSource::Density;
+        seed.field_map
+            .set(openember_graph::VdbSource::Density, "temperature");
+        let mapped = seed_source(&seed, scene).expect("mapped density seed");
+        assert!(mapped.iter().all(|value| (*value - 3.0).abs() < 1.0e-6));
+
+        // The file's grid list names every scalar grid for the panel.
+        assert_eq!(grid.grid_names(), vec!["density", "temperature", "fuel"]);
+
+        // An explicit mapping to a grid the file lacks gives the clear error.
+        let error = range_for_grid(&grid, "smoke", Path::new("plume.vdb"))
+            .expect_err("missing grid is refused");
+        assert!(error.contains("no smoke grid"), "{error}");
+        assert!(error.contains("density, temperature, fuel"), "{error}");
+    }
+
+    #[test]
+    fn union_add_and_max_combine_an_import_with_the_sim_volume() {
+        use openember_graph::VdbComposite;
+        let original = [0.1f32, 0.2, 0.3, 4.0];
+        let imported = [0.0f32, 0.5, 0.2, 2.0];
+        let combine = |mode| {
+            let mut live = original;
+            compose_values(&mut live, &imported, mode);
+            live
+        };
+        let union = combine(VdbComposite::Union);
+        for (got, want) in union.iter().zip([0.1f32, 0.5, 0.2, 2.0]) {
+            assert!((got - want).abs() < 1.0e-6, "union {union:?}");
+        }
+        let add = combine(VdbComposite::Add);
+        assert!((add[0] - 0.1).abs() < 1.0e-6);
+        assert!((add[1] - 0.7).abs() < 1.0e-6);
+        assert!((add[2] - 0.5).abs() < 1.0e-6);
+        assert!((add[3] - 6.0).abs() < 1.0e-6);
+        let max = combine(VdbComposite::Max);
+        for (got, want) in max.iter().zip([0.1f32, 0.5, 0.3, 4.0]) {
+            assert!((got - want).abs() < 1.0e-6, "max {max:?}");
+        }
+        let mut unchanged = original;
+        assert!(!compose_values(
+            &mut unchanged,
+            &[0.0; 4],
+            VdbComposite::Add
+        ));
+        assert_eq!(unchanged, original);
+    }
+
+    #[test]
+    fn a_numbered_sequence_loads_as_one_node_and_follows_the_timeline() {
+        let folder =
+            std::env::temp_dir().join(format!("openember_vdb_sequence_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).expect("folder");
+        for frame in 2..=4u32 {
+            let mut grid = sample();
+            grid.density[0] = frame as f32;
+            write_volume(&folder.join(format!("fireball_{frame:04}.vdb")), &grid)
+                .expect("frame written");
+        }
+        let template = folder.join("fireball_{frame}.vdb");
+        let mut document = openember_graph::Document::default();
+        let id = document
+            .graph
+            .add_node(NodeKind::VdbImport(openember_graph::VdbImportParams {
+                path: template.to_string_lossy().into_owned(),
+                source: openember_graph::VdbSource::Density,
+                sequence: true,
+                first_frame: 2,
+                last_frame: 4,
+                ..openember_graph::VdbImportParams::default()
+            }))
+            .expect("node");
+        load_all(&mut document, &folder);
+        let loaded = match &document.graph.node(id).expect("node").kind {
+            NodeKind::VdbImport(params) => params,
+            _ => panic!("vdb import node"),
+        };
+        assert_eq!(loaded.error, None);
+        assert_eq!(loaded.frames_loaded, 3);
+        assert_eq!(loaded.loaded_frame, 2);
+        assert_eq!(loaded.available_grids, vec!["density"]);
+        assert_eq!(loaded.size, [4, 4, 4]);
+        assert!((loaded.cell_size - 0.05).abs() < 1.0e-6);
+
+        sync_loaded_frames(&mut document, 3);
+        let shown = match &document.graph.node(id).expect("node").kind {
+            NodeKind::VdbImport(params) => params.loaded_frame,
+            _ => panic!("vdb import node"),
+        };
+        assert_eq!(shown, 3, "timeline frame 3 shows file 3");
+        let seeds = volume_seeds_at(&document, &folder, 4);
+        assert_eq!(seeds.len(), 1);
+        assert_eq!(seeds[0].grid.density[0], 4.0, "frame 4 reads file 4");
+        let seeds = volume_seeds_at(&document, &folder, 5);
+        assert_eq!(
+            seeds[0].grid.density[0], 2.0,
+            "after the end it loops to file 2"
+        );
+        let seeds = volume_seeds_at(&document, &folder, 0);
+        assert_eq!(
+            seeds[0].grid.density[0], 2.0,
+            "before the start it holds file 2"
+        );
+
+        // A missing frame stops the sequence with the frame number and path.
+        std::fs::remove_file(folder.join("fireball_0003.vdb")).expect("remove frame");
+        load_all(&mut document, &folder);
+        let error = match &document.graph.node(id).expect("node").kind {
+            NodeKind::VdbImport(params) => params.error.clone().expect("missing frame error"),
+            _ => panic!("vdb import node"),
+        };
+        assert!(error.contains("frame 3 is missing"), "{error}");
+        assert!(error.contains("fireball_0003.vdb"), "{error}");
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }

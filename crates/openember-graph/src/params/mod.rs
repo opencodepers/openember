@@ -44,7 +44,8 @@ pub use grids::{GridRow, GridSettings, role_index};
 pub use hole::{Hole, HoleKind};
 pub use import::{
     CameraImportParams, ChannelRoute, ImportParams, MeshFlowParams, MeshImportParams, MeshPlayback,
-    MidiImportParams, MidiTarget, VdbImportParams, VdbSource,
+    MidiImportParams, MidiTarget, VdbComposite, VdbFieldMap, VdbImportParams, VdbResample,
+    VdbSource,
 };
 pub use mask_node::{MaskChannel, MaskShape, VolumeMaskParams};
 pub use modulator::{

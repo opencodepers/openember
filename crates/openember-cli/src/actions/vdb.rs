@@ -11,7 +11,9 @@
 use std::path::{Path, PathBuf};
 
 use openember_core::{Grid, Volume};
-use openember_graph::{NodeKind, Project, VdbImportParams, VdbSource};
+use openember_graph::{
+    NodeKind, Project, VdbComposite, VdbFieldMap, VdbImportParams, VdbResample, VdbSource,
+};
 use openember_io::{
     VdbCompression, VdbField, VdbFieldData, VdbGridInfo, VdbVolume, read_vdb,
     write_vdb_with_fields, write_vdb_with_options,
@@ -42,18 +44,18 @@ pub fn vdb(parsed: &Parsed) -> Result<Output, CliError> {
     }
 }
 
-/// Runs the `import vdb` command: inspect an OpenVDB file and, with
-/// `--project`, add a VDB Import source node that seeds density or
-/// temperature.
+/// Runs the `import vdb` command: inspect one OpenVDB file or a numbered
+/// sequence and, with `--project`, add a VDB Import source node.
 pub fn import_vdb(parsed: &Parsed) -> Result<Output, CliError> {
     let path = PathBuf::from(
         parsed
             .arg(0)
             .ok_or_else(|| CliError::usage("import vdb needs an OpenVDB file path"))?,
     );
-    let decoded = read_vdb(&path).map_err(export_error)?;
-    let source = VdbSource::from_name(parsed.flag("--source").unwrap_or("density"))
-        .ok_or_else(|| CliError::usage("unknown --source; expected density or temperature"))?;
+    let source =
+        VdbSource::from_name(parsed.flag("--source").unwrap_or("density")).ok_or_else(|| {
+            CliError::usage("unknown --source; expected density, temperature or fuel")
+        })?;
     let parsed_number = |flag: &str, default: f32, what: &str| -> Result<f32, CliError> {
         let text = parsed.flag(flag).unwrap_or("");
         if text.is_empty() {
@@ -92,50 +94,192 @@ pub fn import_vdb(parsed: &Parsed) -> Result<Output, CliError> {
             values
         }
     };
-    let (minimum, maximum) = match source {
-        VdbSource::Density => min_max(&decoded.volume.density),
-        VdbSource::Temperature => {
-            if decoded.temperature.is_none() {
-                return Err(CliError::new(
-                    "vdb",
-                    format!(
-                        "{} has no temperature grid; choose --source density or a file with temperature",
-                        path.display()
-                    ),
-                ));
+
+    // `--remap` takes nearest or trilinear on its own, or target=grid pairs
+    // with an optional resample= row, for example
+    // `density=temperature,fuel=temperature,resample=trilinear`.
+    let mut field_map = VdbFieldMap::default();
+    let mut resample = VdbResample::Nearest;
+    if let Some(text) = parsed
+        .flag("--remap")
+        .filter(|text| !text.trim().is_empty())
+    {
+        if let Some(mode) = VdbResample::from_name(text) {
+            resample = mode;
+        } else {
+            for part in text.split(',') {
+                let (key, value) = part.split_once('=').ok_or_else(|| {
+                    CliError::usage(format!(
+                        "invalid --remap part {part:?}; use nearest, trilinear or target=grid"
+                    ))
+                })?;
+                let key = key.trim();
+                let value = value.trim();
+                if key.eq_ignore_ascii_case("resample") {
+                    resample = VdbResample::from_name(value).ok_or_else(|| {
+                        CliError::usage(format!(
+                            "unknown --remap resample {value:?}; expected nearest or trilinear"
+                        ))
+                    })?;
+                } else if let Some(target) = VdbSource::from_name(key) {
+                    if value.is_empty() {
+                        return Err(CliError::usage(format!("--remap {key}= needs a grid name")));
+                    }
+                    field_map.set(target, value);
+                } else {
+                    return Err(CliError::usage(format!(
+                        "unknown --remap field {key:?}; expected density, temperature, fuel or resample"
+                    )));
+                }
             }
-            min_max(&decoded.volume.temperature)
         }
+    }
+    let composite = VdbComposite::from_name(parsed.flag("--composite").unwrap_or("union"))
+        .ok_or_else(|| CliError::usage("unknown --composite; expected union, add or max"))?;
+    let sequence = parsed.switch("--sequence");
+    let explicit_frames = parsed
+        .flag("--frames")
+        .filter(|text| !text.trim().is_empty())
+        .map(parse_import_frames)
+        .transpose()?;
+    if explicit_frames.is_some() && !sequence {
+        return Err(CliError::usage("--frames needs --sequence"));
+    }
+    let (stored_path, first_frame, last_frame, padding, sequence_files, is_sequence) = if sequence {
+        let info = sequence_info(&path, explicit_frames)?;
+        (
+            info.template,
+            info.first,
+            info.last,
+            info.padding,
+            info.files,
+            true,
+        )
+    } else {
+        let stored = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+        (
+            stored.to_string_lossy().into_owned(),
+            0,
+            0,
+            4,
+            vec![path.clone()],
+            false,
+        )
     };
-    let bytes = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+
+    let mut frames_detail = Vec::new();
+    let mut first_grid = None;
+    let mut first_range = (0.0f32, 0.0f32);
+    let mut first_stats: Option<serde_json::Map<String, Value>> = None;
+    let mut first_names = Vec::new();
+    for (index, file) in sequence_files.iter().enumerate() {
+        let frame = first_frame + index as u32;
+        let decoded = read_vdb(file).map_err(export_error)?;
+        validate_field_map(&decoded, &field_map, source, file)?;
+        let grid_name = field_map.grid_for(source);
+        let grid_values = named_grid(&decoded, grid_name, file)?;
+        let (minimum, maximum) = min_max(grid_values);
+        let stats = scalar_stats(grid_values);
+        let bytes = std::fs::metadata(file).map(|meta| meta.len()).unwrap_or(0);
+        let names = scalar_grid_names(&decoded);
+        if index == 0 {
+            first_grid = Some(decoded.grid);
+            first_range = (minimum, maximum);
+            first_stats = Some(stats.clone());
+            first_names = names.clone();
+        }
+        frames_detail.push(json!({
+            "frame": frame,
+            "file": file,
+            "bytes": bytes,
+            "grid": { "size": decoded.grid.size, "cell_size": decoded.grid.cell_size },
+            "grids": grid_list(&decoded),
+            "scalar_grids": names,
+            "source_grid": grid_name,
+            "stats": Value::Object(stats),
+            "minimum": minimum,
+            "maximum": maximum,
+        }));
+    }
+    let grid = first_grid.expect("one frame was read");
+    let (minimum, maximum) = first_range;
+    let total_bytes = frames_detail
+        .iter()
+        .filter_map(|frame| frame.get("bytes").and_then(Value::as_u64))
+        .sum::<u64>();
+    let grid_name = field_map.grid_for(source);
+    let map_json = json!({
+        "density": field_map.grid_for(VdbSource::Density),
+        "temperature": field_map.grid_for(VdbSource::Temperature),
+        "fuel": field_map.grid_for(VdbSource::Fuel),
+    });
+    let sequence_value = if is_sequence {
+        json!({
+            "enabled": true,
+            "first_frame": first_frame,
+            "last_frame": last_frame,
+            "frames": frames_detail.len(),
+            "frame_padding": padding,
+            "files": sequence_files,
+            "detail": frames_detail,
+        })
+    } else {
+        Value::Null
+    };
     let mut value = json!({
         "file": path,
-        "bytes": bytes,
-        "grid": { "size": decoded.grid.size, "cell_size": decoded.grid.cell_size },
-        "grids": grid_list(&decoded),
+        "bytes": if is_sequence { total_bytes } else { std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0) },
+        "grid": { "size": grid.size, "cell_size": grid.cell_size },
+        "grids": grid_list(&read_vdb(&sequence_files[0]).map_err(export_error)?),
+        "scalar_grids": first_names,
         "source": source.name(),
-        "stats": scalar_stats(match source {
-            VdbSource::Density => &decoded.volume.density,
-            VdbSource::Temperature => &decoded.volume.temperature,
-        }),
+        "source_grid": grid_name,
+        "field_map": map_json,
+        "resample": resample.name(),
+        "composite": composite.name(),
+        "sequence": sequence_value,
+        "stats": Value::Object(first_stats.expect("first frame stats")),
         "minimum": minimum,
         "maximum": maximum,
         "project": Value::Null,
     });
     let project_path = parsed.flag("--project").map(PathBuf::from);
     let Some(project_path) = project_path else {
-        let text = format!(
-            "{}: {}x{}x{} cells, cell size {:.6}, {} source {:.4}..{:.4}; grids: {}",
-            path.display(),
-            decoded.grid.size[0],
-            decoded.grid.size[1],
-            decoded.grid.size[2],
-            decoded.grid.cell_size,
-            source.name(),
-            minimum,
-            maximum,
-            grid_list_text(&decoded)
-        );
+        let text = if is_sequence {
+            format!(
+                "{}..{} ({} frames): {}x{}x{} cells, cell size {:.6}, {} source from grid {} {:.4}..{:.4}, {} resample, {} composite; grids: {}",
+                first_frame,
+                last_frame,
+                sequence_files.len(),
+                grid.size[0],
+                grid.size[1],
+                grid.size[2],
+                grid.cell_size,
+                source.name(),
+                grid_name,
+                minimum,
+                maximum,
+                resample.name(),
+                composite.name(),
+                first_names.join(", ")
+            )
+        } else {
+            format!(
+                "{}: {}x{}x{} cells, cell size {:.6}, {} source from grid {} {:.4}..{:.4}, {} resample, {} composite; grids: {}",
+                path.display(),
+                grid.size[0],
+                grid.size[1],
+                grid.size[2],
+                grid.cell_size,
+                source.name(),
+                grid_name,
+                minimum,
+                maximum,
+                resample.name(),
+                composite.name(),
+                grid_list_text(&read_vdb(&sequence_files[0]).map_err(export_error)?)
+            )
+        };
         return Ok(Output { text, value });
     };
     let mut project = Project::load(&project_path).map_err(|error| {
@@ -144,13 +288,19 @@ pub fn import_vdb(parsed: &Parsed) -> Result<Output, CliError> {
             format!("cannot read project {}: {error}", project_path.display()),
         )
     })?;
-    let stored_path = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
     let node_id = project
         .document
         .graph
         .add_node(NodeKind::VdbImport(VdbImportParams {
-            path: stored_path.to_string_lossy().into_owned(),
+            path: stored_path,
             source,
+            field_map: field_map.clone(),
+            resample,
+            composite,
+            sequence: is_sequence,
+            first_frame,
+            last_frame,
+            frame_padding: padding,
             scale,
             threshold,
             offset,
@@ -171,16 +321,250 @@ pub fn import_vdb(parsed: &Parsed) -> Result<Output, CliError> {
     value["node"] = json!("VDB Import");
     value["type"] = json!("vdb_import");
     let text = format!(
-        "added VDB Import node #{} ({}, {} source {:.4}..{:.4}) from {} to {}",
+        "added VDB Import node #{} ({}{}, {} source from grid {} {:.4}..{:.4}) from {} to {}",
         node_id.0,
         source.name(),
-        decoded.grid.size[0],
+        if is_sequence {
+            format!(" sequence {}..{}", first_frame, last_frame)
+        } else {
+            String::new()
+        },
+        grid.size[0],
+        grid_name,
         minimum,
         maximum,
         path.display(),
         out.display()
     );
     Ok(Output { text, value })
+}
+
+/// One numbered sequence resolved from a path and optional frame range.
+struct SequenceInfo {
+    template: String,
+    first: u32,
+    last: u32,
+    padding: u32,
+    files: Vec<PathBuf>,
+}
+
+/// Parses `start..end`, `start-end`, or one number N as N..N.
+fn parse_import_frames(text: &str) -> Result<(u32, u32), CliError> {
+    let text = text.trim();
+    let parsed = if let Some((start, end)) = text.split_once("..") {
+        Some((start, end))
+    } else if let Some((start, end)) = text.split_once('-') {
+        Some((start, end))
+    } else {
+        text.parse::<u32>().ok().map(|one| {
+            (text, {
+                let _ = one;
+                text
+            })
+        })
+    };
+    let Some((start, end)) = parsed else {
+        return Err(CliError::usage(format!(
+            "invalid --frames {text:?}; expected start..end, start-end or a number"
+        )));
+    };
+    let start: u32 = start
+        .parse()
+        .map_err(|_| CliError::usage(format!("invalid --frames start in {text:?}")))?;
+    let end: u32 = end
+        .parse()
+        .map_err(|_| CliError::usage(format!("invalid --frames end in {text:?}")))?;
+    if end < start {
+        return Err(CliError::usage(format!(
+            "--frames {text:?} ends before it starts"
+        )));
+    }
+    if end - start > 100_000 {
+        return Err(CliError::usage(
+            "--frames range is larger than 100000 frames",
+        ));
+    }
+    Ok((start, end))
+}
+
+/// Splits a path's file name into the part before its trailing digits, the
+/// digits, and the suffix after them.
+fn numbered_parts(text: &str) -> Option<(String, String, u32, u32)> {
+    let split = text.rfind(['/', '\\']).map_or(0, |at| at + 1);
+    let (folder, name) = text.split_at(split);
+    let dot = name.rfind('.').unwrap_or(name.len());
+    let (stem, suffix) = name.split_at(dot);
+    let digits = stem.len() - stem.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+    if digits == 0 {
+        return None;
+    }
+    let (head, number) = stem.split_at(stem.len() - digits);
+    Some((
+        format!("{folder}{head}"),
+        suffix.to_owned(),
+        number.parse().ok()?,
+        digits as u32,
+    ))
+}
+
+fn absolute_template(template: &str) -> String {
+    let path = Path::new(template);
+    if path.is_absolute() {
+        template.to_owned()
+    } else {
+        std::env::current_dir()
+            .map(|cwd| cwd.join(path).to_string_lossy().into_owned())
+            .unwrap_or_else(|_| template.to_owned())
+    }
+}
+
+fn render_frame(template: &str, frame: u32, padding: u32) -> String {
+    let width = padding.clamp(1, 8) as usize;
+    template.replace("{frame}", &format!("{frame:0width$}"))
+}
+
+/// Resolves the template, frame range, padding and file list for `--sequence`.
+fn sequence_info(path: &Path, frames: Option<(u32, u32)>) -> Result<SequenceInfo, CliError> {
+    let text = path.to_string_lossy();
+    let has_token = text.contains("{frame}");
+    let numbered = numbered_parts(&text);
+    let (raw_template, first, last, padding) = match (frames, numbered.as_ref()) {
+        (Some((first, last)), Some((head, suffix, _, width))) if !has_token => {
+            (format!("{head}{{frame}}{suffix}"), first, last, *width)
+        }
+        (Some((first, last)), _) if has_token => (text.to_string(), first, last, 4),
+        (Some((first, last)), None) => {
+            let (folder, name) = match text.rfind(['/', '\\']) {
+                Some(at) => (&text[..=at], &text[at + 1..]),
+                None => ("", &*text),
+            };
+            let dot = name.rfind('.').unwrap_or(name.len());
+            let (stem, extension) = name.split_at(dot);
+            (
+                format!("{folder}{stem}_{{frame}}{extension}"),
+                first,
+                last,
+                4,
+            )
+        }
+        (Some((first, last)), Some(_)) => (text.to_string(), first, last, 4),
+        (None, Some((head, suffix, number, width))) if !has_token => {
+            // Find the contiguous numbered files around the given one.
+            let exists = |frame: u32| {
+                Path::new(&render_frame(
+                    &format!("{head}{{frame}}{suffix}"),
+                    frame,
+                    *width,
+                ))
+                .is_file()
+            };
+            let number = *number;
+            let mut first = number;
+            let mut last = number;
+            while first > 0 && exists(first - 1) && number - first < 10_000 {
+                first -= 1;
+            }
+            while last < u32::MAX && exists(last + 1) && last - number < 10_000 {
+                last += 1;
+            }
+            (format!("{head}{{frame}}{suffix}"), first, last, *width)
+        }
+        (None, _) => {
+            return Err(CliError::usage(
+                "import vdb --sequence needs a numbered file such as loop_0000.vdb, a {frame} path with --frames, or --frames start..end",
+            ));
+        }
+    };
+    let template = absolute_template(&raw_template);
+    let mut files = Vec::new();
+    for frame in first..=last {
+        let file = render_frame(&template, frame, padding);
+        if !Path::new(&file).is_file() {
+            return Err(CliError::new(
+                "io",
+                format!("sequence frame {frame} is missing: {file}"),
+            ));
+        }
+        files.push(PathBuf::from(file));
+    }
+    Ok(SequenceInfo {
+        template,
+        first,
+        last,
+        padding,
+        files,
+    })
+}
+
+/// Scalar grid names present in a decoded file, in canonical order.
+fn scalar_grid_names(decoded: &VdbVolume) -> Vec<String> {
+    let mut names = vec!["density".to_string()];
+    if decoded.temperature.is_some() {
+        names.push("temperature".to_string());
+    }
+    if decoded.fuel.is_some() {
+        names.push("fuel".to_string());
+    }
+    names
+}
+
+/// Values of a named scalar grid in a decoded file.
+fn named_grid<'a>(decoded: &'a VdbVolume, name: &str, path: &Path) -> Result<&'a [f32], CliError> {
+    match name.trim() {
+        "density" => Ok(&decoded.volume.density),
+        "temperature" => decoded
+            .temperature
+            .as_ref()
+            .map(|_| decoded.volume.temperature.as_slice())
+            .ok_or_else(|| {
+                CliError::new(
+                    "vdb",
+                    format!(
+                        "{} has no temperature grid; scalar grids: {}",
+                        path.display(),
+                        scalar_grid_names(decoded).join(", ")
+                    ),
+                )
+            }),
+        "fuel" => decoded.fuel_values.as_deref().ok_or_else(|| {
+            CliError::new(
+                "vdb",
+                format!(
+                    "{} has no fuel grid; scalar grids: {}",
+                    path.display(),
+                    scalar_grid_names(decoded).join(", ")
+                ),
+            )
+        }),
+        other => Err(CliError::new(
+            "vdb",
+            format!(
+                "{} has no {other} scalar grid; scalar grids: {}",
+                path.display(),
+                scalar_grid_names(decoded).join(", ")
+            ),
+        )),
+    }
+}
+
+/// Checks the mapped source grid and every explicit mapping in the file.
+fn validate_field_map(
+    decoded: &VdbVolume,
+    field_map: &VdbFieldMap,
+    source: VdbSource,
+    path: &Path,
+) -> Result<(), CliError> {
+    for target in VdbSource::ALL {
+        let explicit = match target {
+            VdbSource::Density => !field_map.density.trim().is_empty(),
+            VdbSource::Temperature => !field_map.temperature.trim().is_empty(),
+            VdbSource::Fuel => !field_map.fuel.trim().is_empty(),
+        };
+        if target == source || explicit {
+            named_grid(decoded, field_map.grid_for(target), path)?;
+        }
+    }
+    Ok(())
 }
 
 fn read_command(parsed: &Parsed, path: &Path) -> Result<Output, CliError> {

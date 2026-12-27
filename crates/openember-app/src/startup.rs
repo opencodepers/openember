@@ -378,6 +378,9 @@ impl State {
             ShotView::VdbExport => app.shot_vdb_export(),
             ShotView::VdbImport => app.shot_vdb_import(openember_graph::VdbSource::Density, false),
             ShotView::VdbViewport => app.shot_vdb_import(openember_graph::VdbSource::Density, true),
+            ShotView::VdbSequence => app.shot_vdb_polish(0),
+            ShotView::VdbRemap => app.shot_vdb_polish(1),
+            ShotView::VdbComposite => app.shot_vdb_polish(2),
             ShotView::Quality => app.shot_quality(),
             ShotView::Shadows => app.shot_shadows(),
             ShotView::Ramp => app.shot_ramp(),
@@ -1483,6 +1486,85 @@ impl State {
         self.library.settings.splits.timeline = 150.0;
         self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
         if viewport_only {
+            self.layout.maximized = Some(crate::layout::Pane::Viewport);
+        }
+        self.canvas_needs_fit = true;
+        self.rebuild_grids();
+    }
+
+    /// The v0.50.0 VDB Import inspector for a real numbered sequence: frame
+    /// range, playback, field mapping onto a named grid, trilinear resampling
+    /// and composition with the live simulation volume. View 0 shows the
+    /// sequence and mapping rows, view 1 scrolls to the remap and composition
+    /// controls, view 2 maximizes the viewport to show the composed volume.
+    fn shot_vdb_polish(&mut self, view: u8) {
+        if let Err(error) = self.open_library_preset("vortex_plume") {
+            self.menu.message = Some(error);
+        }
+        if let Some(id) = self
+            .document
+            .graph
+            .nodes()
+            .iter()
+            .find(|node| matches!(node.kind, openember_graph::NodeKind::Simulation(_)))
+            .map(|node| node.id)
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Simulation(params) = &mut node.kind
+        {
+            params.grid_resolution = 64;
+        }
+        let repo = std::fs::canonicalize(crate::mesh_root::repo_root())
+            .unwrap_or_else(|_| crate::mesh_root::repo_root());
+        let template = repo.join("samples/vdb/sequence/fireball_{frame}.vdb");
+        let mut field_map = openember_graph::VdbFieldMap::default();
+        // Show a real remap: the fuel field reads the file's temperature grid.
+        field_map.set(openember_graph::VdbSource::Fuel, "temperature");
+        let params = openember_graph::VdbImportParams {
+            path: template.to_string_lossy().into_owned(),
+            source: openember_graph::VdbSource::Density,
+            field_map,
+            resample: openember_graph::VdbResample::Trilinear,
+            composite: if view == 0 {
+                openember_graph::VdbComposite::Max
+            } else {
+                openember_graph::VdbComposite::Add
+            },
+            sequence: true,
+            first_frame: 0,
+            last_frame: 2,
+            frame_padding: 4,
+            scale: 0.85,
+            threshold: 0.001,
+            ..Default::default()
+        };
+        let Ok(id) = self
+            .document
+            .graph
+            .add_node(openember_graph::NodeKind::VdbImport(params))
+        else {
+            return;
+        };
+        let root = crate::mesh_root::root_for(self.document_path.as_deref());
+        crate::import_files::load_all(&mut self.document, &root);
+        self.document.name = "vdb_sequence".to_string();
+        self.canvas.selection = vec![id];
+        self.selected_node = Some(id);
+        self.ui.frame = if view == 0 { 1 } else { 2 };
+        self.ui.elapsed = self.ui.frame as f64 * self.ui.sim.dt as f64;
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.details_search.clear();
+        self.ui.node_tab = 0;
+        self.ui.details_scroll = if view == 1 { 420.0 } else { 0.0 };
+        self.ui.playing = false;
+        self.library.settings.splits.graph = 0.26;
+        // Leave the inspector tall enough to show the sequence, field mapping,
+        // resample and composition rows together in the first two views.
+        self.library.settings.splits.top = if view == 0 { 0.10 } else { 0.14 };
+        self.library.settings.splits.timeline = 150.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+        if view == 2 {
             self.layout.maximized = Some(crate::layout::Pane::Viewport);
         }
         self.canvas_needs_fit = true;

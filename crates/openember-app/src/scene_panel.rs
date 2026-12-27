@@ -1484,6 +1484,8 @@ fn mesh_import(ui: &mut Ui, id: NodeId, params: &mut MeshImportParams, tab: usiz
 }
 
 fn vdb_import(ui: &mut Ui, params: &mut VdbImportParams, _tab: usize) -> bool {
+    use openember_graph::params::MeshPlayback;
+    use openember_graph::{VdbComposite, VdbResample, VdbSource};
     ui.separator();
     ui.horizontal(|ui| {
         openember_ui::icons::icon(ui, "upload", 16.0, theme::notice());
@@ -1495,12 +1497,115 @@ fn vdb_import(ui: &mut Ui, params: &mut VdbImportParams, _tab: usize) -> bool {
         );
     });
     ui.label(
-        RichText::new("a volume grid read from a file as a density or temperature source")
-            .size(theme::FONT_SMALL)
-            .color(theme::faint()),
+        RichText::new(
+            "a volume file or numbered sequence read as a density, temperature or fuel source",
+        )
+        .size(theme::FONT_SMALL)
+        .color(theme::faint()),
     );
     let mut changed = false;
     changed |= file_row(ui, "Filepath", &mut params.path);
+
+    section(ui, "File sequence", "numbered .vdb frames and timing");
+    ui.horizontal(|ui| {
+        openember_ui::icons::icon(ui, "clock", 14.0, theme::muted());
+        changed |= ui
+            .checkbox(&mut params.sequence, "Sequence")
+            .on_hover_text("read numbered files such as fireball_0002.vdb as one sequence")
+            .changed();
+        if params.sequence {
+            openember_ui::icons::icon(ui, "play", 14.0, theme::muted());
+            ui.label(
+                RichText::new(format!(
+                    "{} frame(s) · showing frame {}",
+                    params.sequence_count(),
+                    params.loaded_frame
+                ))
+                .size(theme::FONT_SMALL)
+                .color(theme::muted()),
+            );
+        }
+    });
+    if params.sequence {
+        let mut first = params.first_frame as f32;
+        if row(ui, "Start frame", &mut first, 1.0, 0.0..=100_000.0) {
+            params.first_frame = first.max(0.0).round() as u32;
+            if params.last_frame < params.first_frame {
+                params.last_frame = params.first_frame;
+            }
+            changed = true;
+        }
+        let mut last = params.last_frame as f32;
+        if row(
+            ui,
+            "End frame",
+            &mut last,
+            1.0,
+            params.first_frame as f32..=100_000.0,
+        ) {
+            params.last_frame = last.max(params.first_frame as f32).round() as u32;
+            changed = true;
+        }
+        let mut padding = params.frame_padding as f32;
+        if row(ui, "Frame padding", &mut padding, 1.0, 1.0..=8.0) {
+            params.frame_padding = padding.round().clamp(1.0, 8.0) as u32;
+            changed = true;
+        }
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new("Playback")
+                    .size(theme::FONT_LABEL)
+                    .color(theme::muted()),
+            );
+            ui.add_space(theme::SPACE_8);
+            for mode in MeshPlayback::ALL {
+                let active = params.playback == mode;
+                openember_ui::icons::icon(
+                    ui,
+                    match mode {
+                        MeshPlayback::Loop => "sync",
+                        MeshPlayback::Once => "arrow-right",
+                        MeshPlayback::PingPong => "undo",
+                    },
+                    14.0,
+                    if active {
+                        theme::accent()
+                    } else {
+                        theme::muted()
+                    },
+                );
+                if ui
+                    .selectable_label(active, mode.label())
+                    .on_hover_text(match mode {
+                        MeshPlayback::Loop => "cycle the sequence over and over",
+                        MeshPlayback::Once => "hold the last frame",
+                        MeshPlayback::PingPong => "run forwards then backwards",
+                    })
+                    .clicked()
+                    && !active
+                {
+                    params.playback = mode;
+                    changed = true;
+                }
+                ui.add_space(theme::SPACE_8);
+            }
+        });
+        ui.label(
+            RichText::new(format!(
+                "File numbers are scene frames: frame {} shows file {}. Put {{frame}} in the path or use a numbered file such as fireball_0002.vdb.",
+                params.first_frame,
+                params.frame_path(params.first_frame)
+            ))
+            .size(theme::FONT_SMALL)
+            .color(theme::faint()),
+        );
+    }
+
+    section(
+        ui,
+        "Source and field mapping",
+        "which imported grid drives each field",
+    );
     ui.horizontal(|ui| {
         ui.label(
             RichText::new("Source")
@@ -1508,14 +1613,13 @@ fn vdb_import(ui: &mut Ui, params: &mut VdbImportParams, _tab: usize) -> bool {
                 .color(theme::muted()),
         );
         ui.add_space(theme::SPACE_8);
-        for source in openember_graph::VdbSource::ALL {
+        for source in VdbSource::ALL {
             let active = params.source == source;
             openember_ui::icons::icon(
                 ui,
-                if source == openember_graph::VdbSource::Density {
-                    "flame"
-                } else {
-                    "beaker"
+                match source {
+                    VdbSource::Density | VdbSource::Fuel => "flame",
+                    VdbSource::Temperature => "beaker",
                 },
                 14.0,
                 if active {
@@ -1527,14 +1631,146 @@ fn vdb_import(ui: &mut Ui, params: &mut VdbImportParams, _tab: usize) -> bool {
             if ui
                 .selectable_label(active, source.label())
                 .on_hover_text(format!(
-                    "read the {} grid and seed the simulation's {} field",
-                    source.grid_name(),
+                    "read the mapped grid and write the simulation's {} field",
                     source.name()
                 ))
                 .clicked()
                 && !active
             {
                 params.source = source;
+                changed = true;
+            }
+            ui.add_space(theme::SPACE_8);
+        }
+    });
+    for source in VdbSource::ALL {
+        ui.horizontal(|ui| {
+            openember_ui::icons::icon(
+                ui,
+                if params.source == source {
+                    "dot-fill"
+                } else {
+                    "circle"
+                },
+                12.0,
+                if params.source == source {
+                    theme::accent()
+                } else {
+                    theme::faint()
+                },
+            );
+            ui.label(
+                RichText::new(format!("{} field", source.label()))
+                    .size(theme::FONT_LABEL)
+                    .color(theme::muted()),
+            );
+            ui.add_space(theme::SPACE_8);
+            if params.available_grids.is_empty() {
+                ui.label(
+                    RichText::new(format!("grid: {} (load a file)", source.grid_name()))
+                        .size(theme::FONT_SMALL)
+                        .color(theme::faint()),
+                );
+            } else {
+                for grid in &params.available_grids {
+                    let current = params.field_map.grid_for(source);
+                    let active = current == grid;
+                    if ui
+                        .selectable_label(active, grid)
+                        .on_hover_text(format!(
+                            "read the file's {grid} grid for the {} field",
+                            source.name()
+                        ))
+                        .clicked()
+                        && !active
+                    {
+                        params.field_map.set(source, grid);
+                        changed = true;
+                    }
+                }
+            }
+        });
+    }
+
+    section(
+        ui,
+        "Resample and composition",
+        "foreign voxel size and the sim volume",
+    );
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Resample")
+                .size(theme::FONT_LABEL)
+                .color(theme::muted()),
+        );
+        ui.add_space(theme::SPACE_8);
+        for choice in VdbResample::ALL {
+            let active = params.resample == choice;
+            openember_ui::icons::icon(
+                ui,
+                if choice == VdbResample::Nearest {
+                    "dot-fill"
+                } else {
+                    "sliders"
+                },
+                14.0,
+                if active {
+                    theme::accent()
+                } else {
+                    theme::muted()
+                },
+            );
+            if ui
+                .selectable_label(active, choice.label())
+                .on_hover_text(match choice {
+                    VdbResample::Nearest => "take the nearest source cell for each scene cell",
+                    VdbResample::Trilinear => "blend the eight neighbouring source cells",
+                })
+                .clicked()
+                && !active
+            {
+                params.resample = choice;
+                changed = true;
+            }
+            ui.add_space(theme::SPACE_8);
+        }
+    });
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("With sim")
+                .size(theme::FONT_LABEL)
+                .color(theme::muted()),
+        );
+        ui.add_space(theme::SPACE_8);
+        for choice in VdbComposite::ALL {
+            let active = params.composite == choice;
+            openember_ui::icons::icon(
+                ui,
+                match choice {
+                    VdbComposite::Union => "circle",
+                    VdbComposite::Add => "plus",
+                    VdbComposite::Max => "chevron-up",
+                },
+                14.0,
+                if active {
+                    theme::accent()
+                } else {
+                    theme::muted()
+                },
+            );
+            if ui
+                .selectable_label(active, choice.label())
+                .on_hover_text(match choice {
+                    VdbComposite::Union => {
+                        "imported cells replace the sim where the import has a value"
+                    }
+                    VdbComposite::Add => "imported cells add to the sim volume",
+                    VdbComposite::Max => "keep the larger of the import and sim value",
+                })
+                .clicked()
+                && !active
+            {
+                params.composite = choice;
                 changed = true;
             }
             ui.add_space(theme::SPACE_8);
@@ -1547,11 +1783,12 @@ fn vdb_import(ui: &mut Ui, params: &mut VdbImportParams, _tab: usize) -> bool {
         openember_ui::icons::icon(ui, "info", 14.0, theme::muted());
         ui.label(
             RichText::new(format!(
-                "{} · {} {:.3} to {:.3}",
+                "{} · {} {:.3} to {:.3} · voxel {:.4} m",
                 params.summary(),
-                params.source.name(),
+                params.field_map.grid_for(params.source),
                 params.minimum,
-                params.maximum
+                params.maximum,
+                params.cell_size
             ))
             .size(theme::FONT_SMALL)
             .color(theme::faint()),

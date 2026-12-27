@@ -57,36 +57,59 @@ impl State {
         // The grid list warns when the grids it plans would not fit the device.
         self.ui.gpu_budget = self.solver.buffer_limit();
         self.ui.bytes_per_cell = self.solver.bytes_per_cell();
-        self.upload_volume_import()?;
         let steps = self.seed()?;
+        self.ui.frame = steps;
+        self.ui.elapsed = steps as f64 * self.ui.sim.dt as f64;
+        self.upload_volume_import()?;
         self.rebuild_second()?;
         self.rebuild_grids();
         self.reset_domains();
-        self.ui.frame = steps;
-        self.ui.elapsed = steps as f64 * self.ui.sim.dt as f64;
         self.applied_resolution = self.ui.resolution;
         self.applied_preset = self.ui.preset;
         Ok(())
     }
 
-    /// Writes an imported volume file into the box before the first step.
+    /// Composes every active imported volume into the live solver fields for
+    /// the current frame.
     ///
-    /// The file is placed by its own scale and offset, and cells below the
-    /// node's threshold stay clear, so a thin floor of noise does not fill the
-    /// box. A scene with no volume import does nothing here.
-    fn upload_volume_import(&mut self) -> Result<(), AppError> {
+    /// Each file is sampled at its own voxel size onto the scene grid with
+    /// nearest or trilinear sampling, then combined with the live field using
+    /// union, add or max. The result is uploaded, so the paused viewport shows
+    /// it at once. A scene with no volume import does nothing here.
+    pub(crate) fn upload_volume_import(&mut self) -> Result<(), AppError> {
         let root = crate::mesh_root::root_for(self.document_path.as_deref());
-        let Some(seed) = crate::import_files::volume_seed(&self.document, &root) else {
-            return Ok(());
-        };
-        let Some(values) = crate::import_files::seed_source(&seed, self.grid) else {
-            return Ok(());
-        };
-        let uploaded = match seed.source {
-            openember_graph::VdbSource::Density => self.solver.upload_density(&values),
-            openember_graph::VdbSource::Temperature => self.solver.upload_temperature(&values),
-        };
-        uploaded.map_err(|error| AppError::Simulation(error.to_string()))
+        let timeline_frame = self.ui.frame as u32;
+        crate::import_files::sync_loaded_frames(&mut self.document, timeline_frame);
+        let seeds = crate::import_files::volume_seeds_at(&self.document, &root, timeline_frame);
+        for seed in seeds {
+            let Some(values) = crate::import_files::seed_source(&seed, self.grid) else {
+                continue;
+            };
+            let mut current = match seed.source {
+                openember_graph::VdbSource::Density => self
+                    .solver
+                    .read_volume()
+                    .map(|volume| volume.density)
+                    .map_err(|error| AppError::Simulation(error.to_string()))?,
+                openember_graph::VdbSource::Temperature => self
+                    .solver
+                    .read_volume()
+                    .map(|volume| volume.temperature)
+                    .map_err(|error| AppError::Simulation(error.to_string()))?,
+                openember_graph::VdbSource::Fuel => self
+                    .solver
+                    .read_fuel()
+                    .map_err(|error| AppError::Simulation(error.to_string()))?,
+            };
+            crate::import_files::compose_values(&mut current, &values, seed.composite);
+            let uploaded = match seed.source {
+                openember_graph::VdbSource::Density => self.solver.upload_density(&current),
+                openember_graph::VdbSource::Temperature => self.solver.upload_temperature(&current),
+                openember_graph::VdbSource::Fuel => self.solver.upload_fuel(&current),
+            };
+            uploaded.map_err(|error| AppError::Simulation(error.to_string()))?;
+        }
+        Ok(())
     }
 
     /// Applies the adaptive notch: the renderer quality and the sim grid step
@@ -123,12 +146,12 @@ impl State {
         // The grid list warns when the grids it plans would not fit the device.
         self.ui.gpu_budget = self.solver.buffer_limit();
         self.ui.bytes_per_cell = self.solver.bytes_per_cell();
-        self.upload_volume_import()?;
         let steps = self.seed()?;
-        self.rebuild_second()?;
-        self.rebuild_grids();
         self.ui.frame = steps;
         self.ui.elapsed = steps as f64 * self.ui.sim.dt as f64;
+        self.upload_volume_import()?;
+        self.rebuild_second()?;
+        self.rebuild_grids();
         self.applied_resolution = self.ui.resolution;
         self.applied_preset = self.ui.preset;
         Ok(())

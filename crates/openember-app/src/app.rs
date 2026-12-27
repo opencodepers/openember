@@ -389,6 +389,9 @@ pub(crate) enum ShotView {
     VdbImport,
     /// The v0.49.0 imported VDB volume shown in the viewport.
     VdbViewport,
+    VdbSequence,
+    VdbRemap,
+    VdbComposite,
     /// The Simulation details projection rows: the three presets, the
     /// relaxation and the sub-grid turbulence.
     Quality,

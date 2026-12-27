@@ -354,7 +354,31 @@ pub const COMMANDS: &[CommandSpec] = &[
                 name: "--source",
                 kind: Some(ArgKind::Text),
                 default: Some("density"),
-                help: "Field the imported scalar grid seeds: density or temperature.",
+                help: "Field the imported scalar grid seeds: density, temperature or fuel.",
+            },
+            FlagSpec {
+                name: "--sequence",
+                kind: None,
+                default: None,
+                help: "Read the file as a numbered .vdb sequence (see --frames).",
+            },
+            FlagSpec {
+                name: "--frames",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Sequence frame range: start..end, start-end, or one number N (N..N).",
+            },
+            FlagSpec {
+                name: "--remap",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Resample or field mapping: nearest, trilinear, or target=grid pairs such as density=temperature,resample=trilinear.",
+            },
+            FlagSpec {
+                name: "--composite",
+                kind: Some(ArgKind::Text),
+                default: Some("union"),
+                help: "How the import combines with the sim volume: union, add or max.",
             },
             FlagSpec {
                 name: "--scale",

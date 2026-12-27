@@ -2,6 +2,81 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.50.0] — 2026-12-27
+
+OpenEmber 0.50.0 is the Houdini round trip and volume polish release. A
+numbered `.vdb` sequence loads as one VDB Import node with a frame range and
+playback, follows the timeline and feeds the solver from the current frame;
+imported grids can be mapped onto the density, temperature and fuel fields;
+foreign voxel sizes resample onto the scene grid with nearest or trilinear
+sampling; and the imported volume composes with the live simulation volume by
+union, add or max. The VDB Import inspector gains the full sequence, mapping,
+resampling and composition controls in Primer light and dark with Octicons
+only. `import vdb` gains `--sequence`, `--frames`, `--remap` and `--composite`
+in the CLI and MCP. The Houdini proof kit ships in `docs/houdini/`; Houdini is
+not installed in this VM, so the kit is not run, the Houdini roadmap box stays
+unticked and no Houdini claim is made. Every frame of a three-frame 32³
+fireball export with all four fields was read back by OpenVDB 14.0.0 Python
+and imported by Blender 4.5.3 LTS with matching numbers. No speed claim is
+made.
+
+### Added
+
+- **VDB sequence import:** `VdbImportParams` gains `sequence`, `first_frame`,
+  `last_frame`, `frame_padding` and `playback` (`MeshPlayback` loop, once,
+  ping-pong); absolute frame timing in `frame_at`, `frame_path` and `path_at`;
+  one node reads a numbered file or `{frame}` template, checks every frame on
+  load and reports a missing frame by number and path. Scrubbing and playback
+  load the current file into the viewport and as a density, temperature or
+  fuel source.
+- **Field mapping and resampling:** `VdbSource` gains `Fuel`; `VdbFieldMap`
+  maps density, temperature and fuel to imported grid names; `VdbResample`
+  (nearest, trilinear) and `VdbComposite` (union, add, max); physical
+  resampling uses the file voxel size, scale and offset with nearest or
+  eight-cell trilinear blending; composition combines with the live solver
+  field after seeding, every step and on reset.
+- **Inspector and Import node:** VDB Import panel sections for File sequence,
+  Source and field mapping, and Resample and composition with Octicon SVGs,
+  loaded frame and voxel size; Import node volume section reads fuel too.
+- **CLI and MCP `import vdb`:** `--sequence`, `--frames start..end|start-end|N`,
+  `--remap nearest|trilinear|target=grid,...`, `--composite union|add|max`,
+  `--source fuel`; sequence inspection reports `scalar_grids`, `source_grid`,
+  `field_map`, `resample`, `composite` and a `sequence` object with per-frame
+  detail; the MCP tool has the same argument names.
+- **Houdini kit:** `docs/houdini/openember_vdb_roundtrip.py` (File SOP VDB
+  read, per-grid name/class/value type/dimensions/voxel size/bounds report,
+  Geometry ROP export back to VDB, JSON report and `.hip` save),
+  `docs/houdini/README.md` and `docs/houdini/HIP_NOTE.md`.
+- **Sample and captures:** `samples/vdb/sequence/` with three 32³ fireball
+  frames and six viewed 1440×900 captures:
+  `ui_primer_vdb_sequence_{dark,light}_1440x900.png`,
+  `ui_primer_vdb_remap_{dark,light}_1440x900.png`,
+  `ui_primer_vdb_composite_{dark,light}_1440x900.png`.
+- **Tests:** `a_sequence_holds_absolute_frame_timing`,
+  `field_mapping_reads_named_grids_and_falls_back_to_the_source_name`,
+  `a_vdb_import_node_round_trips_through_a_project_file`,
+  `resample_nearest_and_trilinear_match_a_known_linear_grid`,
+  `field_mapping_reads_the_chosen_grid_and_fuel_sources_work`,
+  `union_add_and_max_combine_an_import_with_the_sim_volume`,
+  `a_numbered_sequence_loads_as_one_node_and_follows_the_timeline`,
+  `import_vdb_sequence_remap_and_composite_flags_work`, and the MCP
+  `import vdb` schema and sequence call.
+
+### Changed
+
+- The VDB import placement now uses the file voxel size in metres rather
+  than stretching the file across the box, so a foreign voxel size is
+  resampled onto the scene grid.
+- README, ROADMAP (current version 0.50.0; Houdini box unticked) and version
+  bumped to 0.50.0; `web/scripts/check-web.mjs` expects core 0.50.0.
+
+### Not done
+
+- Houdini read-back and re-export were not run: no Houdini is available in
+  this VM. Run `docs/houdini/README.md` on a machine with Houdini before
+  ticking the Houdini box.
+- No solver or render speed number was measured or claimed.
+
 ## [0.49.0] — 2026-12-27
 
 OpenEmber 0.49.0 is the volume round trip release. Export writes one OpenVDB

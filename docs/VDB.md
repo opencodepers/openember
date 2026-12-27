@@ -8,6 +8,146 @@ grids (`class = level set`, a 32-bit float signed distance field). The CLI
 and the MCP server share the command table for `export vdb`, `import vdb` and
 `vdb`.
 
+## Version 0.50.0: sequence import, field mapping, resampling and composition
+
+### Sequence import
+
+A **VDB Import** node reads a numbered sequence as one source. Turn on
+**Sequence**, give a numbered file such as `fireball_0002.vdb` or a template
+such as `fireball_{frame}.vdb`, and set **Start frame**, **End frame**, **Frame
+padding** (default 4) and **Playback** (`loop`, `once` or `ping-pong`). Frame
+numbers are absolute scene frames: frame 2 shows file 2, frame 3 shows file 3,
+and outside the range the playback mode loops, holds or ping-pongs. The
+timeline scrubs the sequence in the viewport and the solver reads the current
+file as a **Density**, **Temperature** or **Fuel** source. A missing frame
+stops the node with the frame number and path in its error line; a frame range
+that ends before it starts is refused. `load_all` checks every file in the
+range and records `frames_loaded`, the file grid list (`available_grids`), the
+voxel size (`cell_size`) and the loaded frame (`loaded_frame`).
+
+### Field mapping
+
+`VdbFieldMap` has three entries, `density`, `temperature` and `fuel`. Each is
+an imported grid name; an empty entry keeps the same-named grid. The node
+panel lists the scalar grids found in the file (`density`, `temperature`,
+`fuel`) and lets each field pick one. For example, mapping Fuel to
+`temperature` makes the fuel field read the file's temperature grid. A mapping
+to a grid the file lacks is refused with the scalar grid list in the message.
+
+### Resampling onto the scene grid
+
+The file is placed by its own voxel size in metres rather than stretched to
+the box. A scene cell at position `p` maps to source index
+
+`(p - offset) / (source_cell_size * scale) + (size - 1) / 2`
+
+where `size` is the source grid size. **Nearest** rounds the source index;
+**Trilinear** blends the eight neighbouring source cells. A point outside the
+source extent, a value below `threshold` or an exact zero has no imported
+value. The default is **Nearest**. The old proportional-to-box placement is
+replaced by this physical mapping; `scale` and `offset` still move and resize
+the volume in metres.
+
+### Composition with the sim volume
+
+After the scene is seeded, after every simulation step and on scene reset each
+active import is composed into the live solver field for the current frame:
+
+- **Union** (default): the simulation value stays where the import has no
+  value, and the imported value replaces it where the import has a value.
+- **Add**: the imported value adds to the live field.
+- **Max**: the larger of the live and imported value is kept.
+
+The composed field is uploaded to the solver at once, so the paused viewport
+shows the same values the next step uses. Several active VDB Import nodes are
+composed in graph order.
+
+### CLI and MCP
+
+`openember-cli import vdb <file>` accepts `--sequence`, `--frames
+start..end|start-end|N`, `--remap nearest|trilinear|target=grid,...`,
+`--composite union|add|max` and `--source density|temperature|fuel`; the MCP
+`import vdb` tool has the same argument names. Without `--frames`, a numbered
+file is scanned for its contiguous numbered neighbours. The JSON result adds
+`scalar_grids`, `source_grid`, `field_map`, `resample`, `composite` and a
+`sequence` object with `first_frame`, `last_frame`, `frames`,
+`frame_padding`, `files` and `detail` (per-frame bytes, grids, source grid,
+stats, minimum, maximum). Saved `.ember` files keep `field_map`, `resample`,
+`composite`, `sequence`, `first_frame`, `last_frame`, `frame_padding` and
+`playback`.
+
+### Multi-frame proof: fireball frames 0..2
+
+`assets/samples/fireball.ember` was simulated and exported at 32³ with all four
+fields into `/tmp/v050-proof/appseq`:
+
+```sh
+openember --export vdb --project assets/samples/fireball.ember \
+  --out /tmp/v050-proof/appseq/fireball --resolution 32 \
+  --start 0 --end 2 --fields density,temperature,fuel,velocity
+```
+
+Three files were written: `fireball_0000.vdb` (1,377,281 bytes),
+`fireball_0001.vdb` (1,377,281 bytes) and `fireball_0002.vdb` (1,481,777
+bytes). Every frame was read by OpenVDB 14.0.0 Python (Python 3.11.16,
+OpenVDB library 14.0.0, file format 225) and then imported by Blender 4.5.3
+LTS (build 2025-09-09, hash `67807e1800cc`, bundled OpenVDB 12.0.0) using
+`tools/vdb_roundtrip_check.py` with `--compare`:
+
+```sh
+for f in 0000 0001 0002; do
+  /tmp/v049-tools/ovdb14/bin/python tools/vdb_roundtrip_check.py \
+    /tmp/v050-proof/appseq/fireball_$f.vdb \
+    --out /tmp/v050-proof/appseq/openvdb14_$f.json
+  /tmp/v049-tools/blender-4.5.3-linux-x64/blender --background \
+    --python tools/vdb_roundtrip_check.py -- \
+    /tmp/v050-proof/appseq/fireball_$f.vdb \
+    --compare /tmp/v050-proof/appseq/openvdb14_$f.json \
+    --out /tmp/v050-proof/appseq/blender_$f.json
+done
+```
+
+All three files are **32 × 32 × 32** with voxel size **0.0675 m**
+(0.06750000268220901 m). Every frame holds `density`, `fuel` and `temperature`
+as `FloatGrid` (`fog volume`) and `velocity` as `Vec3SGrid` (`unknown`). The
+OpenVDB 14.0.0 read-back:
+
+| Frame | Grid | Active voxels | Active bbox | Min | Max |
+| --- | --- | --- | --- | --- | --- |
+| 0 | density | 560 | (11,9,11)..(21,20,21) | 0.0 | 2.4030606746673584 |
+| 0 | temperature | 560 | (11,9,11)..(21,20,21) | 0.0 | 3.5666255950927734 |
+| 0 | fuel | 560 | (11,9,11)..(21,20,21) | 0.0 | 2.2302005290985107 |
+| 0 | velocity | 32,761 | (0,0,0)..(31,31,31) | (-0.3299396336078644, -0.19952470064163208, -0.32383692264556885) | (0.29706019163131714, 2.3995702266693115, 0.2891203761100769) |
+| 1 | density | 1,442 | (10,9,9)..(23,22,23) | 0.0 | 2.3886330127716064 |
+| 1 | temperature | 1,442 | (10,9,9)..(23,22,23) | 0.0 | 3.5418097972869873 |
+| 1 | fuel | 1,442 | (10,9,9)..(23,22,23) | 0.0 | 2.2188236713409424 |
+| 1 | velocity | 32,760 | (0,0,0)..(31,31,31) | (-0.6119309067726135, -0.445481538772583, -0.5902650952339172) | (0.550397515296936, 2.347881317138672, 0.5675451755523682) |
+| 2 | density | 3,118 | (8,9,7)..(25,24,25) | 0.0 | 2.4045827388763428 |
+| 2 | temperature | 3,118 | (8,9,7)..(25,24,25) | 0.0 | 3.5894129276275635 |
+| 2 | fuel | 3,118 | (8,9,7)..(25,24,25) | 0.0 | 2.2336649894714355 |
+| 2 | velocity | 32,760 | (0,0,0)..(31,31,31) | (-0.7548089623451233, -0.6051192879676819, -0.7140663862228394) | (0.6725792288780212, 2.4836361408233643, 0.7215988039970398) |
+
+Blender's `bpy.ops.object.volume_import` returned `FINISHED` for all three
+frames and created `VOLUME` objects `fireball_0000`, `fireball_0001` and
+`fireball_0002`, each with dimensions `[2.0924999713897705,
+2.0924999713897705, 2.0924999713897705]` m. The script's comparison returned
+`"matches": true` with no problems for all three frames: Blender and OpenVDB
+14.0.0 saw the same grid names, types, classes, dimensions, voxel size, active
+counts, active bounds, minimums and maximums. Blender 4.5.3 LTS bundles
+OpenVDB 12.0.0 while the standalone read used OpenVDB 14.0.0; both agree.
+
+### Houdini kit
+
+Houdini is not installed on the build machine. The kit is in `docs/houdini/`:
+`openember_vdb_roundtrip.py`, `README.md` with exact export/read/compare/
+re-export/re-import steps and File Cache / Pyro wiring, and `HIP_NOTE.md`. The
+script reads each numbered file through a File SOP in VDB mode, records grid
+name, VDB class, value type, active resolution, voxel size, active-voxel
+bounds and world bounds in `houdini_roundtrip.json`, exports the grids back
+with a Geometry ROP as `roundtrip_0000.vdb`, ... and saves a `.hip`. The
+Houdini box on the roadmap stays unticked and no Houdini claim is made until
+Cudic runs the kit and records the numbers here.
+
 ## Version 0.49.0: volume export and import
 
 ### Export: one OpenVDB file per frame
@@ -93,8 +233,9 @@ fog volume`, `Tree_float_5_4_3`) in a 5-4-3 tree. A 32-bit float level-set grid
   a density-only file with Source Temperature gives a clear error naming the
   file and the missing grid, and shows it in the node panel.
 - `fuel` — optional 32-bit float `fog volume` grid named `fuel`; decoded and
-  reported by `vdb read` / `import vdb`, but it is not a source choice for the
-  simulation (only density and temperature are).
+  reported by `vdb read` / `import vdb`. At 0.49.0 it was not a source choice
+  for the simulation; 0.50.0 adds **Fuel** as a source choice and as a field
+  mapping target.
 - `velocity` — optional `Tree_vec3s_5_4_3` vector grid named `velocity`;
   decoded for `vdb read` / `import vdb`, but it is not a source choice for the
   simulation.
