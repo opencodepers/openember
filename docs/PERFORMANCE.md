@@ -4,6 +4,67 @@ Release benchmark data for 0.30.0 (solver benchmark on `uw5bp8rgty`, real
 ffmpeg exports, chunked VDB 300³ round-trip): [docs/benchmarks/v0.30.0.md](benchmarks/v0.30.0.md)
 and [docs/benchmarks/v0.30.0.json](benchmarks/v0.30.0.json).
 
+## Render settings and AOVs, v0.46.0 (host `uw5bp8rgty`)
+
+Machine: cloud VM host `uw5bp8rgty`, AMD Ryzen 7 3800X (4 vCPU), 15 GiB RAM,
+Ubuntu 24.04, **no hardware GPU**. Release builds of the v0.45.0 tag and the
+v0.46.0 working tree, run from separate build directories on the same host.
+Interleaved ABBA runs (A = v0.45.0 before, B = v0.46.0 after), one warmup per
+build, while nothing else was started by this session. v0.46.0 adds render
+controls and new AOV passes; the default benchmark path runs the same solver
+arithmetic, so these runs check that the default benchmark did not regress.
+
+### Default solver before and after: CPU
+
+Fixed one substep, 4 worker threads, `--backend cpu --json`. Command shape:
+
+```sh
+OPENEMBER_CPU=1 openember-cli benchmark --backend cpu --threads 4 \
+  --res 64 --steps 20 --substeps 1 --json
+```
+
+### 64³, 20 steps
+
+8 runs each (ABBA order, 4 pairs):
+
+| Build | min ms | median ms | mean ms | max ms | raw runs (ms) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| v0.45.0 before | 15.81 | 16.51 | 17.02 | 19.76 | 17.02, 16.53, 15.81, 18.15, 16.29, 16.14, 19.76, 16.50 |
+| v0.46.0 after | 15.47 | 16.99 | 17.03 | 20.11 | 20.11, 17.45, 15.57, 15.47, 16.42, 16.74, 17.27, 17.23 |
+
+### 128³, 10 steps
+
+6 runs each (ABBA order, 3 pairs):
+
+| Build | min ms | median ms | mean ms | max ms | raw runs (ms) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| v0.45.0 before | 81.72 | 111.95 | 107.01 | 116.42 | 110.01, 113.90, 104.43, 115.59, 81.72, 116.42 |
+| v0.46.0 after | 90.83 | 109.37 | 107.38 | 118.40 | 90.83, 102.55, 107.47, 111.27, 118.40, 113.77 |
+
+### Software Vulkan 32³ device-only steps
+
+`--backend gpu --res 32 --steps 8 --substeps 1 --device --json`. Device:
+`llvmpipe (LLVM 20.1.2, 256 bits) | Vulkan | Cpu` on `uw5bp8rgty`, software
+Vulkan, no hardware GPU.
+
+### 32³, 8 device-only steps
+
+8 runs each (ABBA order, 4 pairs):
+
+| Build | min ms | median ms | mean ms | max ms | raw runs (ms) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| v0.45.0 before | 7.94 | 9.70 | 10.80 | 18.06 | 7.94, 9.61, 9.52, 11.38, 8.77, 11.34, 18.06, 9.78 |
+| v0.46.0 after | 8.77 | 10.40 | 10.32 | 11.95 | 10.49, 8.77, 10.53, 10.31, 9.64, 10.65, 10.22, 11.95 |
+
+| Benchmark | v0.45.0 before median (min-max) | v0.46.0 after median (min-max) | Median move |
+| --- | --- | --- | --- |
+| CPU 64³, 20 steps, 4 threads, 8 runs | 16.51 ms (15.81-19.76) | 16.99 ms (15.47-20.11) | +0.47 ms (+2.9%) |
+| CPU 128³, 10 steps, 4 threads, 6 runs | 111.95 ms (81.72-116.42) | 109.37 ms (90.83-118.40) | -2.59 ms (-2.3%) |
+| Software Vulkan 32³, 8 device-only steps, 8 runs | 9.70 ms (7.94-18.06) | 10.40 ms (8.77-11.95) | +0.71 ms (+7.3%) |
+
+All before and after ranges overlap, so **no speedup or regression is claimed**.
+No new render control was optimized, and no render-time benchmark is claimed.
+
 ## Dynamic simulation, v0.45.0 (host `uw5bp8rgty`)
 
 Machine: cloud VM host `uw5bp8rgty`, AMD Ryzen 7 3800X (4 vCPU), 15 GiB RAM,

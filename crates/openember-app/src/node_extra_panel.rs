@@ -161,6 +161,201 @@ pub fn panel(
             let mut changed = false;
             match tab {
                 0 => {
+                    section(
+                        ui,
+                        "Render Settings",
+                        "resolution, samples and the render quality tier",
+                    );
+                    changed |= int_row(ui, "Resolution", &mut params.render_resolution, 16..=1024);
+                    changed |= int_row(ui, "Samples", &mut params.render_samples, 1..=1024);
+                    changed |= choice_row(
+                        ui,
+                        "Render quality",
+                        &mut params.render_quality,
+                        &["draft", "balanced", "high"],
+                    );
+                    section(
+                        ui,
+                        "Lighting",
+                        "key light direction and colour, ambient, shadows and self-shadowing",
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Key azimuth",
+                        &mut params.light_azimuth,
+                        0.5,
+                        -180.0..=180.0,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Key elevation",
+                        &mut params.light_elevation,
+                        0.5,
+                        -90.0..=90.0,
+                    );
+                    if xyz_row(ui, "Key direction", &mut params.key_direction) {
+                        changed = true;
+                    }
+                    changed |= num_row(
+                        ui,
+                        "Key temperature",
+                        &mut params.key_temperature,
+                        10.0,
+                        1000.0..=40_000.0,
+                    );
+                    let mut key_colour = if params.key_color.iter().any(|v| *v != 0.0) {
+                        params.key_color
+                    } else {
+                        [1.0, 0.6949, 0.431]
+                    };
+                    if color_row(ui, "Key colour", &mut key_colour) {
+                        params.key_color = key_colour;
+                        changed = true;
+                    }
+                    changed |= num_row(
+                        ui,
+                        "Ambient light",
+                        &mut params.ambient_light,
+                        0.005,
+                        0.0..=4.0,
+                    );
+                    let mut ambient_colour = if params.ambient_color.iter().any(|v| *v != 0.0) {
+                        params.ambient_color
+                    } else {
+                        [0.8675, 0.9011, 1.0]
+                    };
+                    if color_row(ui, "Ambient colour", &mut ambient_colour) {
+                        params.ambient_color = ambient_colour;
+                        changed = true;
+                    }
+                    changed |= bool_row(ui, "Shadows", &mut params.shadows);
+                    changed |= num_row(
+                        ui,
+                        "Shadow strength",
+                        &mut params.shadow_strength,
+                        0.01,
+                        0.0..=2.0,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Shadow softness",
+                        &mut params.shadow_softness,
+                        0.01,
+                        0.0..=1.0,
+                    );
+                    changed |= bool_row(ui, "Self shadow", &mut params.self_shadow);
+                    changed |= num_row(
+                        ui,
+                        "Self-shadow strength",
+                        &mut params.self_shadow_strength,
+                        0.01,
+                        0.0..=1.0,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Self-shadow distance",
+                        &mut params.self_shadow_distance,
+                        0.01,
+                        0.05..=4.0,
+                    );
+                    section(
+                        ui,
+                        "Scattering",
+                        "single-scatter albedo, anisotropy and the multiple-scatter fill",
+                    );
+                    changed |= bool_row(ui, "Scattering", &mut params.scattering);
+                    changed |= num_row(
+                        ui,
+                        "Scatter amount",
+                        &mut params.scatter_amount,
+                        0.01,
+                        0.0..=4.0,
+                    );
+                    let mut albedo = params.scatter_albedo;
+                    if color_row(ui, "Scatter albedo", &mut albedo) {
+                        params.scatter_albedo = albedo;
+                        changed = true;
+                    }
+                    let mut scatter_tint = params.scatter_color;
+                    if color_row(ui, "Scatter tint", &mut scatter_tint) {
+                        params.scatter_color = scatter_tint;
+                        changed = true;
+                    }
+                    changed |= num_row(
+                        ui,
+                        "Scatter anisotropy",
+                        &mut params.scatter_anisotropy,
+                        0.005,
+                        -0.99..=0.99,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Multiple scattering",
+                        &mut params.multiple_scattering,
+                        0.01,
+                        0.0..=1.0,
+                    );
+                    section(ui, "Colour mapping", "exposure, gamma and the tone map");
+                    changed |= num_row(
+                        ui,
+                        "Exposure adjustment",
+                        &mut params.exposure,
+                        0.01,
+                        -8.0..=8.0,
+                    );
+                    changed |= num_row(ui, "Gamma", &mut params.gamma, 0.01, 0.6..=4.0);
+                    changed |= choice_row(
+                        ui,
+                        "Tone map",
+                        &mut params.tonemap,
+                        &["linear", "aces", "reinhard", "filmic"],
+                    );
+                    section(
+                        ui,
+                        "Emission intensity ramps",
+                        "colour and value stops over temperature and over density",
+                    );
+                    changed |= bool_row(ui, "Emission ramp", &mut params.emission_ramp_on);
+                    ui.add_enabled_ui(params.emission_ramp_on, |ui| {
+                        changed |= crate::ramp_editor::gradient(
+                            ui,
+                            "node_emission_ramp",
+                            &mut params.emission_ramp,
+                        );
+                        ui.label(
+                            RichText::new("Temperature ramp (colour and value)")
+                                .size(theme::FONT_SMALL)
+                                .color(theme::muted()),
+                        );
+                        let fallback: Vec<[f32; 5]> = params
+                            .emission_ramp
+                            .iter()
+                            .map(|stop| [stop[0], stop[1], stop[2], stop[3], 1.0])
+                            .collect();
+                        changed |= crate::ramp_editor::value_gradient(
+                            ui,
+                            "node_emission_temperature_ramp",
+                            &mut params.emission_temperature_ramp,
+                            &fallback,
+                        );
+                        ui.label(
+                            RichText::new("Density ramp (colour and value)")
+                                .size(theme::FONT_SMALL)
+                                .color(theme::muted()),
+                        );
+                        let density_fallback = [
+                            [1.0, 1.0, 1.0, 0.0, 0.2],
+                            [1.0, 1.0, 1.0, 0.35, 0.55],
+                            [1.0, 1.0, 1.0, 0.70, 0.85],
+                            [1.0, 1.0, 1.0, 1.0, 1.0],
+                        ];
+                        changed |= crate::ramp_editor::value_gradient(
+                            ui,
+                            "node_emission_density_ramp",
+                            &mut params.emission_density_ramp,
+                            &density_fallback,
+                        );
+                    });
                     section(ui, "Render Passes", "the output pass and its layers");
                     changed |= pass_row(ui, &mut params.pass);
                     changed |= num_row(
@@ -380,7 +575,7 @@ pub fn panel(
                         ui,
                         "Tone map",
                         &mut params.tonemap,
-                        &["linear", "filmic", "aces"],
+                        &["linear", "aces", "reinhard", "filmic"],
                     );
                     changed |= int_row(
                         ui,
@@ -747,6 +942,24 @@ fn xyz_row(ui: &mut Ui, label: &str, value: &mut [f32; 3]) -> bool {
     changed
 }
 
+fn color_row(ui: &mut Ui, label: &str, value: &mut [f32; 3]) -> bool {
+    if !openember_ui::details::row_visible(ui, label) {
+        return false;
+    }
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(label)
+                .size(theme::FONT_LABEL)
+                .color(theme::muted()),
+        );
+        ui.add_space(theme::SPACE_8);
+        let changed = ui.color_edit_button_rgb(value).changed();
+        openember_ui::details::chip(ui, label);
+        changed
+    })
+    .inner
+}
+
 fn choice_row(ui: &mut Ui, label: &str, value: &mut String, choices: &[&str]) -> bool {
     let mut changed = false;
     ui.horizontal(|ui| {
@@ -786,6 +999,11 @@ fn pass_row(ui: &mut Ui, value: &mut String) -> bool {
             "shaded",
             "six-point",
             "fuel",
+            "emission",
+            "motion-vector",
+            "normal",
+            "shadow",
+            "scattering",
         ] {
             if ui.selectable_label(value == choice, choice).clicked() {
                 *value = choice.to_string();

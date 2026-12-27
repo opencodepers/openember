@@ -56,3 +56,60 @@ fn a_layer_with_the_wrong_size_is_refused() {
     assert!(exr::write_exr_layers(&path, 4, 4, &layers).is_err());
     assert!(!path.exists());
 }
+
+#[test]
+fn the_render_aov_set_writes_ten_named_non_empty_layers() {
+    use openember_io::export::Aov;
+    let core: [(Aov, &str); 10] = [
+        (Aov::Beauty, "beauty"),
+        (Aov::Emission, "emission"),
+        (Aov::Density, "density"),
+        (Aov::Temperature, "temperature"),
+        (Aov::Velocity, "velocity"),
+        (Aov::MotionVector, "motion_vector"),
+        (Aov::Depth, "depth"),
+        (Aov::Normal, "normal"),
+        (Aov::Shadow, "shadow"),
+        (Aov::Scattering, "scattering"),
+    ];
+    assert_eq!(&Aov::ALL[..10], &core.map(|(aov, _)| aov));
+    let folder = scratch("aov-set");
+    let path = folder.join("aovs.exr");
+    let (width, height) = (4u32, 4u32);
+    let mut layers = Vec::new();
+    for (aov, name) in core {
+        assert_eq!(aov.layer_name(), name);
+        let mut layer = Layer::new(aov.layer_name(), width, height);
+        for (slot, value) in layer.rgba.iter_mut().enumerate() {
+            *value = 0.25 + (slot % 7) as f32 * 0.05;
+        }
+        assert!(layer.rgba.iter().any(|value| *value > 0.0));
+        layers.push(layer);
+    }
+    exr::write_exr_layers(&path, width, height, &layers).expect("write AOV layers");
+    let (_, _, read) = exr::read_exr_layers(&path).expect("read AOV layers");
+    for (_, name) in core {
+        let layer = read
+            .iter()
+            .find(|layer| layer.name == name)
+            .unwrap_or_else(|| panic!("AOV layer {name} is missing"));
+        assert!(
+            layer.rgba.iter().any(|value| *value > 0.0),
+            "AOV layer {name} has no data"
+        );
+    }
+    // The channel names are <layer>.R, <layer>.G, <layer>.B and <layer>.A.
+    let bytes = std::fs::read(&path).expect("read EXR bytes");
+    for (_, name) in core {
+        for suffix in ["R", "G", "B", "A"] {
+            let channel = format!("{name}.{suffix}");
+            assert!(
+                bytes
+                    .windows(channel.len())
+                    .any(|window| window == channel.as_bytes()),
+                "channel {channel} is missing"
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(folder);
+}

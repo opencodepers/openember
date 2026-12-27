@@ -176,6 +176,12 @@ struct Look {
     // four volumetric lights, four vec4s each: position+type, direction+intensity,
     // colour+falloff, angle+shadow density
     vol_light: array<vec4<f32>, 16>,
+    // 0.46.0: self-shadow reach, temperature stop count, density stop count, unused
+    v046: vec4<f32>,
+    // variable emission ramp over temperature: 8 stops, rgb+intensity then position
+    emit_temp: array<vec4<f32>, 16>,
+    // variable emission ramp over density: 8 stops, rgb+intensity then position
+    emit_dens: array<vec4<f32>, 16>,
 };
 
 // True runs the light march, so the smoke casts shadows on itself.
@@ -331,6 +337,64 @@ fn look_emission_position(temperature: f32, density: f32) -> f32 {
         return clamp(density, 0.0, 1.0);
     }
     return clamp(temperature / 4.0, 0.0, 1.0);
+}
+
+// 0.46.0: the reach of the density self-shadow march.
+fn look_self_shadow_distance() -> f32 {
+    return clamp(look.v046.x, 0.05, 4.0);
+}
+
+// One variable emission ramp of up to eight [r,g,b,position,intensity] stops.
+// The first four floats of each stop are rgb and intensity, the next is the
+// position. Returns colour times intensity.
+fn look_emission_stops(base: i32, count: i32, position: f32) -> vec3<f32> {
+    let first = look.emit_temp[base];
+    var colour = first.rgb * first.a;
+    var previous = look.emit_temp[base + 1].x;
+    for (var i = 1; i < count; i = i + 1) {
+        let point = look.emit_temp[base + i * 2];
+        let at = look.emit_temp[base + i * 2 + 1].x;
+        let span = max(at - previous, 1.0e-5);
+        let t = clamp((position - previous) / span, 0.0, 1.0);
+        colour = colour + (point.rgb * point.a - colour) * t;
+        previous = at;
+    }
+    return colour;
+}
+
+fn look_emission_density_stops(base: i32, count: i32, position: f32) -> vec3<f32> {
+    let first = look.emit_dens[base];
+    var colour = first.rgb * first.a;
+    var previous = look.emit_dens[base + 1].x;
+    for (var i = 1; i < count; i = i + 1) {
+        let point = look.emit_dens[base + i * 2];
+        let at = look.emit_dens[base + i * 2 + 1].x;
+        let span = max(at - previous, 1.0e-5);
+        let t = clamp((position - previous) / span, 0.0, 1.0);
+        colour = colour + (point.rgb * point.a - colour) * t;
+        previous = at;
+    }
+    return colour;
+}
+
+// The emission colour of a sample with the variable intensity ramps. Empty
+// ramps fall back to the fixed four-stop ramp and the source row.
+fn look_emission_variable(temperature: f32, density: f32) -> vec3<f32> {
+    let temp_count = i32(look.v046.y + 0.5);
+    let dens_count = i32(look.v046.z + 0.5);
+    var colour = look_emission_ramp(look_emission_position(temperature, density));
+    if (temp_count > 0) {
+        colour = look_emission_stops(0, temp_count, clamp(temperature / 4.0, 0.0, 1.0));
+    }
+    if (dens_count > 0) {
+        colour = colour * look_emission_density_stops(0, dens_count, clamp(density, 0.0, 1.0));
+    }
+    return colour;
+}
+
+// How soft the shadow edge is, 0 keeps it sharp.
+fn look_shadow_softness() -> f32 {
+    return clamp(look.shade_b.w, 0.0, 1.0);
 }
 
 // ---- The Shading node tabs and the Render node rows ----

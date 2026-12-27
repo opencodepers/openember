@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.45.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.45.0)
+[![Release](https://img.shields.io/badge/release-v0.46.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.46.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.45.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.46.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -60,7 +60,7 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > `timeline show` and `timeline edit` in the CLI and MCP), the v0.39.0 profiler
 > and solver performance release, the v0.40.0 oscillators, modulators and
 > parameter overrides release, the v0.41.0 export variations and solver tuning
-> parity release, the v0.42.0 navigation and keyboard parity release, the v0.43.0 render side release (per-pass view dropdowns, AOV export, shadows/scattering/ramp render settings with gradient editors, `--aov` in the CLI and MCP), the v0.44.0 dynamic simulation release (ordered simulation domains with per-domain grids, bounds, step scale, substeps, projection preset, enabled toggle and blend mode, a viewport domain picker, `domains list` and `domains set` in the CLI and MCP, and measured CPU throughput work), the v0.45.0 solver tuning release (Fast/Balanced/Quality projection presets, a clamped pressure iteration slider and number field, the MacCormack scheme dropdown with its limited step, seeded multi-octave curl-noise sub-grid turbulence, every control per domain and in `.ember`, the CLI and MCP, with new solver golden hashes), and the browser build (0.40.0-web.1) that runs the CPU
+> parity release, the v0.42.0 navigation and keyboard parity release, the v0.43.0 render side release (per-pass view dropdowns, AOV export, shadows/scattering/ramp render settings with gradient editors, `--aov` in the CLI and MCP), the v0.44.0 dynamic simulation release (ordered simulation domains with per-domain grids, bounds, step scale, substeps, projection preset, enabled toggle and blend mode, a viewport domain picker, `domains list` and `domains set` in the CLI and MCP, and measured CPU throughput work), the v0.45.0 solver tuning release (Fast/Balanced/Quality projection presets, a clamped pressure iteration slider and number field, the MacCormack scheme dropdown with its limited step, seeded multi-octave curl-noise sub-grid turbulence, every control per domain and in `.ember`, the CLI and MCP, with new solver golden hashes), the v0.46.0 render settings and AOV release (Render settings, lighting, scattering, variable emission ramps, Reinhard colour mapping, ten named AOV EXR layers, CLI and MCP), and the browser build (0.40.0-web.1) that runs the CPU
 > reference solver in WebAssembly in a Web Worker with a WebGL 2 volume
 > viewport, a timeline with keyframes, curve keys with copy/paste and a
 > right-click menu, Particle Emitter and Burst keys, and grids up to 64³.
@@ -145,10 +145,10 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-v0.45.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.45.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
-| `openember-v0.45.0-macos-x86_64.zip` | macOS x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.45.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.46.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.46.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
+| `openember-v0.46.0-macos-x86_64.zip` | macOS x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.46.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
 
 Windows, macOS and Linux builds are attached to the release, each with a
 `.sha256` file, and a `SHA256SUMS` file that lists every archive. To check a download, run
@@ -283,6 +283,40 @@ captures:
 ![A lit render of the Campfire Ring preset with a Volumetric Light shining through the smoke, dark theme](assets/screenshots/ui_primer_lit_render_dark_1440x900.png)
 
 ![The same lit render in the light theme](assets/screenshots/ui_primer_lit_render_light_1440x900.png)
+
+## Render settings and AOVs (0.46.0)
+
+Version 0.46.0 closes the render parity item against EmberGen. The Render tab
+in Node Details and the floating Render Settings window gain a render settings
+group (resolution, samples and quality tier), key light direction and colour,
+ambient light, self-shadow reach and shadow softness, single-scatter albedo,
+anisotropy and multiple scattering, variable emission intensity ramps over
+temperature and density with add, move and delete stops, and Reinhard beside
+Linear, ACES and Filmic tone mapping with live Render viewport preview. The ten
+render AOVs — Beauty, Emission, Density, Temperature, Velocity, Motion Vector,
+Depth, Normal, Shadow and Scattering — are selectable passes, each written as
+its own named EXR layer with `<layer>.R/G/B/A` channels, and PNG sequences
+remain available. Shadows really darken the volume and the floor; device tests
+prove pixel changes for shadow strength, softness, self-shadow reach, scatter
+albedo, both emission ramps and all five new AOV passes. Every field saves in
+`.ember` (old files load with today's defaults), round-trips in CLI flags and
+MCP tools, and is documented in [docs/RENDER.md](docs/RENDER.md). Golden hashes:
+the frozen block stays `0x48a7b2e9b41e16c4` / `0xef27bc9c0005b1fe`; three new
+`pack_v046()` combinations are covered by test. ABBA timings on `uw5bp8rgty`
+(software Vulkan, no speed claim) are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md)
+and [docs/releases/v0.46.0.md](docs/releases/v0.46.0.md).
+
+![The Render tab with the new Render settings, lighting and shadow rows, dark theme](assets/screenshots/ui_primer_render_tab_dark_1440x900.png)
+
+![The Render tab in the light theme](assets/screenshots/ui_primer_render_tab_light_1440x900.png)
+
+![The Render tab scrolled to Reinhard tone mapping and the emission intensity ramp editors, dark theme](assets/screenshots/ui_primer_render_ramps_dark_1440x900.png)
+
+![The emission ramps in the light theme](assets/screenshots/ui_primer_render_ramps_light_1440x900.png)
+
+![The Export window with all ten AOVs ticked for one EXR with all passes, dark theme](assets/screenshots/ui_primer_aov_export_dark_1440x900.png)
+
+![The AOV export window in the light theme](assets/screenshots/ui_primer_aov_export_light_1440x900.png)
 
 ## Solver tuning (0.45.0)
 

@@ -223,7 +223,18 @@ fn every_pass_is_a_layer_and_beauty_keeps_its_light() {
     names.sort_unstable();
     assert_eq!(
         names,
-        ["beauty", "density", "pressure", "temperature", "velocity"],
+        [
+            "beauty",
+            "density",
+            "depth",
+            "emission",
+            "motion_vector",
+            "normal",
+            "scattering",
+            "shadow",
+            "temperature",
+            "velocity",
+        ],
         "every pass is a layer"
     );
     let mut beauty_max = 0.0f32;

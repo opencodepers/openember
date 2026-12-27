@@ -347,6 +347,12 @@ pub(crate) enum ShotView {
     Render,
     /// The 0.37.0 Render Settings panel over a lit smoke preset.
     RenderSettings,
+    /// The v0.46.0 Render tab at the top, with render settings and lighting.
+    RenderTab,
+    /// The v0.46.0 Render tab scrolled to scattering, colour mapping and ramps.
+    RenderRamps,
+    /// The v0.46.0 export window with the AOV set as EXR layers.
+    AovExport,
     /// The same lit smoke scene with the panel closed.
     LitRender,
     /// The export variations window with the seeded plan and preview list.

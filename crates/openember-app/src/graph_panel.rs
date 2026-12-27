@@ -22,6 +22,7 @@ pub(crate) fn inspector(
     egui::ScrollArea::vertical()
         .id_salt("openember_node_info_rows")
         .auto_shrink([false, false])
+        .vertical_scroll_offset(state.details_scroll.max(0.0))
         .show(ui, |ui| {
             ui.add_space(4.0);
             let id = *selected;
@@ -479,7 +480,7 @@ pub(crate) fn node_tabs(kind: &openember_graph::NodeKind) -> &'static [&'static 
         NodeKind::VdbImport(_) => &["Asset"],
         NodeKind::CameraImport(_) => &["Asset", "Transform", "Display"],
         NodeKind::MidiImport(_) => &["MIDI", "Output"],
-        NodeKind::Render(_) => &["Render Passes", "Export", "Render Settings"],
+        NodeKind::Render(_) => &["Render", "Output", "Look"],
     }
 }
 
@@ -827,7 +828,7 @@ mod tests {
             ("VDB Import", &["Asset"]),
             ("Camera Import", &["Asset", "Transform", "Display"]),
             ("MIDI Import", &["MIDI", "Output"]),
-            ("Render", &["Render Passes", "Export", "Render Settings"]),
+            ("Render", &["Render", "Output", "Look"]),
         ];
         let catalogue = NodeKind::catalogue();
         assert_eq!(expected.len(), 50);
@@ -853,7 +854,7 @@ mod tests {
         );
         assert_eq!(
             node_tabs(&NodeKind::Render(Default::default())),
-            &["Render Passes", "Export", "Render Settings"]
+            &["Render", "Output", "Look"]
         );
     }
 }

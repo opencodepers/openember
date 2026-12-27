@@ -18,6 +18,7 @@ pub fn apply_render_settings(look: &mut LookSettings, params: &RenderParams) {
     look.tonemap = match params.tonemap.as_str() {
         "filmic" => 1,
         "linear" => 2,
+        "reinhard" => 3,
         _ => 0,
     };
     look.exposure = params.exposure;
@@ -29,16 +30,34 @@ pub fn apply_render_settings(look: &mut LookSettings, params: &RenderParams) {
     look.self_shadow = u32::from(params.self_shadow);
     look.self_shadow_strength = params.self_shadow_strength;
     look.self_shadow_steps = params.self_shadow_steps;
+    look.self_shadow_distance = params.self_shadow_distance;
     look.smoke_absorption = params.smoke_absorption;
     look.scatter_on = u32::from(params.scattering);
     look.scatter_amount = params.scatter_amount;
     look.scatter_color = params.scatter_color;
+    look.shade_albedo = params.scatter_albedo;
     look.scatter_anisotropy = params.scatter_anisotropy;
     look.light_steps = params.shadow_steps;
     look.multiple_scattering = params.multiple_scattering;
     look.emission_ramp_on = u32::from(params.emission_ramp_on);
     look.emission_source = u32::from(params.emission_source == "density");
     look.emission_ramp = params.emission_ramp;
+    for (slot, stop) in look
+        .emission_temperature_ramp
+        .iter_mut()
+        .zip(params.emission_temperature_ramp.iter())
+    {
+        *slot = *stop;
+    }
+    look.emission_temperature_count = params.emission_temperature_ramp.len().min(8) as u32;
+    for (slot, stop) in look
+        .emission_density_ramp
+        .iter_mut()
+        .zip(params.emission_density_ramp.iter())
+    {
+        *slot = *stop;
+    }
+    look.emission_density_count = params.emission_density_ramp.len().min(8) as u32;
     look.density_ramp_on = u32::from(params.density_ramp_on);
     look.density_ramp = params.density_ramp;
     look.motion_blur = params.motion_blur;
@@ -58,6 +77,7 @@ pub fn look_from(params: &RenderParams) -> LookSettings {
     look.tonemap = match params.tonemap.as_str() {
         "filmic" => 1,
         "linear" => 2,
+        "reinhard" => 3,
         _ => 0,
     };
     look.exposure = params.exposure;
@@ -84,24 +104,64 @@ pub fn look_from(params: &RenderParams) -> LookSettings {
     look.shadow_strength = params.shadow_strength;
     look.self_shadow = u32::from(params.self_shadow);
     look.self_shadow_strength = params.self_shadow_strength;
+    look.self_shadow_distance = params.self_shadow_distance;
     look.smoke_absorption = params.smoke_absorption;
     look.scatter_on = u32::from(params.scattering);
     look.scatter_amount = params.scatter_amount;
     look.scatter_color = params.scatter_color;
+    look.shade_albedo = params.scatter_albedo;
     look.scatter_anisotropy = params.scatter_anisotropy;
     look.light_steps = params.shadow_steps;
     look.multiple_scattering = params.multiple_scattering;
     look.emission_ramp_on = u32::from(params.emission_ramp_on);
     look.emission_source = u32::from(params.emission_source == "density");
     look.emission_ramp = params.emission_ramp;
+    for (slot, stop) in look
+        .emission_temperature_ramp
+        .iter_mut()
+        .zip(params.emission_temperature_ramp.iter())
+    {
+        *slot = *stop;
+    }
+    look.emission_temperature_count = params.emission_temperature_ramp.len().min(8) as u32;
+    for (slot, stop) in look
+        .emission_density_ramp
+        .iter_mut()
+        .zip(params.emission_density_ramp.iter())
+    {
+        *slot = *stop;
+    }
+    look.emission_density_count = params.emission_density_ramp.len().min(8) as u32;
     look.density_ramp_on = u32::from(params.density_ramp_on);
     look.density_ramp = params.density_ramp;
     // Warm key from above and behind one shoulder, low cool ambient, and a cool
     // rim opposite the key.
-    look.key_direction = direction_from_angles(params.light_azimuth, params.light_elevation);
-    look.key_color = kelvin_color(params.key_temperature);
+    let direction = params.key_direction;
+    look.key_direction = if direction.iter().any(|value| *value != 0.0) {
+        let length = (direction[0] * direction[0]
+            + direction[1] * direction[1]
+            + direction[2] * direction[2])
+            .sqrt()
+            .max(1.0e-5);
+        [
+            direction[0] / length,
+            direction[1] / length,
+            direction[2] / length,
+        ]
+    } else {
+        direction_from_angles(params.light_azimuth, params.light_elevation)
+    };
+    look.key_color = if params.key_color.iter().any(|value| *value != 0.0) {
+        params.key_color
+    } else {
+        kelvin_color(params.key_temperature)
+    };
     look.ambient = params.ambient_light.max(0.0);
-    look.ambient_color = kelvin_color(8000.0);
+    look.ambient_color = if params.ambient_color.iter().any(|value| *value != 0.0) {
+        params.ambient_color
+    } else {
+        kelvin_color(8000.0)
+    };
     look.rim_on = u32::from(params.rim_on);
     look.rim_direction = direction_from_angles(params.rim_azimuth, params.rim_elevation);
     look.rim_color = kelvin_color(params.rim_temperature);
@@ -120,7 +180,11 @@ pub fn look_from(params: &RenderParams) -> LookSettings {
     look.camera_look_radius = params.camera_radius.max(0.05);
     look.camera_look_yaw = params.camera_yaw;
     look.camera_look_pitch = params.camera_pitch;
-    look.quality = 1;
+    look.quality = if params.render_quality == "draft" {
+        0
+    } else {
+        1
+    };
     // Scene grade, style and output. The defaults are the values the look already had, so a
     // default Render node draws the same frame.
     look.vibrance = params.vibrance;

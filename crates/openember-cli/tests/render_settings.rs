@@ -78,7 +78,10 @@ fn render_settings_reads_and_writes_every_new_field() {
             "render",
             "settings",
             text,
-            "tonemap=linear",
+            "render_resolution=128",
+            "render_samples=32",
+            "render_quality=balanced",
+            "tonemap=reinhard",
             "exposure=1.75",
             "gamma=2.2",
             "bloom_strength=0.4",
@@ -88,10 +91,19 @@ fn render_settings_reads_and_writes_every_new_field() {
             "shadow_strength=0.8",
             "self_shadow=true",
             "self_shadow_strength=0.9",
+            "self_shadow_distance=1.2",
+            "shadow_softness=0.6",
+            "light_azimuth=12",
+            "light_elevation=30",
+            "ambient_light=0.2",
             "shadow_steps=32",
             "self_shadow_steps=12",
             "scattering=true",
             "scatter_amount=0.75",
+            "scatter_albedo=0.8,0.7,0.6",
+            "multiple_scattering=0.7",
+            "emission_temperature_ramp=1,0.2,0.05,0,0.25;0.9,0.95,1,1,1.5",
+            "emission_density_ramp=1,1,1,0,0.5;1,1,1,1,1",
             "motion_blur=1.5",
             "motion_shutter=90",
             "motion_samples=8",
@@ -109,18 +121,24 @@ fn render_settings_reads_and_writes_every_new_field() {
     );
     assert!(set.status.success(), "exit {:?}", set.status.code());
     let changed = json(&set);
-    assert_eq!(changed["render"]["tonemap"], "linear");
-    assert_eq!(changed["render"]["self_shadow_steps"], 12);
-    assert_eq!(changed["render"]["motion_samples"], 8);
-    assert_eq!(changed["render"]["motion_shutter"], 90.0);
-    assert!((changed["render"]["motion_blur"].as_f64().unwrap() - 1.5).abs() < 1e-5);
-    assert_eq!(changed["volume_light"]["kind"], "directional");
     let close = |value: &Value, want: f64| {
         assert!(
             (value.as_f64().expect("a number") - want).abs() < 1e-5,
             "{value} vs {want}"
         );
     };
+    assert_eq!(changed["render"]["tonemap"], "reinhard");
+    assert_eq!(changed["render"]["render_resolution"], 128);
+    assert_eq!(changed["render"]["render_samples"], 32);
+    assert_eq!(changed["render"]["render_quality"], "balanced");
+    close(&changed["render"]["self_shadow_distance"], 1.2);
+    close(&changed["render"]["shadow_softness"], 0.6);
+    close(&changed["render"]["multiple_scattering"], 0.7);
+    assert_eq!(changed["render"]["self_shadow_steps"], 12);
+    assert_eq!(changed["render"]["motion_samples"], 8);
+    assert_eq!(changed["render"]["motion_shutter"], 90.0);
+    assert!((changed["render"]["motion_blur"].as_f64().unwrap() - 1.5).abs() < 1e-5);
+    assert_eq!(changed["volume_light"]["kind"], "directional");
     close(&changed["volume_light"]["intensity"], 4.5);
     close(&changed["volume_light"]["shadow_density"], 1.4);
     close(&changed["volume_light"]["angle"], 22.0);
@@ -150,7 +168,16 @@ fn render_settings_reads_and_writes_every_new_field() {
             _ => None,
         })
         .expect("render");
-    assert_eq!(render.tonemap, "linear");
+    assert_eq!(render.tonemap, "reinhard");
+    assert_eq!(render.render_resolution, 128);
+    assert_eq!(render.render_samples, 32);
+    assert_eq!(render.render_quality, "balanced");
+    assert_eq!(render.self_shadow_distance, 1.2);
+    assert_eq!(render.shadow_softness, 0.6);
+    assert_eq!(render.scatter_albedo, [0.8, 0.7, 0.6]);
+    assert_eq!(render.multiple_scattering, 0.7);
+    assert_eq!(render.emission_temperature_ramp.len(), 2);
+    assert_eq!(render.emission_density_ramp.len(), 2);
     assert_eq!(render.self_shadow_steps, 12);
     assert_eq!(render.motion_shutter, 90.0);
     assert_eq!(render.motion_samples, 8);

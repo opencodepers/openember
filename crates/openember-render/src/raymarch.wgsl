@@ -591,7 +591,16 @@ fn shadow_transmittance(position: vec3<f32>, jitter: f32) -> f32 {
 
     let near = exp(-short_optical * short_length * camera.settings.y * 1.6);
     let far = exp(-long_optical * long_length * camera.settings.y * 1.2);
-    return near * far;
+    let shadow = near * far;
+    let soft = look_shadow_softness();
+    if (soft > 0.0) {
+        // A softer shadow keeps more light around the contact edge and fades
+        // the penumbra over a wider part of the volume.
+        let broad = exp(-(short_optical * short_length * 1.6
+            + long_optical * long_length * 1.2) * camera.settings.y * 0.45);
+        return mix(shadow, broad, soft);
+    }
+    return shadow;
 }
 
 // 0.37.0: a cheap, density-weighted self-shadow march toward the key light.
@@ -604,7 +613,7 @@ fn density_self_shadow(position: vec3<f32>, jitter: f32) -> f32 {
     let light = normalize(camera.light_direction.xyz);
     let extent = length(camera.bounds_max.xyz - camera.bounds_min.xyz);
     let steps = look_self_shadow_steps();
-    let step = extent * 0.65 / f32(steps);
+    let step = extent * look_self_shadow_distance() / f32(steps);
     var point = position + light * step * (0.15 + 0.5 * jitter);
     var optical = 0.0;
     for (var i = 0; i < steps; i = i + 1) {
@@ -1240,6 +1249,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     var data_speed = 0.0;
     var data_pressure = 0.0;
     var data_fuel = 0.0;
+    var data_emission = vec3<f32>(0.0);
+    var data_normal = vec3<f32>(0.0);
+    var data_shadow = 0.0;
+    var data_scatter = vec3<f32>(0.0);
 
     let extent = length(camera.bounds_max.xyz - camera.bounds_min.xyz);
     if (mode == 10u && march_end > start && look_render_volume()) {
@@ -1342,6 +1355,53 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     shadow = look_ms_lift(look_volume_shadow(look_shade_shadow(clamp(shadow, 0.0, 1.0))));
                 }
                 let phase = look_scatter_phase(dot(direction, light));
+                if (mode >= 11u) {
+                    // 0.46.0 AOV passes share the same march and camera.
+                    let weight = transmittance * alpha;
+                    optical = optical + weight;
+                    if (first_depth > 1.0e8) {
+                        first_depth = t;
+                    }
+                    if (mode == 11u) {
+                        var eramp = look_colour_at(temperature, density, point);
+                        if (look_emission_ramp_on()) {
+                            eramp = look_emission_variable(temperature, density);
+                        }
+                        let gain = select(FIRE_GAIN, BLACKBODY_GAIN, look.look_extra.x > 0.5);
+                        data_emission = data_emission + weight
+                            * look_flame_colour(temperature, density, eramp)
+                            * (gain * camera.settings.z * look_emission_scale());
+                    } else if (mode == 12u) {
+                        data_velocity = data_velocity + weight * blurred_velocity(point);
+                    } else if (mode == 13u) {
+                        let h = max(extent * 0.015, 1.0e-4);
+                        let gx = sample_density(point + vec3<f32>(h, 0.0, 0.0))
+                            - sample_density(point - vec3<f32>(h, 0.0, 0.0));
+                        let gy = sample_density(point + vec3<f32>(0.0, h, 0.0))
+                            - sample_density(point - vec3<f32>(0.0, h, 0.0));
+                        let gz = sample_density(point + vec3<f32>(0.0, 0.0, h))
+                            - sample_density(point - vec3<f32>(0.0, 0.0, h));
+                        let gradient = vec3<f32>(gx, gy, gz);
+                        let normal = select(
+                            normalize(-camera.light_direction.xyz),
+                            -normalize(gradient),
+                            length(gradient) > 1.0e-7,
+                        );
+                        data_normal = data_normal + weight * normal;
+                    } else if (mode == 14u) {
+                        data_shadow = data_shadow + weight * clamp(shadow, 0.0, 1.0);
+                    } else if (mode == 15u) {
+                        let lit = select(
+                            look_ambient() + look_key() * 0.9 * shadow,
+                            vec3<f32>(1.0),
+                            camera.sky.w > 0.5,
+                        );
+                        let smoke = look_smoke_albedo(temperature, density) * lit * phase
+                            * look_scatter() * look_scatter_gain() * look_scatter_tint()
+                            * density_self_shadow(point, jitter);
+                        data_scatter = data_scatter + weight * smoke;
+                    }
+                }
                 if (mode != 0u) {
                     let weight = transmittance * alpha;
                     optical = optical + weight;
@@ -1457,7 +1517,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     let heat = select(FIRE_GAIN, BLACKBODY_GAIN, look.look_extra.x > 0.5);
                     var emission = ramp;
                     if (look_emission_ramp_on()) {
-                        emission = look_emission_ramp(look_emission_position(temperature, density));
+                        emission = look_emission_variable(temperature, density);
                     }
                     emission = look_flame_colour(temperature, density, emission)
                         * (heat * camera.settings.z * look_emission_scale());
@@ -1501,7 +1561,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         // The emission ramp of the render settings replaces the
                         // blackbody colours when it is switched on.
                         if (look_emission_ramp_on()) {
-                            ramp = look_emission_ramp(look_emission_position(temperature, density));
+                            ramp = look_emission_variable(temperature, density);
                         }
                         scattered = scattered
                             + transmittance
@@ -1623,6 +1683,24 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         value = clamp(value, 0.0, 1.0);
         let tint = mix(vec3<f32>(1.0), vec3<f32>(look.fuel_c.r, look.fuel_c.g, look.fuel_c.b), 0.75);
         color = mix(look_background(direction), vec3<f32>(value) * tint, clamp(optical, 0.0, 1.0));
+    } else if (mode == 11u) {
+        let weight = max(optical, 1.0e-4);
+        color = mix(look_background(direction), data_emission / weight, coverage);
+    } else if (mode == 12u) {
+        let weight = max(optical, 1.0e-4);
+        let flow = data_velocity / weight;
+        // Motion vector: X and Y of the flow, biased to 0.5, Z keeps the
+        // depth component and A is coverage.
+        color = mix(look_background(direction), vec3<f32>(0.5 + 0.5 * flow.x, 0.5 + 0.5 * flow.y, flow.z), coverage);
+    } else if (mode == 13u) {
+        let weight = max(optical, 1.0e-4);
+        color = mix(look_background(direction), 0.5 + 0.5 * (data_normal / weight), coverage);
+    } else if (mode == 14u) {
+        let weight = max(optical, 1.0e-4);
+        color = mix(look_background(direction), vec3<f32>(data_shadow / weight), coverage);
+    } else if (mode == 15u) {
+        let weight = max(optical, 1.0e-4);
+        color = mix(look_background(direction), data_scatter / weight, coverage);
     }
     if (mode >= 1u && mode <= 4u) {
         // Data passes sit on the look background and stay opaque; only matte
@@ -1632,7 +1710,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     var alpha = coverage;
     if (mode == 0u || mode == 8u) {
         alpha = hit_depth;
-    } else if (mode <= 4u || mode == 9u || mode == 10u) {
+    } else if (mode <= 4u || mode == 9u || mode == 10u || mode >= 11u) {
         alpha = 1.0;
     }
     if (holdout_hit) {

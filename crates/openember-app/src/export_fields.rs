@@ -86,9 +86,11 @@ fn aovs(ui: &mut Ui, s: &mut ExportSettings) {
             }
         }
         ui.label(
-            egui::RichText::new("each AOV is its own PNG sequence beside the beauty pass")
-                .size(openember_ui::theme::FONT_SMALL)
-                .color(openember_ui::theme::muted()),
+            egui::RichText::new(
+                "each AOV is its own PNG sequence, and its own EXR layer in a multi-layer file",
+            )
+            .size(openember_ui::theme::FONT_SMALL)
+            .color(openember_ui::theme::muted()),
         );
     });
     ui.end_row();

@@ -339,6 +339,9 @@ impl State {
                 app.ui.playing = false;
             }
             ShotView::RenderSettings => app.shot_render_settings(true),
+            ShotView::RenderTab => app.shot_v046_render(0.0),
+            ShotView::RenderRamps => app.shot_v046_render(1230.0),
+            ShotView::AovExport => app.shot_v046_aov_export(),
             ShotView::LitRender => app.shot_render_settings(false),
             ShotView::Render => {
                 app.viewport_tab = crate::app::ViewportTab::Render;
@@ -1406,6 +1409,78 @@ impl State {
     /// the panel instead of under the scene groups.
     /// The 0.37.0 render quality shot: a smoke preset with a Volumetric
     /// Light wired in, and the Render Settings panel open or closed.
+    /// The v0.46.0 render shots: the Render node's Render tab with the new
+    /// render settings, lighting, scattering, colour mapping and ramps set,
+    /// and a Reinhard grade so the live preview shows it.
+    fn shot_v046_render(&mut self, scroll: f32) {
+        self.shot_node("dusk_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Render(_))
+        });
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Render(params) = &mut node.kind
+        {
+            params.render_resolution = 512;
+            params.render_samples = 32;
+            params.render_quality = "high".to_string();
+            params.tonemap = "reinhard".to_string();
+            params.exposure = 1.4;
+            params.gamma = 2.2;
+            params.light_azimuth = 24.0;
+            params.light_elevation = 52.0;
+            params.ambient_light = 0.08;
+            params.shadow_softness = 0.55;
+            params.self_shadow_distance = 1.1;
+            params.scatter_albedo = [0.88, 0.8, 0.72];
+            params.multiple_scattering = 0.65;
+            params.emission_ramp_on = true;
+            params.emission_temperature_ramp = vec![
+                [0.75, 0.12, 0.03, 0.0, 0.25],
+                [1.0, 0.55, 0.14, 0.35, 1.1],
+                [1.0, 0.9, 0.7, 0.7, 2.2],
+                [0.92, 0.96, 1.0, 1.0, 3.4],
+            ];
+            params.emission_density_ramp = vec![
+                [0.85, 0.9, 1.0, 0.0, 0.6],
+                [1.0, 1.0, 1.0, 0.5, 1.2],
+                [1.0, 0.96, 0.9, 1.0, 1.6],
+            ];
+        }
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.ui.node_tab = 0;
+        self.details_search.clear();
+        self.ui.details_scroll = scroll;
+        self.ui.playing = false;
+        self.mode = ViewMode::Graph;
+        self.graph_tree_open = false;
+        self.layout = crate::layout::Layout::default();
+        self.layout.maximized = Some(crate::layout::Pane::NodeInfo);
+    }
+
+    /// The v0.46.0 AOV export shot: the export window on EXR layers with the
+    /// ten core AOVs ticked over a Render viewport showing the Shadow pass.
+    fn shot_v046_aov_export(&mut self) {
+        self.shot_node("dusk_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Render(_))
+        });
+        self.document.graph.set_export_all_passes(true);
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.export.shot_aov_layers();
+        self.viewport_tab = crate::app::ViewportTab::Render;
+        self.pass = openember_render::Pass::Shadow;
+        let view = &mut self.library.settings.view;
+        crate::pass_kind::set_kind(view, "beauty", crate::pass_kind::PassKind::Combined);
+        self.ui.playing = false;
+        self.mode = ViewMode::Graph;
+        self.graph_tree_open = false;
+        self.layout = crate::layout::Layout::default();
+        self.layout.maximized = Some(crate::layout::Pane::Graph);
+    }
+
     fn shot_render_settings(&mut self, panel: bool) {
         // The panel view uses a smoke preset with no particle dots, so no
         // viewport overlay lands on the panel; the lit view uses the dense

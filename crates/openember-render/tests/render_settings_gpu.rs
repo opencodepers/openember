@@ -323,3 +323,123 @@ fn scattering_off_and_the_amount_move_the_frame() {
         "more scattering must be brighter"
     );
 }
+
+#[test]
+fn shadow_softness_and_self_shadow_distance_change_pixels() {
+    let Some(gpu) = gpu() else { return };
+    let base = render(&gpu, look());
+    let mut soft = look();
+    soft.shadow_softness = 0.85;
+    let softer = render(&gpu, soft);
+    assert_ne!(base, softer, "shadow softness changed nothing");
+    let mut close = look();
+    close.self_shadow_distance = 0.15;
+    let nearer = render(&gpu, close);
+    assert_ne!(base, nearer, "self shadow distance changed nothing");
+    let mut far = look();
+    far.self_shadow_distance = 2.5;
+    let farther = render(&gpu, far);
+    assert_ne!(
+        nearer, farther,
+        "self shadow distance did not extend the reach"
+    );
+}
+
+#[test]
+fn scatter_albedo_and_variable_emission_ramps_change_pixels() {
+    let Some(gpu) = gpu() else { return };
+    let base = render(&gpu, look());
+    let mut albedo = look();
+    albedo.shade_albedo = [1.0, 0.4, 8.0];
+    let tinted = render(&gpu, albedo);
+    assert_ne!(base, tinted, "scatter albedo changed nothing");
+    assert!(
+        mean(&tinted, 0) > mean(&base, 0) - 1.0,
+        "the red albedo keeps red energy"
+    );
+
+    let mut ramp = look();
+    ramp.emission_ramp_on = 1;
+    ramp.emission_temperature_ramp[0] = [0.1, 0.2, 1.0, 0.0, 1.0];
+    ramp.emission_temperature_count = 1;
+    let cold = render(&gpu, ramp);
+    ramp.emission_temperature_ramp[0] = [1.0, 0.3, 0.05, 0.0, 4.0];
+    let hot = render(&gpu, ramp);
+    assert_ne!(
+        cold, hot,
+        "the temperature ramp value and colour changed nothing"
+    );
+    assert!(
+        mean(&hot, 0) > mean(&cold, 0) + 4.0,
+        "the hot stop lifts red: {:.1} vs {:.1}",
+        mean(&hot, 0),
+        mean(&cold, 0)
+    );
+    let mut density = look();
+    density.emission_ramp_on = 1;
+    density.emission_density_ramp[0] = [1.0, 1.0, 1.0, 0.0, 0.1];
+    density.emission_density_count = 1;
+    let dim = render(&gpu, density);
+    density.emission_density_ramp[0] = [1.0, 1.0, 1.0, 0.0, 2.0];
+    let strong = render(&gpu, density);
+    assert_ne!(dim, strong, "the density ramp value changed nothing");
+    assert!(mean_brightness(&strong) > mean_brightness(&dim));
+}
+
+#[test]
+fn each_new_aov_pass_renders_its_own_non_empty_frame() {
+    let Some(gpu) = gpu() else { return };
+    let mut frames = Vec::new();
+    for pass in [
+        openember_render::Pass::Emission,
+        openember_render::Pass::MotionVector,
+        openember_render::Pass::Normal,
+        openember_render::Pass::Shadow,
+        openember_render::Pass::Scattering,
+    ] {
+        let mut frame_look = LookSettings::fire();
+        frame_look.background = 0;
+        frame_look.ground_on = 0;
+        frame_look.shade_on = 0;
+        frame_look.pass = pass.id();
+        let frame = render(&gpu, frame_look);
+        let lit = frame
+            .chunks(4)
+            .filter(|px| px.len() == 4 && (px[0] | px[1] | px[2]) > 0)
+            .count();
+        assert!(lit > 0, "AOV {} is empty", pass.name());
+        assert!(
+            frame
+                .chunks(4)
+                .any(|px| px.len() == 4 && (px[0] > 0 || px[1] > 0 || px[2] > 0)),
+            "AOV {} has no pixel data",
+            pass.name()
+        );
+        frames.push((pass.name(), frame));
+    }
+    for left in 0..frames.len() {
+        for right in left + 1..frames.len() {
+            assert_ne!(
+                frames[left].1, frames[right].1,
+                "AOV {} and {} are identical",
+                frames[left].0, frames[right].0
+            );
+        }
+    }
+}
+
+#[test]
+fn reinhard_tone_map_differs_from_linear_and_filmic() {
+    let Some(gpu) = gpu() else { return };
+    let mut linear = look();
+    linear.tonemap = 0;
+    let mut reinhard = look();
+    reinhard.tonemap = 3;
+    let mut aces = look();
+    aces.tonemap = 1;
+    let linear_frame = render(&gpu, linear);
+    let reinhard_frame = render(&gpu, reinhard);
+    let aces_frame = render(&gpu, aces);
+    assert_ne!(linear_frame, reinhard_frame, "Reinhard equals linear");
+    assert_ne!(aces_frame, reinhard_frame, "Reinhard equals ACES");
+}

@@ -238,6 +238,31 @@ Custom), `pressure_iterations`, `projection_relax`, `advection`,
 resource lists them with defaults and current values. Full descriptions are in
 [docs/SOLVERS.md](SOLVERS.md).
 
+## Render settings and AOVs (v0.46.0)
+
+The shared command table exposes the same `render settings` arguments through
+the MCP `render_settings` tool and the CLI:
+
+| MCP input / assignment | Type | Meaning |
+| --- | --- | --- |
+| `render_resolution` | integer | Headless render grid, clamped 16-1024. |
+| `render_samples` | integer | Samples per frame, clamped 1-1024. |
+| `render_quality` | string | `draft`, `balanced` or `high`. |
+| `exposure`, `gamma`, `tonemap` | number / string | Exposure stops, display gamma and `linear`, `aces`, `reinhard` or `filmic`. |
+| `light_azimuth`, `light_elevation` | number | Key light direction in degrees. |
+| `key_direction`, `key_color`, `ambient_color` | x,y,z or r,g,b | Explicit key direction/colour and ambient colour; zeros keep the automatic studio light. |
+| `key_temperature`, `ambient_light` | number | Key kelvin and ambient strength. |
+| `self_shadow_distance`, `shadow_softness` | number | Self-shadow reach 0.05-4 and shadow softness 0-1. |
+| `scatter_albedo`, `scatter_anisotropy`, `multiple_scattering` | r,g,b / numbers | Single-scatter albedo, anisotropy -0.99..0.99 and multiple-scatter fill 0-1. |
+| `emission_temperature_ramp`, `emission_density_ramp` | `r,g,b,pos,value;...` | Variable emission intensity stops, up to 8 each. |
+
+`render` gains `--format exr-layers` and the new `--aov` names `beauty`,
+`emission`, `density`, `temperature`, `velocity`, `motion-vector`, `depth`,
+`normal`, `shadow` and `scattering` (legacy `fuel`, `pressure` and `six-point`
+remain). With `--format exr-layers` and no `--aov`, the ten core AOVs are
+written as named layers in one EXR. Every field, clamp, migration and AOV
+channel is documented in [docs/RENDER.md](RENDER.md).
+
 ## Other domain-facing tools
 
 The rest of the 0.44.0 and 0.45.0 behaviour uses existing tools:

@@ -63,6 +63,7 @@ pub fn window(
                 scroll = scroll.vertical_scroll_offset(offset);
             }
             scroll.show(ui, |ui| {
+                ui_changed |= render_section(ui, &mut render);
                 ui_changed |= volumetric_light_section(ui, document, render_id, &mut volume);
                 ui_changed |= shadow_section(ui, &mut render);
                 ui_changed |= self_shadow_section(ui, &mut render);
@@ -246,6 +247,96 @@ fn pair(
     changed
 }
 
+fn render_section(ui: &mut Ui, params: &mut RenderParams) -> bool {
+    section(
+        ui,
+        "gear",
+        "Render settings",
+        "resolution, samples, quality tier and key light",
+    );
+    let mut changed = false;
+    let mut resolution = params.render_resolution;
+    let mut samples = params.render_samples;
+    if pair(
+        ui,
+        |ui| int_row(ui, "Resolution", &mut resolution, 16..=1024),
+        |ui| int_row(ui, "Samples", &mut samples, 1..=1024),
+    ) {
+        params.render_resolution = resolution;
+        params.render_samples = samples;
+        changed = true;
+    }
+    changed |= ui
+        .horizontal(|ui| {
+            ui.label(
+                RichText::new("Quality")
+                    .size(theme::FONT_LABEL)
+                    .color(theme::muted()),
+            );
+            let mut toggled = false;
+            for key in ["draft", "balanced", "high"] {
+                let active = params.render_quality.eq_ignore_ascii_case(key);
+                if ui.selectable_label(active, key).clicked() && !active {
+                    params.render_quality = key.to_string();
+                    toggled = true;
+                }
+            }
+            toggled
+        })
+        .inner;
+    let mut azimuth = params.light_azimuth;
+    let mut elevation = params.light_elevation;
+    if pair(
+        ui,
+        |ui| number_row(ui, "Key azimuth", &mut azimuth, 0.5, -180.0..=180.0),
+        |ui| number_row(ui, "Key elevation", &mut elevation, 0.5, -90.0..=90.0),
+    ) {
+        params.light_azimuth = azimuth;
+        params.light_elevation = elevation;
+        params.key_direction = [0.0; 3];
+        changed = true;
+    }
+    let mut temperature = params.key_temperature;
+    let mut ambient = params.ambient_light;
+    if pair(
+        ui,
+        |ui| {
+            number_row(
+                ui,
+                "Key temperature",
+                &mut temperature,
+                10.0,
+                1000.0..=40_000.0,
+            )
+        },
+        |ui| number_row(ui, "Ambient light", &mut ambient, 0.005, 0.0..=4.0),
+    ) {
+        params.key_temperature = temperature;
+        params.ambient_light = ambient;
+        changed = true;
+    }
+    let mut key_colour = if params.key_color.iter().any(|value| *value != 0.0) {
+        params.key_color
+    } else {
+        [1.0, 0.6949, 0.431]
+    };
+    let mut ambient_colour = if params.ambient_color.iter().any(|value| *value != 0.0) {
+        params.ambient_color
+    } else {
+        [0.8675, 0.9011, 1.0]
+    };
+    if pair(
+        ui,
+        |ui| color_row(ui, "Key colour", &mut key_colour),
+        |ui| color_row(ui, "Ambient colour", &mut ambient_colour),
+    ) {
+        params.key_color = key_colour;
+        params.ambient_color = ambient_colour;
+        changed = true;
+    }
+    changed
+}
+
 /// The first Volumetric Light node, or a button that adds and wires one.
 fn volumetric_light_section(
     ui: &mut Ui,
@@ -377,6 +468,11 @@ fn shadow_section(ui: &mut Ui, params: &mut RenderParams) -> bool {
         params.shadow_strength = strength;
         changed = true;
     }
+    let mut softness = params.shadow_softness;
+    if number_row(ui, "Shadow softness", &mut softness, 0.01, 0.0..=1.0) {
+        params.shadow_softness = softness;
+        changed = true;
+    }
     changed
 }
 
@@ -403,11 +499,22 @@ fn scattering_section(ui: &mut Ui, params: &mut RenderParams) -> bool {
     let mut anisotropy = params.scatter_anisotropy;
     if pair(
         ui,
-        |ui| color_row(ui, "Scatter colour", &mut colour),
+        |ui| color_row(ui, "Scatter tint", &mut colour),
         |ui| number_row(ui, "Anisotropy", &mut anisotropy, 0.005, -0.99..=0.99),
     ) {
         params.scatter_color = colour;
         params.scatter_anisotropy = anisotropy;
+        changed = true;
+    }
+    let mut albedo = params.scatter_albedo;
+    let mut multiple = params.multiple_scattering;
+    if pair(
+        ui,
+        |ui| color_row(ui, "Scatter albedo", &mut albedo),
+        |ui| number_row(ui, "Multiple scattering", &mut multiple, 0.01, 0.0..=1.0),
+    ) {
+        params.scatter_albedo = albedo;
+        params.multiple_scattering = multiple;
         changed = true;
     }
     changed
@@ -448,6 +555,39 @@ fn ramps_section(ui: &mut Ui, params: &mut RenderParams) -> bool {
     });
     ui.add_enabled_ui(params.emission_ramp_on, |ui| {
         changed |= crate::ramp_editor::gradient(ui, "emission_ramp", &mut params.emission_ramp);
+        let fallback: Vec<[f32; 5]> = params
+            .emission_ramp
+            .iter()
+            .map(|stop| [stop[0], stop[1], stop[2], stop[3], 1.0])
+            .collect();
+        ui.label(
+            RichText::new("Temperature intensity ramp")
+                .size(theme::FONT_SMALL)
+                .color(theme::muted()),
+        );
+        changed |= crate::ramp_editor::value_gradient(
+            ui,
+            "panel_emission_temperature_ramp",
+            &mut params.emission_temperature_ramp,
+            &fallback,
+        );
+        ui.label(
+            RichText::new("Density intensity ramp")
+                .size(theme::FONT_SMALL)
+                .color(theme::muted()),
+        );
+        let density = [
+            [1.0, 1.0, 1.0, 0.0, 0.2],
+            [1.0, 1.0, 1.0, 0.35, 0.55],
+            [1.0, 1.0, 1.0, 0.70, 0.85],
+            [1.0, 1.0, 1.0, 1.0, 1.0],
+        ];
+        changed |= crate::ramp_editor::value_gradient(
+            ui,
+            "panel_emission_density_ramp",
+            &mut params.emission_density_ramp,
+            &density,
+        );
     });
     ui.add_space(4.0);
     let mut density_on = params.density_ramp_on;
@@ -489,6 +629,11 @@ fn self_shadow_section(ui: &mut Ui, params: &mut RenderParams) -> bool {
     ) {
         params.self_shadow_strength = strength;
         params.shadow_steps = light_steps;
+        changed = true;
+    }
+    let mut distance = params.self_shadow_distance;
+    if number_row(ui, "Self-shadow distance", &mut distance, 0.01, 0.05..=4.0) {
+        params.self_shadow_distance = distance;
         changed = true;
     }
     changed
@@ -537,7 +682,12 @@ fn tone_section(ui: &mut Ui, params: &mut RenderParams) -> bool {
                     .color(theme::muted()),
             );
             let mut toggled = false;
-            for (label, key) in [("Linear", "linear"), ("Filmic", "filmic"), ("ACES", "aces")] {
+            for (label, key) in [
+                ("Linear", "linear"),
+                ("ACES", "aces"),
+                ("Reinhard", "reinhard"),
+                ("Filmic", "filmic"),
+            ] {
                 let active = params.tonemap.eq_ignore_ascii_case(key);
                 if ui.selectable_label(active, label).clicked() && !active {
                     params.tonemap = key.to_string();

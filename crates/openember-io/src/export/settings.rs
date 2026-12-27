@@ -88,14 +88,28 @@ impl Format {
 /// One additional beauty-channel pass written beside the beauty sequence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Aov {
+    /// The graded beauty image.
+    Beauty,
+    /// The light the volume emits.
+    Emission,
     /// Density field as a greyscale image.
     Density,
     /// Temperature field as a greyscale image.
     Temperature,
-    /// Fuel field as a greyscale image.
-    Fuel,
     /// Flow velocity as red, green and blue.
     Velocity,
+    /// Screen-biased motion vector as red and green.
+    MotionVector,
+    /// Distance to the first dense sample.
+    Depth,
+    /// Density gradient normal, mapped to 0..1.
+    Normal,
+    /// Shadow transmittance, one is fully lit.
+    Shadow,
+    /// Light scattered by the smoke, with no emission.
+    Scattering,
+    /// Fuel field as a greyscale image.
+    Fuel,
     /// Pressure field of the projection solve.
     Pressure,
     /// Six-point lighting terms as red, green and blue pairs.
@@ -103,12 +117,19 @@ pub enum Aov {
 }
 
 impl Aov {
-    /// Every AOV, in write order.
-    pub const ALL: [Self; 6] = [
+    /// Every AOV, in write order. The first ten are the v0.46.0 render AOV set.
+    pub const ALL: [Self; 13] = [
+        Self::Beauty,
+        Self::Emission,
         Self::Density,
         Self::Temperature,
-        Self::Fuel,
         Self::Velocity,
+        Self::MotionVector,
+        Self::Depth,
+        Self::Normal,
+        Self::Shadow,
+        Self::Scattering,
+        Self::Fuel,
         Self::Pressure,
         Self::SixPoint,
     ];
@@ -116,22 +137,45 @@ impl Aov {
     /// Stable name used on the command line, in the manifest and in file names.
     pub fn name(self) -> &'static str {
         match self {
+            Self::Beauty => "beauty",
+            Self::Emission => "emission",
             Self::Density => "density",
             Self::Temperature => "temperature",
-            Self::Fuel => "fuel",
             Self::Velocity => "velocity",
+            Self::MotionVector => "motion-vector",
+            Self::Depth => "depth",
+            Self::Normal => "normal",
+            Self::Shadow => "shadow",
+            Self::Scattering => "scattering",
+            Self::Fuel => "fuel",
             Self::Pressure => "pressure",
             Self::SixPoint => "six-point",
+        }
+    }
+
+    /// Layer name in a multi-layer EXR, using underscores.
+    pub fn layer_name(self) -> &'static str {
+        match self {
+            Self::MotionVector => "motion_vector",
+            Self::SixPoint => "six_point",
+            other => other.name(),
         }
     }
 
     /// Name shown in the interface.
     pub fn label(self) -> &'static str {
         match self {
+            Self::Beauty => "Beauty",
+            Self::Emission => "Emission",
             Self::Density => "Density",
             Self::Temperature => "Temperature",
-            Self::Fuel => "Fuel",
             Self::Velocity => "Velocity (RGB)",
+            Self::MotionVector => "Motion Vector",
+            Self::Depth => "Depth",
+            Self::Normal => "Normal",
+            Self::Shadow => "Shadow",
+            Self::Scattering => "Scattering",
+            Self::Fuel => "Fuel",
             Self::Pressure => "Pressure",
             Self::SixPoint => "Six Point terms",
         }
@@ -140,10 +184,17 @@ impl Aov {
     /// One line about the channels of the image.
     pub fn note(self) -> &'static str {
         match self {
+            Self::Beauty => "graded beauty: R, G, B colour and A coverage",
+            Self::Emission => "emitted light: R, G, B colour and A coverage",
             Self::Density => "density field, one channel copied to RGB",
             Self::Temperature => "temperature field, one channel copied to RGB",
-            Self::Fuel => "fuel field, one channel copied to RGB",
             Self::Velocity => "flow velocity: red is X, green is Y, blue is Z",
+            Self::MotionVector => "motion vector: red is X, green is Y, blue is depth",
+            Self::Depth => "distance to the first dense sample: R (near is dark)",
+            Self::Normal => "density gradient normal: X red, Y green, Z blue, each 0 to 1",
+            Self::Shadow => "shadow transmittance: R, white is lit and black is shadowed",
+            Self::Scattering => "scattered light with no emission: R, G, B colour",
+            Self::Fuel => "fuel field, one channel copied to RGB",
             Self::Pressure => "pressure field of the projection solve",
             Self::SixPoint => {
                 "six point lighting terms: red top/bottom, green left/right, blue back/front"
@@ -151,13 +202,20 @@ impl Aov {
         }
     }
 
-    /// Parses [`Aov::name`]. `six_point` is accepted as an alias.
+    /// Parses [`Aov::name`]. Underscore aliases are accepted.
     pub fn from_name(name: &str) -> Option<Self> {
         match name.trim().to_ascii_lowercase().as_str() {
+            "beauty" => Some(Self::Beauty),
+            "emission" => Some(Self::Emission),
             "density" => Some(Self::Density),
             "temperature" => Some(Self::Temperature),
-            "fuel" => Some(Self::Fuel),
             "velocity" => Some(Self::Velocity),
+            "motion-vector" | "motion_vector" | "motionvector" => Some(Self::MotionVector),
+            "depth" => Some(Self::Depth),
+            "normal" => Some(Self::Normal),
+            "shadow" => Some(Self::Shadow),
+            "scattering" => Some(Self::Scattering),
+            "fuel" => Some(Self::Fuel),
             "pressure" => Some(Self::Pressure),
             "six-point" | "six_point" => Some(Self::SixPoint),
             _ => None,

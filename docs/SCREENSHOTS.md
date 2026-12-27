@@ -557,6 +557,50 @@ XDG_DATA_HOME=/tmp/openember-capture ./target/release/openember \
   --ui-shot lit_render_dark.png --size 1440x900 --view lit-render
 ```
 
+## v0.46.0 render settings and AOV captures
+
+Fresh 1440×900 headless captures on `uw5bp8rgty` under **software Vulkan**
+(lavapipe 25.2.8, llvmpipe, device type Cpu; no hardware GPU), from the release
+build with `--ui-shot <path> --size 1440x900 --frame 20 --view <name>` and
+`OPENEMBER_LIGHT=1` for the light theme. All six were viewed before release and
+read back as 1440x900.
+
+- `assets/screenshots/ui_primer_render_tab_{dark,light}_1440x900.png`: Node
+  Details on the Render node's **Render** tab with the new Render settings
+  group (Resolution 512, Samples 32, Render quality high), Lighting with key
+  azimuth 24, elevation 52, key temperature 3000, key and ambient colours,
+  ambient light 0.080, Shadows on, Shadow strength 1.000 and Shadow softness
+  0.550, and the Self shadow rows below. The header shows exposure 1.40 and
+  the Reinhard grade.
+- `assets/screenshots/ui_primer_render_ramps_{dark,light}_1440x900.png`: the
+  same Render tab scrolled to Exposure adjustment 1.400, Gamma 2.200, Tone map
+  **reinhard**, Emission intensity ramps with the temperature and density
+  stop editors (colour swatches, positions, values, **+ Add stop** and
+  **Delete stop** Octicon buttons), the Render Passes output list including
+  the new emission, motion-vector, normal, shadow and scattering passes, and
+  the Export all passes switch.
+- `assets/screenshots/ui_primer_aov_export_{dark,light}_1440x900.png`: the
+  Export window on **Format: EXR with all passes** over the Node Graph. All
+  ten core AOVs are ticked (Beauty, Emission, Density, Temperature, Velocity,
+  Motion Vector, Depth, Normal, Shadow, Scattering), the legacy Fuel, Pressure
+  and Six Point terms are unticked, the layers line reads `beauty, emission,
+  density, temperature, velocity, motion_vector, depth, normal, shadow,
+  scattering`, and the caption says all passes renders the beauty pass plus
+  every ticked AOV as its own EXR layer.
+
+All icons are Octicons SVG; no typed glyphs or emoji. Primer light and dark
+tokens are used throughout. Capture command (dark; export `OPENEMBER_LIGHT=1`
+for light):
+
+```sh
+LD_LIBRARY_PATH=/tmp/vkroot/usr/lib/x86_64-linux-gnu \
+VK_ICD_FILENAMES=/tmp/vkroot/usr/share/vulkan/icd.d/lvp_icd.json \
+OPENEMBER_THEME=primer XDG_DATA_HOME=/tmp/openember-capture-v046 \
+  /tmp/openember-target/release/openember --ui-shot \
+  assets/screenshots/ui_primer_render_tab_dark_1440x900.png \
+  --size 1440x900 --view render-tab --frame 20
+```
+
 ## v0.38.0 animation curves captures
 
 Fresh 1440×900 headless captures on `uw5bp8rgty` under software Vulkan

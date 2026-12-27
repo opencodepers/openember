@@ -682,7 +682,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     },
     CommandSpec {
         name: "render settings",
-        summary: "Read or set the render quality fields of an .ember project: volumetric light, self-shadow, motion blur, tone mapping and bloom.",
+        summary: "Read or set the render fields of an .ember project: resolution, samples, quality tier, volumetric light, shadows, scattering, emission ramps, colour mapping, motion blur and bloom.",
         args: &[
             ArgSpec {
                 name: "project",
@@ -698,7 +698,7 @@ pub const COMMANDS: &[CommandSpec] = &[
                 required: false,
                 variadic: true,
                 default: None,
-                help: "Zero or more field=value pairs, for example tonemap=linear or motion_shutter=180.",
+                help: "Zero or more field=value pairs, for example render_samples=32, tonemap=reinhard, self_shadow_distance=1.2 or emission_temperature_ramp=1,0.5,0.1,0,0.5;1,1,1,1,2.",
             },
         ],
         flags: &[
@@ -780,7 +780,7 @@ pub const COMMANDS: &[CommandSpec] = &[
                 name: "--format",
                 kind: Some(ArgKind::Text),
                 default: None,
-                help: "Output format: png, exr or vdb (default png).",
+                help: "Output format: png, exr, exr-layers or vdb (default png). exr-layers writes the beauty pass and every required AOV as named EXR layers.",
             },
             FlagSpec {
                 name: "--job",
@@ -792,7 +792,7 @@ pub const COMMANDS: &[CommandSpec] = &[
                 name: "--resolution",
                 kind: Some(ArgKind::Size),
                 default: None,
-                help: "Image size WIDTHxHEIGHT for png and exr; overrides the sequence.",
+                help: "Image size WIDTHxHEIGHT for png and exr; overrides the render settings and the sequence.",
             },
             FlagSpec {
                 name: "--bit-depth",
@@ -810,7 +810,7 @@ pub const COMMANDS: &[CommandSpec] = &[
                 name: "--aov",
                 kind: Some(ArgKind::Text),
                 default: None,
-                help: "AOV sequence to write beside the beauty pass: density, temperature, fuel, velocity, pressure, six-point, or all. Repeat the flag to ask for several.",
+                help: "AOV sequence to write beside the beauty pass, as PNG files or EXR layers: beauty, emission, density, temperature, velocity, motion-vector, depth, normal, shadow, scattering, fuel, pressure, six-point, or all. Repeat the flag to ask for several.",
             },
         ],
     },

@@ -210,7 +210,14 @@ impl SceneSource {
             wants_hdr: matches!(settings.format, Format::Exr | Format::ExrLayers),
             wants_layers: settings.format == Format::ExrLayers,
             extras,
-            aovs: settings.resolved_aovs(),
+            aovs: {
+                let selected = settings.resolved_aovs();
+                if selected.is_empty() && settings.format == Format::ExrLayers {
+                    Aov::ALL[..10].to_vec()
+                } else {
+                    selected
+                }
+            },
         })
     }
 
@@ -446,6 +453,25 @@ impl SceneSource {
     }
 }
 
+/// The renderer pass of one AOV.
+fn aov_pass(aov: Aov) -> Pass {
+    match aov {
+        Aov::Beauty => Pass::Beauty,
+        Aov::Emission => Pass::Emission,
+        Aov::Density => Pass::Density,
+        Aov::Temperature => Pass::Temperature,
+        Aov::Velocity => Pass::Velocity,
+        Aov::MotionVector => Pass::MotionVector,
+        Aov::Depth => Pass::Depth,
+        Aov::Normal => Pass::Normal,
+        Aov::Shadow => Pass::Shadow,
+        Aov::Scattering => Pass::Scattering,
+        Aov::Fuel => Pass::Fuel,
+        Aov::Pressure => Pass::Pressure,
+        Aov::SixPoint => Pass::SixPoint,
+    }
+}
+
 impl SceneSource {
     /// Renders every layer of the pass kind at the frame size, one layer each.
     ///
@@ -461,7 +487,18 @@ impl SceneSource {
     ) -> Result<Vec<openember_io::export::exr::Layer>, ExportFailure> {
         let device = &self.gpu.device;
         let queue = &self.gpu.queue;
-        let passes = self.kind.layer_passes();
+        let mut passes: Vec<(&'static str, Pass)> = self
+            .kind
+            .layer_passes()
+            .iter()
+            .map(|(name, pass)| (*name, *pass))
+            .collect();
+        for aov in &self.aovs {
+            let name = aov.layer_name();
+            if !passes.iter().any(|(existing, _)| *existing == name) {
+                passes.push((name, aov_pass(*aov)));
+            }
+        }
         let mut layers = Vec::with_capacity(passes.len());
         // The beauty layer is the linear radiance of the frame just rendered.
         if passes.iter().any(|(_, pass)| *pass == Pass::Beauty) {
@@ -476,12 +513,12 @@ impl SceneSource {
             .set_volume(device, queue, self.grid, volume)
             .map_err(|error| ExportFailure::Frames(error.to_string()))?;
         for (name, pass) in passes {
-            if *pass == Pass::Beauty {
+            if pass == Pass::Beauty {
                 continue;
             }
             self.look.pass = pass.id();
             self.renderer.set_look(self.look);
-            self.renderer.set_pass(*pass);
+            self.renderer.set_pass(pass);
             if let Some(target) = target {
                 self.renderer.set_camera_target(target);
             }
@@ -536,14 +573,7 @@ impl SceneSource {
             .map_err(|error| ExportFailure::Frames(error.to_string()))?;
         let mut out = Vec::with_capacity(self.aovs.len());
         for aov in &self.aovs {
-            let pass = match aov {
-                Aov::Density => Pass::Density,
-                Aov::Temperature => Pass::Temperature,
-                Aov::Fuel => Pass::Fuel,
-                Aov::Velocity => Pass::Velocity,
-                Aov::Pressure => Pass::Pressure,
-                Aov::SixPoint => Pass::SixPoint,
-            };
+            let pass = aov_pass(*aov);
             self.look.pass = pass.id();
             self.renderer.set_look(self.look);
             self.renderer.set_pass(pass);

@@ -11,7 +11,7 @@ use std::time::Instant;
 
 use egui::{RichText, TextureHandle, Ui};
 use openember_graph::Document;
-use openember_io::export::{ExportSettings, Format, Outcome, Progress, export};
+use openember_io::export::{Aov, ExportSettings, Format, Outcome, Progress, export};
 
 use crate::export_source::SceneSource;
 use openember_io::export::FrameSource;
@@ -107,6 +107,16 @@ impl ExportPanel {
     pub(crate) fn open_on(&mut self, format: Format) {
         self.open = true;
         self.settings.format = format;
+    }
+
+    /// Opens the window on EXR layers with the ten core AOVs ticked, for a shot.
+    pub(crate) fn shot_aov_layers(&mut self) {
+        self.open = true;
+        self.settings.format = Format::ExrLayers;
+        self.settings.aovs = Aov::ALL[..10]
+            .iter()
+            .map(|aov| aov.name().to_string())
+            .collect();
     }
 
     pub fn open_at(&mut self, timeline: &openember_graph::Timeline, document: &Document) {
@@ -261,7 +271,7 @@ impl ExportPanel {
         ui.label(RichText::new(format!("layers: {layers}")).small());
         if all {
             ui.label(
-                RichText::new("All passes renders five passes a frame, about five times slower.")
+                RichText::new("All passes renders the beauty pass plus every ticked AOV as its own EXR layer.")
                     .small(),
             );
         }

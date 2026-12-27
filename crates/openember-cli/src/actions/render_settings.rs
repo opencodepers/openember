@@ -137,12 +137,25 @@ pub fn render_settings(parsed: &Parsed) -> Result<Output, CliError> {
 
 fn apply_render(params: &mut RenderParams, key: &str, value: &str) -> Result<(), CliError> {
     match key {
+        "render_resolution" => params.render_resolution = whole(key, value)?.clamp(16, 1024),
+        "render_samples" => params.render_samples = whole(key, value)?.clamp(1, 1024),
+        "render_quality" => {
+            let preset = value.to_ascii_lowercase();
+            if !matches!(preset.as_str(), "draft" | "balanced" | "high") {
+                return Err(CliError::usage(
+                    "render_quality needs draft, balanced or high",
+                ));
+            }
+            params.render_quality = preset;
+        }
         "exposure" => params.exposure = number(key, value)?,
         "gamma" => params.gamma = number(key, value)?,
         "tonemap" => {
             let preset = value.to_ascii_lowercase();
-            if !matches!(preset.as_str(), "linear" | "filmic" | "aces") {
-                return Err(CliError::usage("tonemap needs linear, filmic or aces"));
+            if !matches!(preset.as_str(), "linear" | "filmic" | "aces" | "reinhard") {
+                return Err(CliError::usage(
+                    "tonemap needs linear, filmic, aces or reinhard",
+                ));
             }
             params.tonemap = preset;
         }
@@ -153,12 +166,34 @@ fn apply_render(params: &mut RenderParams, key: &str, value: &str) -> Result<(),
         "shadow_strength" => params.shadow_strength = number(key, value)?,
         "self_shadow" => params.self_shadow = boolean(key, value)?,
         "self_shadow_strength" => params.self_shadow_strength = number(key, value)?,
+        "self_shadow_distance" => {
+            params.self_shadow_distance = number(key, value)?.clamp(0.05, 4.0)
+        }
+        "shadow_softness" => params.shadow_softness = number(key, value)?.clamp(0.0, 1.0),
         "shadow_steps" => params.shadow_steps = whole(key, value)?,
         "self_shadow_steps" => params.self_shadow_steps = whole(key, value)?,
+        "light_azimuth" => {
+            params.light_azimuth = number(key, value)?;
+            params.key_direction = [0.0; 3];
+        }
+        "light_elevation" => {
+            params.light_elevation = number(key, value)?;
+            params.key_direction = [0.0; 3];
+        }
+        "key_direction" => params.key_direction = vector(key, value)?,
+        "key_color" | "key_colour" => params.key_color = colour(key, value)?,
+        "key_temperature" => {
+            params.key_temperature = number(key, value)?.clamp(1000.0, 40000.0);
+            params.key_color = [0.0; 3];
+        }
+        "ambient_light" | "ambient" => params.ambient_light = number(key, value)?.max(0.0),
+        "ambient_color" | "ambient_colour" => params.ambient_color = colour(key, value)?,
         "scattering" => params.scattering = boolean(key, value)?,
-        "scatter_amount" => params.scatter_amount = number(key, value)?,
+        "scatter_amount" => params.scatter_amount = number(key, value)?.clamp(0.0, 4.0),
         "scatter_color" => params.scatter_color = vector(key, value)?,
-        "scatter_anisotropy" => params.scatter_anisotropy = number(key, value)?,
+        "scatter_albedo" => params.scatter_albedo = colour(key, value)?,
+        "scatter_anisotropy" => params.scatter_anisotropy = number(key, value)?.clamp(-0.99, 0.99),
+        "multiple_scattering" => params.multiple_scattering = number(key, value)?.clamp(0.0, 1.0),
         "emission_ramp_on" => params.emission_ramp_on = boolean(key, value)?,
         "emission_source" => {
             let source = value.to_ascii_lowercase();
@@ -170,6 +205,8 @@ fn apply_render(params: &mut RenderParams, key: &str, value: &str) -> Result<(),
             params.emission_source = source;
         }
         "emission_ramp" => params.emission_ramp = ramp(key, value)?,
+        "emission_temperature_ramp" => params.emission_temperature_ramp = value_ramp(key, value)?,
+        "emission_density_ramp" => params.emission_density_ramp = value_ramp(key, value)?,
         "density_ramp_on" => params.density_ramp_on = boolean(key, value)?,
         "density_ramp" => params.density_ramp = ramp(key, value)?,
         "motion_blur" => params.motion_blur = number(key, value)?,
@@ -177,7 +214,7 @@ fn apply_render(params: &mut RenderParams, key: &str, value: &str) -> Result<(),
         "motion_samples" => params.motion_samples = whole(key, value)?,
         _ => {
             return Err(CliError::usage(format!(
-                "unknown render settings field {key:?}; use exposure, gamma, tonemap, bloom_strength, bloom_threshold, bloom_radius, shadows, shadow_strength, self_shadow, self_shadow_strength, shadow_steps, self_shadow_steps, scattering, scatter_amount, scatter_color, scatter_anisotropy, emission_ramp_on, emission_source, emission_ramp, density_ramp_on, density_ramp, motion_blur, motion_shutter, motion_samples or a volume_light.* field"
+                "unknown render settings field {key:?}; use render_resolution, render_samples, render_quality, exposure, gamma, tonemap, bloom_strength, bloom_threshold, bloom_radius, shadows, shadow_strength, self_shadow, self_shadow_strength, self_shadow_distance, shadow_softness, shadow_steps, self_shadow_steps, light_azimuth, light_elevation, key_direction, key_color, key_temperature, ambient_light, ambient_color, scattering, scatter_amount, scatter_color, scatter_albedo, scatter_anisotropy, multiple_scattering, emission_ramp_on, emission_source, emission_ramp, emission_temperature_ramp, emission_density_ramp, density_ramp_on, density_ramp, motion_blur, motion_shutter, motion_samples or a volume_light.* field"
             )));
         }
     }
@@ -294,6 +331,41 @@ fn ramp(key: &str, value: &str) -> Result<[[f32; 4]; 4], CliError> {
     Ok(stops)
 }
 
+/// Variable emission stops as `r,g,b,pos,intensity;...`, up to 8 stops.
+fn value_ramp(key: &str, value: &str) -> Result<Vec<[f32; 5]>, CliError> {
+    let parts: Vec<&str> = value
+        .split(';')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect();
+    if parts.len() > 8 {
+        return Err(CliError::usage(format!("{key} holds at most eight stops")));
+    }
+    let mut stops = Vec::with_capacity(parts.len());
+    for (index, part) in parts.iter().enumerate() {
+        let channels: Vec<f32> = part
+            .split(',')
+            .map(|channel| channel.trim().parse::<f32>())
+            .collect::<Result<_, _>>()
+            .map_err(|_| CliError::usage(format!("{key} stop {} needs five numbers", index + 1)))?;
+        if channels.len() != 5 || channels.iter().any(|channel| !channel.is_finite()) {
+            return Err(CliError::usage(format!(
+                "{key} stop {} needs r,g,b,pos,intensity",
+                index + 1
+            )));
+        }
+        stops.push([
+            channels[0].clamp(0.0, 1.0),
+            channels[1].clamp(0.0, 1.0),
+            channels[2].clamp(0.0, 1.0),
+            channels[3].clamp(0.0, 1.0),
+            channels[4].max(0.0),
+        ]);
+    }
+    stops.sort_by(|a, b| a[3].total_cmp(&b[3]));
+    Ok(stops)
+}
+
 fn colour(key: &str, value: &str) -> Result<[f32; 3], CliError> {
     let colour = vector(key, value)?;
     for channel in colour {
@@ -306,6 +378,9 @@ fn colour(key: &str, value: &str) -> Result<[f32; 3], CliError> {
 
 fn render_json(params: &RenderParams) -> Value {
     json!({
+        "render_resolution": params.render_resolution,
+        "render_samples": params.render_samples,
+        "render_quality": params.render_quality,
         "exposure": params.exposure,
         "gamma": params.gamma,
         "tonemap": params.tonemap,
@@ -318,13 +393,26 @@ fn render_json(params: &RenderParams) -> Value {
         "self_shadow_strength": params.self_shadow_strength,
         "shadow_steps": params.shadow_steps,
         "self_shadow_steps": params.self_shadow_steps,
+        "self_shadow_distance": params.self_shadow_distance,
+        "shadow_softness": params.shadow_softness,
+        "light_azimuth": params.light_azimuth,
+        "light_elevation": params.light_elevation,
+        "key_direction": params.key_direction,
+        "key_color": params.key_color,
+        "key_temperature": params.key_temperature,
+        "ambient_light": params.ambient_light,
+        "ambient_color": params.ambient_color,
         "scattering": params.scattering,
         "scatter_amount": params.scatter_amount,
         "scatter_color": params.scatter_color,
+        "scatter_albedo": params.scatter_albedo,
         "scatter_anisotropy": params.scatter_anisotropy,
+        "multiple_scattering": params.multiple_scattering,
         "emission_ramp_on": params.emission_ramp_on,
         "emission_source": params.emission_source,
         "emission_ramp": params.emission_ramp,
+        "emission_temperature_ramp": params.emission_temperature_ramp,
+        "emission_density_ramp": params.emission_density_ramp,
         "density_ramp_on": params.density_ramp_on,
         "density_ramp": params.density_ramp,
         "motion_blur": params.motion_blur,
@@ -354,6 +442,9 @@ fn render_text(
 ) -> String {
     let mut lines = vec![format!("{}", path.display())];
     for (key, value) in [
+        ("render_resolution", params.render_resolution.to_string()),
+        ("render_samples", params.render_samples.to_string()),
+        ("render_quality", params.render_quality.clone()),
         ("exposure", params.exposure.to_string()),
         ("gamma", params.gamma.to_string()),
         ("tonemap", params.tonemap.clone()),
@@ -369,6 +460,15 @@ fn render_text(
         ),
         ("shadow_steps", params.shadow_steps.to_string()),
         ("self_shadow_steps", params.self_shadow_steps.to_string()),
+        (
+            "self_shadow_distance",
+            params.self_shadow_distance.to_string(),
+        ),
+        ("shadow_softness", params.shadow_softness.to_string()),
+        ("light_azimuth", params.light_azimuth.to_string()),
+        ("light_elevation", params.light_elevation.to_string()),
+        ("key_temperature", params.key_temperature.to_string()),
+        ("ambient_light", params.ambient_light.to_string()),
         ("scattering", params.scattering.to_string()),
         ("scatter_amount", params.scatter_amount.to_string()),
         (
@@ -379,6 +479,17 @@ fn render_text(
             ),
         ),
         ("scatter_anisotropy", params.scatter_anisotropy.to_string()),
+        (
+            "scatter_albedo",
+            format!(
+                "{}, {}, {}",
+                params.scatter_albedo[0], params.scatter_albedo[1], params.scatter_albedo[2]
+            ),
+        ),
+        (
+            "multiple_scattering",
+            params.multiple_scattering.to_string(),
+        ),
         ("emission_ramp_on", params.emission_ramp_on.to_string()),
         ("emission_source", params.emission_source.clone()),
         (

@@ -15,6 +15,11 @@ pub const RAMP_POINTS: usize = 4;
 
 /// How many floats the packed uniform block holds.
 pub const LOOK_FLOATS: usize = 488;
+/// Size of the v0.46.0 uniform block: the frozen 488 floats plus the
+/// variable emission ramps and the self-shadow reach.
+pub const LOOK_FLOATS_V046: usize = 620;
+/// Most stops one variable emission ramp can hold.
+pub const EMISSION_RAMP_MAX: usize = 8;
 
 /// How many volumetric lights the look carries.
 pub const MAX_VOLUME_LIGHTS: usize = 4;
@@ -356,6 +361,18 @@ pub struct LookSettings {
     pub emission_source: u32,
     /// Emission control points as `[r, g, b, position]`, position 0 to 1.
     pub emission_ramp: [[f32; 4]; RAMP_POINTS],
+    /// Variable emission intensity ramp over temperature, as
+    /// `[r, g, b, position, intensity]` stops. A zero count keeps `emission_ramp`.
+    pub emission_temperature_ramp: [[f32; 5]; EMISSION_RAMP_MAX],
+    /// Number of temperature stops in use, 0 to [`EMISSION_RAMP_MAX`].
+    pub emission_temperature_count: u32,
+    /// Variable emission intensity ramp over density, as
+    /// `[r, g, b, position, intensity]` stops. A zero count keeps `emission_ramp`.
+    pub emission_density_ramp: [[f32; 5]; EMISSION_RAMP_MAX],
+    /// Number of density stops in use, 0 to [`EMISSION_RAMP_MAX`].
+    pub emission_density_count: u32,
+    /// Reach of the density self-shadow march as a fraction of the box.
+    pub self_shadow_distance: f32,
     /// True colours the smoke from [`LookSettings::density_ramp`].
     pub density_ramp_on: u32,
     /// Density control points as `[r, g, b, position]`, position 0 to 1.
@@ -816,6 +833,11 @@ impl LookSettings {
             emission_ramp_on: 0,
             emission_source: 0,
             emission_ramp: emission_stops(),
+            emission_temperature_ramp: [[0.0; 5]; EMISSION_RAMP_MAX],
+            emission_temperature_count: 0,
+            emission_density_ramp: [[0.0; 5]; EMISSION_RAMP_MAX],
+            emission_density_count: 0,
+            self_shadow_distance: 0.65,
             density_ramp_on: 0,
             density_ramp: density_stops(),
             vibrance: 0.0,
@@ -1029,6 +1051,11 @@ impl LookSettings {
             emission_ramp_on: 0,
             emission_source: 0,
             emission_ramp: emission_stops(),
+            emission_temperature_ramp: [[0.0; 5]; EMISSION_RAMP_MAX],
+            emission_temperature_count: 0,
+            emission_density_ramp: [[0.0; 5]; EMISSION_RAMP_MAX],
+            emission_density_count: 0,
+            self_shadow_distance: 0.65,
             density_ramp_on: 0,
             density_ramp: density_stops(),
             vibrance: 0.0,
@@ -1235,10 +1262,29 @@ impl LookSettings {
         if self.emission_ramp_on == 0 {
             return [0.0; 3];
         }
-        emission_at(
-            &self.emission_ramp,
-            self.emission_position(temperature, density),
-        )
+        let temp_count = (self.emission_temperature_count as usize).min(EMISSION_RAMP_MAX);
+        let dens_count = (self.emission_density_count as usize).min(EMISSION_RAMP_MAX);
+        let mut colour = if temp_count > 0 {
+            emission_at_value(
+                &self.emission_temperature_ramp[..temp_count],
+                (temperature / 4.0).clamp(0.0, 1.0),
+            )
+        } else {
+            emission_at(
+                &self.emission_ramp,
+                self.emission_position(temperature, density),
+            )
+        };
+        if dens_count > 0 {
+            let density_colour = emission_at_value(
+                &self.emission_density_ramp[..dens_count],
+                density.clamp(0.0, 1.0),
+            );
+            for channel in 0..3 {
+                colour[channel] *= density_colour[channel];
+            }
+        }
+        colour
     }
 
     /// Steps of the short light march: the picked count, or the quality one.
@@ -1627,6 +1673,57 @@ impl LookSettings {
         }
         out
     }
+
+    /// The v0.46.0 uniform block: the frozen 488 floats of [`Self::pack`] and
+    /// the appended self-shadow reach and variable emission ramps.
+    pub fn pack_v046(&self) -> [f32; LOOK_FLOATS_V046] {
+        let base = self.pack();
+        let mut out = [0.0f32; LOOK_FLOATS_V046];
+        out[..LOOK_FLOATS].copy_from_slice(&base);
+        out[LOOK_FLOATS] = self.self_shadow_distance.clamp(0.05, 4.0);
+        let temperature = (self.emission_temperature_count as usize).min(EMISSION_RAMP_MAX);
+        let density = (self.emission_density_count as usize).min(EMISSION_RAMP_MAX);
+        out[LOOK_FLOATS + 1] = temperature as f32;
+        out[LOOK_FLOATS + 2] = density as f32;
+        for (index, stop) in self
+            .emission_temperature_ramp
+            .iter()
+            .take(temperature)
+            .enumerate()
+        {
+            let at = LOOK_FLOATS + 4 + index * 8;
+            out[at..at + 4].copy_from_slice(&[stop[0], stop[1], stop[2], stop[4]]);
+            out[at + 4] = stop[3];
+        }
+        for (index, stop) in self.emission_density_ramp.iter().take(density).enumerate() {
+            let at = LOOK_FLOATS + 68 + index * 8;
+            out[at..at + 4].copy_from_slice(&[stop[0], stop[1], stop[2], stop[4]]);
+            out[at + 4] = stop[3];
+        }
+        out
+    }
+}
+
+/// The colour and intensity of a variable `[r, g, b, position, intensity]`
+/// ramp at `position`.
+pub fn emission_at_value(stops: &[[f32; 5]], position: f32) -> [f32; 3] {
+    if stops.is_empty() {
+        return [0.0; 3];
+    }
+    let position = position.clamp(0.0, 1.0);
+    let mut colour = [stops[0][0], stops[0][1], stops[0][2]];
+    let mut value = stops[0][4];
+    for index in 1..stops.len() {
+        let point = stops[index];
+        let previous = stops[index - 1][3];
+        let span = (point[3] - previous).max(1.0e-5);
+        let t = ((position - previous) / span).clamp(0.0, 1.0);
+        for channel in 0..3 {
+            colour[channel] += (point[channel] - colour[channel]) * t;
+        }
+        value += (point[4] - value) * t;
+    }
+    [colour[0] * value, colour[1] * value, colour[2] * value]
 }
 
 /// Primary and shadow step counts for one frame, from the quality setting.

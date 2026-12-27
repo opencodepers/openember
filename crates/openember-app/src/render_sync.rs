@@ -33,10 +33,12 @@ pub fn look_to_params(params: &mut RenderParams, look: &LookSettings) -> bool {
     params.shadow_strength = look.shadow_strength;
     params.self_shadow = look.self_shadow > 0;
     params.self_shadow_strength = look.self_shadow_strength;
+    params.self_shadow_distance = look.self_shadow_distance;
     params.smoke_absorption = look.smoke_absorption;
     params.scattering = look.scatter_on > 0;
     params.scatter_amount = look.scatter_amount;
     params.scatter_color = look.scatter_color;
+    params.scatter_albedo = look.shade_albedo;
     params.scatter_anisotropy = look.scatter_anisotropy;
     params.shadow_steps = look.light_steps;
     params.self_shadow_steps = look.self_shadow_steps;
@@ -50,11 +52,17 @@ pub fn look_to_params(params: &mut RenderParams, look: &LookSettings) -> bool {
         "temperature".to_string()
     };
     params.emission_ramp = look.emission_ramp;
+    params.emission_temperature_ramp = look.emission_temperature_ramp
+        [..(look.emission_temperature_count as usize).min(8)]
+        .to_vec();
+    params.emission_density_ramp =
+        look.emission_density_ramp[..(look.emission_density_count as usize).min(8)].to_vec();
     params.density_ramp_on = look.density_ramp_on > 0;
     params.density_ramp = look.density_ramp;
     params.tonemap = match look.tonemap {
         1 => "filmic",
         2 => "linear",
+        3 => "reinhard",
         _ => "aces",
     }
     .to_string();

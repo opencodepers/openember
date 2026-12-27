@@ -2,6 +2,74 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.46.0] — 2026-12-27
+
+OpenEmber 0.46.0 is the render settings and AOV release. It closes the render
+parity item against EmberGen: a real Render settings group, lighting with
+working shadows, scattering albedo and multiple scattering, variable emission
+intensity ramps over temperature and density, Reinhard tone mapping, and ten
+named AOVs written as their own EXR layers. The frozen golden look block is
+unchanged.
+
+### Added
+
+- Render settings group on the Render tab and floating Render Settings window:
+  `render_resolution` (16..1024, default 256), `render_samples` (1..1024,
+  default 8) and `render_quality` (`draft`, `balanced`, `high`, default `high`).
+  The CLI render uses the saved resolution, samples and look quality unless a
+  flag overrides them.
+- Lighting controls: key azimuth, key elevation, explicit key direction and
+  colour, key temperature, ambient strength and colour, blocky-free penumbra
+  `shadow_softness` (0..1) and `self_shadow_distance` (0.05..4, default 0.65).
+  `shadow_softness` and the self-shadow reach change rendered pixels; shadows
+  and self-shadow darken the volume and the floor in the raymarch.
+- Scattering controls: `scatter_albedo` per channel (default 0.88, 0.92, 0.96)
+  and `multiple_scattering` (0..1, default 0.45), alongside anisotropy, amount
+  and colour, driven by the existing density and temperature fields.
+- Variable emission intensity ramps `emission_temperature_ramp` and
+  `emission_density_ramp` as `[r, g, b, position, value]` stops (up to 8).
+  Both have add, move and delete stop editing in the UI with Octicon `plus` and
+  `trash` buttons, and are applied in the shader and CPU look helper. An empty
+  ramp keeps the fixed legacy stops.
+- Colour mapping: Reinhard tone mapping (`tonemap=reinhard`) beside Linear,
+  ACES and Filmic, with exposure and gamma and live Render viewport preview.
+- AOV set: Beauty, Emission, Density, Temperature, Velocity, Motion Vector,
+  Depth, Normal, Shadow and Scattering. Each has its own renderer pass,
+  selectable in the export panel and in the Render pass dropdown, and is a
+  named EXR layer with `<layer>.R/G/B/A` channels in multi-layer files. CLI and
+  MCP gain `--format exr-layers` and the new `--aov` names; legacy Fuel,
+  Pressure and Six Point remain. `render --format exr-layers` with no `--aov`
+  writes the ten core layers.
+- CLI and MCP `render settings` accept every new field with the same clamps and
+  validation as the UI, and report them in JSON and text. Shared command help
+  documents the fields, format and AOV names.
+- `.ember` round trip and migration: old files without the new keys load with
+  the defaults above; every control is saved per Render node and two Render
+  nodes keep independent settings.
+- New `docs/RENDER.md` covering every setting, every AOV, their interactions,
+  the UI, CLI/MCP and tests.
+
+### Tests
+
+- Render tests: per-control defaults, clamps and pack lanes; variable ramp
+  interpolation; the frozen 488-float block and 620-float `pack_v046()`; three
+  new golden hashes: default `0xb61cda7a6184dd01`, shadows off / soft 0.75 /
+  reach 1.25 `0x66bca2d54b5d86be`, Reinhard / exposure 2.5 / gamma 1.8 /
+  variable ramps `0xa6863c7340fa6bb7`.
+- Device tests on software Vulkan: shadow softness and self-shadow distance
+  change pixels, scatter albedo and both variable ramps change pixels, all five
+  new AOV passes render distinct non-empty frames, Reinhard differs from
+  Linear and ACES, and existing shadow tests prove shadows darken the frame.
+- IO test: the ten core AOV layers exist by name with non-empty data and named
+  R/G/B/A channels.
+- Graph tests: old `.ember` migration, full round trip and per-Render-node
+  independence. CLI test: every new field round-trips and clamps or refuses bad
+  input.
+- `cargo fmt --all -- --check` and
+  `cargo clippy --workspace --all-targets -- -D warnings` clean; full workspace
+  suite green; ABBA benches on `uw5bp8rgty` (software Vulkan, no speed claim);
+  six 1440x900 captures viewed before release.
+
 ## [0.45.0] — 2026-12-27
 
 OpenEmber 0.45.0 is the solver tuning release. The Simulation node and every

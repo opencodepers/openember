@@ -1,135 +1,221 @@
-# Render quality: volumetric light, self-shadow, motion blur, bloom and tone mapping
+# Render settings, lighting, scattering, emission ramps and AOVs
 
-Version 0.37.0 adds the render-quality controls. Every control lives on the
-project document (the Render node and the Volumetric Light node), so the live
-viewport, the render queue, `render animation`, the headless CLI and the built-in
-MCP server all read the same numbers. One saved project gives the same frame in
-every path.
+Version 0.46.0 closes the render parity item against EmberGen. Every control is
+stored on the Render node in the `.ember` project, so the Render tab in Node
+Details, the floating **Edit → Render settings…** window, the live viewport
+preview, the export queue and render, `openember-cli` and the built-in MCP
+server all read and write the same numbers. Old projects load with the defaults
+below, which keep the previous frame.
 
-## Volumetric Light node
+## Render settings
 
-The node library and the Add menu list **Volumetric Light** (kind
-`volume_light`, pins Scene → Scene). Wire it into the Render node's Scene
-input. Up to four wired, enabled lights are packed into the look; a fifth is
-ignored. The render settings panel can also add one and wire it for you.
+The **Render** tab of the Render node starts with a **Render settings** group.
+The floating Render Settings window shows the same rows.
 
-| Field | Type | Default | Meaning |
+| Field | CLI / MCP key | Default | Range | Meaning |
+| --- | --- | --- | --- | --- |
+| Resolution | `render_resolution` | `256` | 16..1024 | Cells along one axis for a headless render |
+| Samples | `render_samples` | `8` | 1..1024 | Accumulated samples per still or exported frame |
+| Quality tier | `render_quality` | `high` | `draft`, `balanced`, `high` | `draft` selects the fast look quality; the others select the full look |
+| Exposure | `exposure` | `0.0` | -20..20 stops | Linear gain before the tone curve |
+| Gamma | `gamma` | `2.2` | 0.1..8 | Display gamma after the tone curve |
+| Tone map | `tonemap` | `aces` | `linear`, `reinhard`, `aces`, `filmic` | Display curve |
+
+`render_resolution`, `render_samples` and `render_quality` are saved settings:
+the CLI render uses `render_resolution` as its grid when no `--res` is given,
+uses `render_samples` when no `--samples` is given, and maps `render_quality`
+to the look quality tier. The live viewport keeps its interactive resolution
+tier and maps the quality tier onto the look, so a **draft** preview is fast and
+exports at the saved size and sample count.
+
+## Lighting
+
+| Field | CLI / MCP key | Default | Range | Meaning |
+| --- | --- | --- | --- | --- |
+| Key azimuth | `light_azimuth` | `-38` | -180..180 deg | Key light angle around the up axis |
+| Key elevation | `light_elevation` | `46` | -90..90 deg | Key light angle above the ground |
+| Key direction | `key_direction` | `0,0,0` | XYZ | Explicit travel direction; all zero uses azimuth and elevation |
+| Key colour | `key_color` | `0,0,0` | RGB 0..1 | Explicit key colour; all zero uses `key_temperature` |
+| Key temperature | `key_temperature` | warm studio key | K | Blackbody key colour when `key_color` is zero |
+| Ambient | `ambient_light` | `0.04` | 0..4 | Strength of the fill light from every side |
+| Ambient colour | `ambient_color` | `0,0,0` | RGB 0..1 | Explicit ambient colour; all zero uses the cool 8000 K fill |
+| Shadows | `shadows` | `true` | bool | Enables the long key-light shadow march and floor shadows |
+| Shadow strength | `shadow_strength` | `1.0` | 0..1 | How dark the shadow side goes, 1 keeps the full shadow |
+| Shadow softness | `shadow_softness` | `0.0` | 0..1 | Broadens the shadow terminator and penumbra at each sample |
+| Shadow steps | `shadow_steps` | `40` | 2..256, 0 auto | Steps of the long light march |
+| Self-shadow | `self_shadow` | `true` | bool | Smoke shadows the smoke inside the volume |
+| Self-shadow strength | `self_shadow_strength` | `1.0` | 0..1 | How dark the self shadow goes |
+| Self-shadow steps | `self_shadow_steps` | `8` | 0..64 | Cheap density self-shadow steps, 0 turns it off |
+| Self-shadow distance | `self_shadow_distance` | `0.65` | 0.05..4 | How far toward the light the density self-shadow march reaches, as a fraction of the box diagonal |
+| Shadow density | `volume_light.shadow_density`, `shadow_density` | `1.0` | 0..4 | How strongly smoke between a Volumetric Light and a sample blocks it |
+
+Shadows are real light transport, not a flag. `shadows` and `shadow_strength`
+darken the key light measure in the raymarch and the floor; `self_shadow` and
+`self_shadow_strength` darken dense interior samples, so a plume keeps a bright
+rim and a dark core; `shadow_softness` spreads the light march offset and
+widens the penumbra; `self_shadow_distance` limits or extends the reach of the
+density march. All four change rendered pixel values and are covered by device
+tests.
+
+## Scattering
+
+| Field | CLI / MCP key | Default | Range | Meaning |
+| --- | --- | --- | --- | --- |
+| Scattering | `scattering` | `true` | bool | Enables the scattered light term |
+| Amount | `scatter_amount` | `1.0` | 0..4 | Multiplier on the scattered light |
+| Colour | `scatter_color` | `1,1,1` | RGB 0..1 | Tint on the scattered light |
+| Albedo | `scatter_albedo` | `0.88,0.92,0.96` | RGB 0..1 | Single-scatter albedo of the smoke per channel |
+| Anisotropy | `scatter_anisotropy` | `0.0` | -0.95..0.95 | Henyey-Greenstein forward (positive) or backward (negative) phase; zero keeps the symmetric phase |
+| Multiple scattering | `multiple_scattering` | `0.45` | 0..1 | Fill added in blocked samples without lifting the lit face |
+
+The scattered light is driven by the existing density and temperature fields
+and the key, ambient and volume lights. Soot near the flame darkens the albedo
+through temperature and density; the cool plume keeps the clean `scatter_albedo`
+tint.
+
+## Emission intensity ramps
+
+**Emission ramps** are edited as a stop list with add, move and delete. Every
+stop stores `[r, g, b, position, value]`: the colour, its position along the
+axis from 0 to 1, and an emission intensity value from 0 to 16. Click the Add
+stop button (Octicon `plus`) to add a stop at the midpoint of the last gap,
+drag a stop handle to move it, edit its colour swatch, position and value, and
+press the Delete stop button (Octicon `trash`) to remove the selected stop. An
+empty ramp falls back to the fixed four-stop `emission_ramp`, so old files draw
+the same fire.
+
+| Field | CLI / MCP key | Default | Meaning |
 | --- | --- | --- | --- |
-| `enabled` | bool | `true` | Light is packed and shaded |
-| `kind` | `point` or `directional` | `point` | Position light with 1/r falloff, or a parallel light with a cone angle |
-| `color` | RGB 0..1 | `1.0, 0.72, 0.42` | Light colour |
-| `intensity` | number | `2.5` | Brightness in the smoke |
-| `position` | x,y,z | `0, 0.1, 0` | Point light position in scene units |
-| `direction` | x,y,z | `0.35, -1, 0.2` | Directional light travel direction |
-| `falloff` | number | `2.0` | Distance falloff exponent for a point light |
-| `angle` | degrees | `0` | Half angle of a directional light's soft cone; `0` is no cone |
-| `shadow_density` | number | `1.0` | How strongly smoke between the light and a point blocks it |
+| Ramp on | `emission_ramp_on` | `false` | Enables the emission ramp |
+| Legacy source | `emission_source` | `temperature` | `temperature` or `density` for the fixed ramp |
+| Fixed ramp | `emission_ramp` | four stops | `r,g,b,pos;…` fixed stops |
+| Temperature ramp | `emission_temperature_ramp` | empty | `r,g,b,pos,value;…` stops over `temperature / 4`, up to 8 stops |
+| Density ramp | `emission_density_ramp` | empty | `r,g,b,pos,value;…` stops over `density`, up to 8 stops |
+| Density ramp on | `density_ramp_on` | `false` | Colours smoke with the density ramp |
+| Density ramp | `density_ramp` | four stops | Fixed smoke colour ramp |
 
-A volume light adds in-scattered light along the camera ray: the marcher
-samples the density toward the light and multiplies the scattering by the
-optical depth of the smoke in between. Thick smoke therefore casts visible
-shafts and shadows through the plume. The march uses the same cheap
-`self_shadow_steps` count as the density self-shadow.
+The temperature ramp replaces the legacy colour when non-empty. The density
+ramp multiplies that colour per channel by its sampled `[r, g, b] × value`, so
+its value acts as an intensity envelope over density. Both ramps are applied
+in the raymarcher and in the CPU look helper, and are covered by tests.
 
-## Density self-shadow
+## Colour mapping and live preview
 
-`shadow_steps` (long light march, default 8) and `self_shadow_steps` (cheap
-density self-shadow march, default 8) are on the Render node, together with the
-`self_shadow` switch and `self_shadow_strength` amount.
+`exposure`, `gamma` and `tonemap` grade the linear image before the display.
+Tone map choices are **Linear** (clamped), **ACES** (fitted, default),
+**Reinhard** (`c / (1 + c)`, normalised so 1 maps to 1) and **Filmic**. `bloom`
+settings stay on the same look. Every control writes the look block that the
+viewport uses, so dragging exposure, gamma, tone map, lighting, scattering or a
+ramp stop updates the **Render** viewport tab live. The exported frame and
+still use the same mapping.
 
-The self-shadow step marches from each sample toward the light through the
-smoke's own density with a density-weighted optical depth. Thick interior
-samples darken more than thin edges, so a dense plume reads as a volume with a
-bright rim and a dark core instead of a flat cut-out. The step count trades
-quality for speed: 4 is coarse, 8 is the default, 16–24 is smoother.
+## AOV outputs and EXR layers
 
-## Motion blur
+The render AOV set has ten entries. Each entry is its own pass in the renderer
+and its own selectable output in the export panel, CLI and MCP. In a
+multi-layer EXR each layer is named `<layer>.R`, `<layer>.G`, `<layer>.B`,
+`<layer>.A`.
 
-`motion_blur` (0..1+ mix, default 0.0), `motion_shutter` (shutter angle in
-degrees, default 180 = half-frame exposure) and `motion_samples` (taps per
-pixel, default 4) are on the Render node.
+| AOV | Name (`--aov`, manifest) | EXR layer | Channels / content |
+| --- | --- | --- | --- |
+| Beauty | `beauty` | `beauty` | R, G, B graded beauty, A coverage |
+| Emission | `emission` | `emission` | R, G, B emitted light, A coverage |
+| Density | `density` | `density` | Density copied to R, G, B |
+| Temperature | `temperature` | `temperature` | Temperature copied to R, G, B |
+| Velocity | `velocity` | `velocity` | Flow velocity X/Y/Z in R/G/B |
+| Motion Vector | `motion-vector` | `motion_vector` | Screen motion X/Y biased to mid grey in R/G, depth in B |
+| Depth | `depth` | `depth` | Distance to the first dense sample in R, near is dark |
+| Normal | `normal` | `normal` | Density gradient normal X/Y/Z mapped 0..1 to R/G/B |
+| Shadow | `shadow` | `shadow` | Shadow transmittance in R, white is lit and black is shadowed |
+| Scattering | `scattering` | `scattering` | Scattered light with no emission in R/G/B |
 
-The viewport and the animated queue/exporter sample the look from the same
-`LookSettings`; the raymarcher spreads the flow velocity by
-`flow × motion_blur × 0.02 × (shutter / 180)` and takes `motion_samples`
-evenly spaced taps over the open interval around the sample. There is no
-random term: a second run of the same animation at the same settings writes
-byte-identical PNGs, motion blur included.
+The legacy `fuel`, `pressure` and `six-point` AOVs remain available for old
+projects and `--aov all`.
 
-Set `motion_samples` to 1 to turn the blur off without changing the mix, or
-`motion_blur=0` to keep the same samples with no spread.
+In the app, tick AOVs in the export panel; **EXR passes → One file, all passes**
+writes every ticked AOV (or the ten core AOVs when none is ticked) as layers in
+one EXR. `render --format exr-layers` does the same in the CLI and MCP; with no
+`--aov` it writes the ten core layers, and `--aov motion-vector --aov shadow`
+selects a subset. PNG AOV export still writes one PNG sequence per selected AOV
+beside the beauty pass.
 
-## Bloom and tone mapping
+## UI
 
-`tonemap` selects the display curve: `linear` (clamped linear), `filmic` (soft
-filmic shoulder) or `aces` (ACES-style, default). `exposure` and `gamma` scale
-the linear image before the curve. `bloom_strength`, `bloom_threshold` and
-`bloom_radius` set the bloom added before tone mapping. The same look block is
-used by the viewport and the exporter, so a change in the panel changes both.
+- **Node Details → Render tab**: Render settings, Lighting, Scattering, Colour
+  mapping and Emission ramps groups at the top of tab 0, followed by the
+  existing Output and Look controls. Every row uses Primer tokens, Octicon SVG
+  icons and no typed glyphs.
+- **Edit → Render settings…**: the floating Primer window (light and dark) has
+  the same render, lighting, scattering, colour mapping and ramp controls and
+  writes the same document fields with one undo step per edit.
+- **Render viewport tab**: live preview of every change. The pass dropdown can
+  show the ten AOV passes as well as the existing passes.
 
-## Render Settings panel
+## `.ember` round trip and migration
 
-**Edit → Render settings…** opens one floating Primer window, light and dark,
-with Octicon section icons only. It edits the Render node's tone mapping,
-exposure, gamma, bloom, shadows, self-shadow, step counts and motion blur, and
-the first Volumetric Light node's fields. **Add volumetric light** creates a
-Volumetric Light node and wires it to the Render node. Every edit goes through
-the document's normal undo snapshot: Ctrl+Z / Ctrl+Y undo and redo the whole
-edit, and a slider drag is one step.
+Every field above is a serde-defaulted field on `RenderParams`. New fields are
+serialized on save and parsed on load. Old `.ember` files without the new keys
+load with the defaults in the tables: resolution 256, samples 8, quality high,
+self-shadow distance 0.65, shadow softness 0, scatter albedo
+`0.88,0.92,0.96`, multiple scattering 0.45, empty variable ramps, automatic key
+and ambient colours. `PROJECT_VERSION` is unchanged because the change is
+additive. Each Render node holds its own copy, so two Render nodes in one graph
+keep independent settings.
 
 ## CLI and MCP
 
-`render settings` is an entry in the shared command table, so the CLI and the
-built-in MCP server expose the same name and arguments. Existing commands are
-unchanged.
+`render settings` reads or sets fields through the shared command table used by
+both the CLI and MCP:
 
 ```
 openember-cli render settings project.ember --json
 openember-cli render settings project.ember \
-  tonemap=filmic exposure=1.4 bloom_strength=0.35 bloom_threshold=1.1 \
-  self_shadow=true self_shadow_steps=12 \
-  motion_blur=1.0 motion_shutter=180 motion_samples=4 \
-  volume_light.kind=point volume_light.intensity=8 \
-  volume_light.falloff=2.6 volume_light.shadow_density=1.6 --json
+  render_resolution=512 render_samples=32 render_quality=high \
+  exposure=1.2 gamma=2.2 tonemap=reinhard \
+  light_azimuth=20 light_elevation=50 ambient_light=0.1 \
+  self_shadow=true self_shadow_strength=0.9 self_shadow_distance=1.2 \
+  shadow_softness=0.6 \
+  scatter_albedo=0.8,0.7,0.6 multiple_scattering=0.7 \
+  emission_ramp_on=true \
+  emission_temperature_ramp=1,0.2,0.05,0,0.25\;0.9,0.95,1,1,1.5 \
+  emission_density_ramp=1,1,1,0,0.5\;1,1,1,1,1 --json
+openember-cli render scene.ember --format exr-layers --aov motion-vector --aov shadow
 ```
 
-The first `volume_light.*` assignment on a project with no Volumetric Light
-node adds one and wires it into the Render node. `--out <path>` saves to a
-copy instead of editing in place.
+Values clamp like the UI: resolution 16..1024, samples 1..1024, self-shadow
+distance 0.05..4, shadow softness 0..1, multiple scattering 0..1, and ramps
+keep at most 8 stops. Invalid fields, ramp rows and quality names return a
+usage error. `--out <path>` writes a copy. MCP exposes the same command through
+`render_settings` and forwards the same arguments and JSON result.
 
-Render fields: `exposure`, `gamma`, `tonemap`, `bloom_strength`,
-`bloom_threshold`, `bloom_radius`, `shadows`, `shadow_strength`, `self_shadow`,
-`self_shadow_strength`, `shadow_steps`, `self_shadow_steps`, `scattering`,
-`scatter_amount`, `motion_blur`, `motion_shutter`, `motion_samples`.
+## Golden hashes
 
-Volume light fields: `volume_light.enabled`, `volume_light.kind`,
-`volume_light.color`, `volume_light.intensity`, `volume_light.position`,
-`volume_light.direction`, `volume_light.falloff`, `volume_light.angle`,
-`volume_light.shadow_density`.
+The frozen 488-float look block and its hashes are unchanged:
+`0x48a7b2e9b41e16c4` (prefix) and `0xef27bc9c0005b1fe` (full default).
+v0.46.0 appends the self-shadow distance, the two variable emission ramps and
+their counts, giving a 620-float `pack_v046()` block. New FNV-1a 64 golden
+hashes over `pack_v046()`:
 
-`--json` returns `project`, `render`, `volume_light` (or `null`) and `set`, the
-list of fields written. `render animation` and `render` use the document
-fields as saved: no extra flag is needed.
-
-## Look hash
-
-The golden look hash `0x48a7b2e9b41e16c4` (the frozen 372-float block and the
-old 420-float block) is unchanged. The full 488-float look hash moved
-deliberately from `0x61cbcf2222d9989c` to `0xef27bc9c0005b1fe` because the
-0.37.0 fields are appended after the frozen 420 floats. A project saved before
-0.37.0 packs the defaults for the new floats and still draws the old frame.
+- default: `0xb61cda7a6184dd01`
+- shadows off, soft 0.75, self-shadow reach 1.25: `0x66bca2d54b5d86be`
+- Reinhard, exposure 2.5, gamma 1.8 and variable emission ramps:
+  `0xa6863c7340fa6bb7`
 
 ## Tests
 
-- `crates/openember-render/tests/render_settings.rs`: look pack length and
-  hashes.
-- `crates/openember-app/src/render_settings_panel.rs`: panel edits undo and
-  redo, and a volumetric light round-trips through project JSON.
-- `crates/openember-app/src/look_map.rs` and `scene_map.rs`: new fields and the
-  Volumetric Light node reach the look block.
-- `crates/openember-app/src/export_source_tests.rs`:
-  `animated_frames_are_byte_identical_on_a_second_run` runs with motion blur
-  and self-shadow on and compares every PNG byte for byte.
-- `crates/openember-cli/tests/render_settings.rs`: read, write and reload every
-  new field with `--json`, auto-creation of the Volumetric Light node, and
-  refusal of bad values.
+- `crates/openember-render/tests/render_settings.rs`: v0.46.0 defaults, clamps,
+  pack lanes, variable ramp interpolation, the frozen block and the three new
+  golden hashes.
+- `crates/openember-render/tests/render_settings_gpu.rs`: shadow softness and
+  self-shadow distance change pixels and darken correctly, scatter albedo and
+  both variable ramps change pixels, all five new AOV passes render distinct
+  non-empty frames, and Reinhard differs from Linear and ACES.
+- `crates/openember-io/tests/export_exr_layers.rs`: the ten core AOV layers
+  exist by name with non-empty data and named `R/G/B/A` channels.
+- `crates/openember-graph/tests/render_pass.rs`: old `.ember` migration to the
+  defaults, every new field round-trips through JSON, and two Render nodes keep
+  independent settings.
+- `crates/openember-cli/tests/render_settings.rs`: every new field round-trips
+  through the CLI and clamps or rejects bad input.
+- Full suite with `OPENEMBER_GPU_TESTS=1` on software Vulkan, `cargo fmt --all
+  -- --check` and `cargo clippy --workspace --all-targets -- -D warnings`.

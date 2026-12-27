@@ -193,8 +193,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     // A data pass skips exposure, curve and bloom. Matte and depth keep a
     // transparent background; density, temperature, velocity and pressure are
     // already opaque. Isosurface (7) and shaded (8) are look passes, so they
-    // take the same exposure and curve as beauty.
-    if (params.stage.x > 0.5 && params.stage.x < 6.5) {
+    // take the same exposure and curve as beauty. The v0.46.0 AOV passes
+    // (11 through 15) are data passes too and stay linear.
+    if ((params.stage.x > 0.5 && params.stage.x < 6.5) || params.stage.x > 10.5) {
         let keep_alpha = select(1.0, clamp(sample.a, 0.0, 1.0), params.stage.x > 4.5);
         return vec4<f32>(clamp(sample.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), keep_alpha);
     }
@@ -244,7 +245,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     color = color / params.value.y;
 
     var mapped = aces_fitted(color) / aces_fitted(vec3<f32>(1.0));
-    if (params.value.w > 1.5) {
+    if (params.value.w > 2.5) {
+        // Reinhard: one simple curve that rolls every highlight towards white.
+        mapped = clamp(color / (vec3<f32>(1.0) + color), vec3<f32>(0.0), vec3<f32>(1.0));
+        mapped = mapped / (vec3<f32>(1.0) / vec3<f32>(2.0));
+    } else if (params.value.w > 1.5) {
         mapped = clamp(color, vec3<f32>(0.0), vec3<f32>(1.0));
     } else if (params.value.w > 0.5) {
         mapped = filmic(color);

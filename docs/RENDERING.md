@@ -2,7 +2,7 @@
 
 OpenEmber renders the same simulation through the viewport and the exporter.
 This page covers the Render view passes, the AOV export, every render setting
-with its default and range, and the CLI and MCP use. Version 0.43.0.
+with its default and range, and the CLI and MCP use. Version 0.46.0.
 
 ## Render view passes
 
@@ -35,14 +35,26 @@ file stem with an underscore. With the default pattern
 `{name}_{frame:04}.{ext}` and scene name `plume`, the beauty file
 `plume_0000.png` has these AOV neighbours:
 
-| `--aov` name | Image | Contents |
-| --- | --- | --- |
-| `density` | PNG | Density field, one channel copied to RGB. |
-| `temperature` | PNG | Temperature field, one channel copied to RGB. |
-| `fuel` | PNG | Fuel field, one channel copied to RGB. |
-| `velocity` | PNG | Flow velocity as RGB: red is X, green is Y, blue is Z. |
-| `pressure` | PNG | Pressure field of the projection solve, one channel copied to RGB. |
-| `six-point` | PNG | Six-point lighting terms as RGB: red is top minus half bottom, green is left minus half right, blue is back minus half front. The pass output is clamped to 0..1 and scaled by 2. |
+| `--aov` name | EXR layer | Image | Contents |
+| --- | --- | --- | --- |
+| `beauty` | `beauty` | PNG / EXR layer | Graded beauty image. |
+| `emission` | `emission` | PNG / EXR layer | Emitted light only. |
+| `density` | `density` | PNG / EXR layer | Density field, one channel copied to RGB. |
+| `temperature` | `temperature` | PNG / EXR layer | Temperature field, one channel copied to RGB. |
+| `velocity` | `velocity` | PNG / EXR layer | Flow velocity as RGB: red is X, green is Y, blue is Z. |
+| `motion-vector` | `motion_vector` | PNG / EXR layer | Screen motion X/Y biased to grey in R/G, depth in B. |
+| `depth` | `depth` | PNG / EXR layer | Distance to the first dense sample in R, near is dark. |
+| `normal` | `normal` | PNG / EXR layer | Density gradient normal X/Y/Z mapped 0..1 to R/G/B. |
+| `shadow` | `shadow` | PNG / EXR layer | Shadow transmittance in R, white is lit and black is shadowed. |
+| `scattering` | `scattering` | PNG / EXR layer | Scattered light with no emission in R/G/B. |
+| `fuel` | `fuel` | PNG | Fuel field, one channel copied to RGB (legacy). |
+| `pressure` | `pressure` | PNG | Pressure field of the projection solve, one channel copied to RGB (legacy). |
+| `six-point` | `six_point` | PNG | Six-point lighting terms as RGB: red is top minus half bottom, green is left minus half right, blue is back minus half front (legacy). |
+
+The first ten entries are the v0.46.0 render AOV set. Every one is selectable in
+the export panel and is written as its own named layer with `<layer>.R/G/B/A`
+channels in a multi-layer EXR; see [docs/RENDER.md](RENDER.md) for the full
+render settings and AOV guide.
 
 `all` expands to every AOV in the table order above. Names are
 case-insensitive; `six_point` is accepted as an alias of `six-point`, and the
@@ -62,8 +74,10 @@ plume_0000_six-point.png
 ```
 
 AOVs are written for every frame the run writes, including joined formats
-(flipbook, GIF, MP4) where the beauty pass is one file. For EXR and EXR-layers
-runs the beauty stays EXR and the AOVs are PNG beside it. The same scene and
+(flipbook, GIF, MP4) where the beauty pass is one file. With `--format
+exr-layers` the beauty pass and every selected AOV are written as named layers
+in one EXR; with no `--aov` the ten core AOVs are written. With `--format exr`
+the beauty stays EXR and the AOVs are PNG beside it. The same scene and
 settings produce byte-identical AOV files on every run.
 
 ### Export manifest

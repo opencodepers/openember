@@ -115,6 +115,11 @@ pub fn corner_kind(ui: &Ui, viewport: Rect, pass: Pass, kind: Option<PassKind>, 
         Pass::Shaded => "graded look, stronger light",
         Pass::SixPoint => "six point directional lighting",
         Pass::Fuel => "fuel field, fuel ramp",
+        Pass::Emission => "emitted light only",
+        Pass::MotionVector => "flow X and Y, biased to mid grey",
+        Pass::Normal => "density gradient normal",
+        Pass::Shadow => "shadow transmittance, white is lit",
+        Pass::Scattering => "scattered light, no emission",
     };
     chip_text(
         ui,

@@ -75,6 +75,9 @@ pub fn parse(args: &[String]) -> Option<Options> {
                     "overrides" => ShotView::Overrides,
                     "render" => ShotView::Render,
                     "render-settings" => ShotView::RenderSettings,
+                    "render-tab" => ShotView::RenderTab,
+                    "render-ramps" => ShotView::RenderRamps,
+                    "aov-export" => ShotView::AovExport,
                     "pass-motion" => ShotView::PassMotion,
                     "pass-six" => ShotView::PassSix,
                     "gradient" => ShotView::Gradient,
@@ -131,7 +134,8 @@ pub fn parse(args: &[String]) -> Option<Options> {
                         eprintln!(
                             "openember: unknown view {other}, use viewport, graph, library, \
                              shortcuts, tip, menu, overlays, tree, filters, commands, parameters, \
-                             projects, import, particles, oscillator, render, variations, \
+                             projects, import, particles, oscillator, render, render-tab, render-ramps, \
+                             aov-export, variations, \
                              manager, preset-card, node-tabs, interactive, fuel, shade, \
                              camera-backplate, emitter-pressure or emitter-visuals"
                         );

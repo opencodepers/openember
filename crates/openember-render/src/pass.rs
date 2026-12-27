@@ -28,11 +28,21 @@ pub enum Pass {
     SixPoint,
     /// The solver fuel field through the Fuel tab range and colour.
     Fuel,
+    /// The light the volume gives off, with no scattering or background.
+    Emission,
+    /// Screen-biased flow vector: red X, green Y, blue depth.
+    MotionVector,
+    /// Density gradient normal, mapped from -1..1 to 0..1.
+    Normal,
+    /// Shadow transmittance of each sample: 1 is fully lit, 0 in shadow.
+    Shadow,
+    /// Light the smoke scatters with no emission term.
+    Scattering,
 }
 
 impl Pass {
     /// Every pass, in id order.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 16] = [
         Self::Beauty,
         Self::Density,
         Self::Temperature,
@@ -44,6 +54,11 @@ impl Pass {
         Self::Shaded,
         Self::SixPoint,
         Self::Fuel,
+        Self::Emission,
+        Self::MotionVector,
+        Self::Normal,
+        Self::Shadow,
+        Self::Scattering,
     ];
 
     /// The id the shader reads, the index in [`Self::ALL`].
@@ -60,6 +75,11 @@ impl Pass {
             Self::Shaded => 8,
             Self::SixPoint => 9,
             Self::Fuel => 10,
+            Self::Emission => 11,
+            Self::MotionVector => 12,
+            Self::Normal => 13,
+            Self::Shadow => 14,
+            Self::Scattering => 15,
         }
     }
 
@@ -77,6 +97,11 @@ impl Pass {
             Self::Shaded => "shaded",
             Self::SixPoint => "six-point",
             Self::Fuel => "fuel",
+            Self::Emission => "emission",
+            Self::MotionVector => "motion-vector",
+            Self::Normal => "normal",
+            Self::Shadow => "shadow",
+            Self::Scattering => "scattering",
         }
     }
 
@@ -94,6 +119,11 @@ impl Pass {
             Self::Shaded => "Shaded",
             Self::SixPoint => "Six Point",
             Self::Fuel => "Fuel",
+            Self::Emission => "Emission",
+            Self::MotionVector => "Motion Vector",
+            Self::Normal => "Normal",
+            Self::Shadow => "Shadow",
+            Self::Scattering => "Scattering",
         }
     }
 
