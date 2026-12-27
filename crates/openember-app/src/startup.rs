@@ -1423,6 +1423,9 @@ impl State {
         // `top` is the share of the column the node graph takes, so a small
         // share leaves the details tall enough for the whole size list.
         self.library.settings.splits.top = 0.08;
+        // The Domain tab carries the Domains list, settings and the Grids list.
+        self.ui.node_tab = 0;
+        self.ui.details_scroll = 860.0;
         self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
     }
 

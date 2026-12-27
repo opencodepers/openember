@@ -32,19 +32,19 @@ fn the_memory_of_a_grid_follows_its_cells() {
         Resolution::Final.memory_bytes(),
         (2_097_152f64 * GRID_BYTES_PER_CELL) as u64
     );
-    assert_eq!(Resolution::Final.memory_text(), "217.4 MB");
-    // 512³ is 134,217,728 cells, so about sixteen gigabytes at this cost.
+    assert_eq!(Resolution::Final.memory_text(), "176.0 MB");
+    // 512³ is 134,217,728 cells, so eleven gigabytes at this cost.
     assert_eq!(
         Resolution::Quad.memory_bytes(),
         (134_217_728f64 * GRID_BYTES_PER_CELL) as u64
     );
-    assert_eq!(Resolution::Quad.memory_text(), "13.6 GB");
-    // 768³ is 452,984,832 cells, so about 51 GB.
+    assert_eq!(Resolution::Quad.memory_text(), "11.0 GB");
+    // 768³ is 452,984,832 cells, so about 37 GB.
     assert_eq!(
         Resolution::Heavy.memory_bytes(),
         (452_984_832f64 * GRID_BYTES_PER_CELL) as u64
     );
-    assert_eq!(Resolution::Heavy.memory_text(), "45.9 GB");
+    assert_eq!(Resolution::Heavy.memory_text(), "37.1 GB");
 }
 
 #[test]

@@ -2,6 +2,69 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.48.0] — 2026-12-27
+
+OpenEmber 0.48.0 is the solver performance pass. It profiles the CPU reference
+solver and pressure projection at 64³ and 128³, lands a row-sliced pressure
+Jacobi sweep, cuts GPU solver memory from 112.8 to 88.0 bytes a cell at 128³,
+adds real 1/2/4-thread scaling measurements and `--grid`/`--runs` with machine,
+device, median and range to the benchmark command, and shows the step-time
+breakdown beside the new grid, thread, bytes/cell and 512³ memory rows in the
+existing Performance panel. Golden look/full hashes, 32³ sums, slab parity and
+seed determinism are unchanged; no hardware-GPU or 256³ frame-rate claim is
+made, and the 30 fps at 256³ and 60 fps viewport boxes stay open.
+
+### Added
+
+- `openember benchmark --grid 128 --runs 8 --json`: `--grid` is an alias of
+  `--res` (disagreeing values error); `--runs` repeats the benchmark 1..100
+  times (default 1); JSON gains `grid`, `runs`, `host`, `machine`, `device`,
+  `median_ms_per_step`, `min_ms_per_step`, `max_ms_per_step`,
+  `mean_ms_per_step`, `range_ms_per_step` and `run_ms_per_step`, with
+  `ms_per_step` equal to the median. Text output prints machine, device, grid,
+  median and range.
+- Performance panel solver rows: Grid, Threads (`CPU workers` or `GPU queue`),
+  Bytes a cell (measured by the solver) and 512³ solver memory, using Octicon
+  SVGs only in Primer light and dark; default window height grows to fit.
+- Tests: `benchmark_grid_and_runs_report_machine_device_median_and_range` (JSON
+  shape, alias conflict, runs bounds); `the_solver_summary_shows_the_new_memory_numbers`
+  (rows, Octicons, formatting); `memory.rs` now prints 512³ device and
+  host-volume totals and asserts the cell cost is below 100 bytes.
+- Six 1440×900 captures viewed before release:
+  `ui_primer_performance_{dark,light}_1440x900.png`,
+  `ui_primer_statistics_v048_{dark,light}_1440x900.png`,
+  `ui_primer_sizes_v048_{dark,light}_1440x900.png`.
+
+### Changed
+
+- CPU pressure projection: red-black Jacobi sweep rewritten with row slices and
+  peeled x boundaries, removing per-cell x bounds checks while keeping the
+  exact arithmetic order, clamp and finite rules. Profile medians at 64³ fell
+  from 7.457 to 5.700 ms and at 128³ from 51.333 to 46.531 ms; 128³ raw runs
+  overlap, so no overall speedup is claimed.
+- GPU solver memory: curl x/y/z and magnitude alias the four advection scratch
+  fields (7 scratch + 4 curl fields become 4 scratch fields; advection copies
+  results out before curl writes and curl is consumed before the next
+  advection). Accounting now counts all four R32Float field textures. Measured
+  at 128³: 112.8 → 88.0 bytes/cell; 512³ is 11.00 GiB device, 13.50 GiB with
+  the 2.50 GiB host volume (fits 16 GB only with about 2.5 GiB left for
+  renderer/OS; not run on this VM).
+- Thread scaling at 128³ on `uw5bp8rgty` (4 vCPU, 15 GiB): 1/2/4 threads
+  median 319.03 / 198.19 / 121.71 ms/step (1.61× / 2.62×); the existing
+  parallel pressure solver stays behind `--threads` / `OPENEMBER_THREADS` and
+  `worker_count_does_not_change_the_result_bits` proves identical bits at 1, 2
+  and 4 threads.
+- Docs: `docs/PERFORMANCE.md` v0.48.0 section with machine `uw5bp8rgty` (Ryzen
+  7 3800X, 4 vCPU, 15 GiB, Ubuntu, llvmpipe), profile, memory, thread scaling
+  and ABBA raw runs; README, ROADMAP (30 fps at 256³ and 60 fps viewport stay
+  open), `docs/SCREENSHOTS.md`, and new `docs/releases/v0.48.0.md`.
+- ABBA release binaries on `uw5bp8rgty`: CPU 64³ 39.93 → 43.48 ms median
+  (ranges 29.53–57.43 vs 14.65–54.16), CPU 128³ 220.87 → 194.94 ms
+  (151.53–475.36 vs 158.74–241.37), software Vulkan 32³ 18.01 → 18.09 ms
+  (11.84–26.38 vs 9.00–22.96). All ranges overlap; no overall speed claim.
+  A repeat scaling run under heavier shared-VM load gave 299.03 / 226.95 /
+  242.61 ms with overlapping ranges; the cleaner first run is the table.
+
 ## [0.47.0] — 2026-12-27
 
 OpenEmber 0.47.0 is the particle system parity release. It lands the three

@@ -16,7 +16,32 @@ pub fn benchmark(parsed: &Parsed) -> Result<Output, CliError> {
     if parsed.switch("--matrix") {
         return benchmark_matrix();
     }
-    let requested = parsed.number("--res");
+    // --grid is the documented alias for --res. Both may not disagree.
+    let explicit_grid = parsed
+        .repeated("--grid")
+        .last()
+        .and_then(|value| value.parse::<u32>().ok());
+    let explicit_res = parsed
+        .repeated("--res")
+        .last()
+        .and_then(|value| value.parse::<u32>().ok());
+    if let (Some(grid), Some(res)) = (explicit_grid, explicit_res)
+        && grid != res
+    {
+        return Err(CliError::usage(format!(
+            "--grid {grid} and --res {res} disagree; pass one cubic grid size"
+        )));
+    }
+    let requested = explicit_grid
+        .or(explicit_res)
+        .unwrap_or_else(|| parsed.number("--res"));
+    if requested == 0 {
+        return Err(CliError::usage("--grid must be at least 1"));
+    }
+    let runs = parsed.number("--runs") as usize;
+    if !(1..=100).contains(&runs) {
+        return Err(CliError::usage("--runs must be from 1 to 100"));
+    }
     let allow_large = parsed.switch("--allow-large");
     let (mut backend, res) = match parsed.flag("--backend").unwrap_or("auto") {
         "auto" => sim::select(requested, allow_large)?,
@@ -65,16 +90,32 @@ pub fn benchmark(parsed: &Parsed) -> Result<Output, CliError> {
     sim::seed_explosion(&mut volume, grid);
     engine.step(&mut volume, &params)?;
     let device_only = parsed.switch("--device");
-    let start = Instant::now();
-    for _ in 0..steps {
-        if device_only {
-            engine.step_device(&params)?;
-        } else {
-            engine.step(&mut volume, &params)?;
+    let host = host_name();
+    let mut elapsed = 0.0f64;
+    let mut samples = Vec::with_capacity(runs);
+    for _ in 0..runs {
+        let start = Instant::now();
+        for _ in 0..steps {
+            if device_only {
+                engine.step_device(&params)?;
+            } else {
+                engine.step(&mut volume, &params)?;
+            }
         }
+        let run_elapsed = start.elapsed().as_secs_f64() * 1.0e3;
+        elapsed += run_elapsed;
+        samples.push(run_elapsed / f64::from(steps));
     }
-    let elapsed = start.elapsed().as_secs_f64() * 1.0e3;
-    let per_step = elapsed / f64::from(steps);
+    let mut sorted = samples.clone();
+    sorted.sort_by(f64::total_cmp);
+    let per_step = if sorted.len() % 2 == 1 {
+        sorted[sorted.len() / 2]
+    } else {
+        0.5 * (sorted[sorted.len() / 2 - 1] + sorted[sorted.len() / 2])
+    };
+    let min_per_step = sorted[0];
+    let max_per_step = sorted[sorted.len() - 1];
+    let mean_per_step = sorted.iter().sum::<f64>() / sorted.len() as f64;
     let rate = 1000.0 / per_step;
     let adapter_line = match &backend.adapter {
         Some(adapter) => format!(
@@ -83,16 +124,29 @@ pub fn benchmark(parsed: &Parsed) -> Result<Output, CliError> {
         ),
         None => String::new(),
     };
+    let run_word = if runs == 1 { "run" } else { "runs" };
     let text = format!(
-        "{steps} steps at {} in {elapsed:.1} ms ({per_step:.2} ms/step, {rate:.1} steps/s){adapter_line}",
-        backend_text(&backend, res)
+        "{runs} {run_word}, {steps} steps at {}: median {per_step:.2} ms/step (min {min_per_step:.2}, max {max_per_step:.2}, range {:.2}) | machine {host}{adapter_line}",
+        backend_text(&backend, res),
+        max_per_step - min_per_step
     );
     let mut value = backend_value(&backend, res);
     let fields = value.as_object_mut().expect("object");
     fields.insert("steps".to_owned(), json!(steps));
+    fields.insert("runs".to_owned(), json!(runs));
     fields.insert("elapsed_ms".to_owned(), json!(elapsed));
     fields.insert("ms_per_step".to_owned(), json!(per_step));
+    fields.insert("median_ms_per_step".to_owned(), json!(per_step));
+    fields.insert("min_ms_per_step".to_owned(), json!(min_per_step));
+    fields.insert("max_ms_per_step".to_owned(), json!(max_per_step));
+    fields.insert("mean_ms_per_step".to_owned(), json!(mean_per_step));
+    fields.insert(
+        "range_ms_per_step".to_owned(),
+        json!([min_per_step, max_per_step]),
+    );
+    fields.insert("run_ms_per_step".to_owned(), json!(samples));
     fields.insert("steps_per_second".to_owned(), json!(rate));
+    fields.insert("grid".to_owned(), json!(res));
     fields.insert("substeps".to_owned(), json!(params.substeps));
     fields.insert(
         "adaptive_substeps".to_owned(),
@@ -113,7 +167,8 @@ pub fn benchmark(parsed: &Parsed) -> Result<Output, CliError> {
     );
     fields.insert("device_only".to_owned(), json!(device_only));
     fields.insert("threads".to_owned(), json!(engine.threads()));
-    fields.insert("host".to_owned(), json!(host_name()));
+    fields.insert("host".to_owned(), json!(host));
+    fields.insert("machine".to_owned(), json!(host));
     fields.insert(
         "hardware_gpu".to_owned(),
         json!(

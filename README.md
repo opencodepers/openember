@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.47.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.47.0)
+[![Release](https://img.shields.io/badge/release-v0.48.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.48.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.47.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.48.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -60,7 +60,7 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > `timeline show` and `timeline edit` in the CLI and MCP), the v0.39.0 profiler
 > and solver performance release, the v0.40.0 oscillators, modulators and
 > parameter overrides release, the v0.41.0 export variations and solver tuning
-> parity release, the v0.42.0 navigation and keyboard parity release, the v0.43.0 render side release (per-pass view dropdowns, AOV export, shadows/scattering/ramp render settings with gradient editors, `--aov` in the CLI and MCP), the v0.44.0 dynamic simulation release (ordered simulation domains with per-domain grids, bounds, step scale, substeps, projection preset, enabled toggle and blend mode, a viewport domain picker, `domains list` and `domains set` in the CLI and MCP, and measured CPU throughput work), the v0.45.0 solver tuning release (Fast/Balanced/Quality projection presets, a clamped pressure iteration slider and number field, the MacCormack scheme dropdown with its limited step, seeded multi-octave curl-noise sub-grid turbulence, every control per domain and in `.ember`, the CLI and MCP, with new solver golden hashes), the v0.46.0 render settings and AOV release (Render settings, lighting, scattering, variable emission ramps, Reinhard colour mapping, ten named AOV EXR layers, CLI and MCP), the v0.47.0 particle system parity release (static mesh OBJ triangle collision with viewport wire shape, sprite lighting and shadows with **Sprite shadows** and **Shadow strength**, per-emitter freeze/unfreeze speed thresholds in the UI, `.ember`, Export Particles stream and CLI `export particles`), and the browser build (0.40.0-web.1) that runs the CPU
+> parity release, the v0.42.0 navigation and keyboard parity release, the v0.43.0 render side release (per-pass view dropdowns, AOV export, shadows/scattering/ramp render settings with gradient editors, `--aov` in the CLI and MCP), the v0.44.0 dynamic simulation release (ordered simulation domains with per-domain grids, bounds, step scale, substeps, projection preset, enabled toggle and blend mode, a viewport domain picker, `domains list` and `domains set` in the CLI and MCP, and measured CPU throughput work), the v0.45.0 solver tuning release (Fast/Balanced/Quality projection presets, a clamped pressure iteration slider and number field, the MacCormack scheme dropdown with its limited step, seeded multi-octave curl-noise sub-grid turbulence, every control per domain and in `.ember`, the CLI and MCP, with new solver golden hashes), the v0.46.0 render settings and AOV release (Render settings, lighting, scattering, variable emission ramps, Reinhard colour mapping, ten named AOV EXR layers, CLI and MCP), the v0.47.0 particle system parity release (static mesh OBJ triangle collision with viewport wire shape, sprite lighting and shadows with **Sprite shadows** and **Shadow strength**, per-emitter freeze/unfreeze speed thresholds in the UI, `.ember`, Export Particles stream and CLI `export particles`), the v0.48.0 solver performance pass (row-sliced pressure Jacobi, 88.0 bytes/cell accounting, 1/2/4-thread scaling, `benchmark --grid --runs` with machine/device/median/range and Performance panel solver rows), and the browser build (0.40.0-web.1) that runs the CPU
 > reference solver in WebAssembly in a Web Worker with a WebGL 2 volume
 > viewport, a timeline with keyframes, curve keys with copy/paste and a
 > right-click menu, Particle Emitter and Burst keys, and grids up to 64³.
@@ -145,10 +145,10 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-v0.47.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.47.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
-| `openember-v0.47.0-macos-x86_64.zip` | macOS x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.47.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.48.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.48.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
+| `openember-v0.48.0-macos-x86_64.zip` | macOS x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.48.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
 
 Windows, macOS and Linux builds are attached to the release, each with a
 `.sha256` file, and a `SHA256SUMS` file that lists every archive. To check a download, run
@@ -283,6 +283,56 @@ captures:
 ![A lit render of the Campfire Ring preset with a Volumetric Light shining through the smoke, dark theme](assets/screenshots/ui_primer_lit_render_dark_1440x900.png)
 
 ![The same lit render in the light theme](assets/screenshots/ui_primer_lit_render_light_1440x900.png)
+
+## Solver performance pass (0.48.0)
+
+Version 0.48.0 measures before it cuts. On the cloud VM `uw5bp8rgty` (AMD
+Ryzen 7 3800X, 4 vCPU, 15 GiB, Ubuntu 24.04, llvmpipe software Vulkan, no
+hardware GPU):
+
+- **CPU pressure projection.** The red-black Jacobi sweep now uses row slices
+  and peeled x boundaries with the exact same arithmetic order. Profile medians
+  at 4 threads fell from 7.457 to 5.700 ms at 64³ and from 51.333 to 46.531 ms
+  at 128³; 128³ raw runs overlap, so no overall speedup is claimed. 32³ sums,
+  slab/in-place parity, seed determinism and the golden look/full hashes
+  `0x48a7b2e9b41e16c4` / `0xef27bc9c0005b1fe` are unchanged.
+- **Memory.** The existing GPU accounting test at 128³ printed **112.8 bytes a
+  cell** on v0.47.0 and **88.0 bytes a cell** on v0.48.0 (-24.8 B/cell, -22.0%;
+  -28.8 B/cell like-for-like with the age texture counted in both). Curl x/y/z
+  and magnitude now alias the four advection scratch fields. 512³ needs
+  **11.00 GiB** device plus 2.50 GiB host volume = **13.50 GiB**, which fits a
+  16 GB machine only with about 2.5 GiB left for renderer, driver and OS; it
+  was not run at 512³ on this VM.
+- **Threads at 128³.** `openember benchmark --backend cpu --grid 128 --runs 8
+  --steps 3 --json`: 1 thread 319.03 ms median (299.56–361.57), 2 threads
+  198.19 ms (170.95–239.89), 4 threads 121.71 ms (93.36–163.78), speedups
+  1.61× and 2.62×. The existing parallel pressure solver stays behind the
+  existing `--threads` / `OPENEMBER_THREADS` setting; a fixed seed gives
+  identical result bits at 1, 2 and 4 threads.
+- **Benchmark command.** `openember benchmark --grid 128 --runs 8 --json`
+  prints machine, device, grid, median, min, max, mean, range and every raw
+  run; `--grid` is an alias of `--res` (disagreeing values error), `--runs`
+  defaults to 1 (1..=100), and the old keys stay. For Cudic's GPU, run that
+  exact command with no backend flag.
+- **Performance panel.** The existing Performance panel (J) now shows Grid,
+  Threads, Bytes a cell and 512³ solver memory above the step-time breakdown
+  table, with Octicon SVG icons only and Primer light/dark tokens.
+
+ABBA release runs on `uw5bp8rgty` overlapped on all three workloads (CPU 64³
+39.93 → 43.48 ms, CPU 128³ 220.87 → 194.94 ms, software Vulkan 32³ 18.01 →
+18.09 ms; full ranges and raw runs in [docs/PERFORMANCE.md](docs/PERFORMANCE.md)),
+so no overall speedup or regression is claimed. A repeat thread-scaling run
+under variable shared-VM load overlapped (299.03 / 226.95 / 242.61 ms); the
+cleaner first run is the table above. The 30 fps at 256³ and 60 fps
+viewport boxes stay open until Cudic's hardware measures them. Six fresh
+1440×900 captures were viewed before release:
+
+![The Performance panel in dark mode with Grid, Threads, 88.0 bytes a cell, 512³ solver memory 11.0 GB and the step-time table](assets/screenshots/ui_primer_performance_dark_1440x900.png)
+
+![The Performance panel in light mode](assets/screenshots/ui_primer_performance_light_1440x900.png)
+
+See [docs/releases/v0.48.0.md](docs/releases/v0.48.0.md) and
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 ## Particle system parity (0.47.0)
 
@@ -663,6 +713,7 @@ and an animated render stays byte-identical on a second run. The guide is
 
 ## Features
 
+- **Solver performance pass, 0.48.0.** CPU profile and landed row-sliced pressure Jacobi (64³ pressure 7.457 → 5.700 ms profile median), GPU memory cut 112.8 → 88.0 bytes/cell at 128³ with curl aliased onto advection scratch and all four field textures counted, 512³ 11.00 GiB device + 2.50 GiB host = 13.50 GiB, real 128³ 1/2/4-thread scaling 319.03 / 198.19 / 121.71 ms per step (1.61× / 2.62×), `openember benchmark --grid 128 --runs 8 --json` with machine, device, median and range, and Performance panel rows for Grid, Threads, Bytes a cell and 512³ solver memory with Octicon SVGs in Primer light/dark. Golden hashes, 32³ sums and seed determinism unchanged; ABBA ranges overlap and no overall speed claim is made; 30 fps at 256³ and 60 fps viewport remain open for Cudic's GPU. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) and [docs/releases/v0.48.0.md](docs/releases/v0.48.0.md).
 - **Navigation and keyboard parity, 0.42.0.** Collapsible Node Graph tree grouped by EmberGen sections with counts, filter, feeder rows, selection and framing and kept scroll; corner minimap with viewport box, click/drag navigation and a saved preference; Node Details live all-tab search, key filter and one-row / one-tab / every-tab reset and randomize as one undo step; command palette (Ctrl+Return, fuzzy, recent first, Octicon and shortcut), parameter palette (Ctrl+P) and project palette (Ctrl+Shift+O); `graph tree` text and JSON in the CLI and MCP; new `docs/NAVIGATION.md`. See [docs/NAVIGATION.md](docs/NAVIGATION.md) and [docs/releases/v0.42.0.md](docs/releases/v0.42.0.md).
 - **Export variations and solver tuning parity, 0.41.0.** Seeded Export variations window (count, varying parameters, min/max or step per axis, full preview list, copy one variation to the scene as one undo step), one render-queue batch job with one subfolder per variation and a JSON manifest (seed, parameter values, output paths, hashes), byte-identical output for the same seed proven by test, projection presets Fast/Balanced/Accurate, pressure iterations, MacCormack advection and sub-grid turbulence in the Simulation Solver tab and Node Details with Octicon badges, scene JSON round trip, and `variations plan`, `variations run` plus solver flags on `run` and `benchmark` in the CLI and MCP. See [docs/VARIATIONS.md](docs/VARIATIONS.md), [docs/SOLVER.md](docs/SOLVER.md) and [docs/releases/v0.41.0.md](docs/releases/v0.41.0.md).
 - **Oscillators, modulators and parameter overrides, 0.40.0.** Six-shape Oscillator driving any numeric node parameter, Modulator reading a parameter and remapping it with range, response curve and clamp every solve step, four Node Details override states with Octicon badges and per-row pinned values, scene JSON round-trip and old-file compatibility, the Ctrl+Shift+K pin hotkey, measured modulators-off/on numbers, and fresh light/dark 1440×900 captures. See [docs/MODULATORS.md](docs/MODULATORS.md) and [docs/releases/v0.40.0.md](docs/releases/v0.40.0.md).
@@ -1115,9 +1166,9 @@ claim.
 ## Roadmap
 
 The plan to EmberGen parity is one checkbox per item in
-[docs/ROADMAP.md](docs/ROADMAP.md): all 54 boxes are closed (54/54, 100%; the
-hardware GPU performance boxes are marked software Vulkan verified, hardware
-GPU pending). The follow-up pieces:
+[docs/ROADMAP.md](docs/ROADMAP.md): 52 of 54 boxes are closed (96.3%); the two
+hardware GPU performance boxes (30 fps at 256³ and 60 fps viewport at 256³)
+stay open until Cudic's GPU measures them. The follow-up pieces:
 
 - [x] Particle Lighting and Cast Shadows toggles (0.29.0; [docs/releases/v0.29.0.md](docs/releases/v0.29.0.md))
 - [x] Mesh collider triangle collision for puffs (0.29.0; [docs/PARTICLES.md](docs/PARTICLES.md))

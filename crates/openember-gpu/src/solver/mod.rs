@@ -114,9 +114,6 @@ struct Scratch {
     b: FieldList,
     c: FieldList,
     d: FieldList,
-    e: FieldList,
-    f: FieldList,
-    g: FieldList,
 }
 
 struct VelocityBuffers {
@@ -148,6 +145,9 @@ struct Buffers {
     /// first of those on their own pass.
     scratch: Scratch,
     levels: Vec<Level>,
+    /// Curl x, y and z plus its magnitude. These alias the four scratch
+    /// fields: curl is computed after advection and consumed before the next
+    /// advect pass writes the scratch, so no fifth set of buffers is needed.
     curl: [FieldList; 3],
     curl_magnitude: FieldList,
     noise: [FieldList; 3],
@@ -474,30 +474,6 @@ impl GpuSolver {
                 field_limit,
                 field_plane,
             ),
-            e: FieldList::new(
-                &device,
-                "advect scratch e",
-                cells as u64,
-                4,
-                field_limit,
-                field_plane,
-            ),
-            f: FieldList::new(
-                &device,
-                "advect scratch f",
-                cells as u64,
-                4,
-                field_limit,
-                field_plane,
-            ),
-            g: FieldList::new(
-                &device,
-                "advect scratch g",
-                cells as u64,
-                4,
-                field_limit,
-                field_plane,
-            ),
         };
         // Each level is cut at a depth that lines its slabs up with the level
         // below, so a coarse slab holds the coarse planes of one fine slab.
@@ -533,19 +509,11 @@ impl GpuSolver {
             usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let curl = [
-            FieldList::new(&device, "curl x", cells as u64, 4, field_limit, field_plane),
-            FieldList::new(&device, "curl y", cells as u64, 4, field_limit, field_plane),
-            FieldList::new(&device, "curl z", cells as u64, 4, field_limit, field_plane),
-        ];
-        let curl_magnitude = FieldList::new(
-            &device,
-            "curl magnitude",
-            cells as u64,
-            4,
-            field_limit,
-            field_plane,
-        );
+        // Curl reuses the advect scratch buffers. Advection copies its
+        // results into the live state before the curl pass writes here, and
+        // curl is consumed by confinement before the next advect pass.
+        let curl = [scratch.a.clone(), scratch.b.clone(), scratch.c.clone()];
+        let curl_magnitude = scratch.d.clone();
         let noise_buffers = [
             FieldList::new(
                 &device,
@@ -1615,28 +1583,21 @@ impl GpuSolver {
         let s = &self.buffers.scalars;
         total += field(&s.density) + field(&s.temperature) + field(&s.fuel) + field(&s.age);
         let scratch = &self.buffers.scratch;
-        total += field(&scratch.a)
-            + field(&scratch.b)
-            + field(&scratch.c)
-            + field(&scratch.d)
-            + field(&scratch.e)
-            + field(&scratch.f)
-            + field(&scratch.g);
+        total += field(&scratch.a) + field(&scratch.b) + field(&scratch.c) + field(&scratch.d);
         for level in &self.buffers.levels {
             total += field(&level.pressure[0]) + field(&level.pressure[1]) + field(&level.rhs);
         }
-        for curl in &self.buffers.curl {
-            total += field(curl);
-        }
-        total += field(&self.buffers.curl_magnitude);
+        // Curl and curl magnitude alias these four scratch fields, so they
+        // are already counted above and must not be counted a second time.
         for noise in &self.buffers.noise {
             total += field(noise);
         }
+        // Density, temperature, fuel and age: four R32Float 3D textures.
         let textures = u64::from(self.grid.size[0])
             * u64::from(self.grid.size[1])
             * u64::from(self.grid.size[2])
             * 4
-            * 3;
+            * 4;
         total + textures
     }
 
@@ -1874,12 +1835,12 @@ impl GpuSolver {
         }
         copy_same_shape(
             encoder,
-            &self.buffers.scratch.d,
+            &self.buffers.scratch.a,
             &self.buffers.scalars.density,
         );
         copy_same_shape(
             encoder,
-            &self.buffers.scratch.e,
+            &self.buffers.scratch.b,
             &self.buffers.scalars.temperature,
         );
         // Age is a passive scalar that needs the old velocity too.
@@ -1888,7 +1849,7 @@ impl GpuSolver {
             let uniform = &self.advect_groups[run.index as usize];
             self.run_with(encoder, &self.pipelines.advect_age, uniform, &group);
         }
-        copy_same_shape(encoder, &self.buffers.scratch.g, &self.buffers.scalars.age);
+        copy_same_shape(encoder, &self.buffers.scratch.a, &self.buffers.scalars.age);
         // Last, so the passes above advect with the velocity of the step and
         // not with the one this step just made. Velocity and fuel share one
         // backtrace and one dispatch.
@@ -1905,7 +1866,7 @@ impl GpuSolver {
         copy_same_shape(encoder, &self.buffers.scratch.a, &self.buffers.velocity.x);
         copy_same_shape(encoder, &self.buffers.scratch.b, &self.buffers.velocity.y);
         copy_same_shape(encoder, &self.buffers.scratch.c, &self.buffers.velocity.z);
-        copy_same_shape(encoder, &self.buffers.scratch.f, &self.buffers.scalars.fuel);
+        copy_same_shape(encoder, &self.buffers.scratch.d, &self.buffers.scalars.fuel);
     }
 
     /// The bind groups of one slab, built from the layouts kept for this pass.
@@ -1925,9 +1886,9 @@ impl GpuSolver {
                     (1, velocity_src.y.slab(slab)),
                     (2, velocity_src.z.slab(slab)),
                     (6, scalars_src.density.slab(slab)),
-                    (7, scalars_dst.d.slab(slab)),
+                    (7, scalars_dst.a.slab(slab)),
                     (8, scalars_src.temperature.slab(slab)),
-                    (9, scalars_dst.e.slab(slab)),
+                    (9, scalars_dst.b.slab(slab)),
                 ],
             ),
             2 => make(
@@ -1940,7 +1901,7 @@ impl GpuSolver {
                     (4, velocity_dst.b.slab(slab)),
                     (5, velocity_dst.c.slab(slab)),
                     (10, scalars_src.fuel.slab(slab)),
-                    (11, scalars_dst.f.slab(slab)),
+                    (11, scalars_dst.d.slab(slab)),
                 ],
             ),
             _ => make(
@@ -1951,7 +1912,7 @@ impl GpuSolver {
                     (2, velocity_src.z.slab(slab)),
                     (36, scalars_src.density.slab(slab)),
                     (34, scalars_src.age.slab(slab)),
-                    (35, scalars_dst.g.slab(slab)),
+                    (35, scalars_dst.a.slab(slab)),
                 ],
             ),
         }

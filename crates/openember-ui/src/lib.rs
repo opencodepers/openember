@@ -33,7 +33,7 @@ pub const DOMAIN_SIZE: f32 = 2.16;
 /// This is the figure the solver measured on the device at 128³ (see
 /// `crates/openember-gpu/tests/memory.rs`). The app overrides it with its own
 /// solver's count when it has one, so the list follows the build that runs.
-pub const GRID_BYTES_PER_CELL: f64 = 108.7;
+pub const GRID_BYTES_PER_CELL: f64 = 88.0;
 
 /// Bytes in words, such as `"512 MB"` or `"3.0 GB"`.
 pub fn memory_text(bytes: u64) -> String {

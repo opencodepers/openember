@@ -1,5 +1,45 @@
 # Screenshots from a real window
 
+`assets/screenshots/ui_primer_performance_dark_1440x900.png`,
+`ui_primer_performance_light_1440x900.png`,
+`ui_primer_statistics_v048_dark_1440x900.png`,
+`ui_primer_statistics_v048_light_1440x900.png`,
+`ui_primer_sizes_v048_dark_1440x900.png` and
+`ui_primer_sizes_v048_light_1440x900.png` (v0.48.0) are fresh headless UI
+captures at **1440x900** on Mesa lavapipe (LLVM 20.1.2) software Vulkan on
+cloud VM `uw5bp8rgty` (no hardware GPU), taken from the release build with
+`--ui-shot --size 1440x900` and `--view profile`, `statistics` and `sizes`,
+dark and light (`OPENEMBER_LIGHT=1` for light). All six were viewed before
+release and their PNG headers read back as 1440x900. No typed glyphs or emoji
+are used; all icons are Octicons SVG, and Primer light and dark tokens are used
+throughout.
+
+The **performance** captures show the existing Performance panel (J) with the
+new solver rows **Grid** (128 × 128 × 128), **Threads** (1 GPU queue), **Bytes a
+cell** (88.0 B/cell) and **512³ solver memory** (11.0 GB), above the step-time
+breakdown table (Advection, Buoyancy / forces, Vorticity, Pressure projection,
+Density, Temperature / combustion, Self-shadow, Particles, Volume raymarch and
+UI draw) with min, median, mean, p95, max and sparklines. The **statistics**
+captures show the Live statistics window with step time, slowest step, grid
+size, threads, substeps, throughput, frame time and solver device on the
+128³ software-Vulkan scene. The **sizes** captures show the Simulation
+**Grids** list (Density, Velocity, Temperature, Fuel, Custom A, Custom B with
+their resolutions, memory and scale dropdowns) in the Node Info panel.
+
+Capture commands:
+
+```sh
+LD_LIBRARY_PATH=/tmp/vkroot/usr/lib/x86_64-linux-gnu:/tmp/vkroot/lib/x86_64-linux-gnu \
+VK_ICD_FILENAMES=/tmp/vkroot/usr/share/vulkan/icd.d/lvp_icd.json \
+VK_DRIVER_FILES=/tmp/vkroot/usr/share/vulkan/icd.d/lvp_icd.json \
+XDG_DATA_HOME=/tmp/openember-capture-v048 \
+  /tmp/openember-target/release/openember --ui-shot \
+  assets/screenshots/ui_primer_performance_dark_1440x900.png \
+  --size 1440x900 --view profile
+```
+
+Repeat for `statistics` and `sizes`, and add `OPENEMBER_LIGHT=1` for light.
+
 `assets/screenshots/ui_primer_particle_freeze_dark_1440x900.png`,
 `ui_primer_particle_freeze_light_1440x900.png`,
 `ui_primer_particle_sprite_shadows_dark_1440x900.png`,

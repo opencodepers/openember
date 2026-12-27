@@ -12,6 +12,7 @@
 use super::slabs::{SLAB_LIMIT, SlabPlan};
 
 /// One field of the grid, cut into slabs along z.
+#[derive(Clone)]
 pub struct FieldList {
     /// Kept for the per-slab dispatch that follows this change.
     #[allow(dead_code)]

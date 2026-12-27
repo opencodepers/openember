@@ -23,6 +23,12 @@ impl State {
         // The status figures are read before the fields are borrowed one by one.
         let cells = self.grid.cell_count() as u64;
         let grid = self.grid;
+        let profiler_solver = crate::profiler_panel::SolverInfo {
+            grid: self.grid.size,
+            threads: openember_core::Solver::threads(&self.solver),
+            gpu: true,
+            bytes_per_cell: self.solver.bytes_per_cell(),
+        };
         let statistics_live = crate::statistics::Live {
             step_ms: self.ui.step_ms,
             max_step_ms: self.ui.max_step_ms,
@@ -717,9 +723,13 @@ impl State {
         preferences_changed |=
             crate::preferences::window(ui.ctx(), preferences_ui, &mut library.settings.preferences);
         crate::statistics::window(ui.ctx(), statistics_open, &statistics_live);
-        if let Some(message) =
-            crate::profiler_panel::window(ui.ctx(), profiler_panel_open, profiler, profiler_note)
-        {
+        if let Some(message) = crate::profiler_panel::window(
+            ui.ctx(),
+            profiler_panel_open,
+            profiler,
+            &profiler_solver,
+            profiler_note,
+        ) {
             menu.message = Some(message);
         }
         self.render_settings_open |= render_settings_open;

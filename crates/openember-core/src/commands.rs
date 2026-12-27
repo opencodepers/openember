@@ -1295,6 +1295,18 @@ pub const COMMANDS: &[CommandSpec] = &[
         flags: &[
             JSON,
             RES,
+            FlagSpec {
+                name: "--grid",
+                kind: Some(ArgKind::UInt),
+                default: None,
+                help: "Cubic grid size per axis, an alias for --res (for example --grid 128).",
+            },
+            FlagSpec {
+                name: "--runs",
+                kind: Some(ArgKind::UInt),
+                default: Some("1"),
+                help: "Timed runs; the result reports the median and the min-max range (1 to 100).",
+            },
             MATRIX,
             ALLOW_LARGE,
             FlagSpec {

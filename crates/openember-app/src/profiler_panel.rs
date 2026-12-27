@@ -10,10 +10,91 @@ use openember_core::{
     FrameRecord, PROFILE_SPARKLINE, PROFILE_WARMUP_SKIP, ProfileAggregate, ProfilePass, Profiler,
     TimingSummary,
 };
-use openember_ui::{icons, theme};
+use openember_ui::{icons, memory_text, theme};
 
 /// File the Export button writes, in the current folder.
 pub(crate) const EXPORT_FILE: &str = "openember-profile.json";
+
+/// The solver facts the Performance panel shows beside the pass breakdown.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SolverInfo {
+    /// Grid dimensions.
+    pub grid: [u32; 3],
+    /// Worker threads (CPU) or the one GPU queue.
+    pub threads: u32,
+    /// True when the running solver is the GPU queue.
+    pub gpu: bool,
+    /// Measured device bytes per cell from the solver accounting.
+    pub bytes_per_cell: f64,
+}
+
+/// One label and value in the Performance panel's solver summary.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SummaryRow {
+    /// Octicon name.
+    pub icon: &'static str,
+    /// Row label.
+    pub label: &'static str,
+    /// Measured or projected value.
+    pub value: String,
+}
+
+/// Device bytes a 512³ grid needs at a measured cost a cell. This is the
+/// solver's field and texture accounting; a host volume adds 20 bytes a cell.
+pub(crate) fn memory_512_bytes(bytes_per_cell: f64) -> Option<u64> {
+    if !bytes_per_cell.is_finite() || bytes_per_cell <= 0.0 {
+        return None;
+    }
+    Some((134_217_728f64 * bytes_per_cell) as u64)
+}
+
+/// The summary rows: grid, threads, bytes a cell and projected 512³ memory.
+pub(crate) fn solver_rows(info: &SolverInfo) -> Vec<SummaryRow> {
+    let bytes = if info.bytes_per_cell.is_finite() && info.bytes_per_cell > 0.0 {
+        format!("{:.1} B/cell", info.bytes_per_cell)
+    } else {
+        "—".to_owned()
+    };
+    let huge = memory_512_bytes(info.bytes_per_cell)
+        .map(memory_text)
+        .unwrap_or_else(|| "—".to_owned());
+    let threads = if info.gpu {
+        format!("{} (GPU queue)", info.threads.max(1))
+    } else {
+        format!(
+            "{} CPU worker{}",
+            info.threads.max(1),
+            if info.threads == 1 { "" } else { "s" }
+        )
+    };
+    let grid = if info.grid == [0; 3] {
+        "—".to_owned()
+    } else {
+        format!("{} × {} × {}", info.grid[0], info.grid[1], info.grid[2])
+    };
+    vec![
+        SummaryRow {
+            icon: "hash",
+            label: "Grid",
+            value: grid,
+        },
+        SummaryRow {
+            icon: "gear",
+            label: "Threads",
+            value: threads,
+        },
+        SummaryRow {
+            icon: "square",
+            label: "Bytes a cell",
+            value: bytes,
+        },
+        SummaryRow {
+            icon: "rocket",
+            label: "512³ solver memory",
+            value: huge,
+        },
+    ]
+}
 
 /// Draws the Performance window. `open` is the window's close state. Returns a
 /// status line when the user exported the profile or an action changed state.
@@ -21,6 +102,7 @@ pub(crate) fn window(
     ctx: &egui::Context,
     open: &mut bool,
     profiler: &mut Profiler,
+    solver: &SolverInfo,
     note: &mut String,
 ) -> Option<String> {
     let mut message = None;
@@ -33,7 +115,7 @@ pub(crate) fn window(
         .order(egui::Order::Foreground)
         .frame(frame)
         .default_pos([220.0, 84.0])
-        .default_size([1000.0, 650.0])
+        .default_size([1000.0, 740.0])
         .min_width(960.0)
         .resizable(true)
         .show(ctx, |ui| {
@@ -42,6 +124,8 @@ pub(crate) fn window(
             controls(ui, profiler, note, &mut message);
             ui.add_space(10.0);
             budget_section(ui, profiler);
+            ui.add_space(10.0);
+            solver_section(ui, solver);
             ui.add_space(12.0);
             table_section(ui, profiler);
             if !note.is_empty() {
@@ -187,6 +271,39 @@ fn export_report(report: &openember_core::ProfileReport) -> Result<std::path::Pa
     let path = directory.join(EXPORT_FILE);
     std::fs::write(&path, report.to_json()).map_err(|error| error.to_string())?;
     Ok(path)
+}
+
+fn solver_section(ui: &mut Ui, solver: &SolverInfo) {
+    egui::Frame::new()
+        .fill(theme::surface_2())
+        .stroke(Stroke::new(1.0, theme::line()))
+        .corner_radius(theme::RADIUS_PANEL)
+        .inner_margin(egui::Margin::same(10))
+        .show(ui, |ui| {
+            egui::Grid::new("openember_profiler_solver_rows")
+                .num_columns(4)
+                .spacing([14.0, 7.0])
+                .min_col_width(0.0)
+                .show(ui, |ui| {
+                    for row in solver_rows(solver) {
+                        ui.horizontal(|ui| {
+                            icons::icon(ui, row.icon, 14.0, theme::muted());
+                            ui.label(
+                                RichText::new(row.label)
+                                    .size(theme::FONT_LABEL)
+                                    .color(theme::muted()),
+                            );
+                        });
+                        ui.label(
+                            RichText::new(row.value)
+                                .size(theme::FONT_LABEL)
+                                .strong()
+                                .color(theme::text()),
+                        );
+                        ui.end_row();
+                    }
+                });
+        });
 }
 
 fn budget_section(ui: &mut Ui, profiler: &Profiler) {
@@ -347,7 +464,7 @@ fn table_section(ui: &mut Ui, profiler: &Profiler) {
         .show(ui, |ui| {
             let width = ui.available_width();
             egui::ScrollArea::vertical()
-                .max_height(430.0)
+                .max_height(360.0)
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
                     egui::Grid::new("openember_profiler_table")
@@ -570,5 +687,34 @@ mod tests {
             sparkline(ui, &[1.0, 2.0, 3.0], 16.0, true);
         });
         output.textures_delta.clear();
+    }
+
+    #[test]
+    fn the_solver_summary_shows_the_new_memory_numbers() {
+        let info = SolverInfo {
+            grid: [128, 128, 128],
+            threads: 1,
+            gpu: true,
+            bytes_per_cell: 85.7,
+        };
+        let rows = solver_rows(&info);
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[0].value, "128 × 128 × 128");
+        assert_eq!(rows[1].value, "1 (GPU queue)");
+        assert_eq!(rows[2].value, "85.7 B/cell");
+        assert_eq!(rows[3].value, "10.7 GB");
+        for row in &rows {
+            assert!(icons::has(row.icon), "{} is not an Octicon", row.icon);
+        }
+        assert_eq!(memory_512_bytes(0.0), None);
+        let cpu = SolverInfo {
+            grid: [64, 64, 64],
+            threads: 4,
+            gpu: false,
+            bytes_per_cell: 0.0,
+        };
+        let rows = solver_rows(&cpu);
+        assert_eq!(rows[2].value, "—");
+        assert_eq!(rows[3].value, "—");
     }
 }

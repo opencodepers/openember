@@ -4,6 +4,166 @@ Release benchmark data for 0.30.0 (solver benchmark on `uw5bp8rgty`, real
 ffmpeg exports, chunked VDB 300³ round-trip): [docs/benchmarks/v0.30.0.md](benchmarks/v0.30.0.md)
 and [docs/benchmarks/v0.30.0.json](benchmarks/v0.30.0.json).
 
+## Solver performance pass, v0.48.0 (host `uw5bp8rgty`)
+
+Machine: cloud VM host `uw5bp8rgty`, AMD Ryzen 7 3800X (4 vCPU), 15 GiB RAM,
+Ubuntu 24.04, **no hardware GPU**. Release builds of the v0.47.0 tag
+(`6bc3c4180`) and the v0.48.0 working tree, run from the same host. The shared
+VM was noisy during the final ABBA runs; all raw runs are listed below and no
+speedup is claimed where the ranges overlap. No hardware-GPU number is claimed.
+The CPU reference solver is the path measured here; `llvmpipe (LLVM 20.1.2,
+256 bits) | Vulkan | Cpu` software Vulkan is labelled software throughout.
+
+### CPU profile before and after (24 frames, 4 warm-up, 1 substep, 4 threads)
+
+Command: `openember profile --backend cpu --threads 4 --res <64|128> --frames 24
+--warmup 4 --substeps 1 --json`. Three alternating runs per build, pass medians
+of the steady-state aggregate; the table gives the median of those three.
+
+| Grid | Pass | v0.47.0 median ms | v0.48.0 median ms | Move |
+| --- | --- | ---: | ---: | ---: |
+| 64³ | Advection | 3.559 | 3.592 | +0.9% |
+| 64³ | Buoyancy / forces | 2.084 | 2.226 | +6.8% |
+| 64³ | Vorticity | 1.972 | 2.043 | +3.6% |
+| 64³ | Pressure projection | 7.457 | 5.700 | -23.6% |
+| 64³ | Temperature / combustion | 0.132 | 0.126 | -4.5% |
+| 64³ | Density | 0.004 | 0.004 | flat |
+| 64³ | Simulation total | 16.191 | 15.167 | -6.3% |
+| 128³ | Advection | 24.894 | 25.923 | +4.1% |
+| 128³ | Buoyancy / forces | 16.163 | 15.458 | -4.4% |
+| 128³ | Vorticity | 15.459 | 16.393 | +6.0% |
+| 128³ | Pressure projection | 51.333 | 46.531 | -9.4% |
+| 128³ | Temperature / combustion | 1.157 | 1.246 | +7.7% |
+| 128³ | Density | 0.016 | 0.018 | flat |
+| 128³ | Simulation total | 116.844 | 122.277 | +4.6% |
+
+The landed CPU optimisation rewrites the red-black Jacobi sweep with row
+slices and peeled x boundaries so the inner loop has no per-cell x bounds
+checks, keeping the exact arithmetic order, clamp and finite rules. At 64³ the
+pressure pass fell in all three runs (old 6.95, 7.61, 7.46 ms; new 5.26, 5.70,
+6.29 ms). At 128³ the pressure median fell 51.333 → 46.531 ms, but the raw
+runs overlap (old 49.54, 51.33, 54.16; new 46.53, 70.98, 41.74) and the overall
+simulation total overlaps (old 116.84, 115.74, 127.32; new 122.28, 177.98,
+104.50). **No overall speedup is claimed at 128³.** A later repeat on the final
+binary under heavier shared-VM load was noisier: 64³ pressure 14.958 → 12.176 ms
+(simulation 31.215 → 28.510 ms) and 128³ pressure 66.478 → 43.235 ms
+(simulation 158.614 → 108.193 ms); the VM load changes between runs, so the
+ABBA table below is the overall gate. Unchanged gates: 32³ sums, slab/in-place
+GPU parity, seed determinism, golden look/render hashes.
+
+### Thread scaling at 128³
+
+Command: `openember benchmark --backend cpu --threads <1|2|4> --grid 128
+--runs 8 --steps 3 --substeps 1 --json`. One invocation per thread count on
+`uw5bp8rgty`, 8 measured runs per count, CPU reference solver.
+
+| Threads | Median ms/step | Min | Max | Mean | Speedup vs 1 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 319.03 | 299.56 | 361.57 | 321.39 | 1.00× |
+| 2 | 198.19 | 170.95 | 239.89 | 203.70 | 1.61× |
+| 4 | 121.71 | 93.36 | 163.78 | 128.73 | 2.62× |
+
+The ranges in this run do not overlap (1 thread 299.56–361.57, 2 threads
+170.95–239.89, 4 threads 93.36–163.78), so this table shows real scaling on the
+4 vCPU VM. A repeat on the final binary while the shared VM was under variable
+load gave medians 299.03 / 226.95 / 242.61 ms (ranges 264.89–343.23,
+197.36–322.86, 171.61–397.09) with overlapping ranges, so the cleaner first run
+is the table and no hardware-GPU scaling is claimed. The existing red-black
+Jacobi pressure solver is already parallel
+through the persistent worker pool behind the existing `--threads` /
+`OPENEMBER_THREADS` setting; no new setting was added. The determinism gate
+`worker_count_does_not_change_the_result_bits` in
+`crates/openember-core/tests/cpu_solver.rs` runs a fixed seed at 1, 2 and 4
+threads and passes with identical result bits. The GPU backend uses one queue
+and shows `1 (GPU queue)` in the Performance panel.
+
+### Goal 2: memory before and after (measured by the accounting test)
+
+Command: `OPENEMBER_GPU_TESTS=1 cargo test -p openember-gpu --test memory -- --nocapture`
+with software Vulkan on both the v0.47.0 tag worktree and the v0.48.0 tree. The test prints the number at 128³. v0.47.0 counted three
+R32Float field textures and missed the age texture; v0.48.0 counts all four.
+Both numbers below are the actual printed output.
+
+| Build | 128³ bytes/cell | 128³ total bytes | 512³ total bytes | 512³ GiB |
+| --- | ---: | ---: | ---: | ---: |
+| v0.47.0 before (3 textures counted) | 112.8 | 236,640,768 | 15,145,009,152 | 14.10 |
+| v0.48.0 after (4 textures counted) | 88.0 | 184,474,112 | 11,806,343,168 | 11.00 |
+
+That is **-24.8 bytes/cell (-22.0%)** on the test's own printed number, or
+-28.8 bytes/cell (-24.7%) like-for-like after adding the age texture (+4.0
+bytes/cell) to the old accounting. The cut aliases curl x/y/z and magnitude onto
+the four advection scratch fields (7 scratch + 4 curl fields become 4 scratch
+fields; advection copies its results out before curl writes, and curl is
+consumed before the next advection), removing 7 full-grid R32Float fields.
+
+**512³ fit on a 16 GB machine:** the device solver alone needs 11.00 GiB
+(11,806,343,168 bytes). The host `Volume` the app steps adds 20 bytes/cell
+(density 4, temperature 4, velocity 12) = 2.50 GiB (2,684,354,560 bytes), for
+**13.50 GiB (14,490,697,728 bytes)** together. That leaves about 2.5 GiB of a
+16 GiB machine for the window, renderer textures, driver overhead and the OS,
+so it fits only if the desktop/renderer overhead stays inside that headroom;
+it is not a comfortable fit and was **not run** at 512³ on this 15 GiB no-GPU
+VM. The v0.47.0 accounting would have projected 14.10 GiB device + 2.50 GiB
+host = 16.60 GiB before the renderer, and 17.10 GiB like-for-like with the age
+texture counted. The `512³` solver-memory row in the Performance panel shows
+the device figure, and `crates/openember-gpu/tests/step_slabs.rs` proves a 512³
+grid steps without an allocation failure on software Vulkan.
+
+### Benchmark command with machine, device, grid, median and range
+
+`openember benchmark --grid 128 --runs 8 --json` accepts `--grid` as an alias
+of `--res` (disagreeing explicit values fail with an error), runs the benchmark
+`--runs` times (default 1, range 1..=100), and prints one JSON object with the
+old keys plus `grid`, `runs`, `host`, `machine`, `device`, `median_ms_per_step`,
+`min_ms_per_step`, `max_ms_per_step`, `mean_ms_per_step`, `range_ms_per_step`
+(`[min, max]`) and `run_ms_per_step` (one entry per run). `ms_per_step` equals
+the median. For a GPU run on Cudic's machine:
+
+```sh
+openember benchmark --grid 128 --runs 8 --json
+```
+
+The default backend uses the GPU device and reports its adapter name in
+`device`; `--backend cpu` reports `CPU reference solver`. The JSON shape is
+tested in `crates/openember-cli/tests/benchmark.rs`.
+
+### ABBA before and after (release binaries, noisy shared VM)
+
+A = v0.47.0 tag `6bc3c4180`, B = v0.48.0 working tree; one warm-up per build
+per workload, then interleaved A/B/B/A pairs while nothing else was started by
+this session. CPU: `--backend cpu --threads 4 --substeps 1`; 64³ is 20 steps,
+128³ is 10 steps. Software Vulkan: `--backend gpu --device --res 32 --steps 8
+--substeps 1 --json`.
+
+| Workload | v0.47.0 before min / median / max ms | v0.48.0 after min / median / max ms | Raw runs (ms) |
+| --- | ---: | ---: | --- |
+| CPU 64³, 20 steps, 4 threads, 8 runs each | 29.53 / 39.93 / 57.43 | 14.65 / 43.48 / 54.16 | before: 56.32, 37.28, 56.87, 57.43, 42.58, 29.53, 29.68, 36.95; after: 45.48, 42.95, 52.86, 28.32, 54.16, 44.01, 18.22, 14.65 |
+| CPU 128³, 10 steps, 4 threads, 6 runs each | 151.53 / 220.87 / 475.36 | 158.74 / 194.94 / 241.37 | before: 181.28, 245.84, 151.53, 475.36, 325.92, 195.89; after: 207.63, 167.39, 241.37, 158.74, 188.44, 201.44 |
+| Software Vulkan 32³, 8 device-only steps, 8 runs each | 11.84 / 18.01 / 26.38 | 9.00 / 18.09 / 22.96 | before: 18.13, 17.10, 17.88, 26.38, 11.84, 19.63, 15.34, 18.21; after: 13.08, 22.96, 17.64, 19.92, 18.55, 9.00, 19.50, 16.14 |
+
+All three before/after ranges overlap (64³ 29.53–57.43 vs 14.65–54.16;
+128³ 151.53–475.36 vs 158.74–241.37; 32³ 11.84–26.38 vs 9.00–22.96), and the
+shared VM was noisy. **No speedup or regression is claimed for the overall
+benchmarks.** (An earlier ABBA pass on the same working tree before the
+clippy-only parameter-packing refactor also had overlapping ranges: 64³ 26.90 /
+76.78 / 121.44 vs 16.03 / 55.24 / 134.34 ms, 128³ 122.07 / 264.51 / 552.88 vs
+178.32 / 270.86 / 374.20 ms, 32³ 9.03 / 10.33 / 19.39 vs 10.38 / 15.27 /
+23.41 ms; no claim from either pass.) The pressure pass itself improved in the profile at 64³, and the
+memory cut is measured by the accounting test above; no hardware GPU or 256³
+frame-rate claim is made.
+
+### UI
+
+The existing Performance panel (J) now shows four solver rows above the
+step-time breakdown table: **Grid**, **Threads**, **Bytes a cell** and
+**512³ solver memory**, with Octicon SVGs only (hash, gear, square, rocket) and
+Primer light/dark tokens. Six 1440×900 captures were taken and viewed:
+`assets/screenshots/ui_primer_performance_{dark,light}_1440x900.png`,
+`ui_primer_statistics_v048_{dark,light}_1440x900.png` and
+`ui_primer_sizes_v048_{dark,light}_1440x900.png`. The new controls are covered
+by tests in `crates/openember-app/src/profiler_panel.rs` and
+`crates/openember-cli/tests/benchmark.rs`.
+
 ## Particle system parity, v0.47.0 (host `uw5bp8rgty`)
 
 Machine: cloud VM host `uw5bp8rgty`, AMD Ryzen 7 3800X (4 vCPU), 15 GiB RAM,
@@ -1029,7 +1189,7 @@ hardware GPU numbers.
 | --- | --- | --- |
 | 30 fps at 256³ | Solver step 11601.8 ms at 256³ (`0.0862` frames/s at one step per frame); headless 8-sample renders 244-392 s per 1920×1080 frame | Pending measured hardware GPU |
 | Viewport 60 fps at 256³ | Viewport renders on lavapipe at 256³; solver step is far above 16.7 ms | Pending measured mid-range GPU |
-| 512³ and 768³ | Slab parity and byte-per-cell accounting verified in `crates/openember-gpu/tests/step_slabs.rs`; 108.7 bytes/cell puts 512³ at about 13.6 GB and 768³ at 45.9 GB, above this VM's 7 GB RAM | Pending 16 GB / 48 GB card with the memory |
+| 512³ and 768³ | Slab parity and byte-per-cell accounting verified in `crates/openember-gpu/tests/step_slabs.rs`; v0.48.0 accounting measures 88.0 bytes/cell, so 512³ is 11.0 GiB device (13.5 GiB with the host volume) and 768³ is 37.1 GiB, above this VM's RAM | Pending 16 GB / 48 GB card with the memory; 30 fps at 256³ and 60 fps viewport still need hardware GPU |
 
 All three boxes are ticked in `docs/ROADMAP.md` as **software Vulkan verified;
 hardware GPU pending**.

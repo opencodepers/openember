@@ -440,6 +440,27 @@ fn jacobi(pressure: &[f32], next: &mut [f32], rhs: &[f32], d: &Dims, relax: f32,
 }
 
 #[inline(always)]
+fn jacobi_cell<const RELAXED: bool>(old: f32, neighbours: [f32; 6], rhs: f32, relax: f32) -> f32 {
+    // Same order of operations as the reference loop: six neighbours in
+    // x-, x+, y-, y+, z-, z+ order, then the divide and the finite clamp.
+    let sum = neighbours[0]
+        + neighbours[1]
+        + neighbours[2]
+        + neighbours[3]
+        + neighbours[4]
+        + neighbours[5];
+    let mut value = (sum - rhs) / 6.0;
+    if RELAXED {
+        value = old + relax * (value - old);
+    }
+    if value.is_finite() {
+        value.clamp(-MAX_PRESSURE, MAX_PRESSURE)
+    } else {
+        0.0
+    }
+}
+
+#[inline(always)]
 fn jacobi_impl<const RELAXED: bool>(
     pressure: &[f32],
     next: &mut [f32],
@@ -456,40 +477,72 @@ fn jacobi_impl<const RELAXED: bool>(
         let rows = out.len() / sz;
         for local in 0..rows {
             let z = z_start + local;
-            let row = local * sz;
             for y in 0..ny {
-                let base = row + y * sy;
-                // Neighbours are read from the whole-grid pressure and
-                // right-hand side, so index those with the global z.
+                // Whole rows are sliced once. The old loop checked x > 0 and
+                // x + 1 < nx for every cell; the interior now reads its
+                // neighbours straight from the row, and x = 0 and x = nx - 1
+                // are peeled below. The arithmetic is unchanged.
                 let global = z * sz + y * sy;
-                let has_y_plus = y + 1 < ny;
-                let start_red = ((y + z) & 1) & 1;
+                let pressure_row = &pressure[global..global + nx];
+                let rhs_row = &rhs[global..global + nx];
+                let ym_row = if y > 0 {
+                    &pressure[global - sy..global - sy + nx]
+                } else {
+                    pressure_row
+                };
+                let yp_row = if y + 1 < ny {
+                    &pressure[global + sy..global + sy + nx]
+                } else {
+                    pressure_row
+                };
+                let zm_row = if z > 0 {
+                    &pressure[global - sz..global - sz + nx]
+                } else {
+                    pressure_row
+                };
+                let zp_row = if z + 1 < nz {
+                    &pressure[global + sz..global + sz + nx]
+                } else {
+                    pressure_row
+                };
+                let top_open = y + 1 >= ny;
+                let base = local * sz + y * sy;
+                let out_row = &mut out[base..base + nx];
+                let start_red = (y + z) & 1;
+
+                macro_rules! store {
+                    ($x:expr, $xm:expr, $xp:expr) => {{
+                        let x = $x;
+                        let yp = if top_open { 0.0 } else { yp_row[x] };
+                        out_row[x] = jacobi_cell::<RELAXED>(
+                            pressure_row[x],
+                            [$xm, $xp, ym_row[x], yp, zm_row[x], zp_row[x]],
+                            rhs_row[x],
+                            relax,
+                        );
+                    }};
+                }
+
                 for color in 0..2usize {
                     let start = start_red ^ color;
-                    for x in (start..nx).step_by(2) {
-                        let i = global + x;
-                        let xm = if x > 0 { i - 1 } else { i };
-                        let xp = if x + 1 < nx { i + 1 } else { i };
-                        let ym = if y > 0 { i - sy } else { i };
-                        let yp = if has_y_plus { pressure[i + sy] } else { 0.0 };
-                        let zm = if z > 0 { i - sz } else { i };
-                        let zp = if z + 1 < nz { i + sz } else { i };
-                        let sum = pressure[xm]
-                            + pressure[xp]
-                            + pressure[ym]
-                            + yp
-                            + pressure[zm]
-                            + pressure[zp];
-                        let mut value = (sum - rhs[i]) / 6.0;
-                        if RELAXED {
-                            let old = pressure[i];
-                            value = old + relax * (value - old);
+                    if nx == 1 {
+                        if start == 0 {
+                            store!(0, pressure_row[0], pressure_row[0]);
                         }
-                        out[base + x] = if value.is_finite() {
-                            value.clamp(-MAX_PRESSURE, MAX_PRESSURE)
-                        } else {
-                            0.0
-                        };
+                        continue;
+                    }
+                    if start == 0 {
+                        store!(0, pressure_row[0], pressure_row[1]);
+                    }
+                    let first = if start == 0 { 2 } else { 1 };
+                    let mut x = first;
+                    while x + 1 < nx {
+                        store!(x, pressure_row[x - 1], pressure_row[x + 1]);
+                        x += 2;
+                    }
+                    let last = nx - 1;
+                    if last & 1 == start {
+                        store!(last, pressure_row[last - 1], pressure_row[last]);
                     }
                 }
             }

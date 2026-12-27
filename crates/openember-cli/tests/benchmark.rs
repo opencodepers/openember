@@ -6,10 +6,11 @@
 //! file as an artifact), otherwise to a file under Cargo's test temp folder.
 //! Future releases can compare the same keys without re-running the old code.
 
+use std::process::Command;
 use std::time::Instant;
 
 use openember_core::{CpuSolver, Grid, SimParams, Solver, Volume};
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn seeded(grid: Grid) -> Volume {
     let cells = grid.cell_count();
@@ -118,4 +119,101 @@ fn benchmark_regression_records_measured_numbers() {
     assert_eq!(read_back["res"], 32);
     assert_eq!(read_back["rows"].as_array().map(Vec::len), Some(3));
     println!("benchmark regression written to {}", path.display());
+}
+
+#[test]
+fn benchmark_grid_and_runs_report_machine_device_median_and_range() {
+    let output = Command::new(env!("CARGO_BIN_EXE_openember-cli"))
+        .args([
+            "benchmark",
+            "--backend",
+            "cpu",
+            "--grid",
+            "32",
+            "--runs",
+            "3",
+            "--steps",
+            "1",
+            "--substeps",
+            "1",
+            "--threads",
+            "1",
+            "--json",
+        ])
+        .env("OPENEMBER_CPU", "1")
+        .output()
+        .expect("spawn openember-cli");
+    assert!(
+        output.status.success(),
+        "benchmark failed: {}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    let value: Value = serde_json::from_slice(&output.stdout).expect("benchmark JSON");
+    assert_eq!(value["ok"], true);
+    assert_eq!(value["grid"], 32);
+    assert_eq!(value["res"], 32);
+    assert_eq!(value["runs"], 3);
+    assert_eq!(value["threads"], 1);
+    assert_eq!(value["device"], "CPU reference solver");
+    for key in ["host", "machine"] {
+        assert!(
+            value[key].as_str().is_some_and(|name| !name.is_empty()),
+            "missing {key}: {value}"
+        );
+    }
+    let samples: Vec<f64> = value["run_ms_per_step"]
+        .as_array()
+        .expect("run samples")
+        .iter()
+        .map(|sample| sample.as_f64().expect("sample"))
+        .collect();
+    assert_eq!(samples.len(), 3);
+    assert!(
+        samples
+            .iter()
+            .all(|sample| sample.is_finite() && *sample > 0.0)
+    );
+    let mut sorted = samples.clone();
+    sorted.sort_by(f64::total_cmp);
+    let median = value["median_ms_per_step"].as_f64().expect("median");
+    let min = value["min_ms_per_step"].as_f64().expect("min");
+    let max = value["max_ms_per_step"].as_f64().expect("max");
+    assert!((median - sorted[1]).abs() < 1.0e-9);
+    assert!((min - sorted[0]).abs() < 1.0e-9);
+    assert!((max - sorted[2]).abs() < 1.0e-9);
+    assert_eq!(value["range_ms_per_step"], json!([min, max]));
+    assert!((value["ms_per_step"].as_f64().expect("ms") - median).abs() < 1.0e-9);
+
+    // --grid and --res may not disagree, and --runs has a lower bound.
+    let binary = env!("CARGO_BIN_EXE_openember-cli");
+    let conflict = Command::new(binary)
+        .args([
+            "benchmark",
+            "--backend",
+            "cpu",
+            "--grid",
+            "32",
+            "--res",
+            "64",
+            "--json",
+        ])
+        .output()
+        .expect("spawn openember-cli");
+    assert_eq!(conflict.status.code(), Some(1));
+    let conflict: Value = serde_json::from_slice(&conflict.stdout).expect("error JSON");
+    assert_eq!(conflict["ok"], false);
+    let zero = Command::new(binary)
+        .args([
+            "benchmark",
+            "--backend",
+            "cpu",
+            "--grid",
+            "32",
+            "--runs",
+            "0",
+            "--json",
+        ])
+        .output()
+        .expect("spawn openember-cli");
+    assert_eq!(zero.status.code(), Some(1));
 }
