@@ -216,8 +216,6 @@ rs.push("//! (aliases followed to a literal value); nothing here is typed by han
 rs.push("//!");
 rs.push(`//! ${names.length} tokens: ${color.length} colour-set, ${scale.length} scale-set, ${base.length} base.`);
 rs.push("");
-rs.push("use egui::Color32;");
-rs.push("");
 rs.push(`/// Version of the Adobe token package these values came from.`);
 rs.push(`pub const TOKEN_VERSION: &str = "${pin.version}";`);
 rs.push(`/// Number of tokens read from the package.`);

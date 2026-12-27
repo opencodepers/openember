@@ -7,8 +7,6 @@
 //!
 //! 2724 tokens: 707 colour-set, 980 scale-set, 1037 base.
 
-use egui::Color32;
-
 /// Version of the Adobe token package these values came from.
 pub const TOKEN_VERSION: &str = "15.9.1";
 /// Number of tokens read from the package.

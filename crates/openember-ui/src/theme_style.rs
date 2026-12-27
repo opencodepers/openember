@@ -1,5 +1,5 @@
-//! The egui styles: Meridian 1.1 (default), the retired Spectrum 2 dark, and
-//! legacy.
+//! The egui styles: Adobe Spectrum 2 (the default look), the old Meridian 1.1
+//! dark look, and legacy.
 
 use egui::{Color32, CornerRadius, FontFamily, FontId, Stroke, TextStyle, Visuals, vec2};
 
@@ -104,264 +104,174 @@ pub fn meridian_dark() -> egui::Style {
     style
 }
 
-/// The Primer dark style: `canvas.default` panels, `canvas.subtle` fields,
-/// `border.default` hairlines, one accent for selection, status colours for
-/// meaning, 6 px controls and the 4 px spacing scale.
-pub fn primer_dark() -> egui::Style {
-    use crate::primer::dark as d;
+/// The Spectrum 2 egui style for the dark scheme, built only from the
+/// generated token skin in [`crate::spectrum`]: `background-base-color`
+/// panels, `background-layer-2-color` fields, `gray-300` hairlines,
+/// `accent-background-color-*` for the accent, `neutral-subtle-background-color`
+/// hover fills, the 8 px `corner-radius-medium-default` radius, 24 px controls
+/// (`component-height-75`) and the `@react-spectrum/s2` motion duration.
+fn spectrum2_style(light: bool) -> egui::Style {
+    use crate::spectrum as s;
+    let (panel, layer1, layer2, elevated, border, border_strong, text, accent, accent_text) =
+        if light {
+            (
+                crate::spectrum::light::CANVAS_DEFAULT,
+                crate::spectrum::light::CANVAS_SUBTLE,
+                crate::spectrum::light::BACKGROUND_LAYER_2_COLOR,
+                crate::spectrum::light::CANVAS_OVERLAY,
+                crate::spectrum::light::BORDER_DEFAULT,
+                crate::spectrum::light::BORDER_EMPHASIS,
+                crate::spectrum::light::FG_DEFAULT,
+                crate::spectrum::light::ACCENT_EMPHASIS,
+                crate::spectrum::light::ACCENT_FG,
+            )
+        } else {
+            (
+                crate::spectrum::dark::CANVAS_DEFAULT,
+                crate::spectrum::dark::CANVAS_SUBTLE,
+                crate::spectrum::dark::BACKGROUND_LAYER_2_COLOR,
+                crate::spectrum::dark::CANVAS_OVERLAY,
+                crate::spectrum::dark::BORDER_DEFAULT,
+                crate::spectrum::dark::BORDER_EMPHASIS,
+                crate::spectrum::dark::FG_DEFAULT,
+                crate::spectrum::dark::ACCENT_EMPHASIS,
+                crate::spectrum::dark::ACCENT_FG,
+            )
+        };
+    let subtle = if light {
+        crate::spectrum::light::NEUTRAL_SUBTLE
+    } else {
+        crate::spectrum::dark::NEUTRAL_SUBTLE
+    };
+    let hover = if light {
+        crate::spectrum::light::NEUTRAL_MUTED
+    } else {
+        crate::spectrum::dark::NEUTRAL_MUTED
+    };
+    let accent_muted = if light {
+        crate::spectrum::light::ACCENT_MUTED
+    } else {
+        crate::spectrum::dark::ACCENT_MUTED
+    };
+    let focus = if light {
+        s::FOCUS_RING_LIGHT
+    } else {
+        s::FOCUS_RING_DARK
+    };
 
     let mut style = egui::Style::default();
-    style.spacing.item_spacing = vec2(crate::primer::SPACE_8, crate::primer::SPACE_4);
-    style.spacing.button_padding = vec2(crate::primer::BUTTON_PAD.0, crate::primer::BUTTON_PAD.1);
-    style.spacing.interact_size = vec2(40.0, crate::primer::CONTROL_HEIGHT_SMALL);
+    style.spacing.item_spacing = vec2(s::SPACE_8, s::SPACE_4);
+    style.spacing.button_padding = vec2(s::BUTTON_PAD.0, s::BUTTON_PAD.1);
+    style.spacing.interact_size = vec2(40.0, s::CONTROL_HEIGHT);
     style.spacing.slider_width = 110.0;
-    style.spacing.indent = crate::primer::SPACE_12;
-    style.spacing.menu_margin = egui::Margin::same(crate::primer::SPACE_4 as i8);
+    style.spacing.indent = s::SPACE_12;
+    style.spacing.menu_margin = egui::Margin::same(s::SPACE_4 as i8);
     style.spacing.scroll = egui::style::ScrollStyle::solid();
-    style.animation_time = crate::primer::ANIM_SM;
-    primer_type(&mut style);
+    style.animation_time = s::ANIM_MD;
+    spectrum2_type(&mut style);
 
-    let radius = CornerRadius::same(crate::primer::RADIUS_CONTROL);
-    let mut visuals = Visuals::dark();
-    visuals.dark_mode = true;
-    visuals.override_text_color = Some(d::FG_DEFAULT);
-    visuals.panel_fill = d::CANVAS_DEFAULT;
-    visuals.window_fill = d::CANVAS_OVERLAY;
-    visuals.faint_bg_color = d::CANVAS_SUBTLE;
-    visuals.extreme_bg_color = d::CANVAS_SUBTLE;
-    visuals.window_stroke = Stroke::new(1.0, d::BORDER_DEFAULT);
-    let (dy, blur, alpha) = crate::primer::SHADOW_LARGE;
+    let radius = CornerRadius::same(s::RADIUS_CONTROL);
+    let mut visuals = if light {
+        Visuals::light()
+    } else {
+        Visuals::dark()
+    };
+    visuals.dark_mode = !light;
+    visuals.override_text_color = Some(text);
+    visuals.panel_fill = layer1;
+    visuals.window_fill = elevated;
+    visuals.faint_bg_color = subtle;
+    visuals.extreme_bg_color = panel;
+    visuals.window_stroke = Stroke::new(s::BORDER_WIDTH, border);
+    let (dy, blur, alpha) = s::SHADOW_MEDIUM;
     visuals.window_shadow = egui::epaint::Shadow {
         offset: [0, dy as i8],
         blur: blur as u8,
         spread: 0,
         color: Color32::from_black_alpha(alpha),
     };
-    visuals.popup_shadow = egui::epaint::Shadow {
-        offset: [0, 4],
-        blur: 12,
-        spread: 0,
-        color: Color32::from_black_alpha(72),
+    visuals.popup_shadow = visuals.window_shadow;
+    visuals.window_corner_radius = CornerRadius::same(s::RADIUS_PANEL);
+    visuals.menu_corner_radius = CornerRadius::same(s::RADIUS_PANEL);
+    visuals.hyperlink_color = accent_text;
+    visuals.warn_fg_color = if light {
+        crate::spectrum::light::ATTENTION_FG
+    } else {
+        crate::spectrum::dark::ATTENTION_FG
     };
-    visuals.window_corner_radius = CornerRadius::same(crate::primer::RADIUS_PANEL);
-    visuals.menu_corner_radius = CornerRadius::same(crate::primer::RADIUS_PANEL);
-    visuals.hyperlink_color = d::ACCENT_FG;
-    visuals.warn_fg_color = d::ATTENTION_FG;
-    visuals.error_fg_color = d::DANGER_FG;
+    visuals.error_fg_color = if light {
+        crate::spectrum::light::DANGER_FG
+    } else {
+        crate::spectrum::dark::DANGER_FG
+    };
     visuals.selection = egui::style::Selection {
-        bg_fill: d::ACCENT_MUTED,
-        stroke: Stroke::new(1.0, d::ACCENT_FG),
+        bg_fill: accent_muted,
+        stroke: Stroke::new(s::BORDER_WIDTH, accent_text),
     };
-    visuals.widgets.noninteractive.bg_fill = d::CANVAS_DEFAULT;
-    visuals.widgets.noninteractive.weak_bg_fill = d::CANVAS_DEFAULT;
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, d::BORDER_DEFAULT);
-    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, d::FG_DEFAULT);
+    visuals.widgets.noninteractive.bg_fill = layer1;
+    visuals.widgets.noninteractive.weak_bg_fill = layer1;
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(s::BORDER_WIDTH, border);
+    visuals.widgets.noninteractive.fg_stroke = Stroke::new(s::BORDER_WIDTH, text);
     visuals.widgets.noninteractive.corner_radius = radius;
-    // Default (secondary) button: `neutral.subtle` fill, `border.default`.
-    visuals.widgets.inactive.bg_fill = d::NEUTRAL_SUBTLE;
-    visuals.widgets.inactive.weak_bg_fill = d::NEUTRAL_SUBTLE;
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, d::BORDER_DEFAULT);
-    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, d::FG_DEFAULT);
+    // S2 secondary button / field: `neutral-subtle-background-color-default`
+    // fill, `gray-300` border, `background-layer-2-color` for filled fields.
+    visuals.widgets.inactive.bg_fill = subtle;
+    visuals.widgets.inactive.weak_bg_fill = layer2;
+    visuals.widgets.inactive.bg_stroke = Stroke::new(s::BORDER_WIDTH, border);
+    visuals.widgets.inactive.fg_stroke = Stroke::new(s::BORDER_WIDTH, text);
     visuals.widgets.inactive.corner_radius = radius;
-    // Hover: `neutral.muted` and a stronger border.
-    visuals.widgets.hovered.bg_fill = d::NEUTRAL_MUTED;
-    visuals.widgets.hovered.weak_bg_fill = d::NEUTRAL_MUTED;
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, d::BORDER_EMPHASIS);
-    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, d::FG_DEFAULT);
+    // Hover: one neutral step stronger, `gray-400` border.
+    visuals.widgets.hovered.bg_fill = hover;
+    visuals.widgets.hovered.weak_bg_fill = hover;
+    visuals.widgets.hovered.bg_stroke = Stroke::new(s::BORDER_WIDTH, border_strong);
+    visuals.widgets.hovered.fg_stroke = Stroke::new(s::BORDER_WIDTH, text);
     visuals.widgets.hovered.corner_radius = radius;
-    // Pressed and selected: the accent border.
-    visuals.widgets.active.bg_fill = d::NEUTRAL_MUTED;
-    visuals.widgets.active.weak_bg_fill = d::NEUTRAL_MUTED;
-    visuals.widgets.active.bg_stroke = Stroke::new(crate::primer::FOCUS_WIDTH, d::ACCENT_FG);
-    visuals.widgets.active.fg_stroke = Stroke::new(1.0, d::FG_DEFAULT);
+    // Down / keyboard focus: the 2 px `focus-indicator-color` ring.
+    visuals.widgets.active.bg_fill = hover;
+    visuals.widgets.active.weak_bg_fill = hover;
+    visuals.widgets.active.bg_stroke = Stroke::new(s::FOCUS_WIDTH, focus);
+    visuals.widgets.active.fg_stroke = Stroke::new(s::BORDER_WIDTH, text);
     visuals.widgets.active.corner_radius = radius;
-    visuals.widgets.open.bg_fill = d::NEUTRAL_SUBTLE;
-    visuals.widgets.open.weak_bg_fill = d::NEUTRAL_SUBTLE;
-    visuals.widgets.open.bg_stroke = Stroke::new(1.0, d::BORDER_DEFAULT);
-    visuals.widgets.open.fg_stroke = Stroke::new(1.0, d::FG_DEFAULT);
+    visuals.widgets.open.bg_fill = subtle;
+    visuals.widgets.open.weak_bg_fill = layer2;
+    visuals.widgets.open.bg_stroke = Stroke::new(s::BORDER_WIDTH, border_strong);
+    visuals.widgets.open.fg_stroke = Stroke::new(s::BORDER_WIDTH, text);
     visuals.widgets.open.corner_radius = radius;
     style.visuals = visuals;
+    let _ = (accent, s::FOCUS_WIDTH);
     style
 }
 
-/// The Primer light style, the day palette of the same roles.
-pub fn primer_light() -> egui::Style {
-    use crate::primer::light as l;
-
-    let mut style = egui::Style::default();
-    style.spacing.item_spacing = vec2(crate::primer::SPACE_8, crate::primer::SPACE_4);
-    style.spacing.button_padding = vec2(crate::primer::BUTTON_PAD.0, crate::primer::BUTTON_PAD.1);
-    style.spacing.interact_size = vec2(40.0, crate::primer::CONTROL_HEIGHT_SMALL);
-    style.spacing.slider_width = 110.0;
-    style.spacing.indent = crate::primer::SPACE_12;
-    style.spacing.menu_margin = egui::Margin::same(crate::primer::SPACE_4 as i8);
-    style.spacing.scroll = egui::style::ScrollStyle::solid();
-    style.animation_time = crate::primer::ANIM_SM;
-    primer_type(&mut style);
-
-    let radius = CornerRadius::same(crate::primer::RADIUS_CONTROL);
-    let mut visuals = Visuals::light();
-    visuals.dark_mode = false;
-    visuals.override_text_color = Some(l::FG_DEFAULT);
-    visuals.panel_fill = l::CANVAS_DEFAULT;
-    visuals.window_fill = l::CANVAS_OVERLAY;
-    visuals.faint_bg_color = l::CANVAS_SUBTLE;
-    visuals.extreme_bg_color = l::CANVAS_SUBTLE;
-    visuals.window_stroke = Stroke::new(1.0, l::BORDER_DEFAULT);
-    let (dy, blur, alpha) = crate::primer::SHADOW_MEDIUM;
-    visuals.window_shadow = egui::epaint::Shadow {
-        offset: [0, dy as i8],
-        blur: blur as u8,
-        spread: 0,
-        color: Color32::from_black_alpha(alpha),
-    };
-    visuals.popup_shadow = egui::epaint::Shadow {
-        offset: [0, 4],
-        blur: 12,
-        spread: 0,
-        color: Color32::from_black_alpha(40),
-    };
-    visuals.window_corner_radius = CornerRadius::same(crate::primer::RADIUS_PANEL);
-    visuals.menu_corner_radius = CornerRadius::same(crate::primer::RADIUS_PANEL);
-    visuals.hyperlink_color = l::ACCENT_FG;
-    visuals.warn_fg_color = l::ATTENTION_FG;
-    visuals.error_fg_color = l::DANGER_FG;
-    visuals.selection = egui::style::Selection {
-        bg_fill: l::ACCENT_MUTED,
-        stroke: Stroke::new(1.0, l::ACCENT_FG),
-    };
-    visuals.widgets.noninteractive.bg_fill = l::CANVAS_DEFAULT;
-    visuals.widgets.noninteractive.weak_bg_fill = l::CANVAS_DEFAULT;
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, l::BORDER_DEFAULT);
-    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, l::FG_DEFAULT);
-    visuals.widgets.noninteractive.corner_radius = radius;
-    visuals.widgets.inactive.bg_fill = l::NEUTRAL_SUBTLE;
-    visuals.widgets.inactive.weak_bg_fill = l::NEUTRAL_SUBTLE;
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, l::BORDER_DEFAULT);
-    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, l::FG_DEFAULT);
-    visuals.widgets.inactive.corner_radius = radius;
-    visuals.widgets.hovered.bg_fill = l::NEUTRAL_MUTED;
-    visuals.widgets.hovered.weak_bg_fill = l::NEUTRAL_MUTED;
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, l::BORDER_EMPHASIS);
-    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, l::FG_DEFAULT);
-    visuals.widgets.hovered.corner_radius = radius;
-    visuals.widgets.active.bg_fill = l::NEUTRAL_MUTED;
-    visuals.widgets.active.weak_bg_fill = l::NEUTRAL_MUTED;
-    visuals.widgets.active.bg_stroke = Stroke::new(crate::primer::FOCUS_WIDTH, l::ACCENT_FG);
-    visuals.widgets.active.fg_stroke = Stroke::new(1.0, l::FG_DEFAULT);
-    visuals.widgets.active.corner_radius = radius;
-    visuals.widgets.open.bg_fill = l::CANVAS_SUBTLE;
-    visuals.widgets.open.weak_bg_fill = l::CANVAS_SUBTLE;
-    visuals.widgets.open.bg_stroke = Stroke::new(1.0, l::BORDER_DEFAULT);
-    visuals.widgets.open.fg_stroke = Stroke::new(1.0, l::FG_DEFAULT);
-    visuals.widgets.open.corner_radius = radius;
-    style.visuals = visuals;
-    style
-}
-
-fn primer_type(style: &mut egui::Style) {
+fn spectrum2_type(style: &mut egui::Style) {
+    use crate::spectrum as s;
     let family = FontFamily::Proportional;
-    style.text_styles.insert(
-        TextStyle::Small,
-        FontId::new(crate::primer::FONT_SMALL, family.clone()),
-    );
-    style.text_styles.insert(
-        TextStyle::Body,
-        FontId::new(crate::primer::FONT_BODY, family.clone()),
-    );
+    style
+        .text_styles
+        .insert(TextStyle::Small, FontId::new(s::FONT_SMALL, family.clone()));
+    style
+        .text_styles
+        .insert(TextStyle::Body, FontId::new(s::FONT_BODY, family.clone()));
     style.text_styles.insert(
         TextStyle::Button,
-        FontId::new(crate::primer::FONT_LABEL, family.clone()),
+        FontId::new(s::FONT_LABEL, family.clone()),
     );
-    style.text_styles.insert(
-        TextStyle::Heading,
-        FontId::new(crate::primer::FONT_SECTION, family),
-    );
+    style
+        .text_styles
+        .insert(TextStyle::Heading, FontId::new(s::FONT_SECTION, family));
     style.text_styles.insert(
         TextStyle::Monospace,
-        FontId::new(crate::primer::FONT_LABEL, FontFamily::Monospace),
+        FontId::new(s::FONT_LABEL, FontFamily::Monospace),
     );
 }
 
-/// The retired Spectrum 2 dark style, kept for `OPENEMBER_THEME=spectrum`.
-pub fn spectrum_dark() -> egui::Style {
-    use crate::meridian::spectrum as s;
+/// The Spectrum 2 dark style.
+pub fn spectrum2_dark() -> egui::Style {
+    spectrum2_style(false)
+}
 
-    let mut style = egui::Style::default();
-    style.spacing.item_spacing = vec2(SPACE_8, SPACE_4);
-    style.spacing.button_padding = vec2(SPACE_8, SPACE_4);
-    style.spacing.interact_size = vec2(40.0, CONTROL_HEIGHT_SMALL);
-    style.spacing.slider_width = 110.0;
-    style.spacing.indent = SPACE_12;
-    style.spacing.menu_margin = egui::Margin::same(SPACE_4 as i8);
-
-    let radius = CornerRadius::same(RADIUS_CONTROL);
-    let mut visuals = Visuals::dark();
-    visuals.dark_mode = true;
-    visuals.override_text_color = Some(s::TEXT);
-    visuals.panel_fill = s::SURFACE;
-    visuals.window_fill = s::SURFACE;
-    visuals.faint_bg_color = s::SURFACE_2;
-    visuals.extreme_bg_color = s::BG;
-    visuals.window_stroke = Stroke::new(1.0, s::LINE);
-    visuals.window_corner_radius = CornerRadius::same(RADIUS_PANEL);
-    visuals.menu_corner_radius = CornerRadius::same(RADIUS_PANEL);
-    visuals.hyperlink_color = s::ACCENT;
-    visuals.warn_fg_color = s::NOTICE;
-    visuals.error_fg_color = s::NEGATIVE;
-    visuals.selection = egui::style::Selection {
-        bg_fill: s::ACCENT.gamma_multiply(0.35),
-        stroke: Stroke::new(1.0, s::ACCENT),
-    };
-    visuals.widgets.noninteractive.bg_fill = s::SURFACE;
-    visuals.widgets.noninteractive.weak_bg_fill = s::SURFACE;
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, s::LINE);
-    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, s::TEXT);
-    visuals.widgets.noninteractive.corner_radius = radius;
-    visuals.widgets.inactive.bg_fill = s::SURFACE_3;
-    visuals.widgets.inactive.weak_bg_fill = s::SURFACE_2;
-    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, s::LINE);
-    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, s::TEXT);
-    visuals.widgets.inactive.corner_radius = radius;
-    visuals.widgets.hovered.bg_fill = s::LINE;
-    visuals.widgets.hovered.weak_bg_fill = s::SURFACE_3;
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, s::LINE_STRONG);
-    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, s::TEXT);
-    visuals.widgets.hovered.corner_radius = radius;
-    visuals.widgets.active.bg_fill = s::ACCENT.gamma_multiply(0.45);
-    visuals.widgets.active.weak_bg_fill = s::ACCENT.gamma_multiply(0.30);
-    visuals.widgets.active.bg_stroke = Stroke::new(FOCUS_WIDTH, s::ACCENT);
-    visuals.widgets.active.fg_stroke = Stroke::new(1.0, s::TEXT);
-    visuals.widgets.active.corner_radius = radius;
-    visuals.widgets.open.bg_fill = s::SURFACE_3;
-    visuals.widgets.open.weak_bg_fill = s::SURFACE_2;
-    visuals.widgets.open.bg_stroke = Stroke::new(1.0, s::LINE_STRONG);
-    visuals.widgets.open.fg_stroke = Stroke::new(1.0, s::TEXT);
-    visuals.widgets.open.corner_radius = radius;
-    style.visuals = visuals;
-
-    let proportional = FontFamily::Proportional;
-    style.text_styles.insert(
-        TextStyle::Small,
-        FontId::new(FONT_SMALL, proportional.clone()),
-    );
-    style.text_styles.insert(
-        TextStyle::Body,
-        FontId::new(FONT_BODY, proportional.clone()),
-    );
-    style.text_styles.insert(
-        TextStyle::Button,
-        FontId::new(FONT_LABEL, proportional.clone()),
-    );
-    style.text_styles.insert(
-        TextStyle::Heading,
-        FontId::new(FONT_SECTION, proportional.clone()),
-    );
-    style.text_styles.insert(
-        TextStyle::Monospace,
-        FontId::new(FONT_LABEL, FontFamily::Monospace),
-    );
-    style
+/// The Spectrum 2 light style.
+pub fn spectrum2_light() -> egui::Style {
+    spectrum2_style(true)
 }
 
 /// The egui look the window had before this piece.

@@ -1,4 +1,5 @@
-//! Real `@primer/octicons` icons, drawn as native egui textures.
+//! Real `@primer/octicons` icons, drawn as native egui textures (the icon set
+//! stays Octicons; Spectrum 2 tokens drive their size, colour and button states).
 //!
 //! Each icon is the actual SVG path data from `@primer/octicons` v19.11.0
 //! ([`icons_data`]). This module parses the SVG path (M/L/H/V/C/S/Q/T/A/Z,
@@ -619,8 +620,10 @@ pub fn icon(ui: &mut Ui, name: &str, size: f32, color: Color32) -> Response {
     response
 }
 
-/// A borderless square icon button with a Primer hover fill. The tooltip is
-/// attached to the response.
+/// A borderless square icon button in the S2 ActionButton style: the
+/// `neutral-subtle-background-color-default` hover fill, the 8 px
+/// `corner-radius-medium-default` radius, and the 2 px `focus-indicator-color`
+/// ring when it has keyboard focus. The tooltip is attached to the response.
 pub fn icon_button(ui: &mut Ui, name: &str, size: f32, color: Color32, tip: &str) -> Response {
     icon_button_enabled(ui, true, name, size, color, tip)
 }
@@ -634,7 +637,9 @@ pub fn icon_button_enabled(
     color: Color32,
     tip: &str,
 ) -> Response {
-    let side = size + 8.0;
+    let side = size
+        .max(crate::spectrum::FONT_SMALL)
+        .max(size + crate::spectrum::SPACE_8);
     let sense = if enabled {
         Sense::click()
     } else {
@@ -646,14 +651,22 @@ pub fn icon_button_enabled(
     if hovered {
         painter.rect_filled(
             rect,
-            egui::CornerRadius::same(crate::primer::RADIUS_MEDIUM),
+            egui::CornerRadius::same(crate::spectrum::RADIUS_CONTROL),
             crate::theme::hover_fill(),
         );
     } else if response.is_pointer_button_down_on() && enabled {
         painter.rect_filled(
             rect,
-            egui::CornerRadius::same(crate::primer::RADIUS_MEDIUM),
+            egui::CornerRadius::same(crate::spectrum::RADIUS_CONTROL),
             crate::theme::active_fill(),
+        );
+    }
+    if enabled && response.has_focus() {
+        painter.rect_stroke(
+            rect.expand(crate::spectrum::FOCUS_OFFSET),
+            egui::CornerRadius::same(crate::spectrum::RADIUS_CONTROL + 2),
+            egui::Stroke::new(crate::spectrum::FOCUS_WIDTH, crate::theme::focus_ring()),
+            egui::StrokeKind::Outside,
         );
     }
     let icon_rect = Rect::from_center_size(rect.center(), vec2(size, size));
@@ -689,8 +702,16 @@ pub fn icon_text_button(
     if response.hovered() {
         painter.rect_filled(
             rect,
-            egui::CornerRadius::same(crate::primer::RADIUS_MEDIUM),
+            egui::CornerRadius::same(crate::spectrum::RADIUS_CONTROL),
             crate::theme::hover_fill(),
+        );
+    }
+    if response.has_focus() {
+        painter.rect_stroke(
+            rect.expand(crate::spectrum::FOCUS_OFFSET),
+            egui::CornerRadius::same(crate::spectrum::RADIUS_CONTROL + 2),
+            egui::Stroke::new(crate::spectrum::FOCUS_WIDTH, crate::theme::focus_ring()),
+            egui::StrokeKind::Outside,
         );
     }
     let icon_rect = Rect::from_min_size(
