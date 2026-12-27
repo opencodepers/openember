@@ -14,6 +14,7 @@ fn the_table_has_every_required_verb_once() {
         "export vdb",
         "vdb",
         "export flipbook",
+        "export particles",
         "render",
         "render still",
         "render settings",
