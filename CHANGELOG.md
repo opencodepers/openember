@@ -372,6 +372,36 @@ and JSON. Golden look hash `0x48a7b2e9b41e16c4` and full hash
   device type Cpu) 32³ median 8.55 → 8.73 ms. Every move is inside the shared
   VM spread; no speedup is claimed.
 
+## [0.47.0-web.1] — 2026-12-27
+
+The browser build moves from 0.41.0-web.1 on the 0.41.0 core onto the desktop
+v0.47.0 core (`6bc3c41`; v0.47.0 merged during the same turn, so the release
+is named after the core it runs). Full note:
+`docs/releases/web-0.47.0-web.1.md`; measurements:
+`docs/measurements/0.47.0-web.1.md`.
+
+### Added
+
+- Dynamic simulation domains in the browser: the desktop `DomainRuntime` steps
+  every domain of the Simulation node in its own grid, cheapest first, and
+  blends the composite; the Domain view picker (Composite, each domain, Boxes)
+  repacks through the worker; `web.domainView` saves in `.ember`. New **Twin
+  Domain** preset (32³ Main + 16³ Add Embers).
+- Render settings and AOV passes in the Render tab: tone map (ACES, Linear,
+  Reinhard, Filmic), Gamma and AOV (Beauty, Emission, Density, Temperature,
+  Velocity, Depth) for the viewport and PNG/flipbook exports; saved under
+  `web` in `.ember`. Fuel, Normal, Motion Vector, Shadow and Scattering AOVs
+  are not drawn in the browser (the page has no separate fuel field) and the
+  hint and Status dialog say so.
+- Browser check **131/131** (5 new checks); wasm rebuilt on the 0.47.0 core:
+  local release 2,026,992 bytes, SHA-256
+  `dc50ab989c3f4a05b318b25bb89edc6bb071afb0c16c5c5ca4c1f2dffa38edfb`; live
+  Pages 2,026,803 bytes, SHA-256 `c1f59d4941cf626008ad0bb76bdb3a148312eecc33ff644dec2a142664268084`.
+- Measured speed pass on this base: desktop CPU 64³ 11.99 ms/step and 128³
+  63.41 ms/step (4 threads, 1 substep); web worker 32³ 11.91 ms/frame single
+  grid and 23.23 ms/frame Twin Domain; per-pass and per-tone-map draw times in
+  `docs/measurements/0.47.0-web.1.md`. Software GL only, no speedup claim.
+
 ## [0.41.0-web.1] — 2026-12-26
 
 Web curve editor zoom and pan plus loop-mark drag handles; desktop curve key

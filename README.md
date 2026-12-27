@@ -60,7 +60,7 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > `timeline show` and `timeline edit` in the CLI and MCP), the v0.39.0 profiler
 > and solver performance release, the v0.40.0 oscillators, modulators and
 > parameter overrides release, the v0.41.0 export variations and solver tuning
-> parity release, the v0.42.0 navigation and keyboard parity release, the v0.43.0 render side release (per-pass view dropdowns, AOV export, shadows/scattering/ramp render settings with gradient editors, `--aov` in the CLI and MCP), the v0.44.0 dynamic simulation release (ordered simulation domains with per-domain grids, bounds, step scale, substeps, projection preset, enabled toggle and blend mode, a viewport domain picker, `domains list` and `domains set` in the CLI and MCP, and measured CPU throughput work), the v0.45.0 solver tuning release (Fast/Balanced/Quality projection presets, a clamped pressure iteration slider and number field, the MacCormack scheme dropdown with its limited step, seeded multi-octave curl-noise sub-grid turbulence, every control per domain and in `.ember`, the CLI and MCP, with new solver golden hashes), the v0.46.0 render settings and AOV release (Render settings, lighting, scattering, variable emission ramps, Reinhard colour mapping, ten named AOV EXR layers, CLI and MCP), the v0.47.0 particle system parity release (static mesh OBJ triangle collision with viewport wire shape, sprite lighting and shadows with **Sprite shadows** and **Shadow strength**, per-emitter freeze/unfreeze speed thresholds in the UI, `.ember`, Export Particles stream and CLI `export particles`), and the browser build (0.40.0-web.1) that runs the CPU
+> parity release, the v0.42.0 navigation and keyboard parity release, the v0.43.0 render side release (per-pass view dropdowns, AOV export, shadows/scattering/ramp render settings with gradient editors, `--aov` in the CLI and MCP), the v0.44.0 dynamic simulation release (ordered simulation domains with per-domain grids, bounds, step scale, substeps, projection preset, enabled toggle and blend mode, a viewport domain picker, `domains list` and `domains set` in the CLI and MCP, and measured CPU throughput work), the v0.45.0 solver tuning release (Fast/Balanced/Quality projection presets, a clamped pressure iteration slider and number field, the MacCormack scheme dropdown with its limited step, seeded multi-octave curl-noise sub-grid turbulence, every control per domain and in `.ember`, the CLI and MCP, with new solver golden hashes), the v0.46.0 render settings and AOV release (Render settings, lighting, scattering, variable emission ramps, Reinhard colour mapping, ten named AOV EXR layers, CLI and MCP), the v0.47.0 particle system parity release (static mesh OBJ triangle collision with viewport wire shape, sprite lighting and shadows with **Sprite shadows** and **Shadow strength**, per-emitter freeze/unfreeze speed thresholds in the UI, `.ember`, Export Particles stream and CLI `export particles`), and the browser build (0.47.0-web.1, on the 0.47.0 core: dynamic simulation domains, Render tone map, Gamma and AOV passes; `docs/releases/web-0.47.0-web.1.md`) that runs the CPU
 > reference solver in WebAssembly in a Web Worker with a WebGL 2 volume
 > viewport, a timeline with keyframes, curve keys with copy/paste and a
 > right-click menu, Particle Emitter and Burst keys, and grids up to 64³.
@@ -85,17 +85,21 @@ build steps: [web/README.md](web/README.md).
 
 It is not a video or a mock. The simulation runs the repository's own CPU
 reference solver (`openember-core`) and graph compiler (`openember-graph`),
-compiled to WebAssembly (1,817,525 bytes, 1,774.9 KB built on the 0.40.0 core
-here; numbers in
-[docs/releases/web-0.40.0-web.1.md](docs/releases/web-0.40.0-web.1.md)). The
+compiled to WebAssembly (2,026,992 bytes, 1,979.5 KB built on the 0.47.0 core
+here, SHA-256 `dc50ab989c3f4a05b318b25bb89edc6bb071afb0c16c5c5ca4c1f2dffa38edfb`;
+the live Pages build is 2,026,803 bytes, 1,979.3 KB, SHA-256
+`c1f59d4941cf626008ad0bb76bdb3a148312eecc33ff644dec2a142664268084`; numbers in
+[docs/releases/web-0.47.0-web.1.md](docs/releases/web-0.47.0-web.1.md)). The
 solver runs in a Web Worker by default (`?worker=0` keeps the old main-thread
 path). The viewport raymarches density,
-temperature and fuel in WebGL 2 with RGBA16F 3D textures, blackbody emission,
-smoke self-shadow and ACES tone map, and falls back to WebGL 1 with 8-bit
+temperature and velocity in WebGL 2 with RGBA16F 3D textures, blackbody
+emission, smoke self-shadow, the tone maps ACES, Linear, Reinhard and Filmic,
+and the Emission and Depth AOV passes, and falls back to WebGL 1 with 8-bit
 slice atlases (`?gl=1` forces it).
 
-- **Scenes:** all eight sample `.ember` projects plus **New plume**, with play,
-  step, reset, undo and redo.
+- **Scenes:** all ten sample presets (the eight `.ember` samples, the Particle
+  Sparks CPU particle scene and **Twin Domain** with two simulation domains)
+  plus **New plume**, with play, step, reset, undo and redo.
 - **Editing:** node graph (drag, zoom, fit, add a linked Shape + Emitter, delete,
   drag wires) and the real parameter rows of Simulation, Emitter, Shape and
   Render nodes. Look changes come from the Render node inside the project.
@@ -108,8 +112,16 @@ slice atlases (`?gl=1` forces it).
   interpolation); snap step, loop area with playback wrap, undo/redo, and
   loop shading on the timeline.
 - **Forces, particles and views:** all nine Force kinds on the volume and
-  particle sprites on WebGL 2; Render, Density, Temperature and Velocity views;
-  orbit and zoom camera.
+  particle sprites on WebGL 2; Render, Density, Temperature and Velocity views
+  plus the Emission and Depth AOV passes; orbit and zoom camera.
+- **Dynamic simulation domains:** every domain of the Simulation node runs in
+  its own grid, cheapest first, and blends into the composite; the **Domain
+  view** picker shows Composite, one domain alone or Boxes (Twin Domain is the
+  sample). The choice saves in `.ember` under `web.domainView`.
+- **Render settings:** **Tone map** (ACES, Linear, Reinhard, Filmic), **Gamma**
+  and **AOV** (Beauty, Emission, Density, Temperature, Velocity, Depth) in the
+  Render tab; they drive the viewport and the PNG frame and flipbook exports
+  and save in `.ember` under `web`.
 - **Export:** PNG frame (up to 1920 × 1080), 4 × 4 flipbook PNG, viewport clip
   through MediaRecorder, and `.ember` project save and open checked by the
   repository's project reader.
@@ -123,8 +135,11 @@ slice atlases (`?gl=1` forces it).
 
 The **Status** button in the app states what works, what is missing against
 the desktop app and what is not tested yet. Missing here: the wgpu GPU solver
-(128³–768³), the v0.37.0 desktop render features (volumetric light, density
-self-shadow, motion blur, bloom, tone mapping), a per-node key list in the web
+(128³–768³), the Fuel, Normal, Motion Vector, Shadow and Scattering AOVs
+(the page injects emitter fuel straight as temperature and density and has no
+separate fuel field; the other four need the desktop GPU renderer), the rest
+of the v0.37.0 desktop render features (volumetric light, density
+self-shadow, motion blur, bloom), a per-node key list in the web
 curve editor, EXR and VDB, MP4 through ffmpeg, zipped PNG
 sequences, render farm, MCP server, keymap editor, and node kinds other than
 Simulation, Emitter/Particle Emitter/Burst, Shape, Render, Collider, Cylinder
@@ -132,11 +147,12 @@ Collider and Mask. Not tested on a hardware GPU, iOS Safari, Firefox or a
 physical phone.
 
 `node web/scripts/check-web.mjs` drives headless Chromium with real pointer,
-keyboard and file events: 126 checks, all passing — screenshots and the JSON
+keyboard and file events: 131 checks, all passing — screenshots and the JSON
 report are in [web/checks/](web/checks/report.json). See
-[docs/releases/web-0.40.0-web.1.md](docs/releases/web-0.40.0-web.1.md) for the
+[docs/releases/web-0.47.0-web.1.md](docs/releases/web-0.47.0-web.1.md) for the
 numbers from this machine and [web/README.md](web/README.md) for the build,
-the measured solver cost and the limits.
+the measured solver cost and the limits. The 0.40.0-web.1 numbers are kept in
+[docs/releases/web-0.40.0-web.1.md](docs/releases/web-0.40.0-web.1.md).
 
 ## Download
 
