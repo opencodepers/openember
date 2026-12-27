@@ -6,6 +6,7 @@
 // edits the project document and recompiles through the real Rust compiler.
 
 import { icon } from "./icons.js";
+import { mountOpenCodePersUI, syncOpenCodePersMode } from "../node_modules/@opencodepers/ui-web/packages/web/src/index.js";
 import { loadEngine } from "./wasm.js";
 import { VolumeRenderer } from "./renderer.js";
 import { createSolverClient } from "./solver-client.js";
@@ -136,6 +137,9 @@ const DEFAULT_EMITTER = {
   shape: { ...DEFAULT_SHAPE, id: undefined, name: undefined, canvas: undefined, type: undefined },
   mask: { kind: "all", size: [1.0, 1.0, 1.0], position: [0.0, 0.0, 0.0] }, weight: 1.0,
 };
+
+mountOpenCodePersUI(document);
+syncOpenCodePersMode(document.body);
 
 const state = {
   engine: null,
