@@ -42,6 +42,8 @@ for (const [width, height] of sizes) {
         localStorage.setItem("openember-wb-density", d);
       }, [mode, density]);
       const page = await context.newPage();
+      page.on("pageerror", (e) => console.log(`pageerror (${mode} ${density} ${width}x${height}): ${e.message}`));
+      page.on("console", (m) => { if (m.type() === "error") console.log(`console error: ${m.text()}`); });
       let ready = false;
       for (let attempt = 0; attempt < 30 && !ready; attempt++) {
         try {
@@ -53,6 +55,8 @@ for (const [width, height] of sizes) {
         }
       }
       await page.waitForTimeout(400);
+      const cards = await page.locator("#workbench > .oe-card").count();
+      if (cards === 0) throw new Error(`workbench is empty at ${width}x${height} (${mode} ${density}): no .oe-card rendered`);
       const name = `workbench-web-${mode}-${density}-${width}x${height}.png`;
       await page.screenshot({ path: resolve(out, name), fullPage: false });
       console.log(`wrote docs/measurements/${name}`);
