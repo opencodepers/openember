@@ -172,10 +172,14 @@ P(`pub const TOKEN_VERSION: &str = "${pin.version}";`);
 P("");
 const P1 = P.length;
 P("pub mod tier1 {");
-P("    #[allow(unused_imports)] use egui::Color32;");
-P("    #[derive(Clone, Copy)] pub struct Space(pub f32);");
-P("    #[derive(Clone, Copy)] pub struct Radius(pub u8);");
-P("    #[derive(Clone, Copy)] pub struct FontSize(pub f32);");
+P("    #[allow(unused_imports)]");
+P("    use egui::Color32;");
+P("    #[derive(Clone, Copy)]");
+P("    pub struct Space(pub f32);");
+P("    #[derive(Clone, Copy)]");
+P("    pub struct Radius(pub u8);");
+P("    #[derive(Clone, Copy)]");
+P("    pub struct FontSize(pub f32);");
 let n1 = 0;
 for (const [n, v] of tier1_scale) {
   const c = n.startsWith("space") ? "Space" : n.startsWith("radius") ? "Radius" : "FontSize";
@@ -243,7 +247,7 @@ for (const [comp, vals] of Object.entries(tier3)) {
   P(`    pub mod ${comp.replace(/-/g, "_")} {`);
   for (const [n, v] of Object.entries(vals)) {
     if (typeof v === "string" && (v.startsWith("space-") || v.startsWith("radius-") || v.startsWith("font-"))) {
-      P(`        pub const ${n.toUpperCase().replace(/-/g, "_")}: f32 = super::super::tier1::${v.toUpperCase().replace(/-/g, "_")}.0 as f32;`);
+      P(`        pub const ${n.toUpperCase().replace(/-/g, "_")}: f32 = tier1::${v.toUpperCase().replace(/-/g, "_")}.0 as f32;`);
     } else if (typeof v === "string") {
       P(`        pub const ${n.toUpperCase().replace(/-/g, "_")}: f32 = super::super::tier2::density::comfortable::${v.toUpperCase().replace(/-/g, "_")};`);
     } else if (Number.isInteger(v)) {
@@ -322,8 +326,8 @@ C("  }");
 C("}");
 C("");
 
-const rsText = rs.join("\n");
-const cssText = css.join("\n");
+const rsText = rs.join("\n") + "\n";
+const cssText = css.join("\n") + "\n";
 if (process.argv.includes("--check")) {
   let bad = 0;
   for (const [path, text] of [[RS_OUT, rsText], [CSS_OUT, cssText]]) {

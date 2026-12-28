@@ -198,94 +198,94 @@ pub mod tier3 {
     /// Component values. Lengths are px; names follow the component part.
     pub mod button {
         pub const HEIGHT: f32 = super::super::tier2::density::comfortable::DENSITY_CONTROL_H;
-        pub const PAD_X: f32 = super::super::tier1::SPACE_200.0 as f32;
-        pub const GAP: f32 = super::super::tier1::SPACE_100.0 as f32;
-        pub const RADIUS: f32 = super::super::tier1::RADIUS_MD.0 as f32;
-        pub const ICON_SIZE: f32 = super::super::tier1::FONT_100.0 as f32;
+        pub const PAD_X: f32 = tier1::SPACE_200.0 as f32;
+        pub const GAP: f32 = tier1::SPACE_100.0 as f32;
+        pub const RADIUS: f32 = tier1::RADIUS_MD.0 as f32;
+        pub const ICON_SIZE: f32 = tier1::FONT_100.0 as f32;
     }
     pub mod icon_button {
         pub const SIZE: f32 = super::super::tier2::density::comfortable::DENSITY_CONTROL_H;
-        pub const ICON_SIZE: f32 = super::super::tier1::FONT_100.0 as f32;
-        pub const RADIUS: f32 = super::super::tier1::RADIUS_MD.0 as f32;
+        pub const ICON_SIZE: f32 = tier1::FONT_100.0 as f32;
+        pub const RADIUS: f32 = tier1::RADIUS_MD.0 as f32;
     }
     pub mod tabs {
         pub const HEIGHT: f32 = super::super::tier2::density::comfortable::DENSITY_TOOLBAR_H;
-        pub const ITEM_PAD_X: f32 = super::super::tier1::SPACE_200.0 as f32;
-        pub const GAP: f32 = super::super::tier1::SPACE_50.0 as f32;
+        pub const ITEM_PAD_X: f32 = tier1::SPACE_200.0 as f32;
+        pub const GAP: f32 = tier1::SPACE_50.0 as f32;
         pub const INDICATOR: f32 = 2.0;
     }
     pub mod segmented {
         pub const HEIGHT: f32 = super::super::tier2::density::comfortable::DENSITY_FIELD_H;
-        pub const ITEM_PAD_X: f32 = super::super::tier1::SPACE_200.0 as f32;
-        pub const GAP: f32 = super::super::tier1::SPACE_50.0 as f32;
-        pub const RADIUS: f32 = super::super::tier1::RADIUS_MD.0 as f32;
+        pub const ITEM_PAD_X: f32 = tier1::SPACE_200.0 as f32;
+        pub const GAP: f32 = tier1::SPACE_50.0 as f32;
+        pub const RADIUS: f32 = tier1::RADIUS_MD.0 as f32;
     }
     pub mod field {
         pub const HEIGHT: f32 = super::super::tier2::density::comfortable::DENSITY_FIELD_H;
         pub const LABEL_COL: f32 = 120.0;
         pub const VALUE_COL: f32 = 84.0;
-        pub const GAP: f32 = super::super::tier1::SPACE_100.0 as f32;
-        pub const PAD_X: f32 = super::super::tier1::SPACE_100.0 as f32;
-        pub const RADIUS: f32 = super::super::tier1::RADIUS_SM.0 as f32;
+        pub const GAP: f32 = tier1::SPACE_100.0 as f32;
+        pub const PAD_X: f32 = tier1::SPACE_100.0 as f32;
+        pub const RADIUS: f32 = tier1::RADIUS_SM.0 as f32;
     }
     pub mod slider {
         pub const TRACK_H: f32 = 4.0;
         pub const HANDLE: f32 = 14.0;
-        pub const GAP: f32 = super::super::tier1::SPACE_100.0 as f32;
+        pub const GAP: f32 = tier1::SPACE_100.0 as f32;
     }
     pub mod toolbar {
         pub const HEIGHT: f32 = super::super::tier2::density::comfortable::DENSITY_TOOLBAR_H;
-        pub const PAD_X: f32 = super::super::tier1::SPACE_100.0 as f32;
-        pub const GAP: f32 = super::super::tier1::SPACE_100.0 as f32;
-        pub const ROW_GAP: f32 = super::super::tier1::SPACE_50.0 as f32;
-        pub const RADIUS: f32 = super::super::tier1::RADIUS_MD.0 as f32;
+        pub const PAD_X: f32 = tier1::SPACE_100.0 as f32;
+        pub const GAP: f32 = tier1::SPACE_100.0 as f32;
+        pub const ROW_GAP: f32 = tier1::SPACE_50.0 as f32;
+        pub const RADIUS: f32 = tier1::RADIUS_MD.0 as f32;
     }
     pub mod panel {
         pub const HEADER_H: f32 = 28.0;
         pub const PAD: f32 = super::super::tier2::density::comfortable::DENSITY_PANEL_PAD;
         pub const SECTION_GAP: f32 = super::super::tier2::density::comfortable::DENSITY_SECTION_GAP;
-        pub const RADIUS: f32 = super::super::tier1::RADIUS_LG.0 as f32;
+        pub const RADIUS: f32 = tier1::RADIUS_LG.0 as f32;
     }
     pub mod badge {
         pub const HEIGHT: f32 = 20.0;
-        pub const PAD_X: f32 = super::super::tier1::SPACE_100.0 as f32;
-        pub const GAP: f32 = super::super::tier1::SPACE_75.0 as f32;
-        pub const RADIUS: f32 = super::super::tier1::RADIUS_SM.0 as f32;
+        pub const PAD_X: f32 = tier1::SPACE_100.0 as f32;
+        pub const GAP: f32 = tier1::SPACE_75.0 as f32;
+        pub const RADIUS: f32 = tier1::RADIUS_SM.0 as f32;
     }
     pub mod node_card {
         pub const WIDTH: f32 = 240.0;
         pub const HEADER_H: f32 = 28.0;
         pub const ROW_H: f32 = 20.0;
         pub const BODY_LINES: f32 = 2.0;
-        pub const PAD_X: f32 = super::super::tier1::SPACE_100.0 as f32;
-        pub const PAD_Y: f32 = super::super::tier1::SPACE_75.0 as f32;
+        pub const PAD_X: f32 = tier1::SPACE_100.0 as f32;
+        pub const PAD_Y: f32 = tier1::SPACE_75.0 as f32;
         pub const PORT_R: f32 = 5.0;
         pub const CHIP_H: f32 = 18.0;
-        pub const GAP: f32 = super::super::tier1::SPACE_75.0 as f32;
+        pub const GAP: f32 = tier1::SPACE_75.0 as f32;
         pub const MIN_ZOOM: f32 = 0.55;
-        pub const RADIUS: f32 = super::super::tier1::RADIUS_LG.0 as f32;
+        pub const RADIUS: f32 = tier1::RADIUS_LG.0 as f32;
     }
     pub mod timeline {
         pub const ROW_H: f32 = super::super::tier2::density::comfortable::DENSITY_CONTROL_H;
-        pub const GAP: f32 = super::super::tier1::SPACE_100.0 as f32;
-        pub const LABEL_GAP: f32 = super::super::tier1::SPACE_75.0 as f32;
+        pub const GAP: f32 = tier1::SPACE_100.0 as f32;
+        pub const LABEL_GAP: f32 = tier1::SPACE_75.0 as f32;
         pub const HANDLE_W: f32 = 56.0;
     }
     pub mod dialog {
-        pub const PAD: f32 = super::super::tier1::SPACE_300.0 as f32;
-        pub const GAP: f32 = super::super::tier1::SPACE_200.0 as f32;
-        pub const RADIUS: f32 = super::super::tier1::RADIUS_XL.0 as f32;
+        pub const PAD: f32 = tier1::SPACE_300.0 as f32;
+        pub const GAP: f32 = tier1::SPACE_200.0 as f32;
+        pub const RADIUS: f32 = tier1::RADIUS_XL.0 as f32;
         pub const FOOTER_H: f32 = 44.0;
     }
     pub mod toast {
-        pub const PAD: f32 = super::super::tier1::SPACE_200.0 as f32;
-        pub const GAP: f32 = super::super::tier1::SPACE_100.0 as f32;
-        pub const RADIUS: f32 = super::super::tier1::RADIUS_MD.0 as f32;
+        pub const PAD: f32 = tier1::SPACE_200.0 as f32;
+        pub const GAP: f32 = tier1::SPACE_100.0 as f32;
+        pub const RADIUS: f32 = tier1::RADIUS_MD.0 as f32;
     }
     pub mod statusbar {
         pub const HEIGHT: f32 = 24.0;
-        pub const GAP: f32 = super::super::tier1::SPACE_200.0 as f32;
-        pub const PAD_X: f32 = super::super::tier1::SPACE_200.0 as f32;
+        pub const GAP: f32 = tier1::SPACE_200.0 as f32;
+        pub const PAD_X: f32 = tier1::SPACE_200.0 as f32;
     }
 }
 
