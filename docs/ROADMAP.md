@@ -1,3 +1,17 @@
+## Design system order 2 (foundation, in progress)
+
+No feature work until the workbench exists and the audit is clean.
+
+- [x] Audit of desktop crops 21, 22, 25, 26, 27, 28 with code causes: `docs/DESIGN_AUDIT.md`.
+- [x] Three-tier tokens (Tier 1 65, Tier 2 64, Tier 3 63), dark/light, comfortable/compact, motion + reduced motion, generated from pinned Spectrum 2 JSON: `design/gen-tokens.mjs`, `crates/openember-ui/src/design_tokens.rs`, `web/vendor/openember-tokens.css`.
+- [x] Literal gate in CI (`design/check-literals.mjs`) beside `gen-tokens.mjs --check` and `check-spectrum.mjs`.
+- [x] Base primitives in `crates/openember-ui/src/primitives.rs` (elide + tooltip text, Stack, Button, Badge, Section, field row, slider+number, switch, node card layout) with tests.
+- [x] Node card and viewport overlay rows rebuilt on the primitives (crops 21, 22, 25, 26); visual re-audit needs a desktop screenshot.
+- [x] Web workbench page (`workbench.html`, `web/src/workbench.css`, `web/src/workbench.js`).
+- [ ] Crops 27 (Node Info) and 28 (timeline toolbar) on the primitives.
+- [ ] Desktop workbench view in the app and desktop screenshots in `docs/measurements/`.
+- [ ] Web app panels rebuilt from the same primitives; generated CSS consumed by `index.html` as well as the workbench.
+
 # OpenEmber — roadmap to 100% of EmberGen
 
 **Current version: 0.55.2** (28 December 2026).

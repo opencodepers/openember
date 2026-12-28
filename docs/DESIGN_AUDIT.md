@@ -113,3 +113,106 @@ The 0.55.0 turn worked on fire physics and look only.
 ## 0.55.2 status (28 December 2026)
 
 All four Spectrum 2 leftovers remain open: second header row split, vendored Source Sans 3 font, viewport strip at 1440x900, Spectrum 2 icons. Not attempted in 0.55.2.
+
+## Order 2: design system foundation and the six desktop crops
+
+This audit is written first, before any fix. It covers the zoomed desktop
+crops 21, 22, 25, 26, 27 and 28 of `ui_spectrum2_dark_1600x1200.png` and the
+web build. The fix for each entry is listed with the file that holds it.
+
+### Crop 21 — Node graph: titles, chips, port labels and summary overprint
+
+Cause in the code (`crates/openember-app/src/graph_canvas/`):
+- `layout.rs` sized the card in graph units (was 200 x 24 header + 18 px rows)
+  while `draw.rs::card` drew every font at a fixed screen size
+  (`theme::FONT_LABEL`, `theme::FONT_SMALL`). Card geometry scaled with zoom,
+  text did not, so below about 0.7 zoom the rows (7-12 px apart) sat under
+  11-14 px text.
+- Port labels were drawn right at `at + 12 px` / `at - 12 px` with no
+  measured width, no reserved label slot and no truncation, so an input and an
+  output label on one row and the title could meet.
+- The summary used `painter.layout` (wrapping, unbounded height) inside a
+  40 px body box, so a long summary (Simulation: "128^3 at 60") wrapped to
+  three or more lines and printed over the port rows.
+- The old card had no tooltip for any shortened text.
+
+### Crop 22 — Viewport tab block: pass strip, camera strip and domain strip collide
+
+Cause in the code (`crates/openember-app/src/viewport_bar.rs`, `camera_bar.rs`):
+- Three overlay rows were placed at hardcoded offsets from the viewport top
+  (`viewport_bar::bar` at y + 6, `camera_bar::bar` at y + 34,
+  `viewport_bar::domain_bar` at y + 62) with a fixed 6 px spacing and an
+  intrinsic height each (egui frame margin 4 + button height). When a row grew
+  (focus ring, density, DPI) it overlapped the next one; the domain row sat
+  on the camera row.
+- The pass strip and domain strip were plain `ui.horizontal` rows inside a
+  `constrain_to(viewport)` Area with no width limit, so the pass list (16
+  passes) and the domain list ran past the right edge instead of scrolling.
+- `ui.spacing_mut().item_spacing.x = 2.0` and frameless buttons with no
+  padding made "Front Back Left Right Top Persp Frame" a single run of text
+  with no gap.
+
+### Crop 25 — Top right of the viewport: "High quality" clipped and covered
+
+Cause in the code:
+- `scene_view.rs::quality_chip` painted `format!("{} quality", label)` at
+  `(max.x - 12, min.y + 46)` — the label is already "High quality", so the
+  text read "High quality quality", and the fixed y = 46 is inside the slot
+  of `viewport_bar::library_button` at `(max.x - 78, min.y + 56)`.
+- Both were un-elided `painter.text` calls, so a long label was cut at the
+  viewport edge with no ellipsis and no reserved rect.
+
+### Crop 26 — Bottom right: "Combined" chip on the pass note line
+
+Cause in the code (`viewport_bar.rs::corner_kind`): the title chip and the
+note line were placed at fixed offsets (`max.y - 40`, then +22) with an
+unmeasured 22 px step; the chip height (font 13 + 6 px padding = about 19 px)
+plus descent can reach the next line, and nothing shortened a long note.
+
+### Crop 27 — Node Info: tabs against "TIMING CONTROL", filter against Reset, plain-text rows
+
+Cause in the code (`crates/openember-app/src/panels.rs`, `node_details.rs`):
+- The header splits by fixed `split_header` heights; the tab row packs the
+  tabs and a right-to-left cluster (filter `TextEdit` hard-sized 130.0,
+  ellipsis button, Reset) in one `horizontal`, with no reserved columns and
+  no measured widths, so the right cluster collides with the next section.
+- `dt` uses a bare `DragValue` and "Substeps 2" the same with no width; the
+  quality rows ("Low 48/1 …") are plain `label`s, not controls, so they do
+  not read as interactive.
+- Not fixed in this turn; blocked on the field-row/tabs wiring in the app.
+
+### Crop 28 — Timeline toolbar: icon/label toggles collide, stray separator
+
+Cause in the code (`crates/openember-app/src/timeline_bar.rs`): the view row
+packs icon+label toggles (`labeled_toggle`: 14 + 5 + text + 12 px wide) and
+`DragValue`s with `item_spacing.x = 4.0` in a fixed-width `child`, with no
+overflow behaviour, and manual `ui.add_space(4.0)` / separators between
+groups. When the row is narrower than its content the right group clips.
+Not fixed in this turn; blocked on the toolbar primitive taking over the row.
+
+### What this turn builds and what it proves
+
+| Item | Where | Proof |
+| --- | --- | --- |
+| Tier 1/2/3 tokens, dark + light, comfortable + compact, motion, reduced motion | `design/gen-tokens.mjs` -> `crates/openember-ui/src/design_tokens.rs`, `web/vendor/openember-tokens.css` | `node design/gen-tokens.mjs --check` in CI |
+| Literal gate (no colours / font sizes / px spacing / radii outside generated files) | `design/check-literals.mjs` | CI step "Design tokens and literal gate" |
+| Primitives: elide/elide_lines with tooltip text, Stack, Badge, Section, Button (states), focus ring, field row, slider+number, switch, node card layout | `crates/openember-ui/src/primitives.rs` | `cargo test -p openember-ui` (20 tests, including slot/no-overlap/LOD) |
+| Node card drawn by the primitive (measured rows, zoom-scaled text, ellipsis, LOD below 0.55) | `graph_canvas/layout.rs`, `draw.rs` | `cargo test -p openember-app graph_canvas`; needs a desktop screenshot for the visual check |
+| Viewport overlay rows from tokens; pass strip scrolls; quality chip in its own rect; Library in row 1; corner stack measured | `viewport_bar.rs`, `camera_bar.rs`, `scene_view.rs` | `cargo test -p openember-app`; needs a desktop screenshot |
+| Web workbench at `/workbench` | `web/workbench.html`, `web/src/workbench.css`, `web/src/workbench.js` | tokens only (literal gate); see open items |
+| Audit gate rule | `AGENTS.md`, `docs/ROADMAP.md` | read by every turn |
+
+### Still open (honest list)
+
+- Desktop crops 27 and 28 are not fixed yet: the Node Info header and the
+  timeline toolbar still use the old ad hoc rows (`panels.rs`,
+  `timeline_bar.rs`).
+- No desktop workbench view inside the app yet; the web workbench is the
+  first specimen. A desktop `--view workbench` shot view is next.
+- No re-shot of the desktop app after the node-card and overlay changes:
+  no screenshot could be taken in this environment (no working renderer for
+  the headless browser, no desktop capture in this turn). The visual
+  re-audit of crops 21, 22, 25, 26 is pending that shot.
+- The web app (`index.html` / `app.js`) still has its own panel markup; it
+  has not been rebuilt from the web primitives. Only the workbench page uses
+  the new classes and tokens.

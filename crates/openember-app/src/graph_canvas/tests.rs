@@ -187,7 +187,9 @@ fn graph() -> openember_graph::Graph {
         .add_node(NodeKind::Render(Default::default()))
         .expect("render");
     graph.set_position(sim, [0.0, 0.0]);
-    graph.set_position(render, [250.0, 0.0]);
+    // One card is 240 units wide (Tier 3 node-card.width); leave a gap wider
+    // than the port hit slop so the two cards' ports do not touch.
+    graph.set_position(render, [270.0, 0.0]);
     graph
 }
 

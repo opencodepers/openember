@@ -4,11 +4,13 @@
 //! passes to the solver and the renderer. `show` also owns the transport state,
 //! the resolution presets and the camera view.
 
+pub mod design_tokens;
 pub mod details;
 pub mod fonts;
 pub mod icons;
 mod icons_data;
 pub mod meridian;
+pub mod primitives;
 pub mod spectrum;
 pub mod spectrum_tokens;
 pub mod theme;

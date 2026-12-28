@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en" data-color-mode="dark" data-density="comfortable">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenEmber workbench — primitives and tokens</title>
+<link rel="stylesheet" href="vendor/spectrum2.css">
+<link rel="stylesheet" href="vendor/fonts.css">
+<link rel="stylesheet" href="vendor/openember-tokens.css">
+<link rel="stylesheet" href="src/workbench.css">
+</head>
+<body>
+<header class="oe-wb-bar">
+  <h1>OpenEmber workbench</h1>
+  <span class="oe-wb-note" id="wb-token-note">tokens: @adobe/spectrum-tokens 15.9.1</span>
+  <span class="oe-wb-spacer"></span>
+  <div class="oe-wb-field">
+    <span class="oe-wb-label">Colour mode</span>
+    <div class="oe-tabs" role="tablist" id="wb-mode"></div>
+  </div>
+  <div class="oe-wb-field">
+    <span class="oe-wb-label">Density</span>
+    <div class="oe-tabs" role="tablist" id="wb-density"></div>
+  </div>
+  <a class="oe-wb-link" href="index.html">Back to the app</a>
+</header>
+<main class="oe-wb" id="workbench"></main>
+<script src="src/workbench.js"></script>
+</body>
+</html>

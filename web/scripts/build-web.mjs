@@ -63,6 +63,7 @@ fs.mkdirSync(DIST, { recursive: true });
 
 // Static files.
 fs.cpSync(path.join(WEB, "index.html"), path.join(DIST, "index.html"));
+fs.cpSync(path.join(WEB, "workbench.html"), path.join(DIST, "workbench.html"));
 fs.cpSync(path.join(WEB, "src"), path.join(DIST, "src"), { recursive: true });
 fs.cpSync(path.join(WEB, "vendor"), path.join(DIST, "vendor"), { recursive: true });
 if (fs.existsSync(path.join(WEB, "assets"))) fs.cpSync(path.join(WEB, "assets"), path.join(DIST, "assets"), { recursive: true });

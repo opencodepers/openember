@@ -120,6 +120,10 @@ jobs:
       # index.html carries a Spectrum 2 component class.
       - name: Spectrum 2 static check
         run: node web/scripts/check-spectrum.mjs
+      - name: Design tokens and literal gate
+        run: |
+          node design/gen-tokens.mjs --check
+          node design/check-literals.mjs
 
       # Serves web/dist and drives real Chromium: scenes, edits, undo/redo,
       # save and open, PNG/flipbook/clip exports, 1440 and 390 px, dark and
