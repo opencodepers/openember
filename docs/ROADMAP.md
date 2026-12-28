@@ -8,8 +8,10 @@ No feature work until the workbench exists and the audit is clean.
 - [x] Base primitives in `crates/openember-ui/src/primitives.rs` (elide + tooltip text, Stack, Button, Badge, Section, field row, slider+number, switch, node card layout) with tests.
 - [x] Node card and viewport overlay rows rebuilt on the primitives (crops 21, 22, 25, 26); visual re-audit needs a desktop screenshot.
 - [x] Web workbench page (`workbench.html`, `web/src/workbench.css`, `web/src/workbench.js`).
-- [ ] Crops 27 (Node Info) and 28 (timeline toolbar) on the primitives.
-- [ ] Desktop workbench view in the app and desktop screenshots in `docs/measurements/`.
+- [x] Remaining primitives in `controls.rs` (tabs, segmented, picker, combobox, checkbox, tooltip, disclosure, split pane, table, toast, dialog, scroll list, status bar, toolbar with overflow).
+- [x] Desktop workbench view (`--view workbench`) and desktop screenshots in `docs/measurements/`.
+- [ ] Crop 27 (Node Info) on the primitives.
+- [ ] Crop 28 moved onto `controls::toolbar` for narrow widths.
 - [ ] Web app panels rebuilt from the same primitives; generated CSS consumed by `index.html` as well as the workbench.
 
 # OpenEmber — roadmap to 100% of EmberGen

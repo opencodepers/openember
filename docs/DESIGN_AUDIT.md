@@ -216,3 +216,64 @@ Not fixed in this turn; blocked on the toolbar primitive taking over the row.
 - The web app (`index.html` / `app.js`) still has its own panel markup; it
   has not been rebuilt from the web primitives. Only the workbench page uses
   the new classes and tokens.
+
+## Order 2, second pass: primitives, workbench evidence, re-audit
+
+### Primitives (all in `crates/openember-ui`)
+
+`primitives.rs`: `elide`, `elide_with`, `elide_lines`, `Stack`, `badge`,
+`section`, `ButtonKind`/`button`, `ring`, `field_row`, `slider_field`,
+`switch`, `node_card_layout`, `fit_columns`, `row_rects`.
+`controls.rs`: `tabs`, `segmented`, `picker`, `combobox`, `checkbox`,
+`tooltip`, `disclosure`, `split_rects`/`split_pane`, `column_widths`/`table`,
+`StatusKind`/`toast`, `dialog`, `scroll_list`, `status_bar`,
+`ToolbarItem`/`ToolbarMode`/`ToolbarSlot`/`toolbar_layout`/`toolbar`.
+`cargo test -p openember-ui --lib`: 25 pass. The toolbar owns overflow: it
+drops labels to icons by priority, then moves the lowest-priority items into
+the overflow button, and never places a slot past the row width (tested at
+six widths from 10 px to 160 px).
+
+### Workbench
+
+- Web: `web/workbench.html` (short `/workbench`), `web/src/workbench.css`,
+  `web/src/workbench.js`.
+- Desktop: `openember --ui-shot <png> --size 1600x1200 --view workbench`
+  (dark), with `OPENEMBER_LIGHT=1` for light. Code: `crates/openember-app/src/workbench.rs`.
+- Screenshots, all taken on this machine from the release build under
+  software Vulkan (lavapipe: `VK_ICD_FILENAMES=/tmp/apt/root/usr/share/vulkan/icd.d/lvp_icd.json`,
+  `LD_LIBRARY_PATH=/tmp/apt/root/usr/lib/x86_64-linux-gnu`):
+  `docs/measurements/workbench-desktop-{dark,light}-{1600x1200,1440x900}.png`.
+- Web workbench screenshots: NOT taken (no browser in this machine, no CI
+  screenshot job added yet).
+- Desktop workbench density: the primitives read the comfortable density
+  constants directly, so the desktop specimen shows comfortable only; the web
+  page has the comfortable/compact switch.
+
+### Re-audit from the new captures (dark, 1600x1200)
+
+Before images are crops of `assets/screenshots/ui_spectrum2_dark_1600x1200.png`;
+after images are crops of the new `docs/measurements/after-desktop-*-dark-1600x1200.png`.
+
+| Crop | Before | After | Result |
+| --- | --- | --- | --- |
+| 21 node card | `before-crop21-node-card.png` | `after-crop21-node-card.png` | Fixed. Header reads title, separator, chip in reserved slots, no overprint; port rows and summary are hidden below zoom 0.55, so nothing overprints. |
+| 22 viewport rows | `before-crop22-viewport-rows.png` | `after-crop22-viewport-rows.png` | Fixed. Pass strip, camera strip and domain strip sit in three reserved rows with density gaps; the pass strip elides its last tab ("Mo…"). |
+| 24 menu bar | `before-crop24-menu-bar.png` | `after-crop24-menu-bar.png` | Fixed. File, Edit and License draw with one button kind and even gaps. |
+| 25 quality / Library | `before-crop25-quality-library.png` | `after-crop25-quality-library.png` | Fixed. The chip reads "High" in its own reserved rect; Library sits in its own row below; nothing is clipped or covered. |
+| 26 "Combined" chip | `before-crop26-corner.png` | `after-crop26-corner.png` | Fixed. Title chip above the note line, measured stack from the corner; the note is elided with the full text in a tooltip. |
+| 27 Node Info | `before-crop27-node-info.png` | `after-crop27-node-info.png` | OPEN. The Reset button still sits under the filter cluster, the tab row touches "TIMING CONTROL", dt/Substeps still use the old rows and Quality is plain text, not a segmented control. Fix needs `controls::tabs`/`segmented`/`slider_field` wired into `panels.rs`. |
+| 28 timeline toolbar | `before-crop28-timeline-toolbar.png` | `after-crop28-timeline-toolbar.png` | Partly fixed. At 1600 px the row is clean and evenly spaced (Snap step, Fit keys, Reset zoom, zoom icons, Loop in, Loop out, loop 0-119). It is not yet on `controls::toolbar`, so its overflow at narrow widths is untested. |
+
+New defects seen in the workbench capture and fixed there: the page frame did
+not fill the window below the content (black band) and the three toolbar
+specimen rows ignored their requested widths. Both fixed in `workbench.rs`
+before the committed shots.
+
+### Still open
+
+- Crop 27 (Node Info) and crop 28 on the toolbar primitive.
+- Web app panels (`index.html`, `app.js`) still use their own markup; not
+  rebuilt on the primitives.
+- Web workbench screenshots and a CI screenshot job.
+- Compact density in the desktop primitives (they read the comfortable
+  constants).
