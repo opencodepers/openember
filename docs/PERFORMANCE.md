@@ -1450,7 +1450,9 @@ sets `passed: false`, the CLI prints the comparison and exits 1, and 0.0%
 counts as faster. A case stays `skipped` when either the baseline or the new
 report skipped it; a missing or unreadable baseline fails with error code
 `compare`. The baseline is read before the new report is written, so
-`--compare bench-report.json --out-dir .` is safe.
+`--compare bench-report.json --out-dir .` compares against the old report;
+the new report then replaces it, so keep a repeatable baseline in its own
+file and copy it into place before each gate.
 
 Report `docs/benchmarks/v0.52.0.json`, generated 2026-12-28T01:26:26Z by
 app 0.52.0 at commit `3a19eabb5`, 8 runs. **Machine: cloud VM `uw5bp8rgty`**,

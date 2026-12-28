@@ -303,6 +303,10 @@ fn scalar(value: &Value, kind: ArgKind, name: &str) -> Result<String, Fault> {
             Value::String(text) if text.parse::<u32>().is_ok() => Ok(text.clone()),
             _ => Err(Fault::usage(format!("{name} needs a whole number"))),
         },
+        ArgKind::Path => match value {
+            Value::String(text) => Ok(text.clone()),
+            _ => Err(Fault::usage(format!("{name} needs a path string"))),
+        },
         _ => match value {
             Value::String(text) => Ok(text.clone()),
             // Older clients sent integer frame counts for `frames`; keep them working.
@@ -339,11 +343,32 @@ fn collect_paths(spec: &'static CommandSpec, arguments: &Map<String, Value>) -> 
 
 /// Refuses a path outside the working folder, including a symlink escape.
 pub fn check_path(root: &Path, raw: &str) -> Result<(), String> {
+    // Resolve the working root and the original candidate's existing ancestor
+    // before lexical cleanup, so a symlink followed by `..` cannot step outside.
+    let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let candidate = if Path::new(raw).is_absolute() {
         PathBuf::from(raw)
     } else {
-        root.join(raw)
+        canonical_root.join(raw)
     };
+    let mut probe = candidate.as_path();
+    loop {
+        match probe.canonicalize() {
+            Ok(canonical) => {
+                if !canonical.starts_with(&canonical_root) {
+                    return Err(format!(
+                        "path {raw:?} resolves outside the working folder {}",
+                        canonical_root.display()
+                    ));
+                }
+                break;
+            }
+            Err(_) => match probe.parent() {
+                Some(parent) => probe = parent,
+                None => break,
+            },
+        }
+    }
     let mut normalized = PathBuf::new();
     for component in candidate.components() {
         match component {
@@ -354,17 +379,17 @@ pub fn check_path(root: &Path, raw: &str) -> Result<(), String> {
                 if !normalized.pop() {
                     return Err(format!(
                         "path {raw:?} is outside the working folder {}",
-                        root.display()
+                        canonical_root.display()
                     ));
                 }
             }
             Component::Normal(part) => normalized.push(part),
         }
     }
-    if !normalized.starts_with(root) {
+    if !normalized.starts_with(&canonical_root) {
         return Err(format!(
             "path {raw:?} is outside the working folder {}",
-            root.display()
+            canonical_root.display()
         ));
     }
 
@@ -372,10 +397,10 @@ pub fn check_path(root: &Path, raw: &str) -> Result<(), String> {
     loop {
         match probe.canonicalize() {
             Ok(canonical) => {
-                if !canonical.starts_with(root) {
+                if !canonical.starts_with(&canonical_root) {
                     return Err(format!(
                         "path {raw:?} resolves outside the working folder {}",
-                        root.display()
+                        canonical_root.display()
                     ));
                 }
                 break;

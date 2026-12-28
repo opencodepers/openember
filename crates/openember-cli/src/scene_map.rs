@@ -196,14 +196,17 @@ pub fn apply(graph: &Graph, look: &mut LookSettings) -> bool {
     }
     if let Some(camera) = &scene.camera {
         look.exposure = camera.exposure;
-        // Transform tab: a position away from the box centre fixes the eye at
-        // that point and aims it at the target.
-        if camera.enabled && camera.placed() {
-            look.camera_look_on = 1;
-            look.camera_look_space = 0;
-            look.camera_look_at = camera.target;
-            look.camera_look_position = camera.position;
+        // Lens tab: the field of view applies even at the default position.
+        if camera.enabled {
             look.camera_look_fov = camera.fov_degrees();
+            // Transform tab: a position away from the box centre fixes the eye
+            // at that point and aims it at the target.
+            if camera.placed() {
+                look.camera_look_on = 1;
+                look.camera_look_space = 0;
+                look.camera_look_at = camera.target;
+                look.camera_look_position = camera.position;
+            }
         }
         // Backplate tab: the camera owns the background while it is on.
         if camera.enabled && camera.backplate {

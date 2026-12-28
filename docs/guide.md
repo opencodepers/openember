@@ -619,9 +619,11 @@ loadable example under `assets/examples/nodes/` with a row in
 - No hardware GPU was measured. All GPU numbers come from software Vulkan.
 - The MCP server is local stdio only: no HTTP transport, auth or multi-client
   support.
-- No image import and no multiple lights. The render farm applies Scene-node
-  look, particle sprites, camera FOV and graph Volume Forces on both the GPU
-  path and the CPU fallback since 0.52.0; its CPU fallback is capped at 32³.
+- No image import and no multiple lights. On the GPU path the render farm
+  applies Scene-node look, camera FOV and placement, backplate, particle
+  sprites and graph Volume Forces since 0.52.0. The CPU fallback draws a
+  front projection with particle sprites and Volume Forces, is capped at 32³
+  and does not apply Scene-node look or camera settings.
 - An EXR holds one RGBA colour layer: no named AOVs, no deep samples, and no
   white point baked in (only the exposure).
 - The VDB exporter writes one static grid set per file (density, temperature

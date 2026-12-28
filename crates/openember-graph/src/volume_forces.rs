@@ -514,11 +514,13 @@ pub fn apply_volume_forces(
                         }
                     }
                     // The force carries the scalars along with it even when it
-                    // touches no velocity channel.
+                    // touches no velocity channel: transport uses v + a, as the
+                    // GPU force shader does, while velocity writes stay masked.
+                    let moved = [before[0] + a.0[0], before[1] + a.0[1], before[2] + a.0[2]];
                     let steps = [
-                        after[0] * (dt / cell.max(1.0e-6)),
-                        after[1] * (dt / cell.max(1.0e-6)),
-                        after[2] * (dt / cell.max(1.0e-6)),
+                        moved[0] * (dt / cell.max(1.0e-6)),
+                        moved[1] * (dt / cell.max(1.0e-6)),
+                        moved[2] * (dt / cell.max(1.0e-6)),
                     ];
                     let push = (steps[0] * steps[0] + steps[1] * steps[1] + steps[2] * steps[2])
                         .sqrt()

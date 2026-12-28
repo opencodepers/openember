@@ -12,7 +12,7 @@ nodes, particle sprites and CPU-fallback Volume Forces.
 - **Benchmark compare in the CLI.** `openember bench --out-dir . --runs 5
   --compare docs/benchmarks/v0.51.0.json` keeps writing
   `bench-report.json` and `bench-report.md`, reads the baseline before writing
-  the new report (safe when both paths are the same), and reports every case
+  the new report (a same-path baseline is read first, then replaced by the new report; keep a repeatable baseline in its own file), and reports every case
   as `faster`, `slower`, `new`, `skipped` or `removed` with its signed
   percentage. A case stays skipped when either report skipped it. A missing
   or unreadable baseline fails with error code `compare`. The documented

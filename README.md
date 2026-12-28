@@ -329,7 +329,8 @@ captures:
 Version 0.52.0 makes the benchmark report comparable across runs. `openember
 bench --out-dir . --runs 5 --compare docs/benchmarks/v0.51.0.json` keeps
 writing `bench-report.json` and `bench-report.md`, reads the baseline before
-writing the new report, and prints each case as `faster`, `slower` or `new`
+writing the new report (keep a baseline in its own file for repeated gates;
+a same-path baseline is replaced by the new report), and prints each case as `faster`, `slower` or `new`
 with its signed percentage. A case stays `skipped` when either report skipped
 it. A case that got slower by more than the documented
 `BENCH_REGRESSION_THRESHOLD_PERCENT = 10.0` exits non-zero (exit code 1); 0.0%
@@ -1197,9 +1198,11 @@ volume nodes, VDB Import, Camera Import and the extra Force kinds); Six Point
 world-space, black-background and normal-map options; VDB level-set write,
 points, staggered MAC and non-float grids, transforms other than a uniform
 scale, and grids larger than 256³ (see [docs/VDB.md](docs/VDB.md)); VDB files opened in Houdini on this machine (Blender read-back and the OpenVDB 14.0.0 Python read-back are done; see `docs/VDB.md`); hardware GPU numbers, 512³ claims or a 60 fps
-claim. The headless render farm's CPU fallback remains capped at 32³;
-Scene-node look, particle sprites and Volume Forces now reach both the GPU
-and CPU fallback frames (see [docs/RENDER-FARM.md](docs/RENDER-FARM.md)).
+claim. The headless render farm's CPU fallback remains capped at 32³ and uses its
+front projection (it does not apply Scene-node look or camera placement).
+The GPU farm path applies Scene-node look, camera FOV and placement, and
+backplate; particle sprites and Volume Forces reach both the GPU path and the
+CPU fallback (see [docs/RENDER-FARM.md](docs/RENDER-FARM.md)).
 
 **Simulation**
 - GPU fire and smoke solver on a 3D grid at 128 cubed by default.

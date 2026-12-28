@@ -661,7 +661,9 @@ impl BenchReport {
                             current: Some(current_value),
                             unit: case.unit.clone(),
                             delta_percent: Some(delta),
-                            regressed: delta > BENCH_REGRESSION_THRESHOLD_PERCENT,
+                            // A case exactly at the threshold is not past it;
+                            // allow for binary rounding such as 1.0 -> 1.1.
+                            regressed: delta > BENCH_REGRESSION_THRESHOLD_PERCENT + 1.0e-9,
                             reason: None,
                         }
                     }
@@ -985,5 +987,31 @@ mod tests {
         let back: BenchComparison = serde_json::from_str(&text).expect("back");
         assert_eq!(back, compare);
         assert!(text.contains("\"status\":\"slower\""));
+    }
+
+    #[test]
+    fn compare_treats_a_small_scale_exact_threshold_as_not_regressed() {
+        let baseline = report_with(vec![BenchCase::measured(
+            "sim",
+            "Sim",
+            "ms/step",
+            "ms",
+            "vm",
+            vec![1.0],
+            "",
+        )]);
+        let current = report_with(vec![BenchCase::measured(
+            "sim",
+            "Sim",
+            "ms/step",
+            "ms",
+            "vm",
+            vec![1.1],
+            "",
+        )]);
+        let compare = current.compare(&baseline);
+        assert!(compare.passed, "exactly 10.0% is not more than 10.0%");
+        assert_eq!(compare.regressions, 0);
+        assert!(!compare.cases[0].regressed);
     }
 }

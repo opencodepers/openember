@@ -242,12 +242,20 @@ the desktop viewport and export: the Render node look plus every Scene node
 wired into it (Point, Directional, Ambient, Spot and Volume lights, Camera,
 Camera Look At, Tone Curve, Skybox, Ground, Volume Shade and the volume
 processing chain). A non-default Render or Camera FOV, camera placement and
-backplate reach the offscreen renderer instead of the old fixed 42° lens.
-Particle emitters draw the same camera-facing `SpriteInstance` list the
-viewport and export use, with their forces, colliders, box bounds and emitter
-look. The CPU fallback draws the same sprite list over its front view. Camera
-orbit/zoom keys still drive the offscreen orbit; a sequence camera key list
-turns off the saved camera placement for that shot, as before.
+backplate reach the offscreen renderer instead of the old fixed 42° lens. An
+enabled Camera node supplies its FOV even at the default position; placement
+(eye position and target) engages when its position is away from the box
+centre. Particle emitters draw the same camera-facing `SpriteInstance` list
+the viewport and export use, with their forces, colliders, box bounds and
+emitter look. The CPU fallback draws the same sprite list over its front view
+and applies graph Volume Forces each substep; it does not apply Scene-node
+look or camera settings. Camera orbit/zoom keys still drive the offscreen
+orbit. A project timeline `camera.position` or `camera.target` key applies on
+each frame that has one; a non-zero position key replaces the sequence orbit
+for the eye, while target-only keys change the aim point and the sequence
+orbit still sets the eye. A sequence camera key list turns off the saved
+camera placement for that shot, as before, unless the timeline has those
+keys.
 
 
 ## Launch clip: 10 seconds at 1080p60

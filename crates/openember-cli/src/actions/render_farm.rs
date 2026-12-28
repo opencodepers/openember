@@ -1470,7 +1470,13 @@ impl GpuRunner {
                 self.renderer.set_pass(pass);
                 self.renderer.set_orbit(camera.yaw, camera.pitch);
                 self.render.zoom = camera.zoom;
-                self.renderer.clear_sprites();
+                if pass == Pass::Beauty {
+                    if let Some(list) = &sprites {
+                        self.renderer.set_sprites(device, queue, list);
+                    }
+                } else {
+                    self.renderer.clear_sprites();
+                }
                 let (pixels, values) = render_frame_to_buffer(
                     device,
                     queue,
@@ -1619,6 +1625,11 @@ fn run_cpu(config: &Config, json_mode: bool, files: &mut Vec<Value>) -> Result<(
         timeline: config.project.document.timeline.clone(),
         volume: sim::empty(grid),
         frame: 0,
+        show_particles: {
+            let mut look = crate::look_map::look_from(&config.compiled.render);
+            crate::scene_map::apply(&config.project.document.graph, &mut look);
+            look.render_particles > 0
+        },
     };
     let started = Instant::now();
     for &target in &config.targets {
@@ -1680,6 +1691,7 @@ struct CpuRunner {
     timeline: Timeline,
     volume: Volume,
     frame: u32,
+    show_particles: bool,
 }
 
 impl CpuRunner {
@@ -1786,7 +1798,7 @@ impl CpuRunner {
             &config.compiled.colliders,
             Some(half),
             time,
-            true,
+            self.show_particles,
         ) {
             draw_cpu_sprites(
                 &mut composed,
@@ -1835,7 +1847,8 @@ fn draw_cpu_sprites(
         let x1 = (cx + radius).ceil().min(width as f32 - 1.0) as i32;
         let y0 = (cy - radius).floor().max(0.0) as i32;
         let y1 = (cy + radius).ceil().min(height as f32 - 1.0) as i32;
-        let gain = sprite.brightness * sprite.opacity;
+        let opacity = sprite.opacity.clamp(0.0, 1.0);
+        let gain = sprite.brightness * opacity;
         let colour = [
             (sprite.colour[0].clamp(0.0, 1.0) * gain).min(1.0),
             (sprite.colour[1].clamp(0.0, 1.0) * gain).min(1.0),
@@ -1853,15 +1866,19 @@ fn draw_cpu_sprites(
                 if distance >= 1.0 {
                     continue;
                 }
-                let edge = (1.0 - distance).powf(1.0 + (1.0 - sprite.sharpness) * 4.0);
+                let edge = (1.0 - distance).powf(1.0 + sprite.sharpness * 3.0);
+                let coverage = opacity * edge;
                 let offset = (px as usize + py as usize * width as usize) * 4;
                 for channel in 0..3 {
                     let add = colour[channel] * edge;
                     let dst = f32::from(image[offset + channel]) / 255.0;
-                    let blended = if sprite.blend < 0.5 {
-                        dst * (1.0 - edge) + colour[channel] * edge
-                    } else {
-                        dst + add
+                    let blended = match (sprite.blend.round() as i32).clamp(0, 2) {
+                        // Translucent: cover what is behind by opacity * edge.
+                        0 => dst * (1.0 - coverage) + colour[channel] * edge,
+                        // Translucent additive: fade behind by alpha, then add.
+                        2 => dst * (1.0 - coverage) + add,
+                        // Additive: add light only.
+                        _ => dst + add,
                     };
                     image[offset + channel] = (blended.clamp(0.0, 1.0) * 255.0).round() as u8;
                 }
