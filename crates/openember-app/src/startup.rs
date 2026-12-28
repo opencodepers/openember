@@ -27,6 +27,9 @@ impl State {
         let mut app = Self::assemble(parts)?;
         match view {
             ShotView::Viewport => {}
+            ShotView::Workbench => {
+                app.workbench = true;
+            }
             ShotView::Graph => {
                 app.mode = ViewMode::Graph;
                 // A preset named by the capture hook wins over the showcase.
@@ -2193,6 +2196,7 @@ impl State {
             domains: openember_core::DomainRuntime::new(),
             domain_volume: None,
             document_path: None,
+            workbench: false,
             timeline_ui: crate::timeline_bar::TimelineUi::default(),
             turntable_requested: false,
             timing: crate::timing::Timing::default(),

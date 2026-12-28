@@ -107,6 +107,7 @@ mod timing;
 mod ui_shot;
 mod variations_panel;
 mod viewport_bar;
+mod workbench;
 
 mod window;
 

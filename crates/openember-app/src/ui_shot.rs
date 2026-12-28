@@ -101,6 +101,7 @@ pub fn parse(args: &[String]) -> Option<Options> {
                     "preset-card" => ShotView::PresetCard,
                     "key-list" | "curve-editor" => ShotView::KeyList,
                     "timeline" => ShotView::Timeline,
+                    "workbench" => ShotView::Workbench,
                     "grids" => ShotView::Grids,
                     "sizes" => ShotView::Sizes,
                     "export" => ShotView::Export,

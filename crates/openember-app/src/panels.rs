@@ -14,6 +14,9 @@ use openember_ui::theme;
 
 impl State {
     pub(crate) fn draw_ui(&mut self, ui: &mut egui::Ui) -> DrawOut {
+        if self.workbench {
+            return self.draw_workbench(ui);
+        }
         // Poll a running benchmark even while the Performance window is closed.
         self.bench.poll();
         // A capture can keep the Preferences window open even after a project
