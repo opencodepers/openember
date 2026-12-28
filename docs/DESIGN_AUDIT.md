@@ -100,3 +100,11 @@ at 1440x900, the second header row split, Octicons instead of Spectrum 2
 workflow icons on both platforms, and the desktop UI font still Inter (no
 Source Sans 3 face is in the build VM or the repository). They were not part
 of the 0.54.0 change.
+
+
+## 0.55.0 status (28 December 2026)
+
+Still open, not attempted in the 0.55.0 turn: the second header row split in
+egui, the Source Sans 3 UI font (needs the font file vendored with its SIL OFL
+licence), the viewport strip overflow at 1440x900, and the Spectrum 2 icons.
+The 0.55.0 turn worked on fire physics and look only.

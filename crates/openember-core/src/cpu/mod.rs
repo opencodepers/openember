@@ -699,7 +699,12 @@ fn combust(density: &mut [f32], temperature: &mut [f32], fuel: &mut [f32], p: &S
         .zip(fuel.iter_mut())
     {
         if *f > 0.0 && *t >= p.ignition_temperature {
-            let burned = *f * burn;
+            // 0.55.0 flame front: the burn rate rises with the square of the
+            // temperature over ignition (span 0.5, floor 0.25, cap 4 times
+            // the base rate) so the reaction settles into a thin front.
+            let over = ((*t - p.ignition_temperature) / 0.5).clamp(0.0, 4.0);
+            let front = (over * over).clamp(0.25, 4.0);
+            let burned = (*f * burn * front).min(*f);
             *f -= burned;
             *t += burned * HEAT_RELEASE;
             *d += burned * SMOKE_YIELD;

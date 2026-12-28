@@ -2,6 +2,26 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.55.0] - 2026-12-28
+
+Flame-front burn term and near-white core retune. Release notes:
+`docs/releases/v0.55.0.md`; web notes: `docs/releases/web-v0.55.0-web.1.md`.
+
+- **Flame-front burn (physics, CPU and GPU).** Fuel above ignition burns at
+  the base rate times `clamp((T - ignition)/0.5, 0, 4)^2`, clamped to
+  0.25..4x (span 0.5). Base rate 3.0, heat 4.0, smoke 0.5 unchanged.
+- **Look retune** in `scene_campfire` and `scene_plume`: blackbody top
+  5600 K, emission 6.3 (campfire) and 6.8 (plume), soot density 4.0.
+  Plume source fuel 3.0, temperature 1.8, velocity [0, 3.8, 0] at rate 2.2.
+- **New 1280x720 proofs, frame 30**: campfire 128^3 53 s and 256^3 132 s;
+  plume 128^3 79 s and 256^3 208 s (software Vulkan, 4 vCPU).
+  p99 all RGB: campfire 198/140/82 -> 234/230/229 (128^3) and 243/241/237
+  (256^3); plume 102/55/37 -> 229/228/213 (128^3) and 152/120/90 (256^3).
+  Core p99 at 128^3 245/238/233 with 13 clipped pixels at 256^3 252/250/249
+  with 1,162 clipped pixels: the zero-clip white-core target is not met.
+- **Open**: vorticity/curl octave changes, anti-diffusion, ground shadow,
+  reference panel, S2 leftovers, web shader carry-over.
+
 ## [0.54.0] - 2026-12-28
 
 Flame shape, sharpness and three-tone proof. Release notes:

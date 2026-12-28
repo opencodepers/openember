@@ -1217,7 +1217,13 @@ fn gradient_scalars_impl(gid: vec3<u32>) {
     // Combustion: fuel above the ignition point burns into heat and smoke.
     let burn = min(3.0 * u.dt, 1.0);
     if (smoke_fuel > 0.0 && heat >= u.ignition) {
-        let burned = smoke_fuel * burn;
+        // 0.55.0 flame front: the burn rate rises with the square of the
+        // temperature over ignition (span 0.5, floor 0.25, cap 4 times the
+        // base rate), the same rule as the CPU solver, so the reaction
+        // settles into a thin front instead of a wide blob.
+        let over = clamp((heat - u.ignition) / 0.5, 0.0, 4.0);
+        let front = clamp(over * over, 0.25, 4.0);
+        let burned = min(smoke_fuel * burn * front, smoke_fuel);
         smoke_fuel = smoke_fuel - burned;
         heat = heat + burned * 4.0;
         density = density + burned * 0.5;
@@ -1271,7 +1277,9 @@ fn scalars_step(@builtin(global_invocation_id) gid: vec3<u32>) {
     // Combustion: the fuel above the ignition point burns into heat and smoke.
     let burn = min(3.0 * u.dt, 1.0);
     if (fuel[i] > 0.0 && temp[i] >= u.ignition) {
-        let burned = fuel[i] * burn;
+        let over = clamp((temp[i] - u.ignition) / 0.5, 0.0, 4.0);
+        let front = clamp(over * over, 0.25, 4.0);
+        let burned = min(fuel[i] * burn * front, fuel[i]);
         fuel[i] = fuel[i] - burned;
         temp[i] = temp[i] + burned * 4.0;
         rho[i] = rho[i] + burned * 0.5;

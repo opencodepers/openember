@@ -233,17 +233,17 @@ pub fn scene_campfire_document() -> Document {
         // temperature 0 to 2.2, the core keeps a yellow-white shoulder
         // without clipping, and the blue band peaks at temperature 0.85.
         params.exposure = 1.15;
-        params.emission_strength = 2.8;
+        params.emission_strength = 6.3;
         params.tonemap = "aces".to_string();
         params.bloom_strength = 0.22;
         params.bloom_threshold = 1.2;
-        params.soot_density = 2.0;
+        params.soot_density = 4.0;
         params.soot_emission = 0.7;
         params.blue_emission = 2.6;
         params.blue_temperature = 1.2;
         params.fuel_burn_rate = 3.2;
         params.temperature_min_k = 900.0;
-        params.temperature_max_k = 3800.0;
+        params.temperature_max_k = 5600.0;
         params.detail_warp = 1.6;
         params.light_azimuth = -48.0;
         params.light_elevation = 38.0;
@@ -287,7 +287,7 @@ pub fn scene_plume_document() -> Document {
         ring_noise_seed: 41,
         ..ShapeParams::ring(0.26, 0.08, 0.05, [0.0, -1.02, 0.0])
     };
-    let source = emitter(&shape, 2.4, 1.4, [0.0, 3.2, 0.0], 2.0);
+    let source = emitter(&shape, 3.0, 1.8, [0.0, 3.8, 0.0], 2.2);
     let sim = SimulationParams {
         domains: Vec::new(),
         buoyancy: 4.5,
@@ -368,17 +368,17 @@ pub fn scene_plume_document() -> Document {
         params.background_top = [0.045, 0.065, 0.12];
         params.background_bottom = [0.015, 0.02, 0.035];
         params.exposure = 1.15;
-        params.emission_strength = 2.8;
+        params.emission_strength = 6.8;
         params.tonemap = "aces".to_string();
         params.bloom_strength = 0.22;
         params.bloom_threshold = 1.2;
-        params.soot_density = 2.0;
+        params.soot_density = 4.0;
         params.soot_emission = 0.7;
         params.blue_emission = 2.6;
         params.blue_temperature = 1.2;
         params.fuel_burn_rate = 3.2;
         params.temperature_min_k = 900.0;
-        params.temperature_max_k = 3800.0;
+        params.temperature_max_k = 5600.0;
         params.detail_warp = 1.6;
         params.light_azimuth = -48.0;
         params.light_elevation = 38.0;
