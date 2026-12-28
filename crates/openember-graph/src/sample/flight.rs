@@ -578,6 +578,23 @@ fn linked_spawn_point(
                 let angle = hash_unit(params.seed, index, 79) * std::f32::consts::TAU;
                 [r * angle.cos(), y, r * angle.sin()]
             }
+            ShapeKind::Ring => {
+                let inner = shape.ring_inner.max(0.0);
+                let outer = inner + shape.ring_width.max(0.0);
+                let half = shape.ring_thickness.max(0.0) * 0.5;
+                let angle = hash_unit(params.seed, index, 78) * std::f32::consts::TAU;
+                let r = if surface {
+                    if hash_unit(params.seed, index, 79) < 0.5 {
+                        inner
+                    } else {
+                        outer
+                    }
+                } else {
+                    inner + (outer - inner) * hash_unit(params.seed, index, 82)
+                };
+                let y = (hash_unit(params.seed, index, 80) - 0.5) * 2.0 * half;
+                [r * angle.cos(), y, r * angle.sin()]
+            }
             ShapeKind::Torus => {
                 let theta = hash_unit(params.seed, index, 78) * std::f32::consts::TAU;
                 let phi = hash_unit(params.seed, index, 79) * std::f32::consts::TAU;

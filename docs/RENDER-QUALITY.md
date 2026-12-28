@@ -177,3 +177,39 @@ here; no hardware-GPU render or timing was measured on this VM.
 - No macOS, no Windows, no real phones (the phone viewport check is a 390 px
   headless browser viewport).
 - No Houdini run (unchanged open item).
+
+
+## 0.54.0 addendum - shape, sharpness, three tones
+
+- **Ring shape**: `ShapeKind::Ring` (see `docs/EMITTERS.md`). Noise: 1-4
+  octaves of seeded value noise at `local / (cell * ring_noise_scale)`,
+  drifting up y at `0.9 / (cell * ring_noise_scale)` per second; tears fuel
+  rate (gap below noise 0.30, tongue above 0.78 scaled by `ring_noise`),
+  scales injection speed and adds a sideways lean.
+- **Adaptive primary step** (physical fire on): one extra density probe ahead
+  along the ray; empty space (`raw + ahead < 0.0015`) steps 4x base
+  (ADAPTIVE_MAX_STEP = 4), steep sheets down to 0.30x, smooth dense gas up to
+  1.5x; loop budget 3x the base sample count.
+- **Still pipeline**: 1280x720, `--samples 8` (128^3) or `6` (256^3),
+  `--ssaa 1`, `--detail 1.0`. Accumulation is 1:1 into the linear HDR history
+  with a fixed camera (no resampling, no reprojection needed, no blur pass),
+  tone-mapped once; no bilateral or upscale pass.
+- **Look**: blackbody 900-3800 K over temperature 0..4, Planck brightness
+  normalised at `temperature_max_k`, glow gate `smoothstep(0.12, 0.50,
+  temperature/4)`, soot 0..1 peaking where burnt gas cools, blue band at
+  `blue_temperature` +/- 0.6. Scene presets: exposure 1.15, emission 2.8, soot
+  density 2.0, soot emission 0.7, blue emission 2.6, blue temperature 1.2,
+  fuel burn rate 3.2, detail warp 1.6, bloom 0.22 at threshold 1.2.
+- **Measured sharpness** (top 1% luminance gradient, mean, levels per 1% of
+  image width): old ray settings 134.1 (640x360, detail 0.6) -> 128^3 new 144.4
+  -> 256^3 new 223.9; max 379.6 -> 409.8 -> 833.9. v0.53.0 still (old 8-puff
+  preset, 640x360): 199.2 mean, 392.8 max.
+- **Proof files**: `docs/measurements/proof-campfire-ring-128-f30.png`,
+  `proof-campfire-ring-256-f30.png`, `proof-scene-plume-128-f30.png`,
+  `proof-scene-plume-256-f30.png`, `proof-sharpness-old-f30.png`,
+  `proof-comparison-sheet.png`. Camera: yaw 34 deg, pitch 8 deg, radius 2.0 m,
+  target [0, -0.45, 0], fov 28 deg (campfire); yaw 32 deg, pitch 8 deg, radius
+  2.2 m, target [0, -0.35, 0] (plume); frame 30.
+- **Not achieved**: visible dark smoke column occluding the sky, white-yellow
+  (not cream) core, razor-thin flame sheets at 128^3; see
+  `docs/releases/v0.54.0.md`.

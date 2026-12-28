@@ -62,3 +62,42 @@ The MCP server exposes the same command as the `emitters` tool because its
 tools are generated from `openember_core::COMMANDS`. `render`, `render still`,
 `export vdb`, `export flipbook` and `blender` all load `.ember` projects
 through the same compiler, so the saved weights apply to every render path.
+
+
+## The Ring shape (0.54.0)
+
+`ring` is a first-class primitive: a thin flat annulus in the xz plane, like a
+ring of logs. Fields (all saved in `.ember`):
+
+| Field | Meaning | Default |
+| --- | --- | --- |
+| `ring_inner` | inside radius, m | 0.30 |
+| `ring_width` | radial band thickness, m | 0.08 |
+| `ring_thickness` | vertical thickness, m | 0.05 |
+| `ring_noise` | strength of the tearing noise, 0 off to 1 full | 0.0 |
+| `ring_noise_scale` | grid cells per noise feature (largest octave) | 6.0 |
+| `ring_noise_octaves` | noise octaves, 1 to 4 | 3 |
+| `ring_noise_seed` | noise seed | 1 |
+
+The noise sums `ring_noise_octaves` value-noise octaves of the seeded `hash3`
+lattice at `local / (cell * ring_noise_scale)` (each octave twice the frequency
+and half the amplitude), drifting up y at `0.9 / (cell * ring_noise_scale)`
+per second. It changes three things per cell: the fuel rate (noise below 0.30
+is a gap, above 0.78 a full tongue, scaled by `ring_noise`), the injection
+speed (0.25x to 1.7x at full strength) and a lateral lean in x and z of up to
+0.55 of the emitter's velocity rate. Off a ring, or with `ring_noise` 0, the
+values are neutral and older shapes are unchanged.
+
+In the app: Shape panel, Kind = Ring, rows Inner radius, Band width,
+Thickness, Noise, Noise cells, Noise octaves, Noise seed.
+
+In the CLI and MCP the generic `node set` command writes any field:
+
+```
+openember-cli node set campfire.ember "Shape" kind=ring ring_inner=0.34 ring_width=0.07 ring_thickness=0.045 ring_noise=0.85 ring_noise_scale=8 ring_noise_octaves=3 ring_noise_seed=17
+```
+
+MCP: the `node` tool with the same arguments. The web Shape panel has the same
+Ring rows. Presets that use the ring: Campfire Ring (`campfire_ring`), Scene
+Campfire (`scene_campfire`), Candle (disc ring plus wick column) and Scene
+Plume (`scene_plume`).

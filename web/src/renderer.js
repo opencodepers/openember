@@ -164,7 +164,9 @@ vec3 planck(float kelvin) {
 // radiance scaling of the Planck law folded in: cooler gas is dim deep red,
 // hotter gas bright yellow-white.
 vec3 flameSpectrum(float temperature) {
-  float kelvin = 700.0 + clamp(temperature * 500.0, 0.0, 2200.0);
+  // 0.54.0 three-tone range: 0 to 4 temperature units maps to 900 K to 3800 K,
+  // so cool gas is deep red, the body orange and the core yellow-white.
+  float kelvin = 900.0 + clamp(temperature / 4.0, 0.0, 1.0) * 2900.0;
   float radiance = pow(clamp(kelvin / 1500.0, 0.20, 2.2), 3.0);
   return planck(kelvin) * radiance;
 }
@@ -293,16 +295,18 @@ void main() {
           float fuel = max(f.b, 0.0);
           // Reaction-weighted emission: the flame front is where fuel burns.
           float reaction = clamp(fuel * 3.0, 0.0, 1.0);
-          float burn = 0.42 + 0.58 * reaction;
-          // Only gas that is hot and dense glows: the thin flame front.
-          float heatGate = smoothstep(0.10, 0.50, temp) * smoothstep(0.0004, 0.012, dens);
-          vec3 fire = flameSpectrum(temp) * (burn * heatGate);
-          // Blue chemiluminescence at the base: fresh fuel, moderate heat.
-          float blueBand = exp(-pow((temp - 1.5) / 1.0, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
-          fire += vec3(0.07, 0.28, 1.0) * (blueBand * 1.9 * heatGate);
-          // Soot: hot dense gas makes dark smoke that occludes light and flame.
-          float soot = clamp(smoothstep(0.55, 2.2, temp) * min(dens, 4.0) * 0.6 * uSoot, 0.0, 4.0);
-          fire *= 1.0 / (1.0 + soot * 0.85);
+          float tnorm = clamp(temp / 4.0, 0.0, 1.0);
+          // Hot dense gas glows; the glow rises from dark red to yellow-white.
+          float heatGate = smoothstep(0.12, 0.50, tnorm) * smoothstep(0.0004, 0.012, dens);
+          // Soot condenses where burned gas cools: dense smoke above the flame
+          // is dark and occludes the sky, the hot core stays bright.
+          float cooling = 1.0 - 0.80 * smoothstep(2.4, 5.0, temp);
+          float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
+          vec3 fire = flameSpectrum(temp) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
+          // Blue chemiluminescence at the base: fresh fuel, cooler gas.
+          float blueBand = exp(-pow((temp - 1.2) / 0.6, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
+          fire += vec3(0.10, 0.36, 1.0) * (blueBand * 1.6 * heatGate);
+          fire *= mix(1.0, exp(-soot * 0.7 * 0.9), 0.7);
           float ext = dens * (1.0 + soot * 0.9);
           float a = 1.0 - exp(-ext * uAbsorb * dt * 2.2);
           float lit = shadowAt(p, uLightDir);
@@ -371,12 +375,14 @@ void main() {
           float temp = max(f.g, 0.0);
           float fuel = max(f.b, 0.0);
           float reaction = clamp(fuel * 3.0, 0.0, 1.0);
-          float heatGate = smoothstep(0.10, 0.50, temp) * smoothstep(0.0004, 0.012, dens);
-          vec3 fire = flameSpectrum(temp) * ((0.42 + 0.58 * reaction) * heatGate);
-          float blueBand = exp(-pow((temp - 1.5) / 1.0, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
-          fire += vec3(0.07, 0.28, 1.0) * (blueBand * 1.9 * heatGate);
-          float soot = clamp(smoothstep(0.55, 2.2, temp) * min(dens, 4.0) * 0.6 * uSoot, 0.0, 4.0);
-          fire *= 1.0 / (1.0 + soot * 0.85);
+          float tnorm = clamp(temp / 4.0, 0.0, 1.0);
+          float heatGate = smoothstep(0.12, 0.50, tnorm) * smoothstep(0.0004, 0.012, dens);
+          float cooling = 1.0 - 0.80 * smoothstep(2.4, 5.0, temp);
+          float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
+          vec3 fire = flameSpectrum(temp) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
+          float blueBand = exp(-pow((temp - 1.2) / 0.6, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
+          fire += vec3(0.10, 0.36, 1.0) * (blueBand * 1.6 * heatGate);
+          fire *= mix(1.0, exp(-soot * 0.7 * 0.9), 0.7);
           acc += T * fire * uEmission * 13.0 * dt;
           T *= exp(-dens * (1.0 + soot * 0.9) * 0.35 * dt);
         }
@@ -507,7 +513,9 @@ vec3 planck(float kelvin) {
 }
 
 vec3 flameSpectrum(float temperature) {
-  float kelvin = 700.0 + clamp(temperature * 500.0, 0.0, 2200.0);
+  // 0.54.0 three-tone range: 0 to 4 temperature units maps to 900 K to 3800 K,
+  // so cool gas is deep red, the body orange and the core yellow-white.
+  float kelvin = 900.0 + clamp(temperature / 4.0, 0.0, 1.0) * 2900.0;
   float radiance = pow(clamp(kelvin / 1500.0, 0.20, 2.2), 3.0);
   return planck(kelvin) * radiance;
 }
@@ -561,12 +569,14 @@ void main() {
         float temp = max(f.g, 0.0) * 8.0;
         float fuel = max(f.b, 0.0) * 4.0;
         float reaction = clamp(fuel * 3.0, 0.0, 1.0);
-        float heatGate = smoothstep(0.10, 0.50, temp) * smoothstep(0.0004, 0.012, dens);
-        vec3 fire = flameSpectrum(temp) * ((0.42 + 0.58 * reaction) * heatGate);
-        float blueBand = exp(-pow((temp - 1.5) / 1.0, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
-        fire += vec3(0.07, 0.28, 1.0) * (blueBand * 1.9 * heatGate);
-        float soot = clamp(smoothstep(0.55, 2.2, temp) * min(dens, 4.0) * 0.6, 0.0, 4.0);
-        fire *= 1.0 / (1.0 + soot * 0.85);
+        float tnorm = clamp(temp / 4.0, 0.0, 1.0);
+        float heatGate = smoothstep(0.12, 0.50, tnorm) * smoothstep(0.0004, 0.012, dens);
+        float cooling = 1.0 - 0.80 * smoothstep(2.4, 5.0, temp);
+        float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0), 0.0, 1.0);
+        vec3 fire = flameSpectrum(temp) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
+        float blueBand = exp(-pow((temp - 1.2) / 0.6, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
+        fire += vec3(0.10, 0.36, 1.0) * (blueBand * 1.6 * heatGate);
+        fire *= mix(1.0, exp(-soot * 0.7 * 0.9), 0.7);
         acc += T * fire * uEmission * 13.0 * dt;
         if (dens > 0.0004) {
           float a = 1.0 - exp(-dens * (1.0 + soot * 0.9) * uAbsorb * dt * 2.2);

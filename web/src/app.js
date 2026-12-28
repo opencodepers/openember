@@ -12,7 +12,7 @@ import { createSolverClient } from "./solver-client.js";
 
 const NODE_W = 156;
 const NODE_H = 56;
-const SHAPE_KINDS = ["box", "sphere", "cylinder", "cone", "torus", "plane", "capsule"];
+const SHAPE_KINDS = ["box", "sphere", "cylinder", "cone", "torus", "plane", "capsule", "ring"];
 const RESOLUTIONS = [24, 32, 40, 48, 56, 64];
 const ACCEPTED_RES = RESOLUTIONS;
 const QUALITY_NAMES = ["auto", "low", "medium", "high"];
@@ -329,6 +329,12 @@ function shapeKindRows(target, prefix, rerenderKind = true) {
   } else if (kind === "plane") {
     html += rangeRow(target, prefix + "size.0", "Size X", 0.05, 1.6, 0.01);
     html += rangeRow(target, prefix + "size.2", "Size Z", 0.05, 1.6, 0.01);
+  } else if (kind === "ring") {
+    html += rangeRow(target, prefix + "ring_inner", "Inner radius", 0, 0.8, 0.005);
+    html += rangeRow(target, prefix + "ring_width", "Band width", 0.01, 0.5, 0.005);
+    html += rangeRow(target, prefix + "ring_thickness", "Thickness", 0.005, 0.4, 0.005);
+    html += rangeRow(target, prefix + "ring_noise", "Ring noise", 0, 1, 0.01);
+    html += rangeRow(target, prefix + "ring_noise_scale", "Noise cells", 1, 40, 0.1);
   } else if (kind === "sphere") {
     html += rangeRow(target, prefix + "radius", "Radius", 0.02, 0.8, 0.005);
   } else if (kind === "torus") {

@@ -807,7 +807,7 @@ fn fire_section(ui: &mut Ui, params: &mut RenderParams) -> bool {
                 "Blue temperature",
                 &mut blue_temperature,
                 0.01,
-                0.2..=4.0,
+                0.2..=8.0,
             )
         },
     ) {

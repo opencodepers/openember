@@ -5,10 +5,26 @@ use crate::{Document, NodeKind};
 
 use super::library::{base_sim, build, emitter, fire_look, soft_sphere};
 
-/// A small steady flame on a wick.
+/// A small steady flame on a wick: a flat disc of fuel at the wick base and a
+/// thin wick column of hot gas above it.
+///
+/// The disc is a `Ring` with `ring_inner` 0 m, `ring_width` 0.11 m and
+/// `ring_thickness` 0.03 m at y -0.96 m, torn by noise of strength 0.35 at
+/// 4 grids cells per feature, 2 octaves, seed 7: fuel 0.7, temperature 1.6,
+/// velocity [0, 1.2, 0] at rate 0.9. The wick column is a sphere of radius
+/// 0.035 m at y -0.86 m: fuel 1.3, temperature 3.4, velocity [0, 2.2, 0] at
+/// rate 1.4.
 pub fn candle_document() -> Document {
-    let shape = soft_sphere(0.10, [0.0, -0.92, 0.0]);
-    let source = emitter(&shape, 1.2, 3.0, [0.0, 2.5, 0.0], 1.2);
+    let disc = ShapeParams {
+        ring_noise: 0.35,
+        ring_noise_scale: 4.0,
+        ring_noise_octaves: 2,
+        ring_noise_seed: 7,
+        ..ShapeParams::ring(0.0, 0.11, 0.03, [0.0, -0.96, 0.0])
+    };
+    let disc_source = emitter(&disc, 0.7, 1.6, [0.0, 1.2, 0.0], 0.9);
+    let wick = soft_sphere(0.035, [0.0, -0.86, 0.0]);
+    let wick_source = emitter(&wick, 1.3, 3.4, [0.0, 2.2, 0.0], 1.4);
     let sim = SimulationParams {
         domains: Vec::new(),
         buoyancy: 6.0,
@@ -22,54 +38,45 @@ pub fn candle_document() -> Document {
     };
     build(
         "candle",
-        vec![(shape, source)],
+        vec![(disc, disc_source), (wick, wick_source)],
         sim,
         fire_look(3.0, 1.6, 0.7),
         (45, 135),
     )
 }
 
-/// A ring of flame with a cool middle.
+/// A ring of flame with a cool middle, emitted from one thin annulus.
 ///
-/// The ring is a circle of small flame sources rather than one smooth torus:
-/// each source gives a softly noisy tongue, so the wall breaks into flames
-/// and the hole in the middle stays readable from a raised 3/4 camera.
+/// A campfire is a ring of logs, so the fuel comes from one thin flat ring and
+/// not from separate round puffs: `ring_inner` 0.34 m, `ring_width` 0.07 m and
+/// `ring_thickness` 0.045 m at y -1.02 m, one fuel source with fuel 2.0,
+/// temperature 1.4, velocity [0, 3.2, 0] at rate 2.0 (6.4 m/s up). Seeded
+/// noise of strength 0.85 at 8 grid cells per feature, 3 octaves, seed 17, tears the fuel rate
+/// and the injection velocity so the annulus breaks into separate tongues.
+/// The hole in the middle stays open from a raised 3/4 camera.
 pub fn campfire_ring_document() -> Document {
-    let mut sources = Vec::new();
-    let count = 8;
-    for index in 0..count {
-        let angle = std::f32::consts::TAU * index as f32 / count as f32 + 0.21;
-        let radius = 0.080 + 0.016 * ((index * 7) % 3) as f32;
-        let x = 0.40 * angle.sin();
-        let z = 0.40 * angle.cos();
-        let shape = ShapeParams::sphere(radius, [x, -1.00, z])
-            .with_falloff(Falloff::radial(radius * 0.55))
-            .with_noise(radius * 0.55, 10.0, 17 + index as u64);
-        let fuel = 0.75 + 0.15 * ((index * 3) % 3) as f32;
-        let temperature = 2.4 + 0.25 * ((index * 5) % 3) as f32;
-        let source = emitter(
-            &shape,
-            fuel,
-            temperature,
-            [-x * 0.45, 0.45 + 0.10 * ((index * 5) % 3) as f32, -z * 0.45],
-            0.9,
-        );
-        sources.push((shape, source));
-    }
+    let shape = ShapeParams {
+        ring_noise: 0.85,
+        ring_noise_scale: 8.0,
+        ring_noise_octaves: 3,
+        ring_noise_seed: 17,
+        ..ShapeParams::ring(0.34, 0.07, 0.045, [0.0, -1.02, 0.0])
+    };
+    let source = emitter(&shape, 2.0, 1.4, [0.0, 3.2, 0.0], 2.0);
     let sim = SimulationParams {
         domains: Vec::new(),
-        buoyancy: 1.3,
-        vorticity_confinement: 3.0,
-        smoke_dissipation: 0.12,
-        temperature_dissipation: 0.50,
+        buoyancy: 4.0,
+        vorticity_confinement: 4.0,
+        smoke_dissipation: 0.02,
+        temperature_dissipation: 0.6,
         pressure_iterations: 18,
-        turbulence: 2.4,
-        confinement: 1.1,
+        turbulence: 2.8,
+        confinement: 1.3,
         ..base_sim()
     };
     build(
         "campfire_ring",
-        sources,
+        vec![(shape, source)],
         sim,
         RenderParams {
             camera_yaw: 35.0,
@@ -222,19 +229,22 @@ pub fn scene_campfire_document() -> Document {
         params.scene_sun = 1.0;
         params.background_top = [0.045, 0.065, 0.12];
         params.background_bottom = [0.015, 0.02, 0.035];
-        params.exposure = 0.7;
-        params.emission_strength = 0.55;
+        // 0.54.0 three-tone look: the blackbody spans 900 K to 3800 K over
+        // temperature 0 to 2.2, the core keeps a yellow-white shoulder
+        // without clipping, and the blue band peaks at temperature 0.85.
+        params.exposure = 1.15;
+        params.emission_strength = 2.8;
         params.tonemap = "aces".to_string();
-        params.bloom_strength = 0.35;
-        params.bloom_threshold = 1.0;
-        params.soot_density = 1.8;
-        params.soot_emission = 0.6;
-        params.blue_emission = 1.2;
-        params.blue_temperature = 0.9;
-        params.fuel_burn_rate = 3.0;
-        params.temperature_min_k = 950.0;
-        params.temperature_max_k = 3200.0;
-        params.detail_warp = 1.2;
+        params.bloom_strength = 0.22;
+        params.bloom_threshold = 1.2;
+        params.soot_density = 2.0;
+        params.soot_emission = 0.7;
+        params.blue_emission = 2.6;
+        params.blue_temperature = 1.2;
+        params.fuel_burn_rate = 3.2;
+        params.temperature_min_k = 900.0;
+        params.temperature_max_k = 3800.0;
+        params.detail_warp = 1.6;
         params.light_azimuth = -48.0;
         params.light_elevation = 38.0;
         params.key_temperature = 3200.0;
@@ -247,10 +257,10 @@ pub fn scene_campfire_document() -> Document {
         params.stage_ground_color = [0.12, 0.135, 0.16];
         params.camera_on = true;
         params.camera_yaw = 34.0;
-        params.camera_pitch = 9.0;
-        params.camera_radius = 4.2;
+        params.camera_radius = 2.0;
         params.camera_fov = 28.0;
-        params.camera_target = [0.0, -0.35, 0.0];
+        params.camera_pitch = 8.0;
+        params.camera_target = [0.0, -0.45, 0.0];
         params.render_resolution = 128;
         params.render_samples = 32;
         params.supersample = 2;
@@ -258,36 +268,93 @@ pub fn scene_campfire_document() -> Document {
     document
 }
 
-/// 0.52.0 Scene Plume: the EmberGen-style plume. It simulates at 256^3
-/// (Quality) with MacCormack advection, vorticity confinement and three
-/// octaves of sub-grid curl noise, and stands on the checker floor.
+/// 0.54.0 Scene Plume: the EmberGen-style plume, emitted from a flat disc
+/// with a strong upward velocity and a low-frequency sway.
+///
+/// Source: a `Ring` disc with `ring_inner` 0.26 m, `ring_width` 0.08 m and
+/// `ring_thickness` 0.05 m at y -1.02 m, fuel 2.4, temperature 1.4, velocity
+/// [0, 3.2, 0] at rate 2.0 (6.4 m/s upward), torn by noise of strength 0.80
+/// at 8 grid cells per feature, 3 octaves, seed 41. Sway: a low-frequency
+/// turbulence force (strength 0.35, scale 0.45, seed 91) bends the column,
+/// with a finer turbulence force (strength 0.25, scale 1.3, seed 7301) on top.
+/// It simulates at 256^3 (Quality) with MacCormack advection, vorticity
+/// confinement and three octaves of sub-grid curl noise, on the checker floor.
 pub fn scene_plume_document() -> Document {
-    let mut document = super::plume::plume_document();
-    document.name = "scene_plume".to_string();
-    let sim = super::plume::plume_sim();
-    let id = document
-        .graph
-        .nodes()
-        .iter()
-        .find_map(|node| match &node.kind {
-            NodeKind::Simulation(_) => Some(node.id),
-            _ => None,
-        });
-    if let Some(id) = id
-        && let Some(node) = document.graph.node_mut(id)
-        && let NodeKind::Simulation(params) = &mut node.kind
-    {
-        params.grid_resolution = 256;
-        params.ignition_temperature = 0.0;
-        params.mac_cormack = true;
-        params.vorticity_confinement = 2.4;
-        params.confinement = 1.6;
-        params.subgrid_strength = 0.7;
-        params.subgrid_scale = 3.0;
-        params.subgrid_octaves = 3;
-        params.buoyancy = sim.buoyancy.max(1.9);
-        params.turbulence = 0.35;
-    }
+    let shape = ShapeParams {
+        ring_noise: 0.80,
+        ring_noise_scale: 8.0,
+        ring_noise_octaves: 3,
+        ring_noise_seed: 41,
+        ..ShapeParams::ring(0.26, 0.08, 0.05, [0.0, -1.02, 0.0])
+    };
+    let source = emitter(&shape, 2.4, 1.4, [0.0, 3.2, 0.0], 2.0);
+    let sim = SimulationParams {
+        domains: Vec::new(),
+        buoyancy: 4.5,
+        vorticity_confinement: 4.0,
+        smoke_dissipation: 0.02,
+        temperature_dissipation: 0.6,
+        pressure_iterations: 18,
+        turbulence: 2.0,
+        confinement: 1.3,
+        grid_resolution: 256,
+        subgrid_strength: 0.7,
+        subgrid_scale: 3.0,
+        subgrid_octaves: 3,
+        ..base_sim()
+    };
+    let mut graph = crate::Graph::default();
+    let shape_node = graph
+        .add_node(NodeKind::Shape(shape.clone()))
+        .expect("a shape always fits");
+    let emitter_node = graph
+        .add_node(NodeKind::Emitter(source))
+        .expect("an emitter always fits");
+    let sway = graph
+        .add_node(NodeKind::Force(crate::params::ForceParams {
+            kind: crate::params::ForceKind::Turbulence,
+            strength: 0.35,
+            scale: 0.45,
+            seed: 91,
+            ..crate::params::ForceParams::default()
+        }))
+        .expect("a force always fits");
+    let fine = graph
+        .add_node(NodeKind::Force(crate::params::ForceParams {
+            kind: crate::params::ForceKind::Turbulence,
+            strength: 0.25,
+            scale: 1.3,
+            seed: 7301,
+            ..crate::params::ForceParams::default()
+        }))
+        .expect("a force always fits");
+    let simulation = graph
+        .add_node(NodeKind::Simulation(sim))
+        .expect("the graph has no Simulation node yet");
+    let render_node = graph
+        .add_node(NodeKind::Render(RenderParams::default()))
+        .expect("the render node always fits");
+    super::link(
+        &mut graph,
+        shape_node,
+        crate::pin::PinKind::Shape,
+        emitter_node,
+    );
+    super::link(
+        &mut graph,
+        emitter_node,
+        crate::pin::PinKind::Emitter,
+        simulation,
+    );
+    super::link(&mut graph, sway, crate::pin::PinKind::Force, simulation);
+    super::link(&mut graph, fine, crate::pin::PinKind::Force, simulation);
+    super::link(
+        &mut graph,
+        simulation,
+        crate::pin::PinKind::Simulation,
+        render_node,
+    );
+    let mut document = Document::new("scene_plume", graph);
     if let Some(params) = render_params(&mut document) {
         params.physical_fire = true;
         params.scene_on = true;
@@ -300,19 +367,19 @@ pub fn scene_plume_document() -> Document {
         params.scene_sun = 1.0;
         params.background_top = [0.045, 0.065, 0.12];
         params.background_bottom = [0.015, 0.02, 0.035];
-        params.exposure = 0.8;
-        params.emission_strength = 2.6;
+        params.exposure = 1.15;
+        params.emission_strength = 2.8;
         params.tonemap = "aces".to_string();
-        params.bloom_strength = 0.32;
-        params.bloom_threshold = 1.0;
-        params.soot_density = 1.6;
-        params.soot_emission = 0.6;
-        params.blue_emission = 1.1;
-        params.blue_temperature = 0.9;
-        params.fuel_burn_rate = 3.0;
-        params.temperature_min_k = 950.0;
-        params.temperature_max_k = 3200.0;
-        params.detail_warp = 1.2;
+        params.bloom_strength = 0.22;
+        params.bloom_threshold = 1.2;
+        params.soot_density = 2.0;
+        params.soot_emission = 0.7;
+        params.blue_emission = 2.6;
+        params.blue_temperature = 1.2;
+        params.fuel_burn_rate = 3.2;
+        params.temperature_min_k = 900.0;
+        params.temperature_max_k = 3800.0;
+        params.detail_warp = 1.6;
         params.light_azimuth = -48.0;
         params.light_elevation = 38.0;
         params.key_temperature = 3200.0;
@@ -325,10 +392,10 @@ pub fn scene_plume_document() -> Document {
         params.stage_ground_color = [0.12, 0.135, 0.16];
         params.camera_on = true;
         params.camera_yaw = 32.0;
-        params.camera_pitch = 7.0;
-        params.camera_radius = 4.4;
+        params.camera_radius = 2.2;
         params.camera_fov = 28.0;
-        params.camera_target = [0.0, 0.05, 0.0];
+        params.camera_pitch = 8.0;
+        params.camera_target = [0.0, -0.35, 0.0];
         params.render_resolution = 256;
         params.render_samples = 32;
         params.supersample = 2;

@@ -91,3 +91,12 @@ After (Spectrum 2, 0.50.0-web.1):
 Desktop (Spectrum 2): `assets/screenshots/ui_spectrum2_dark_1440x900.png`,
 `ui_spectrum2_light_1440x900.png`, `ui_spectrum2_dark_1600x1200.png`,
 `ui_spectrum2_light_1600x1200.png`, `ui_spectrum2_preferences_dark_900x600.png`.
+
+
+## Status after 0.54.0
+
+The four open items above still stand: desktop viewport channel strip overflow
+at 1440x900, the second header row split, Octicons instead of Spectrum 2
+workflow icons on both platforms, and the desktop UI font still Inter (no
+Source Sans 3 face is in the build VM or the repository). They were not part
+of the 0.54.0 change.

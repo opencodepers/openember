@@ -2,6 +2,41 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.54.0] - 2026-12-28
+
+Flame shape, sharpness and three-tone proof. Release notes:
+`docs/releases/v0.54.0.md`; web notes: `docs/releases/web-v0.54.0-web.1.md`.
+
+- **Ring emitter shape.** `ShapeKind::Ring` (label "ring", serde `ring`) with
+  `ring_inner`, `ring_width`, `ring_thickness`, `ring_noise`,
+  `ring_noise_scale`, `ring_noise_octaves`, `ring_noise_seed`; seeded
+  multi-octave hash noise tears fuel rate and injection velocity (speed and a
+  lateral lean). First-class in `.ember`, the app Shape panel, the CLI/MCP
+  `node set` path and `docs/EMITTERS.md`.
+- **Presets.** Campfire Ring now emits from one thin annulus (0.34 / 0.07 /
+  0.045 m at y -1.02, noise 0.85, 8 cells, 3 octaves, seed 17); Candle is a
+  disc ring plus a wick column; Scene Plume is a ring disc with strong upward
+  velocity and a low-frequency sway force. All values in `docs/releases/v0.54.0.md`.
+- **Adaptive raymarch.** Primary steps follow the density gradient along the
+  ray: empty-space step up to 4x base (documented maximum), steep sheets down
+  to 0.30x, sample budget 3x base, one probe read. Still proofs at 1280x720,
+  8 samples (128^3) and 6 samples (256^3). Sharpness metric: top-1% edge
+  gradient per 1% of image width 134.1 (old ray settings, same preset) ->
+  144.4 (128^3 new) -> 223.9 (256^3 new); max gradient 379.6 -> 409.8 -> 833.9.
+- **Three-tone rendering.** Blackbody 900-3800 K over temperature 0..4,
+  brightness normalised at `temperature_max_k`, glow gate, soot 0..1 with
+  cooling, blue band at 1.2 +/- 0.6. Scene values: exposure 1.15, emission 2.8,
+  soot 2.0, blue 2.6, detail warp 1.6. 0 white-clipped pixels; 3,124
+  blue-dominant pixels at 256^3. No visible smoke column above the flame yet.
+- **Real 256^3 stills.** Campfire 168 s wall, Scene Plume 154 s wall (154.0 s renderer time) on llvmpipe
+  (software Vulkan, no hardware GPU), frame 30, 1280x720. Four-panel sheet
+  `docs/measurements/proof-comparison-sheet.png` (EmberGen reference is a
+  labelled placeholder: the screenshot is not in the repo).
+- **Web.** Ring shape rows in the Shape panel; 900-3800 K range, cooling soot
+  and blue band in the GL2/GL1 shaders; 1440 dark/light captures refreshed.
+- **Not landed:** the four Spectrum 2 leftovers in `docs/DESIGN_AUDIT.md`
+  (second header row, Source Sans 3 font, viewport strip overflow, S2 icons).
+
 ## [0.53.0] — 2026-12-28
 
 OpenEmber 0.53.0 is the render quality release. Fire and smoke now use a

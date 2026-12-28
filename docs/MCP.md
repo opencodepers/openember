@@ -441,3 +441,16 @@ The app's Domains tab, viewport picker and save/load path use the same
 ## 0.53.0 render quality settings
 
 The `render settings` tool also reads and writes `physical_fire`, `fuel_burn_rate`, `soot_density`, `soot_emission`, `blue_emission`, `blue_temperature`, `temperature_min_k`, `temperature_max_k`, `detail_warp`, `scene_on`, `scene_checker`, `scene_ground_size`, `scene_ground_a`, `scene_ground_b`, `scene_ground_colors`, `scene_horizon`, `scene_fog`, `scene_sun` and `supersample`. See [RENDER-QUALITY.md](RENDER-QUALITY.md).
+
+
+## 0.54.0 ring shape and adaptive proofs
+
+The `node` tool (same as the `node` CLI command) handles the new ring shape on
+any Shape node: `kind=ring`, `ring_inner`, `ring_width`, `ring_thickness`,
+`ring_noise`, `ring_noise_scale`, `ring_noise_octaves`, `ring_noise_seed`.
+Example tool arguments: action `set`, project `campfire.ember`, rest
+`Shape kind=ring ring_inner=0.34 ring_width=0.07 ring_thickness=0.045
+ring_noise=0.85 ring_noise_scale=8 ring_noise_octaves=3 ring_noise_seed=17`.
+`render` still proofs: `--detail 1.0`, `--samples 8` or `6` at 1280x720; the
+primary raymarch step is adaptive when the physical fire model is on, with a
+maximum step of 4x the base step.

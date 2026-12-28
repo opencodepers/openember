@@ -1379,7 +1379,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let primary_steps = i32(camera.quality.x);
         let step_length = (march_end - start) / f32(primary_steps);
         var t = start + jitter * step_length;
-        for (var i = 0; i < primary_steps; i = i + 1) {
+        // 0.54.0: the adaptive step may take up to three times the base
+        // sample count (ADAPTIVE_BUDGET = 3) so every ray has a ceiling.
+        for (var i = 0; i < primary_steps * 3; i = i + 1) {
             if (t > march_end) {
                 break;
             }
@@ -1397,6 +1399,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             }
             let blur = look_motion_blur();
             var density = 0.0;
+            var raw_density = 0.0;
             if (blur > 0.0) {
                 // 0.37.0: shutter angle scales the smear and the sample count
                 // sets how many fixed, evenly spaced taps cover it. No random
@@ -1409,10 +1412,37 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     let place = (f32(tap) + 0.5) / f32(taps) - 0.5;
                     gathered = gathered + sample_density(point + spread * 2.0 * place);
                 }
-                density = look_smoke_density(gathered / f32(taps));
+                raw_density = gathered / f32(taps);
+                density = look_smoke_density(raw_density);
                 point = point + spread * 0.25;
             } else {
-                density = look_smoke_density(sample_density(point));
+                raw_density = sample_density(point);
+                density = look_smoke_density(raw_density);
+            }
+            // 0.54.0 adaptive primary step: the step follows the density
+            // gradient along the ray. Empty space takes steps up to four times
+            // the base step (ADAPTIVE_MAX_STEP = 4), a rising or falling sheet
+            // takes steps down to 0.30 times the base step, and smooth dense
+            // gas relaxes to at most 1.5 times. One extra density read is the
+            // probe. Off when the physical fire model is off.
+            var step = step_length;
+            if (look.fire_a.x > 0.5 && mode != 0u) {
+                var probe = origin + direction * (t + step_length);
+                if (look.fire_c.x > 0.0) {
+                    probe = probe + curl_warp(
+                        probe,
+                        sample_velocity(probe),
+                        camera.jitter.w,
+                        length(camera.bounds_max.xyz - camera.bounds_min.xyz),
+                    ) * look.fire_c.x;
+                }
+                let ahead = sample_density(probe);
+                if (raw_density + ahead < 0.0015) {
+                    step = step_length * 4.0;
+                } else {
+                    let slope = abs(ahead - raw_density);
+                    step = step_length * clamp(1.0 / (0.35 + slope * 3.0), 0.30, 1.5);
+                }
             }
             if (look_on() && look.detail.x > 0.0 && density > 0.0) {
                 let detail = detail_erosion(point, camera.jitter.w);
@@ -1429,7 +1459,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             if (mode == 0u && look_render_fuel()) {
                 let fuel = look_fuel_density(sample_fuel_field(point));
                 if (fuel > 0.0) {
-                    let weight = transmittance * (1.0 - exp(-fuel * camera.settings.y * step_length));
+                    let weight = transmittance * (1.0 - exp(-fuel * camera.settings.y * step));
                     let glow = vec3<f32>(look.fuel_c.r, look.fuel_c.g, look.fuel_c.b)
                         * (0.55 + 0.9 * clamp(fuel, 0.0, 1.0));
                     scattered = scattered + weight * glow;
@@ -1442,17 +1472,23 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 // 0.52.0: soot is the hot dense part of the plume. It adds
                 // extinction, darkens the smoke and absorbs emission, so a
                 // dark sooty core and smoke occlude the flame behind them.
+                // 0.54.0: soot forms where burned gas cools. It is strongest in
+                // the dense smoke column above the flame (temperature 0.18 to
+                // 0.75) and drops off again inside the hot core, so the smoke
+                // occludes the sky while the core stays bright.
+                let cooling = 1.0 - 0.80 * smoothstep(2.4, 5.0, temperature);
                 let soot = select(
                     0.0,
                     clamp(
-                        look.fire_a.z * smoothstep(0.55, 1.9, temperature)
-                            * clamp(density * 1.5, 0.0, 1.0),
+                        look.fire_a.z * 0.45 * smoothstep(0.22, 0.9, temperature)
+                            * cooling
+                            * clamp(density * 1.2, 0.0, 1.0),
                         0.0,
-                        4.0,
+                        1.0,
                     ),
                     look.fire_a.x > 0.5,
                 );
-                let segment = exp(-density * (1.0 + soot) * camera.settings.y * step_length);
+                let segment = exp(-density * (1.0 + soot) * camera.settings.y * step);
                 let alpha = 1.0 - segment;
                 // Unlit mode draws without the shadow taps, which is the
                 // expensive part of the march.
@@ -1639,18 +1675,28 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         // temperature, weighted by the fuel reaction front, with
                         // a blue chemiluminescence band at the base and soot
                         // cutting the light it emits.
-                        let tnorm = clamp(temperature / 1.5, 0.0, 1.0);
+                        // 0.54.0: the blackbody range covers temperature 0 to
+                        // 4.0 (fresh fuel enters near 1.2, burning gas reaches
+                        // 3.5 and above). The Planck brightness is normalised
+                        // to 1 at temperature_max_k, so the core is bright
+                        // without clipping and the cooling body keeps its
+                        // orange.
+                        let tnorm = clamp(temperature / 4.0, 0.0, 1.0);
                         let kelvin = mix(look.fire_b.z, look.fire_b.w, tnorm);
-                        let black = look_planck(kelvin);
+                        let peak = pow(clamp(look.fire_b.w / 1200.0, 1.0, 6.0), 3.2);
+                        let black = look_planck(kelvin) / peak;
                         let reaction = clamp(fuel_here * look.fire_a.y, 0.0, 1.0);
-                        let burn = (0.10 + 0.90 * reaction) * (1.0 - 0.50 * clamp(soot, 0.0, 1.0));
-                        emission = black * burn * heat;
-                        // A hot thin reaction zone burns blue where fuel is still
-                        // present and the gas is not yet at full flame temperature.
-                        let band = exp(-pow((temperature - look.fire_b.y) / 0.32, 2.0));
-                        let blue = vec3<f32>(0.10, 0.36, 1.0) * (look.fire_b.x * band * reaction * 1.2);
-                        let soot_absorb = exp(-soot * look.fire_a.w * 1.4);
-                        emission = (emission * mix(1.0, soot_absorb, look.fire_a.w)) + blue;
+                        // Hot gas glows: dim and dark below about 1200 K,
+                        // orange in the cooling body, yellow-white in the core.
+                        let glow = smoothstep(0.12, 0.50, tnorm);
+                        let burn = glow * (1.0 - 0.45 * clamp(soot, 0.0, 1.0));
+                        let soot_absorb = exp(-soot * look.fire_a.w * 0.9);
+                        emission = black * burn * mix(1.0, soot_absorb, look.fire_a.w) * 3.0;
+                        // A blue chemiluminescence band where fresh fuel burns
+                        // at the base, before the gas reaches full heat.
+                        let band = exp(-pow((temperature - look.fire_b.y) / 0.6, 2.0));
+                        let blue = vec3<f32>(0.10, 0.36, 1.0) * (look.fire_b.x * band * reaction * 0.9);
+                        emission = emission + blue;
                         // A luminance-preserving shoulder: the hot core rolls off
                         // in brightness while it keeps its colour instead of
                         // pushing every channel to white.
@@ -1722,7 +1768,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     break;
                 }
             }
-            t = t + step_length;
+            t = t + step;
         }
     }
 

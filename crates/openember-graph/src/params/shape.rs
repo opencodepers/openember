@@ -25,11 +25,15 @@ pub enum ShapeKind {
     Plane,
     /// A cylinder of `radius` with a round cap at each end, `height` tall.
     Capsule,
+    /// A thin flat annulus in the xz plane, like a ring of logs: `ring_inner`
+    /// at the inside, `ring_width` radial and `ring_thickness` tall, with
+    /// seeded noise that tears fuel rate and injection velocity into tongues.
+    Ring,
 }
 
 impl ShapeKind {
     /// Every primitive, in menu order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Box,
         Self::Sphere,
         Self::Cylinder,
@@ -37,6 +41,7 @@ impl ShapeKind {
         Self::Torus,
         Self::Plane,
         Self::Capsule,
+        Self::Ring,
     ];
 
     /// Word used in the UI.
@@ -49,6 +54,7 @@ impl ShapeKind {
             Self::Cone => "cone",
             Self::Plane => "plane",
             Self::Capsule => "capsule",
+            Self::Ring => "ring",
         }
     }
 }
@@ -239,6 +245,21 @@ pub struct ShapeParams {
     pub major_radius: f32,
     /// Radius of the torus tube.
     pub minor_radius: f32,
+    /// Inner radius of a `Ring` annulus, in metres.
+    pub ring_inner: f32,
+    /// Radial thickness of the `Ring` band, in metres.
+    pub ring_width: f32,
+    /// Vertical thickness of the `Ring` band, in metres.
+    pub ring_thickness: f32,
+    /// Strength of the seeded noise that tears a `Ring` into separate
+    /// tongues, 0 (off) to 1 (full). Zero keeps every older shape identical.
+    pub ring_noise: f32,
+    /// Feature size of the ring noise, in grid cells per noise cell.
+    pub ring_noise_scale: f32,
+    /// Octaves of the ring noise, 1 to 4.
+    pub ring_noise_octaves: u32,
+    /// Seed of the ring noise.
+    pub ring_noise_seed: u32,
     /// Centre of the shape in metres.
     pub position: [f32; 3],
     /// Euler rotation about x, y and z in degrees.
@@ -292,6 +313,13 @@ impl Default for ShapeParams {
             capped: true,
             major_radius: 0.3,
             minor_radius: 0.1,
+            ring_inner: 0.30,
+            ring_width: 0.08,
+            ring_thickness: 0.05,
+            ring_noise: 0.0,
+            ring_noise_scale: 6.0,
+            ring_noise_octaves: 3,
+            ring_noise_seed: 1,
             position: [0.0; 3],
             rotation: [0.0; 3],
             scale: 1.0,
@@ -340,6 +368,19 @@ impl ShapeParams {
             radius,
             height,
             capped,
+            position,
+            ..Self::default()
+        }
+    }
+
+    /// A thin flat ring (annulus) of `ring_inner` inside radius, `width`
+    /// radial thickness and `thickness` vertical thickness.
+    pub fn ring(inner: f32, width: f32, thickness: f32, position: [f32; 3]) -> Self {
+        Self {
+            kind: ShapeKind::Ring,
+            ring_inner: inner,
+            ring_width: width,
+            ring_thickness: thickness,
             position,
             ..Self::default()
         }
@@ -406,6 +447,10 @@ impl ShapeParams {
             ShapeKind::Cone => format!("cone r {:.3} h {:.3}", self.radius, self.height),
             ShapeKind::Plane => format!("plane {:.3} × {:.3}", self.size[0], self.size[2]),
             ShapeKind::Capsule => format!("capsule r {:.3} h {:.3}", self.radius, self.height),
+            ShapeKind::Ring => format!(
+                "ring inner {:.3} width {:.3} thickness {:.3} noise {:.2}",
+                self.ring_inner, self.ring_width, self.ring_thickness, self.ring_noise
+            ),
         };
         let holes = match self.holes.len() {
             0 => String::new(),

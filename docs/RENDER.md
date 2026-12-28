@@ -223,3 +223,14 @@ hashes over `pack_v046()`:
 ## 0.53.0 render quality
 
 See [RENDER-QUALITY.md](RENDER-QUALITY.md) for the physical fire model, the render scene, new settings and proof images.
+
+
+## 0.54.0 adaptive primary step and three-tone fire
+
+With the physical fire model on, each primary raymarch step reads one probe
+density ahead along the ray and sets the next step from the slope: empty space
+steps 4x the base step (maximum), steep sheets step 0.30x, smooth dense gas up
+to 1.5x, and the loop budget is 3x the base sample count. The blackbody range
+now covers temperature 0..4 (900 K..3800 K in the scene presets), brightness is
+normalised at `temperature_max_k`, soot is a 0..1 term that peaks where burnt
+gas cools, and the blue band is width 0.6 around `blue_temperature`.

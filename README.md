@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.53.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.53.0)
+[![Release](https://img.shields.io/badge/release-v0.54.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.54.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.53.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.54.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -97,6 +97,24 @@ timeline). See [docs/SPECTRUM2.md](docs/SPECTRUM2.md) for every control and its
 S2 component, the token count and the checks, [docs/DESIGN_AUDIT.md](docs/DESIGN_AUDIT.md)
 for the audit and before/after pictures in `docs/measurements/`, and
 [docs/spectrum2-gallery.html](docs/spectrum2-gallery.html) for the component gallery.
+
+## Flame shape and sharpness (0.54.0)
+
+OpenEmber 0.54.0 gives fire a real source shape: a thin flat **ring** emitter
+with seeded multi-octave noise that tears fuel rate and injection velocity into
+separate tongues. Campfire Ring, Candle and Scene Plume use it. Still proofs
+are 1280x720 with an adaptive density-gradient raymarch step and a 900-3800 K
+blackbody range.
+
+![Comparison sheet: EmberGen reference placeholder, v0.53.0, new 128^3, new 256^3](docs/measurements/proof-comparison-sheet.png)
+
+Honest status: the shape is now separate rising tongues with a warm core,
+orange body and blue fringe (0 white-clipped pixels), and 256^3 is visibly
+sharper than 128^3 (edge gradient 223.9 vs 144.4 per 1% of image width). It is
+still not EmberGen: the tongues are rounded fingers rather than razor-thin
+sheets, 128^3 looks soft, there is no visible dark smoke column at frame 30, and
+there is no combustion chemistry. Details, numbers and the open items are in
+`docs/releases/v0.54.0.md`.
 
 ## Render quality (0.53.0)
 
@@ -211,10 +229,10 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-v0.53.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.53.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
-| `openember-v0.53.0-macos-x86_64.zip` | macOS x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.53.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.54.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.54.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
+| `openember-v0.54.0-macos-x86_64.zip` | macOS x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.54.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
 
 Windows, macOS and Linux builds are attached to the release, each with a
 `.sha256` file, and a `SHA256SUMS` file that lists every archive. To check a download, run

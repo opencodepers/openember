@@ -132,7 +132,7 @@ pub fn emitter_fields(grid: Grid, emitters: &[EmitterSource], time: f32) -> Emit
                     x as usize + span[0] as usize * (y as usize + span[1] as usize * z as usize);
                 let cell_index = [min[0] + x, min[1] + y, min[2] + z];
                 if let Some((density, heat, target, weight)) =
-                    cell_source(&active, &sample_cells, point, cell_index, size, time)
+                    cell_source(&active, &sample_cells, point, cell_index, size, cell, time)
                 {
                     out.density[index] = density;
                     out.temperature[index] = heat;
@@ -267,6 +267,7 @@ fn cell_source(
     point: [f32; 3],
     cell: [u32; 3],
     grid: [u32; 3],
+    cell_size: f32,
     time: f32,
 ) -> Option<(f32, f32, [f32; 3], f32)> {
     let index = cell[0] + grid[0] * (cell[1] + grid[1] * cell[2]);
@@ -333,12 +334,22 @@ fn cell_source(
         let height = ((point[1] - emitter.shape.position[1] + span) / (2.0 * span)).clamp(0.0, 1.0);
         let life = 1.0 - 0.85 * smoothstep(0.7, 1.0, height);
         let gain = flicker * life;
-        density += fuel * w * own_mask * gain;
+        // A Ring shape tears its fuel rate and injection velocity with seeded
+        // multi-octave noise; every other shape returns the neutral gains.
+        let ring = shape::ring_modulation(&emitter.shape, point, cell_size, time);
+        density += fuel * w * own_mask * gain * ring.fuel;
         heat += temperature * w * own_mask * gain;
         let axis = unit(emitter.velocity);
+        let lean_speed = emitter.velocity_rate * speed_gain * ring.speed;
         for (channel, slot) in target.iter_mut().enumerate() {
-            let speed = emitter.velocity_rate * speed_gain * (1.0 + jitter(cell, channel as u32));
-            *slot += axis[channel] * speed * w * emitter.shape.mesh.velocity_mask[channel];
+            let speed = lean_speed * (1.0 + jitter(cell, channel as u32));
+            let lateral = if channel == 1 {
+                0.0
+            } else {
+                ring.lateral[channel] * emitter.velocity_rate
+            };
+            *slot +=
+                (axis[channel] * speed + lateral) * w * emitter.shape.mesh.velocity_mask[channel];
         }
         // Emitter pressure: a radial push away from the shape centre that fades
         // to zero at the shape edge plus the falloff distance. Zero is off, so
