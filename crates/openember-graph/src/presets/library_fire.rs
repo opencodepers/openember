@@ -237,7 +237,7 @@ pub fn scene_campfire_document() -> Document {
         params.tonemap = "aces".to_string();
         params.bloom_strength = 0.22;
         params.bloom_threshold = 1.2;
-        params.soot_density = 4.0;
+        params.soot_density = 6.0;
         params.soot_emission = 0.7;
         params.blue_emission = 2.6;
         params.blue_temperature = 1.2;
@@ -287,7 +287,7 @@ pub fn scene_plume_document() -> Document {
         ring_noise_seed: 41,
         ..ShapeParams::ring(0.26, 0.08, 0.05, [0.0, -1.02, 0.0])
     };
-    let source = emitter(&shape, 3.0, 1.8, [0.0, 3.8, 0.0], 2.2);
+    let source = emitter(&shape, 3.4, 2.0, [0.0, 4.2, 0.0], 2.4);
     let sim = SimulationParams {
         domains: Vec::new(),
         buoyancy: 4.5,
@@ -368,11 +368,11 @@ pub fn scene_plume_document() -> Document {
         params.background_top = [0.045, 0.065, 0.12];
         params.background_bottom = [0.015, 0.02, 0.035];
         params.exposure = 1.15;
-        params.emission_strength = 6.8;
+        params.emission_strength = 11.0;
         params.tonemap = "aces".to_string();
         params.bloom_strength = 0.22;
         params.bloom_threshold = 1.2;
-        params.soot_density = 4.0;
+        params.soot_density = 6.0;
         params.soot_emission = 0.7;
         params.blue_emission = 2.6;
         params.blue_temperature = 1.2;

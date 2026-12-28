@@ -2,6 +2,10 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.55.1] - 2026-12-28
+
+Filmic highlight rolloff in `tonemap.wgsl` (soft knee at 0.92, max 253/255): 0 clipped pixels at 256^3, campfire core p99 251/250/249; soot density 6.0; plume emission 11.0 and stronger source. See `docs/releases/v0.55.1.md`.
+
 ## [0.55.0] - 2026-12-28
 
 Flame-front burn term and near-white core retune. Release notes:
