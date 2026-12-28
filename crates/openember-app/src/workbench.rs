@@ -325,12 +325,3 @@ fn dialog_case(ui: &mut Ui) {
         &["Cancel", "Delete"],
     );
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn the_workbench_token_basics_are_positive() {
-        assert!(openember_ui::design_tokens::tier3::toolbar::HEIGHT > 0.0);
-        assert!(super::Color32::WHITE == super::Color32::WHITE);
-    }
-}

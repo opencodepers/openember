@@ -4,7 +4,7 @@ use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Ui,
 use openember_graph::{Graph, NodeId};
 use openember_ui::theme;
 
-use crate::graph_canvas::layout::{self, Card, PORT_R, View};
+use crate::graph_canvas::layout::{self, Card, View};
 use crate::graph_canvas::{links, shade};
 
 /// What the pointer is doing, for the drawing of the drag overlays.
@@ -323,42 +323,8 @@ fn kind_chip(node: &openember_graph::Node) -> Option<(&'static str, Color32)> {
     }
 }
 
-/// `text` cut down to `room` pixels, with an ellipsis when it does not fit.
-fn elided(painter: &Painter, text: &str, font: FontId, room: f32) -> String {
-    if room <= 0.0 {
-        return String::new();
-    }
-    let fits = |candidate: &str| {
-        painter
-            .layout_no_wrap(candidate.to_string(), font.clone(), theme::text())
-            .size()
-            .x
-            <= room
-    };
-    if fits(text) {
-        return text.to_string();
-    }
-    let mut cut = String::new();
-    for ch in text.chars() {
-        let mut next = cut.clone();
-        next.push(ch);
-        next.push('…');
-        if !fits(&next) {
-            break;
-        }
-        cut.push(ch);
-    }
-    format!("{cut}…")
-}
-
 fn card_title(node: &openember_graph::Node) -> String {
     format!("{} · {}", node.name, node.kind.label())
-}
-
-/// A port dot in its channel colour.
-pub fn port(painter: &Painter, at: Pos2, kind: openember_graph::PinKind) {
-    painter.circle_filled(at, PORT_R, layout::port_color(kind));
-    painter.circle_stroke(at, PORT_R, Stroke::new(1.0, theme::bg()));
 }
 
 /// Maps a card from graph space to screen space.

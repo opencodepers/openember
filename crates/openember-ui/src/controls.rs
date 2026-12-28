@@ -90,7 +90,7 @@ pub fn tabs(ui: &mut Ui, labels: &[&str], selected: &mut usize, enabled: bool) -
     for (i, rect) in rects.iter().enumerate() {
         let resp = ui.interact(
             *rect,
-            ui.id().with(("tabs", i)),
+            ui.scope_id().with(("tabs", i)),
             if enabled {
                 egui::Sense::click()
             } else {
@@ -169,7 +169,7 @@ pub fn segmented(
     for (i, rect) in rects.iter().enumerate() {
         let resp = ui.interact(
             *rect,
-            ui.id().with(("seg", i)),
+            ui.scope_id().with(("seg", i)),
             if enabled {
                 egui::Sense::click()
             } else {
@@ -616,7 +616,7 @@ pub fn split_rects(
 
 /// Draws a split-pane divider on `divider` and returns its drag response.
 pub fn split_pane(ui: &mut Ui, split: Split) -> Response {
-    let id = ui.id().with("split_pane_divider");
+    let id = ui.scope_id().with("split_pane_divider");
     let response = ui.interact(split.divider, id, egui::Sense::drag());
     let colour = if response.hovered() || response.dragged() {
         crate::theme::brand()
@@ -681,7 +681,7 @@ pub fn table(
         );
         if cut {
             let _ = ui
-                .interact(*cell, ui.id().with(("th", c)), egui::Sense::hover())
+                .interact(*cell, ui.scope_id().with(("th", c)), egui::Sense::hover())
                 .on_hover_text(text);
         }
     }
@@ -727,7 +727,11 @@ pub fn table(
             );
             if cut {
                 let _ = ui
-                    .interact(*cell, ui.id().with(("td", ri, c)), egui::Sense::hover())
+                    .interact(
+                        *cell,
+                        ui.scope_id().with(("td", ri, c)),
+                        egui::Sense::hover(),
+                    )
                     .on_hover_text(text);
             }
         }
@@ -899,7 +903,7 @@ pub fn dialog(
             let _ = ui
                 .interact(
                     r,
-                    ui.id().with(("dialog_line", y as i32)),
+                    ui.scope_id().with(("dialog_line", y as i32)),
                     egui::Sense::hover(),
                 )
                 .on_hover_text(*line);
@@ -925,7 +929,11 @@ pub fn dialog(
             pos2(x, rect.max.y - pad - tier3::button::HEIGHT),
             vec2(w, tier3::button::HEIGHT),
         );
-        let resp = ui.interact(b, ui.id().with(("dialog_btn", i)), egui::Sense::click());
+        let resp = ui.interact(
+            b,
+            ui.scope_id().with(("dialog_btn", i)),
+            egui::Sense::click(),
+        );
         let primary = i + 1 == buttons.len();
         let fill = if primary {
             crate::theme::brand()
@@ -1100,7 +1108,11 @@ pub fn status_bar(ui: &mut Ui, cells: &[(&str, &str)]) {
         if cut {
             let r = Rect::from_min_size(pos2(x, row.min.y), vec2(vw.max(1.0), row.height()));
             let _ = ui
-                .interact(r, ui.id().with(("status", label)), egui::Sense::hover())
+                .interact(
+                    r,
+                    ui.scope_id().with(("status", label)),
+                    egui::Sense::hover(),
+                )
                 .on_hover_text(*value);
         }
         x += vw + gap;
@@ -1276,7 +1288,11 @@ pub fn toolbar(
     for slot in &slots {
         let r = slot.rect.translate(origin.to_vec2());
         if slot.index == usize::MAX {
-            let resp = ui.interact(r, ui.id().with("toolbar_overflow"), egui::Sense::click());
+            let resp = ui.interact(
+                r,
+                ui.scope_id().with("toolbar_overflow"),
+                egui::Sense::click(),
+            );
             let fill = if resp.hovered() || resp.is_pointer_button_down_on() {
                 crate::theme::surface_3()
             } else {
@@ -1326,7 +1342,7 @@ pub fn toolbar(
             let item = &items[slot.index];
             let resp = ui.interact(
                 r,
-                ui.id().with(("toolbar", slot.index)),
+                ui.scope_id().with(("toolbar", slot.index)),
                 if item.enabled {
                     egui::Sense::click()
                 } else {

@@ -34,9 +34,6 @@ pub fn node_card_body_lines() -> usize {
     tier3::node_card::BODY_LINES as usize
 }
 
-/// Width of one character of the micro font is not assumed anywhere: text is
-/// always measured with a painter or a `Ui`'s fonts.
-
 /// Shortens `text` to fit `room` px with a trailing ellipsis. Returns the
 /// shown string and whether it was cut. Pure function over a measure closure
 /// so it can be tested without egui.
@@ -51,7 +48,7 @@ pub fn elide_with(text: &str, room: f32, measure: &dyn Fn(&str) -> f32) -> (Stri
     let mut lo = 0usize;
     let mut hi = chars.len();
     while lo < hi {
-        let mid = (lo + hi + 1) / 2;
+        let mid = (lo + hi).div_ceil(2);
         let candidate: String = chars[..mid].iter().collect::<String>() + "…";
         if measure(&candidate) <= room {
             lo = mid;
@@ -453,6 +450,7 @@ pub struct NodeCardLayout {
 /// graph zoom; below [`tier3::node_card::MIN_ZOOM`] the card drops its port
 /// labels and summary and keeps only the header, so dense zoomed-out graphs
 /// stay readable instead of overprinting.
+#[allow(clippy::too_many_arguments)]
 pub fn node_card_layout(
     title: &str,
     chip: Option<&str>,

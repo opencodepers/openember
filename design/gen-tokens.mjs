@@ -165,15 +165,12 @@ P("//! Tier 1 core scales, Tier 2 semantic roles (dark and light, plus the two")
 P("//! density modes), Tier 3 component-scoped values, and motion. No value in");
 P("//! this file is typed by hand.");
 P("");
-P("use egui::Color32;");
-P("");
 P("/// The Spectrum 2 token package these values come from.");
 P(`pub const TOKEN_VERSION: &str = "${pin.version}";`);
 P("");
 const P1 = P.length;
 P("pub mod tier1 {");
 P("    #[allow(unused_imports)]");
-P("    use egui::Color32;");
 P("    #[derive(Clone, Copy)]");
 P("    pub struct Space(pub f32);");
 P("    #[derive(Clone, Copy)]");
@@ -215,6 +212,7 @@ const semCols = (mode) => {
 const semD = semCols("dark");
 const semL = semCols("light");
 P("pub mod tier2 {");
+P("    #[allow(unused_imports)]");
 P("    use egui::Color32;");
 P("    /// Tier 2 semantic colour roles, dark scheme.");
 P("    pub mod dark {");
@@ -248,7 +246,8 @@ for (const [comp, vals] of Object.entries(tier3)) {
   P("        use super::super::tier1;");
   for (const [n, v] of Object.entries(vals)) {
     if (typeof v === "string" && (v.startsWith("space-") || v.startsWith("radius-") || v.startsWith("font-"))) {
-      P(`        pub const ${n.toUpperCase().replace(/-/g, "_")}: f32 = tier1::${v.toUpperCase().replace(/-/g, "_")}.0 as f32;`);
+      const cast = v.startsWith("radius-") ? " as f32" : "";
+      P(`        pub const ${n.toUpperCase().replace(/-/g, "_")}: f32 = tier1::${v.toUpperCase().replace(/-/g, "_")}.0${cast};`);
     } else if (typeof v === "string") {
       P(`        pub const ${n.toUpperCase().replace(/-/g, "_")}: f32 = super::super::tier2::density::comfortable::${v.toUpperCase().replace(/-/g, "_")};`);
     } else if (Number.isInteger(v)) {
