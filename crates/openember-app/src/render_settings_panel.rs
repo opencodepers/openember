@@ -763,60 +763,6 @@ fn write_render_quality(document: &mut Document, render: RenderParams) -> bool {
     true
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn render_quality_edits_undo_and_redo() {
-        let mut document = Document::default();
-        let _ = document
-            .graph
-            .add_node(NodeKind::Simulation(Default::default()));
-        let _ = document
-            .graph
-            .add_node(NodeKind::Render(RenderParams::default()));
-        let mut canvas = crate::graph_canvas::Canvas::default();
-        let render = RenderParams {
-            tonemap: "linear".to_string(),
-            motion_blur: 1.5,
-            motion_shutter: 90.0,
-            motion_samples: 8,
-            self_shadow_steps: 12,
-            ..RenderParams::default()
-        };
-        let before = document.clone();
-        assert!(write_render_quality(&mut document, render));
-        assert!(canvas.push_document(before, &document));
-        let id = crate::render_sync::render_node(&document).expect("render node");
-        let stored = |doc: &Document| match &doc.graph.node(id).expect("node").kind {
-            NodeKind::Render(params) => params.clone(),
-            _ => panic!("render node kind"),
-        };
-        let changed = stored(&document);
-        assert_eq!(changed.tonemap, "linear");
-        assert_eq!(changed.motion_shutter, 90.0);
-        assert_eq!(changed.motion_samples, 8);
-        assert_eq!(changed.self_shadow_steps, 12);
-        assert!(canvas.undo(&mut document));
-        let back = stored(&document);
-        assert_eq!(back.tonemap, "aces");
-        assert_eq!(back.motion_shutter, 180.0);
-        assert_eq!(back.motion_samples, 4);
-        assert_eq!(back.self_shadow_steps, 8);
-        assert!(canvas.redo(&mut document));
-        assert_eq!(stored(&document).tonemap, "linear");
-    }
-
-    #[test]
-    fn the_volumetric_light_round_trips_through_json() {
-        let params = VolumeLightParams::default();
-        let value = serde_json::to_value(NodeKind::VolumeLight(params.clone())).expect("json");
-        let back: NodeKind = serde_json::from_value(value).expect("back");
-        assert_eq!(back, NodeKind::VolumeLight(params));
-    }
-}
-
 /// 0.52.0: the physical fire model. Blackbody colour, fuel-weighted emission,
 /// the blue reaction band, soot absorption and the render-time curl detail.
 fn fire_section(ui: &mut Ui, params: &mut RenderParams) -> bool {
@@ -933,4 +879,58 @@ fn scene_section(ui: &mut Ui, params: &mut RenderParams) -> bool {
         changed = true;
     }
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn render_quality_edits_undo_and_redo() {
+        let mut document = Document::default();
+        let _ = document
+            .graph
+            .add_node(NodeKind::Simulation(Default::default()));
+        let _ = document
+            .graph
+            .add_node(NodeKind::Render(RenderParams::default()));
+        let mut canvas = crate::graph_canvas::Canvas::default();
+        let render = RenderParams {
+            tonemap: "linear".to_string(),
+            motion_blur: 1.5,
+            motion_shutter: 90.0,
+            motion_samples: 8,
+            self_shadow_steps: 12,
+            ..RenderParams::default()
+        };
+        let before = document.clone();
+        assert!(write_render_quality(&mut document, render));
+        assert!(canvas.push_document(before, &document));
+        let id = crate::render_sync::render_node(&document).expect("render node");
+        let stored = |doc: &Document| match &doc.graph.node(id).expect("node").kind {
+            NodeKind::Render(params) => params.clone(),
+            _ => panic!("render node kind"),
+        };
+        let changed = stored(&document);
+        assert_eq!(changed.tonemap, "linear");
+        assert_eq!(changed.motion_shutter, 90.0);
+        assert_eq!(changed.motion_samples, 8);
+        assert_eq!(changed.self_shadow_steps, 12);
+        assert!(canvas.undo(&mut document));
+        let back = stored(&document);
+        assert_eq!(back.tonemap, "aces");
+        assert_eq!(back.motion_shutter, 180.0);
+        assert_eq!(back.motion_samples, 4);
+        assert_eq!(back.self_shadow_steps, 8);
+        assert!(canvas.redo(&mut document));
+        assert_eq!(stored(&document).tonemap, "linear");
+    }
+
+    #[test]
+    fn the_volumetric_light_round_trips_through_json() {
+        let params = VolumeLightParams::default();
+        let value = serde_json::to_value(NodeKind::VolumeLight(params.clone())).expect("json");
+        let back: NodeKind = serde_json::from_value(value).expect("back");
+        assert_eq!(back, NodeKind::VolumeLight(params));
+    }
 }
