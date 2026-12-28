@@ -1,3 +1,7 @@
+## Agent engineering contract
+
+Root `AGENTS.md` now defines completion across functionality, data integrity, reliability, security, performance, accessibility, visual quality and desktop/web verification. This is a development standard, not a claim that any roadmap capability or the design-system gate is complete.
+
 ## Design system order 2 (foundation, in progress)
 
 No feature work until the workbench exists and the audit is clean.
