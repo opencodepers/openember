@@ -1,6 +1,6 @@
-# Render quality (0.52.0)
+# Render quality (0.53.0)
 
-Released 2026-12-28. This page lists what changed in the 0.52.0 render quality
+Released 2026-12-28. This page lists what changed in the 0.53.0 render quality
 release, the real settings, the measured numbers on this machine, the proof
 images and the honest gaps that remain against EmberGen.
 
@@ -122,7 +122,7 @@ Command: `openember-cli render --project <file> --frame 30 --resolution
 | Image | Project | Total | Frame render |
 | --- | --- | --- | --- |
 | `docs/measurements/render-quality-before-campfire-night-f30.png` | `assets/samples/campfire-night.ember` at v0.51.0 (old shader: soft puffs on black) | 94.9 s | 15.2 s |
-| `docs/measurements/render-quality-after-campfire-night-f30.png` | same sample at v0.52.0 (checker floor, sky, physical fire) | 19.8 s warm (136.5 s first run after a rebuild while llvmpipe compiled pipelines) | 2.8 s (121.8 s first run) |
+| `docs/measurements/render-quality-after-campfire-night-f30.png` | same sample at v0.53.0 (checker floor, sky, physical fire) | 19.8 s warm (136.5 s first run after a rebuild while llvmpipe compiled pipelines) | 2.8 s (121.8 s first run) |
 | `docs/measurements/render-quality-scene-campfire-f30.png` | Campfire Night with the "Scene Campfire" render settings (scene on, exposure 1.0, emission 0.8, pitch 10°, yaw 34°) | 15.6 s | 1.3 s |
 | `docs/measurements/render-quality-after-candle-flame-f30.png` | `assets/samples/candle-flame.ember` | 17.1 s | 1.5 s |
 | `docs/measurements/render-quality-after-dusk-smoke-f30.png` | `assets/samples/dusk-smoke.ember` | 15.7 s | 1.3 s |

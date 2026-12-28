@@ -2,9 +2,9 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
-## [0.52.0] — 2026-12-28
+## [0.53.0] — 2026-12-28
 
-OpenEmber 0.52.0 is the render quality release. Fire and smoke now use a
+OpenEmber 0.53.0 is the render quality release. Fire and smoke now use a
 physical shading model and stand in a real render scene, the showcase presets
 default to 128³ with MacCormack advection and curl-noise sub-grid turbulence,
 the web viewport gets the same shading, and proof images before/after are in

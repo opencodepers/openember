@@ -1,4 +1,4 @@
-# OpenEmber Web 0.52.0-web.1 — web render quality
+# OpenEmber Web 0.53.0-web.1 — web render quality
 
 Released 2026-12-28.
 
