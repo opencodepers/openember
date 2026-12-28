@@ -12,7 +12,7 @@ fn row_h() -> f32 {
 }
 /// Gap between viewport overlay rows (Tier 2 density gap).
 fn row_gap() -> f32 {
-    openember_ui::design_tokens::tier2::density::comfortable::DENSITY_GAP
+    openember_ui::primitives::density_gap()
 }
 /// Width kept clear at the right of row 0 for the quality chip.
 fn quality_slot_w() -> f32 {

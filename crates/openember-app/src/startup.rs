@@ -29,6 +29,8 @@ impl State {
             ShotView::Viewport => {}
             ShotView::Workbench => {
                 app.workbench = true;
+                let compact = std::env::var("OPENEMBER_WORKBENCH").is_ok_and(|v| v == "compact");
+                openember_ui::primitives::set_compact(compact);
             }
             ShotView::Graph => {
                 app.mode = ViewMode::Graph;

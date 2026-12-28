@@ -342,117 +342,166 @@ pub fn editor(
         });
     });
 
-    // The view row: snapping, the loop area and the zoom controls.
-    child.add_space(2.0);
-    child.horizontal(|ui| {
-        ui.add_space(6.0);
-        ui.spacing_mut().item_spacing.x = 4.0;
-        if transport_button(
-            ui,
-            "pin",
-            timeline.snap,
-            false,
-            "snap key and loop drags to frames (on by default)",
-        )
-        .clicked()
-        {
-            timeline.snap = !timeline.snap;
-            actions.push(Action::Changed);
-        }
-        ui.label(
-            RichText::new("Snap step")
-                .size(theme::FONT_SMALL - 1.0)
-                .color(theme::muted()),
-        );
-        let step = ui.add_enabled(
-            timeline.snap,
-            egui::DragValue::new(&mut timeline.snap_step)
-                .range(1..=500)
-                .speed(1)
-                .suffix(" f"),
-        );
-        if step.changed() {
-            timeline.snap_step = timeline.snap_step.max(1);
-            actions.push(Action::Changed);
-        }
-        ui.add_space(4.0);
-        let fit_frames = if rail.selected.is_empty() {
-            timeline
-                .keys
-                .iter()
-                .map(|key| key.frame)
-                .collect::<Vec<_>>()
-        } else {
-            rail.selected
-                .iter()
-                .flat_map(|path| key_frames(timeline, path))
-                .collect::<Vec<_>>()
-        };
-        if labeled_toggle(
-            ui,
-            "zoom-in",
+    // The view row: snapping, fit, zoom, pan and the loop markers, all on
+    // controls::toolbar. It drops labels to icons, then moves items into the
+    // overflow button by priority, so no control is ever clipped. The loop
+    // range keeps a reserved width on the right.
+    child.add_space(openember_ui::design_tokens::tier3::toolbar::ROW_GAP);
+    let row_h = openember_ui::primitives::toolbar_h();
+    let (row, _) = child.allocate_exact_size(
+        vec2(child.available_width().max(1.0), row_h),
+        Sense::hover(),
+    );
+    let gap = openember_ui::primitives::density_gap();
+    let loop_font = egui::FontId::proportional(openember_ui::design_tokens::tier1::FONT_75.0);
+    let loop_w = child
+        .painter()
+        .layout_no_wrap("loop 000–000".to_owned(), loop_font, egui::Color32::WHITE)
+        .size()
+        .x
+        + gap * 2.0;
+    let tools_rect = egui::Rect::from_min_max(
+        row.min,
+        egui::pos2((row.max.x - loop_w).max(row.min.x), row.max.y),
+    );
+    let snap_cell = std::cell::Cell::new(timeline.snap_step as f32);
+    let items = [
+        openember_ui::controls::ToolbarItem {
+            label: "Snap step",
+            icon: "pin",
+            tip: "snap key and loop drags to frames (on by default)",
+            priority: 9,
+            enabled: timeline.snap,
+            number: Some(&snap_cell),
+            number_range: (1.0, 500.0),
+            number_suffix: " f",
+        },
+        openember_ui::controls::ToolbarItem::plain(
             "Fit keys",
-            false,
+            "zoom-in",
             "fit the keyed frames of the selection in view",
-        )
-        .clicked()
-        {
-            state.fit_frames(timeline, &fit_frames);
-        }
-        if labeled_toggle(
-            ui,
-            "undo",
+            8,
+        ),
+        openember_ui::controls::ToolbarItem::plain(
             "Reset zoom",
-            false,
+            "undo",
             "show the whole range again",
-        )
-        .clicked()
-        {
-            state.reset_view();
-        }
-        let (view_start, view_span) = state.view_range(timeline);
-        let anchor = view_start + view_span * 0.5;
-        if transport_button(ui, "zoom-out", false, false, "zoom the timeline out").clicked() {
-            state.zoom_at(timeline, anchor, 1.0 / 1.25);
-        }
-        if transport_button(ui, "zoom-in", false, false, "zoom the timeline in").clicked() {
-            state.zoom_at(timeline, anchor, 1.25);
-        }
-        if transport_button(ui, "chevron-left", false, false, "pan the timeline left").clicked() {
-            state.pan_by(timeline, -view_span * 0.25);
-        }
-        if transport_button(ui, "chevron-right", false, false, "pan the timeline right").clicked() {
-            state.pan_by(timeline, view_span * 0.25);
-        }
-        ui.add_space(4.0);
-        let (lo, hi) = timeline.loop_range();
-        if labeled_toggle(
-            ui,
-            "diamond",
+            7,
+        ),
+        openember_ui::controls::ToolbarItem::plain(
+            "Zoom out",
+            "zoom-out",
+            "zoom the timeline out",
+            5,
+        ),
+        openember_ui::controls::ToolbarItem::plain("Zoom in", "zoom-in", "zoom the timeline in", 5),
+        openember_ui::controls::ToolbarItem::plain(
+            "Pan left",
+            "chevron-left",
+            "pan the timeline left",
+            4,
+        ),
+        openember_ui::controls::ToolbarItem::plain(
+            "Pan right",
+            "chevron-right",
+            "pan the timeline right",
+            4,
+        ),
+        openember_ui::controls::ToolbarItem::plain(
             "Loop in",
-            timeline.loop_in.is_some() && timeline.loop_in == Some(lo),
-            "set the loop in mark to the current frame",
-        )
-        .clicked()
-        {
-            let target = frame as u32;
-            timeline.set_loop_area(Some(target.min(hi)), timeline.loop_out);
-            actions.push(Action::Changed);
-        }
-        if labeled_toggle(
-            ui,
             "diamond",
+            "set the loop in mark to the current frame",
+            6,
+        ),
+        openember_ui::controls::ToolbarItem::plain(
             "Loop out",
-            timeline.loop_out.is_some() && timeline.loop_out == Some(hi),
+            "diamond",
             "set the loop out mark to the current frame",
-        )
-        .clicked()
-        {
-            let target = frame as u32;
-            timeline.set_loop_area(timeline.loop_in, Some(target.max(lo)));
-            actions.push(Action::Changed);
+            6,
+        ),
+    ];
+    let chosen;
+    {
+        let mut tools = child.new_child(
+            egui::UiBuilder::new()
+                .max_rect(tools_rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        tools.set_clip_rect(tools_rect);
+        chosen =
+            openember_ui::controls::toolbar(&mut tools, &items, &mut |_| {}, "more timeline tools");
+    }
+    let stepped = snap_cell.get().round().max(1.0) as u32;
+    if stepped != timeline.snap_step {
+        timeline.snap_step = stepped;
+        actions.push(Action::Changed);
+    }
+    if let Some(index) = chosen {
+        let (lo, hi) = timeline.loop_range();
+        match index {
+            0 => {
+                timeline.snap = !timeline.snap;
+                actions.push(Action::Changed);
+            }
+            1 => {
+                let fit_frames = if rail.selected.is_empty() {
+                    timeline
+                        .keys
+                        .iter()
+                        .map(|key| key.frame)
+                        .collect::<Vec<_>>()
+                } else {
+                    rail.selected
+                        .iter()
+                        .flat_map(|path| key_frames(timeline, path))
+                        .collect::<Vec<_>>()
+                };
+                state.fit_frames(timeline, &fit_frames);
+            }
+            2 => state.reset_view(),
+            3 => {
+                let (vs, vsp) = state.view_range(timeline);
+                state.zoom_at(timeline, vs + vsp * 0.5, 1.0 / 1.25);
+            }
+            4 => {
+                let (vs, vsp) = state.view_range(timeline);
+                state.zoom_at(timeline, vs + vsp * 0.5, 1.25);
+            }
+            5 => {
+                let (_, vsp) = state.view_range(timeline);
+                state.pan_by(timeline, -vsp * 0.25);
+            }
+            6 => {
+                let (_, vsp) = state.view_range(timeline);
+                state.pan_by(timeline, vsp * 0.25);
+            }
+            7 => {
+                let target = frame as u32;
+                timeline.set_loop_area(Some(target.min(hi)), timeline.loop_out);
+                actions.push(Action::Changed);
+            }
+            8 => {
+                let target = frame as u32;
+                timeline.set_loop_area(timeline.loop_in, Some(target.max(lo)));
+                actions.push(Action::Changed);
+            }
+            _ => {}
         }
-        ui.label(
+    }
+    // Reserved right cluster: the clear button (when marks are set) and the
+    // loop range text, in fixed-width cells so they never move the toolbar.
+    let right_rect = egui::Rect::from_min_max(
+        egui::pos2((row.max.x - loop_w).max(row.min.x), row.min.y),
+        row.max,
+    );
+    {
+        let mut right = child.new_child(
+            egui::UiBuilder::new()
+                .max_rect(right_rect)
+                .layout(egui::Layout::right_to_left(egui::Align::Center)),
+        );
+        let (lo, hi) = timeline.loop_range();
+        right.label(
             RichText::new(format!("loop {lo}–{hi}"))
                 .size(theme::FONT_SMALL - 1.0)
                 .color(if timeline.looping {
@@ -462,14 +511,20 @@ pub fn editor(
                 }),
         );
         if (timeline.loop_in.is_some() || timeline.loop_out.is_some())
-            && icons::small_icon_button(ui, "x", 12.0, theme::muted(), "clear the loop area")
-                .clicked()
+            && icons::small_icon_button(
+                &mut right,
+                "x",
+                12.0,
+                theme::muted(),
+                "clear the loop area",
+            )
+            .clicked()
         {
             timeline.loop_in = None;
             timeline.loop_out = None;
             actions.push(Action::Changed);
         }
-    });
+    }
     child.add_space(4.0);
 
     // The body: the parameter tree on the left, lanes on the right.

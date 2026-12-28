@@ -6,7 +6,7 @@
 
 use crate::app::{DrawOut, State};
 use egui::{Align, FontId, Layout, RichText, Ui};
-use openember_ui::design_tokens::{tier1, tier2, tier3};
+use openember_ui::design_tokens::{tier1, tier3};
 use openember_ui::primitives::{self, ButtonKind};
 use openember_ui::{controls, theme};
 
@@ -15,7 +15,7 @@ impl State {
         ui.painter().rect_filled(ui.max_rect(), 0.0, theme::bg());
         let page = egui::Frame::NONE
             .fill(theme::bg())
-            .inner_margin(tier3::panel::PAD);
+            .inner_margin(primitives::panel_pad());
         page.show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
@@ -29,8 +29,17 @@ impl State {
                         .font(FontId::proportional(tier1::FONT_100.0))
                         .color(theme::muted()),
                 );
+                ui.label(
+                    RichText::new(if primitives::compact() {
+                        "compact"
+                    } else {
+                        "comfortable"
+                    })
+                    .font(FontId::proportional(tier1::FONT_100.0))
+                    .color(theme::muted()),
+                );
             });
-            ui.add_space(tier3::panel::SECTION_GAP);
+            ui.add_space(primitives::section_gap());
             egui::ScrollArea::vertical()
                 .id_salt("workbench")
                 .show(ui, |ui| {
@@ -110,9 +119,9 @@ fn fields(ui: &mut Ui) {
     let mut substeps = 2.0f32;
     primitives::slider_field(ui, "Substeps", &mut substeps, 1.0..=8.0);
     controls::picker(ui, "High quality", true);
-    ui.add_space(tier3::field::GAP);
+    ui.add_space(primitives::density_gap());
     controls::picker(ui, "High quality — disabled", false);
-    ui.add_space(tier3::field::GAP);
+    ui.add_space(primitives::density_gap());
     let mut query = String::from("vor");
     controls::combobox(
         ui,
@@ -123,10 +132,10 @@ fn fields(ui: &mut Ui) {
         false,
         "No matches",
     );
-    ui.add_space(tier3::field::GAP);
+    ui.add_space(primitives::density_gap());
     let mut query = String::from("zzz");
     controls::combobox(ui, &mut query, &[], true, true, false, "No matches");
-    ui.add_space(tier3::field::GAP);
+    ui.add_space(primitives::density_gap());
     let mut query = String::new();
     controls::combobox(ui, &mut query, &["a"], true, true, true, "No matches");
 }
@@ -160,7 +169,7 @@ fn lists_and_table(ui: &mut Ui) {
         ui,
         "wb_list",
         &rows,
-        4.0 * tier2::density::comfortable::DENSITY_ROW_H,
+        4.0 * primitives::row_h(),
         Some(1),
         "Nothing here",
     );
@@ -168,7 +177,7 @@ fn lists_and_table(ui: &mut Ui) {
         ui,
         "wb_list_empty",
         &[],
-        tier2::density::comfortable::DENSITY_ROW_H,
+        primitives::row_h(),
         None,
         "No presets in this folder",
     );
@@ -196,7 +205,7 @@ fn lists_and_table(ui: &mut Ui) {
         &headers,
         &data,
         &[3.0, 1.0, 1.0],
-        tier2::density::comfortable::DENSITY_ROW_H,
+        primitives::row_h(),
         "No rows",
     );
     controls::table(
@@ -204,7 +213,7 @@ fn lists_and_table(ui: &mut Ui) {
         &headers,
         &[],
         &[3.0, 1.0, 1.0],
-        tier2::density::comfortable::DENSITY_ROW_H,
+        primitives::row_h(),
         "No rows",
     );
 }
@@ -238,49 +247,22 @@ fn messages(ui: &mut Ui) {
 fn toolbars(ui: &mut Ui) {
     heading(ui, "Toolbar overflow");
     let items = [
+        controls::ToolbarItem::plain("Snap step", "circle", "", 4),
+        controls::ToolbarItem::plain("Fit keys", "circle", "", 3),
+        controls::ToolbarItem::plain("Reset zoom", "circle", "", 2),
+        controls::ToolbarItem::plain("Loop in", "circle", "", 1),
         controls::ToolbarItem {
-            label: "Snap step",
-            icon: "circle",
-            tip: "",
-            priority: 4,
-            enabled: true,
-        },
-        controls::ToolbarItem {
-            label: "Fit keys",
-            icon: "circle",
-            tip: "",
-            priority: 3,
-            enabled: true,
-        },
-        controls::ToolbarItem {
-            label: "Reset zoom",
-            icon: "circle",
-            tip: "",
-            priority: 2,
-            enabled: true,
-        },
-        controls::ToolbarItem {
-            label: "Loop in",
-            icon: "circle",
-            tip: "",
-            priority: 1,
-            enabled: true,
-        },
-        controls::ToolbarItem {
-            label: "Loop out",
-            icon: "circle",
-            tip: "",
-            priority: 0,
             enabled: false,
+            ..controls::ToolbarItem::plain("Loop out", "circle", "", 0)
         },
     ];
     for width in [520.0f32, 340.0, 150.0] {
         let (area, _) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width(), tier3::toolbar::HEIGHT),
+            egui::vec2(ui.available_width(), primitives::toolbar_h()),
             egui::Sense::hover(),
         );
         ui.painter().rect_filled(area, 0.0, theme::surface());
-        let rect = egui::Rect::from_min_size(area.min, egui::vec2(width, tier3::toolbar::HEIGHT));
+        let rect = egui::Rect::from_min_size(area.min, egui::vec2(width, primitives::toolbar_h()));
         let mut child = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(rect)
@@ -293,7 +275,7 @@ fn toolbars(ui: &mut Ui) {
 fn split(ui: &mut Ui) {
     heading(ui, "Split pane");
     let (area, _) = ui.allocate_exact_size(
-        egui::vec2(ui.available_width(), 4.0 * tier3::toolbar::HEIGHT),
+        egui::vec2(ui.available_width(), 4.0 * primitives::toolbar_h()),
         egui::Sense::hover(),
     );
     let s = controls::split_rects(
@@ -311,7 +293,7 @@ fn split(ui: &mut Ui) {
 fn dialog_case(ui: &mut Ui) {
     heading(ui, "Dialog");
     let (area, _) = ui.allocate_exact_size(
-        egui::vec2(ui.available_width(), 7.0 * tier3::toolbar::HEIGHT),
+        egui::vec2(ui.available_width(), 7.0 * primitives::toolbar_h()),
         egui::Sense::hover(),
     );
     controls::dialog(

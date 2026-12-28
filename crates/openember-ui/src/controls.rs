@@ -8,7 +8,7 @@
 //! in a tooltip. Every primitive owns its minimum sizes and reserved rows.
 
 use crate::design_tokens::{tier1, tier2, tier3};
-use crate::primitives::{elide, ring};
+use crate::primitives::{control_h, density_gap, elide, field_h, ring, row_h, toolbar_h};
 use egui::{
     Align2, Color32, FontId, Rect, Response, RichText, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
@@ -84,8 +84,8 @@ pub fn tabs(ui: &mut Ui, labels: &[&str], selected: &mut usize, enabled: bool) -
         avail,
         pad * 2.0 + tier1::FONT_100.0,
     );
-    let (row, _) = ui.allocate_exact_size(vec2(avail, tier3::tabs::HEIGHT), egui::Sense::hover());
-    let rects = row_rects(row, &widths, tier3::tabs::GAP, tier3::tabs::HEIGHT);
+    let (row, _) = ui.allocate_exact_size(vec2(avail, toolbar_h()), egui::Sense::hover());
+    let rects = row_rects(row, &widths, tier3::tabs::GAP, toolbar_h());
     let mut changed = false;
     for (i, rect) in rects.iter().enumerate() {
         let resp = ui.interact(
@@ -161,9 +161,8 @@ pub fn segmented(
     let gap = tier3::segmented::GAP;
     let each = ((avail - gap * (n - 1) as f32) / n as f32).max(0.0);
     let widths = vec![each; n];
-    let (row, _) =
-        ui.allocate_exact_size(vec2(avail, tier3::segmented::HEIGHT), egui::Sense::hover());
-    let rects = row_rects(row, &widths, gap, tier3::segmented::HEIGHT);
+    let (row, _) = ui.allocate_exact_size(vec2(avail, field_h()), egui::Sense::hover());
+    let rects = row_rects(row, &widths, gap, field_h());
     let radius = egui::CornerRadius::same(tier3::segmented::RADIUS as u8);
     let mut changed = false;
     for (i, rect) in rects.iter().enumerate() {
@@ -238,7 +237,7 @@ pub fn picker(ui: &mut Ui, value: &str, enabled: bool) -> Response {
     let font = FontId::proportional(tier1::FONT_100.0);
     let avail = ui.available_width().max(1.0);
     let (rect, response) = ui.allocate_exact_size(
-        vec2(avail, tier3::field::HEIGHT),
+        vec2(avail, field_h()),
         if enabled {
             egui::Sense::click()
         } else {
@@ -341,7 +340,7 @@ pub fn combobox(
         return None;
     }
     let font = FontId::proportional(tier1::FONT_100.0);
-    let row_h = tier2::density::comfortable::DENSITY_ROW_H;
+    let row_h = row_h();
     let avail = ui.available_width().max(1.0);
     if options.is_empty() {
         let (r, _) = ui.allocate_exact_size(vec2(avail, row_h), egui::Sense::hover());
@@ -400,7 +399,7 @@ pub fn checkbox(ui: &mut Ui, label: &str, on: &mut bool, enabled: bool) -> Respo
         .size()
         .x;
     let width = (box_side + gap + natural).min(ui.available_width().max(box_side));
-    let height = tier2::density::comfortable::DENSITY_CONTROL_H;
+    let height = control_h();
     let (rect, response) = ui.allocate_exact_size(
         vec2(width, height),
         if enabled {
@@ -506,7 +505,7 @@ pub fn disclosure(ui: &mut Ui, label: &str, open: &mut bool, enabled: bool) -> R
         .size()
         .x;
     let width = (caret + gap + natural).min(ui.available_width().max(caret));
-    let height = tier2::density::comfortable::DENSITY_ROW_H;
+    let height = row_h();
     let (rect, response) = ui.allocate_exact_size(
         vec2(width, height),
         if enabled {
@@ -662,7 +661,7 @@ pub fn table(
     empty_text: &str,
 ) -> Option<usize> {
     let font = FontId::proportional(tier1::FONT_75.0);
-    let gap = tier2::density::comfortable::DENSITY_GAP;
+    let gap = density_gap();
     let avail = ui.available_width().max(1.0);
     let widths = column_widths(weights, tier1::FONT_75.0 * 2.0, gap, avail);
     let (head, _) = ui.allocate_exact_size(vec2(avail, row_h), egui::Sense::hover());
@@ -784,7 +783,7 @@ pub fn toast(ui: &mut Ui, kind: StatusKind, text: &str, action: &str) -> Respons
             .min(avail * 0.4)
     };
     let width = (natural + pad * 3.0 + action_w).min(avail);
-    let height = tier2::density::comfortable::DENSITY_CONTROL_H + pad;
+    let height = control_h() + pad;
     let (rect, resp) = ui.allocate_exact_size(vec2(width, height), egui::Sense::click());
     let radius = egui::CornerRadius::same(tier3::toast::RADIUS as u8);
     ui.painter()
@@ -815,9 +814,9 @@ pub fn toast(ui: &mut Ui, kind: StatusKind, text: &str, action: &str) -> Respons
         let a = Rect::from_min_size(
             pos2(
                 rect.max.x - pad - action_w + pad,
-                rect.center().y - tier3::button::HEIGHT * 0.5,
+                rect.center().y - control_h() * 0.5,
             ),
-            vec2(action_w - pad * 2.0, tier3::button::HEIGHT),
+            vec2(action_w - pad * 2.0, control_h()),
         );
         ui.painter().text(
             a.center(),
@@ -926,8 +925,8 @@ pub fn dialog(
         let w = natural.min(rect.width() - pad * 2.0);
         x -= w;
         let b = Rect::from_min_size(
-            pos2(x, rect.max.y - pad - tier3::button::HEIGHT),
-            vec2(w, tier3::button::HEIGHT),
+            pos2(x, rect.max.y - pad - control_h()),
+            vec2(w, control_h()),
         );
         let resp = ui.interact(
             b,
@@ -990,7 +989,7 @@ pub fn scroll_list(
     empty_text: &str,
 ) -> Option<usize> {
     let font = FontId::proportional(tier1::FONT_100.0);
-    let row_h = tier2::density::comfortable::DENSITY_ROW_H;
+    let row_h = row_h();
     let width = ui.available_width().max(1.0);
     let height = height.min(ui.available_height()).max(row_h);
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), egui::Sense::hover());
@@ -1136,6 +1135,33 @@ pub struct ToolbarItem<'a> {
     pub tip: &'a str,
     pub priority: u8,
     pub enabled: bool,
+    /// Optional number field drawn in the same control as the label (a label
+    /// plus icon plus number field, like "Snap step 1 f"). It is dropped
+    /// together with the label when the item shrinks to an icon.
+    pub number: Option<&'a std::cell::Cell<f32>>,
+    pub number_range: (f32, f32),
+    pub number_suffix: &'a str,
+}
+
+impl<'a> ToolbarItem<'a> {
+    /// A plain icon and label item, no number field.
+    pub fn plain(label: &'a str, icon: &'a str, tip: &'a str, priority: u8) -> Self {
+        Self {
+            label,
+            icon,
+            tip,
+            priority,
+            enabled: true,
+            number: None,
+            number_range: (0.0, 1.0),
+            number_suffix: "",
+        }
+    }
+}
+
+/// Width of the number field inside a toolbar item, px.
+fn toolbar_field_w() -> f32 {
+    tier3::field::VALUE_COL * 0.75
 }
 
 /// What a toolbar slot shows.
@@ -1174,7 +1200,14 @@ pub fn toolbar_layout(
     let mut modes = vec![ToolbarMode::Label; n];
     let widths: Vec<f32> = items
         .iter()
-        .map(|it| icon_w + tier3::button::GAP + measure(it.label) + pad)
+        .map(|it| {
+            let field = if it.number.is_some() {
+                tier3::button::GAP + toolbar_field_w()
+            } else {
+                0.0
+            };
+            icon_w + tier3::button::GAP + measure(it.label) + field + pad
+        })
         .collect();
     let mut shown = vec![true; n];
     let total = |modes: &[ToolbarMode], shown: &[bool], overflow: bool| -> f32 {
@@ -1247,7 +1280,7 @@ pub fn toolbar_layout(
         out.push(ToolbarSlot {
             index: i,
             mode: modes[i],
-            rect: Rect::from_min_size(pos2(x, 0.0), vec2(w, tier3::toolbar::HEIGHT)),
+            rect: Rect::from_min_size(pos2(x, 0.0), vec2(w, toolbar_h())),
         });
         x += w + gap;
     }
@@ -1255,7 +1288,7 @@ pub fn toolbar_layout(
         out.push(ToolbarSlot {
             index: usize::MAX,
             mode: ToolbarMode::Overflow,
-            rect: Rect::from_min_size(pos2(x, 0.0), vec2(overflow_w, tier3::toolbar::HEIGHT)),
+            rect: Rect::from_min_size(pos2(x, 0.0), vec2(overflow_w, toolbar_h())),
         });
     }
     out
@@ -1279,9 +1312,8 @@ pub fn toolbar(
             .x
     };
     let slots = toolbar_layout(items, avail, &measure);
-    let (row, _) =
-        ui.allocate_exact_size(vec2(avail, tier3::toolbar::HEIGHT), egui::Sense::hover());
-    let row = Rect::from_min_size(row.min, vec2(avail, tier3::toolbar::HEIGHT));
+    let (row, _) = ui.allocate_exact_size(vec2(avail, toolbar_h()), egui::Sense::hover());
+    let row = Rect::from_min_size(row.min, vec2(avail, toolbar_h()));
     let origin = row.min;
     let mut clicked = None;
     let radius = egui::CornerRadius::same(tier3::button::RADIUS as u8);
@@ -1390,8 +1422,27 @@ pub fn toolbar(
                     if cut {
                         resp.clone().on_hover_text(item.label);
                     }
+                    if let Some(cell) = item.number {
+                        let fw = toolbar_field_w();
+                        let fh = (control_h() - tier3::button::GAP).max(tier1::FONT_100.0);
+                        let field_rect = Rect::from_min_size(
+                            pos2(r.max.x - pad - fw, r.center().y - fh * 0.5),
+                            vec2(fw, fh),
+                        );
+                        let mut v = cell.get();
+                        let field = ui.put(
+                            field_rect,
+                            egui::DragValue::new(&mut v)
+                                .range(item.number_range.0..=item.number_range.1)
+                                .speed(1.0)
+                                .suffix(item.number_suffix),
+                        );
+                        if field.changed() {
+                            cell.set(v);
+                        }
+                    }
                 }
-                _ => {
+                ToolbarMode::Icon | ToolbarMode::Overflow => {
                     let tip = if item.tip.is_empty() {
                         item.label
                     } else {
@@ -1421,13 +1472,69 @@ mod tests {
     }
 
     fn item(label: &str, priority: u8) -> ToolbarItem<'_> {
-        ToolbarItem {
-            label,
-            icon: "circle",
-            tip: "",
-            priority,
-            enabled: true,
+        ToolbarItem::plain(label, "circle", "", priority)
+    }
+
+    #[test]
+    fn timeline_toolbar_never_clips_or_overlaps_from_1100_to_1600() {
+        let labels = [
+            ("Snap step", 9u8),
+            ("Fit keys", 8),
+            ("Reset zoom", 7),
+            ("Zoom out", 5),
+            ("Zoom in", 5),
+            ("Pan left", 4),
+            ("Pan right", 4),
+            ("Loop in", 6),
+            ("Loop out", 6),
+        ];
+        let items: Vec<ToolbarItem> = labels
+            .iter()
+            .map(|(label, priority)| ToolbarItem::plain(label, "circle", "", *priority))
+            .collect();
+        let m = |s: &str| measure(s, 14.0);
+        for full in [1100.0f32, 1200.0, 1440.0, 1600.0] {
+            // Timeline panel is about 72% of the window; the loop text keeps
+            // its own reserved cell on the right.
+            let avail = full * 0.72 - 2.0 * 8.0 - 90.0;
+            let slots = toolbar_layout(&items, avail, &m);
+            assert!(!slots.is_empty(), "something must stay visible at {full}");
+            for s in &slots {
+                assert!(
+                    s.rect.min.x >= -0.01 && s.rect.max.x <= avail + 0.5,
+                    "clip at {full}: {:?} of {avail}",
+                    s.rect
+                );
+                assert!(s.rect.min.x >= 0.0 || s.index == 0);
+            }
+            for (i, a) in slots.iter().enumerate() {
+                for b in &slots[i + 1..] {
+                    assert!(a.rect.max.x <= b.rect.min.x + 0.01, "overlap at {full}");
+                }
+            }
+            let shown: Vec<usize> = slots
+                .iter()
+                .filter(|s| s.index != usize::MAX)
+                .map(|s| s.index)
+                .collect();
+            let hidden: Vec<usize> = (0..items.len()).filter(|i| !shown.contains(i)).collect();
+            assert_eq!(
+                slots.iter().any(|s| s.index == usize::MAX),
+                !hidden.is_empty(),
+                "overflow button iff items are hidden at {full}"
+            );
         }
+    }
+
+    #[test]
+    fn compact_density_shortens_rows_and_gaps() {
+        crate::primitives::set_compact(false);
+        let (c, f, r, g, t) = (control_h(), field_h(), row_h(), density_gap(), toolbar_h());
+        crate::primitives::set_compact(true);
+        assert!(
+            control_h() < c && field_h() < f && row_h() < r && density_gap() < g && toolbar_h() < t
+        );
+        crate::primitives::set_compact(false);
     }
 
     #[test]

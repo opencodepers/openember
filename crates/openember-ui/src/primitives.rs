@@ -19,14 +19,92 @@ use egui::{
     vec2,
 };
 
+/// Density switch: true = compact. Every primitive asks these functions for
+/// its row heights and gaps, so one switch changes the whole specimen and
+/// every panel built from the primitives.
+static COMPACT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Sets the density. `false` = comfortable (the default), `true` = compact.
+pub fn set_compact(on: bool) {
+    COMPACT.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// True when the compact density is on.
+pub fn compact() -> bool {
+    COMPACT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Gap between two items in a row or between two stacked rows, px.
+pub fn density_gap() -> f32 {
+    if compact() {
+        tier2::density::compact::DENSITY_GAP
+    } else {
+        tier2::density::comfortable::DENSITY_GAP
+    }
+}
+
+/// Height of a button or icon button, px.
+pub fn control_h() -> f32 {
+    if compact() {
+        tier2::density::compact::DENSITY_CONTROL_H
+    } else {
+        tier2::density::comfortable::DENSITY_CONTROL_H
+    }
+}
+
+/// Height of a field, picker, segmented control or slider row, px.
+pub fn field_h() -> f32 {
+    if compact() {
+        tier2::density::compact::DENSITY_FIELD_H
+    } else {
+        tier2::density::comfortable::DENSITY_FIELD_H
+    }
+}
+
+/// Height of a list or table row, px.
+pub fn row_h() -> f32 {
+    if compact() {
+        tier2::density::compact::DENSITY_ROW_H
+    } else {
+        tier2::density::comfortable::DENSITY_ROW_H
+    }
+}
+
+/// Padding inside a panel, px.
+pub fn panel_pad() -> f32 {
+    if compact() {
+        tier2::density::compact::DENSITY_PANEL_PAD
+    } else {
+        tier2::density::comfortable::DENSITY_PANEL_PAD
+    }
+}
+
+/// Gap between two sections of a panel, px.
+pub fn section_gap() -> f32 {
+    if compact() {
+        tier2::density::compact::DENSITY_SECTION_GAP
+    } else {
+        tier2::density::comfortable::DENSITY_SECTION_GAP
+    }
+}
+
 /// Gap between two stacked overlay rows, in px (Tier 2 density gap).
 pub fn stack_gap() -> f32 {
-    tier2::density::comfortable::DENSITY_GAP
+    density_gap()
 }
 
 /// Height of a toolbar row, in px.
 pub fn toolbar_height() -> f32 {
-    tier3::toolbar::HEIGHT
+    toolbar_h()
+}
+
+/// Height of a toolbar or tab row, px.
+pub fn toolbar_h() -> f32 {
+    if compact() {
+        tier2::density::compact::DENSITY_TOOLBAR_H
+    } else {
+        tier2::density::comfortable::DENSITY_TOOLBAR_H
+    }
 }
 
 /// Maximum summary lines a node card body reserves.
@@ -235,9 +313,9 @@ pub fn button(ui: &mut Ui, label: &str, kind: ButtonKind, enabled: bool) -> Resp
         .layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE);
     let width = (galley.size().x + tier3::button::PAD_X * 2.0)
         .min(ui.available_width())
-        .max(tier3::button::HEIGHT);
+        .max(control_h());
     let (rect, response) = ui.allocate_exact_size(
-        vec2(width, tier3::button::HEIGHT),
+        vec2(width, control_h()),
         if enabled {
             egui::Sense::click()
         } else {
@@ -333,8 +411,7 @@ pub fn field_row<R>(
     label: &str,
     control: impl FnOnce(&mut Ui, Rect) -> R,
 ) -> (Response, Option<R>) {
-    let height =
-        tier3::field::HEIGHT.max(tier1::FONT_100.0 + tier2::density::comfortable::DENSITY_GAP);
+    let height = field_h().max(tier1::FONT_100.0 + density_gap());
     let total = ui.available_width();
     let label_w = tier3::field::LABEL_COL.min(total * 0.45);
     let value_w = tier3::field::VALUE_COL;
@@ -391,7 +468,7 @@ pub fn slider_field(
         let field = egui::DragValue::new(value).range(range).speed(0.01);
         rect.width();
         if ui
-            .add_sized([tier3::field::VALUE_COL, tier3::field::HEIGHT], field)
+            .add_sized([tier3::field::VALUE_COL, field_h()], field)
             .changed()
         {
             changed = true;

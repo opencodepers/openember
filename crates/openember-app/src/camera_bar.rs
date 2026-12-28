@@ -44,8 +44,7 @@ pub fn bar(
             .inner_margin(egui::Margin::same(4))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x =
-                        openember_ui::design_tokens::tier2::density::comfortable::DENSITY_GAP;
+                    ui.spacing_mut().item_spacing.x = openember_ui::primitives::density_gap();
                     for button in ViewButton::ALL {
                         let label = RichText::new(button.label())
                             .size(theme::FONT_SMALL)
