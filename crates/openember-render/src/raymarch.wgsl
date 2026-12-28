@@ -1696,7 +1696,15 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         let glow = smoothstep(0.12, 0.50, tnorm);
                         let burn = glow * (1.0 - 0.45 * clamp(soot, 0.0, 1.0));
                         let soot_absorb = exp(-soot * look.fire_a.w * 0.9);
-                        emission = black * burn * mix(1.0, soot_absorb, look.fire_a.w) * 3.0;
+                        // 0.55.3: two-term mapping. The body keeps the blackbody
+                        // ramp (preset emission_strength) and fades out over the
+                        // hot gate; a separate white term gated on high
+                        // temperature (T 2.0..2.6, gain 2.5) adds the thin
+                        // white edge only in the hottest cells.
+                        let gate = smoothstep(2.0, 2.6, temperature);
+                        emission = black * burn * mix(1.0, soot_absorb, look.fire_a.w)
+                            * (3.0 * (1.0 - gate));
+                        emission = emission + vec3<f32>(2.5) * gate;
                         // A blue chemiluminescence band where fresh fuel burns
                         // at the base, before the gas reaches full heat.
                         let band = exp(-pow((temperature - look.fire_b.y) / 0.6, 2.0));
