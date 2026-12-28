@@ -1,5 +1,7 @@
 ## Design system order 2 (foundation, in progress)
 
+The root [`design.md`](../design.md) now defines the visual implementation and QA contract for this existing Spectrum 2 foundation. It does not close the remaining audit items or change the gate status.
+
 No feature work until the workbench exists and the audit is clean.
 
 - [x] Audit of desktop crops 21, 22, 25, 26, 27, 28 with code causes: `docs/DESIGN_AUDIT.md`.
