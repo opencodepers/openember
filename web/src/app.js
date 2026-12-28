@@ -150,7 +150,7 @@ const state = {
   bench: null,
   presets: [],
   project: null,
-  web: { version: 1, resolution: 32, quality: "auto", tonemap: "aces", gamma: null, aov: "beauty", domainView: 0 },
+  web: { version: 1, resolution: 32, quality: "auto", tonemap: "aces", gamma: null, aov: "beauty", domainView: 0, scene: true },
   camera: { yaw: 0.62, pitch: 0.36, zoom: 0.95 },
   selected: null,
   bindings: [],
@@ -193,6 +193,7 @@ const state = {
   presetId: null,
   ready: false,
   loading: false,
+  forcedRes: null,
   autoplay: true,
   mobilePanel: "details",
   toastTimer: 0,
@@ -445,13 +446,25 @@ function detailsForRender(node) {
     get: () => String(state.web.resolution),
     set: (v) => { state.web.resolution = clamp(Number(v) || 32, 8, 64); syncWeb(); },
   });
-  h += selectHtml(rid, "Grid resolution", RESOLUTIONS.map((r) => ({ value: r, label: `${r}³ (${r === 24 ? "fastest" : r === 32 ? "default" : `${(r * r * r).toLocaleString("en-US")} cells${r >= 48 ? " · slow" : ""}`})` })), state.web.resolution, "Cells per axis of the 3D grid. Changing it restarts the run.");
+  h += selectHtml(rid, "Grid resolution", RESOLUTIONS.map((r) => ({ value: r, label: `${r}³ (${r === 24 ? "fastest" : r === 48 ? "default showcase" : r === 32 ? "fast" : `${(r * r * r).toLocaleString("en-US")} cells${r >= 56 ? " · slow" : ""}`})` })), state.web.resolution, "Cells per axis of the 3D grid. Showcase presets open at 48³ on desktop; 24³–64³ are the browser limits (the desktop GPU solver runs 128³–768³). Changing it restarts the run.");
   const qid = addBinding({
     kind: "select", label: "Render quality", rerender: false,
     get: () => state.web.quality,
     set: (v) => { state.web.quality = QUALITY_NAMES.includes(v) ? v : "auto"; syncWeb(); resizeCanvas(); },
   });
   h += selectHtml(qid, "Render quality", [{ value: "auto", label: "Auto" }, { value: "low", label: "Low" }, { value: "medium", label: "Medium" }, { value: "high", label: "High" }], state.web.quality, "Raymarch steps and render scale. Auto picks for the screen and the graphics device.");
+  const sceneId = addBinding({
+    kind: "toggle", label: "Scene", rerender: false,
+    get: () => state.web.scene !== false,
+    set: (v) => { state.web.scene = Boolean(v); syncWeb(); state.renderDirty = true; state.lastRenderAt = 0; },
+  });
+  h += `<div class="oe-row-toggle spectrum-Switch">
+    <label class="spectrum-Switch-label" for="${sceneId}" title="Checker ground, horizon sky, fog and shadows in the viewport">Scene (ground and sky)</label>
+    <span class="spectrum-Switch-control">
+      <input id="${sceneId}" class="spectrum-Switch-input" type="checkbox" role="switch" data-bind="${sceneId}"${state.web.scene !== false ? " checked" : ""}>
+      <span class="spectrum-Switch-track" aria-hidden="true"></span>
+    </span>
+  </div>`;
   const tid = addBinding({
     kind: "select", label: "Tone map", rerender: false,
     get: () => state.web.tonemap,
@@ -575,7 +588,7 @@ function renderDetails() {
 
 // ---------- state sync with the engine ----------
 function syncWeb() {
-  const web = { version: 1, resolution: state.web.resolution, quality: state.web.quality, tonemap: state.web.tonemap, aov: state.web.aov, domainView: state.web.domainView };
+  const web = { version: 1, resolution: state.web.resolution, quality: state.web.quality, tonemap: state.web.tonemap, aov: state.web.aov, domainView: state.web.domainView, scene: state.web.scene !== false };
   if (Number.isFinite(Number(state.web.gamma)) && state.web.gamma !== null) web.gamma = Number(state.web.gamma);
   state.project.web = web;
 }
@@ -944,6 +957,10 @@ function lookFromRender() {
     lightElevation: num(r.light_elevation, 46),
     bgTop: arr3(r.background_top, [0.1, 0.13, 0.17]),
     bgBottom: arr3(r.background_bottom, [0.03, 0.04, 0.055]),
+    // Scene: checker floor, horizon sky, fog and shadows (Render node / web toggle).
+    scene: state.web.scene !== false && state.web.domainView !== 255,
+    detail: clamp(num(r.detail_warp, 1.0), 0, 2),
+    soot: clamp(num(r.soot_density, 1.0), 0, 4),
   };
 }
 function qualityFor() {
@@ -2349,12 +2366,24 @@ function openModal(name) {
 function closeModals() { $$(".oe-modal").forEach((m) => { m.hidden = true; }); }
 
 // ---------- presets and projects ----------
+// Showcase presets open on the highest grid that stays usable in a browser:
+// 48³ on desktop (110,592 cells, 3.4x the cells of 32³), 32³ on a phone. A
+// project that stores its own web.resolution keeps that value.
+const SHOWCASE_PRESETS = [
+  "campfire-night", "candle-flame", "candle-study", "dusk-smoke", "explosion-breakdown",
+  "fireball", "jet-afterburner", "rolling-smoke", "__new__",
+  "campfire_ring", "campfire", "candle", "bonfire", "explosion", "chimney", "plume",
+];
 function normalizeResolution(v) {
   const n = Number(v);
   if (ACCEPTED_RES.includes(n)) return n;
   return window.innerWidth <= 760 ? 24 : 32;
 }
 function defaultResolution() { return window.innerWidth <= 760 ? 24 : 32; }
+function showcaseResolution() { return window.innerWidth <= 760 ? 24 : 48; }
+function defaultResolutionFor(presetId) {
+  return presetId && SHOWCASE_PRESETS.includes(presetId) ? showcaseResolution() : defaultResolution();
+}
 function populatePresets() {
   const sel = $("#preset-select");
   let html = `<option value="__new__">New plume (built-in)</option>`;
@@ -2363,7 +2392,7 @@ function populatePresets() {
 }
 async function adoptProject(project, { presetId = null, description = "", title = "" } = {}) {
   if (!project || typeof project !== "object" || !project.document) throw new Error("this is not an OpenEmber project (no document)");
-  const res = normalizeResolution(project.web?.resolution ?? defaultResolution());
+  const res = normalizeResolution(project.web?.resolution ?? state.forcedRes ?? defaultResolutionFor(presetId));
   const quality = QUALITY_NAMES.includes(project.web?.quality) ? project.web.quality : "auto";
   pause();
   state.loading = true;
@@ -2376,6 +2405,7 @@ async function adoptProject(project, { presetId = null, description = "", title 
     gamma: rawGamma !== null && Number.isFinite(Number(rawGamma)) ? clamp(Number(rawGamma), 1, 3) : null,
     aov: AOVS.includes(project.web?.aov) ? project.web.aov : "beauty",
     domainView: Number.isFinite(Number(project.web?.domainView)) ? clamp(Math.round(Number(project.web.domainView)), 0, 255) : 0,
+    scene: project.web?.scene !== false,
   };
   syncWeb();
   state.view = AOV_TABS[state.web.aov] ?? 0;
@@ -2612,8 +2642,8 @@ function renderStatus() {
     </div>
     <dl class="oe-status-kv">
       <dt>Solver</dt><dd>openember-core ${esc(state.build.coreVersion)} CPU reference solver + openember-graph ${esc(state.build.coreVersion)} compiler, Rust → WebAssembly (${Math.round((state.build.wasmBytes || 0) / 1024)} KB); ${st.solver.mode === "worker" ? "playback, scrubbing and field packing run in a Web Worker" : "stepping runs on the page's main thread"}${st.solver.error ? ` (worker fallback: ${esc(st.solver.error)})` : ""}</dd>
-      <dt>Renderer</dt><dd>${st.api === "webgl2" ? "WebGL 2, RGBA16F 3D textures, raymarch with smoke self-shadow" : "WebGL 1 fallback, 8-bit slice atlases, fixed 44 steps, two shadow taps"}${st.gpu ? ` · ${esc(st.gpu)}` : ""}</dd>
-      <dt>Grid now</dt><dd>${st.res}³ = ${(st.cells || 0).toLocaleString("en-US")} cells · quality ${esc(st.quality)}</dd>
+      <dt>Renderer</dt><dd>${st.api === "webgl2" ? "WebGL 2, RGBA16F 3D textures, raymarch with a real Planckian-locus blackbody curve, fuel-reaction-weighted emission, a blue base band, soot absorption, self-shadow, a curl-noise detail warp and a checker ground plane with horizon sky, fog and shadows" : "WebGL 1 fallback, 8-bit slice atlases, fixed 44 steps, two shadow taps"}${st.gpu ? ` · ${esc(st.gpu)}` : ""}</dd>
+      <dt>Grid now</dt><dd>${st.res}³ = ${(st.cells || 0).toLocaleString("en-US")} cells (${st.res} × ${st.res} × ${st.res}) · quality ${esc(st.quality)} · scene ${state.web.scene !== false ? "on" : "off"}</dd>
       <dt>Page</dt><dd>https://opencodepers.github.io/openember/</dd>
     </dl>
     <div class="oe-status-grid">
@@ -2626,7 +2656,7 @@ function renderStatus() {
         <li>Solver in a Web Worker: playback steps, timeline scrubs and field packing run the WebAssembly solver in a Web Worker, so the page stays responsive while it solves; grids up to 64³ are offered (56³ and 64³ are slow). The page's WebGL upload and draw still run on the main thread. <code>?worker=0</code> forces the old main-thread stepping.</li>
         <li>Particle sprites: the CPU puff flight of <code>openember-graph</code> (emission, forces, colliders, bounds) places sprites each frame, and the WebGL 2 renderer draws them as camera-facing radial cards over the volume (blend modes translucent, additive and translucent additive). The <em>Particle Sparks</em> preset shows it; WebGL 1 does not draw the sprite pass.</li>
         <li>Dynamic simulation domains: every domain of the Simulation node (name, resolution, substeps, projection preset, blend mode, bounds) runs in its own grid, cheapest first, and blends into the composite. The Domain view picker in the Simulation node shows Composite, one domain alone or the Boxes; the choice saves in the project under <code>web.domainView</code>. The Twin Domain preset is a 32³ Main domain plus a 16³ Add Embers domain.</li>
-        <li>Render settings and AOVs: tone map (ACES, Linear, Reinhard, Filmic) and Gamma in the Render tab; AOV passes Beauty, Emission, Density, Temperature, Velocity and Depth in the viewport and in PNG and flipbook exports. Fuel is not drawn: the page injects emitter fuel straight as temperature and density and has no separate fuel field. Normal, Motion Vector, Shadow and Scattering AOVs are not drawn in the browser either, and WebGL 1 falls back to Render for Emission and Depth. The settings save in the project under <code>web</code>.</li>
+        <li>Render look: the WebGL 2 viewport shades fire with a Planckian-locus blackbody colour from gas temperature, emission weighted by the fuel reaction rate (the flame front), a blue chemiluminescence band at the base, dark soot absorption that occludes flame and light, self-shadowing, and a render-time curl-noise detail pass driven by the velocity field. The Scene switch draws a lit checker floor with real volume shadows, a horizon sky gradient, fog and fire glow. Grid size, Scene and Render quality (Auto/Low/Medium/High) are in the Render node panel and save under <code>web</code>; showcase presets open at 48³ on desktop (24³ on a phone).</li>\n        <li>Render settings and AOVs: tone map (ACES, Linear, Reinhard, Filmic) and Gamma in the Render tab; AOV passes Beauty, Emission, Density, Temperature, Velocity and Depth in the viewport and in PNG and flipbook exports. Fuel is not drawn: the page injects emitter fuel straight as temperature and density and has no separate fuel field. Normal, Motion Vector, Shadow and Scattering AOVs are not drawn in the browser either, and WebGL 1 falls back to Render for Emission and Depth. The settings save in the project under <code>web</code>.</li>
         <li>Nine sample scenes, the Particle Sparks CPU particle scene, the Twin Domain scene and the built-in new plume. Node graph: drag nodes, add a linked Shape + Emitter, draw a wire, select and delete. Parameter editing with undo and redo.</li>
         <li>Views: Render, Density, Temperature and Velocity, plus the Emission, Fuel and Depth AOV passes. Orbit and zoom camera. WebGL 2 first, WebGL 1 fallback.</li>
         <li>No GPU (software GL): Auto lowers the raymarch to 24 steps, one shadow tap and a half-resolution buffer, and shows solver milliseconds, frame milliseconds and frames per second in the status line. The 3D view still runs on the CPU.</li>
@@ -3580,6 +3610,8 @@ async function init() {
   try { const t = localStorage.getItem("openember-web-theme"); if (THEMES.includes(t)) savedTheme = t; } catch (err) { /* ignore */ }
   applyTheme(savedTheme);
   const params = new URLSearchParams(location.search);
+  // ?res=32 forces a grid for every scene load (tests and slow machines).
+  state.forcedRes = window.innerWidth > 760 && ACCEPTED_RES.includes(Number(params.get("res"))) ? Number(params.get("res")) : null;
   const forceGL1 = params.get("gl") === "1";
   state.autoplay = params.get("autoplay") !== "0" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 

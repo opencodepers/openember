@@ -142,7 +142,9 @@ async function s2Scan(page) {
 const PRESETS = ["campfire-night", "candle-flame", "candle-study", "dusk-smoke", "explosion-breakdown", "fireball", "jet-afterburner", "rolling-smoke"];
 
 const { server, port } = await startServer(0);
-const base = `http://127.0.0.1:${port}/`;
+// ?res=32 pins the grid for the timing checks; the default showcase grid (48³)
+// is checked on its own fresh page below.
+const base = `http://127.0.0.1:${port}/?res=32`;
 const browser = await chromium.launch({
   args: [
     "--no-sandbox",
@@ -2090,8 +2092,8 @@ try {
     await wCtx.close();
     return { label, mode: steps32.mode, grids, seek32, steps32, seek48, step64, st64, errors: wErrors };
   };
-  const workerBefore = await workerRun(`${base}?worker=0&autoplay=0`, "main thread");
-  const workerAfter = await workerRun(`${base}?autoplay=0`, "worker");
+  const workerBefore = await workerRun(`${base}&worker=0&autoplay=0`, "main thread");
+  const workerAfter = await workerRun(`${base}&autoplay=0`, "worker");
   const mainPageMode = await page.evaluate(() => window.__openember.status().solver.mode);
   numbers.worker = { before: workerBefore, after: workerAfter };
   ok("the page runs the solver in a Web Worker by default, and ?worker=0 keeps the main-thread path",
@@ -2225,7 +2227,7 @@ try {
     // ------------------------------------------------------------------ WebGL 1 fallback
     section("WebGL 1 fallback");
     const gErrors = [];
-    const { context: gCtx, page: gl1 } = await boot(browser, `${base}?gl=1`, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, gErrors);
+    const { context: gCtx, page: gl1 } = await boot(browser, `${base}&gl=1`, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, gErrors);
     await pause(gl1);
     await gl1.click("#btn-reset");
     await gl1.evaluate(() => window.__openember.stepFrames(60));
@@ -2241,6 +2243,53 @@ try {
     await gCtx.close();
     shots.push("desktop-webgl1-1440.png");
     numbers.screenshots = shots;
+  }
+
+  // ------------------------------------------------------------------ render quality (0.52.0)
+  section("Render quality: blackbody fire, soot, detail warp, scene and showcase grid");
+  {
+    const qErrors = [];
+    const { context: qCtx, page: qPage } = await boot(browser, `http://127.0.0.1:${port}/`, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, qErrors);
+    await pause(qPage);
+    await qPage.evaluate(() => window.__openember.selectNode(18));
+    await qPage.click("#btn-reset");
+    await qPage.evaluate(() => window.__openember.stepFrames(30));
+    await qPage.waitForTimeout(200);
+    const qs = await qPage.evaluate(() => window.__openember.status());
+    const withScene = await qPage.evaluate(() => window.__openember.renderNow());
+    if (WANT_SHOTS) await qPage.screenshot({ path: path.join(CHECKS, "web-quality-1440-dark.png"), fullPage: true });
+    // Turn the S2 Scene switch off: the sky and floor must go and the image must change.
+    const sceneOff = await qPage.evaluate(() => {
+      const lab = Array.from(document.querySelectorAll("#details label")).find((l) => l.textContent.trim().startsWith("Scene"));
+      const el = lab ? document.getElementById(lab.getAttribute("for")) : null;
+      if (!el) return false;
+      el.checked = false;
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    });
+    await qPage.waitForTimeout(180);
+    const noScene = await qPage.evaluate(() => window.__openember.renderNow());
+    const qOff = await qPage.evaluate(() => window.__openember.status());
+    // Turn it back on for the light screenshot.
+    await qPage.evaluate(() => {
+      const lab = Array.from(document.querySelectorAll("#details label")).find((l) => l.textContent.trim().startsWith("Scene"));
+      const el = lab ? document.getElementById(lab.getAttribute("for")) : null;
+      if (el) { el.checked = true; el.dispatchEvent(new Event("change", { bubbles: true })); }
+    });
+    await qPage.waitForTimeout(180);
+    ok("showcase presets open at 48³ on desktop with the Scene on, and the Scene switch adds the ground and sky",
+      qs.res === 48 && qs.cells === 110592 && qs.web.scene === true && sceneOff && qOff.web.scene === false && withScene.mean !== noScene.mean,
+      `default grid ${qs.res}³ = ${qs.cells} cells; Scene on mean ${withScene.mean} vs off ${noScene.mean}; saved ${qOff.web.scene}`);
+    ok("the blackbody fire shows a warm flame and dark smoke at the showcase grid, with the detail pass on",
+      withScene.warmPixels > 20 && withScene.brightPixels > 30 && withScene.mean > 4 && qErrors.length === 0,
+      `mean ${withScene.mean}, bright ${withScene.brightPixels} px, warm ${withScene.warmPixels} px, console errors ${qErrors.length}`);
+    if (WANT_SHOTS) {
+      if (WANT_SHOTS) await setTheme(qPage, "light");
+      await qPage.waitForTimeout(160);
+      await qPage.screenshot({ path: path.join(CHECKS, "web-quality-1440-light.png"), fullPage: true });
+    }
+    numbers.renderQuality = { grid: { res: qs.res, cells: qs.cells }, scene: { on: withScene, off: noScene }, errors: qErrors };
+    await qCtx.close();
   }
 } finally {
   await browser.close();

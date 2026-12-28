@@ -44,21 +44,38 @@ with WebGL.
   frame for the keyed simulation and render values. Both run inside the real
   CPU path.
 - **Renderer:** `web/src/renderer.js` raymarches density, temperature, fuel and
-  velocity. WebGL 2 uses RGBA16F 3D textures with blackbody emission, smoke
-  absorption, a key-light shadow march and ACES tone map, driven by the Render
-  node's own look (`exposure`, `emission_strength`, `smoke_absorption`,
-  `scatter_amount`, `ambient_light`, light azimuth/elevation, background
-  colours, vignette, gamma, blackbody ramp position). WebGL 1 (`?gl=1`, or when
-  WebGL 2 is missing) packs the fields into 8-bit slice atlases and runs a
-  fixed 44-step shader.
+  velocity. WebGL 2 uses RGBA16F 3D textures. Since 0.52.0 the fire is shaded
+  with a Planckian-locus blackbody colour (Krystek fit of CIE xy, XYZ to linear
+  sRGB, radiance scaled by temperature), emission weighted by the fuel reaction
+  rate so the flame front burns where fuel is, a blue chemiluminescence band at
+  the fresh-fuel base, soot absorption separate from emission (hot dense gas
+  darkens the smoke and occludes flame and light), a self-shadow march, and a
+  render-time two-octave curl-noise detail pass driven by the velocity field
+  that warps the sample position before density, temperature and fuel are read.
+  The **Scene** switch (Render node panel, saved as `web.scene`) draws a lit
+  checker ground plane with the real volume shadow, a horizon sky gradient,
+  fog and fire glow behind the plume. It is driven by the Render node's own
+  look (`exposure`, `emission_strength`, `smoke_absorption`, `scatter_amount`,
+  `ambient_light`, light azimuth/elevation, background colours, vignette,
+  gamma) and the ACES/Linear/Reinhard/Filmic tone maps. WebGL 1 (`?gl=1`, or
+  when WebGL 2 is missing) packs the fields into 8-bit slice atlases and runs a
+  fixed 44-step shader with the same blackbody, fuel-weighted emission and soot
+  absorption but no ground plane, sky scene or detail warp.
 - **App:** plain ES modules in `web/src/app.js`, a generated Adobe Spectrum 2
   token layer (`web/vendor/spectrum2.css`, from `@adobe/spectrum-tokens`
   15.9.1), S2 component classes, bundled Source Sans 3 / Inter / Source Code
   Pro fonts, dark/light/auto theme. See `docs/SPECTRUM2.md`. The page edits the same
   `.ember` JSON the desktop app writes; unknown top-level `web` fields are
   ignored by the desktop reader and re-attached on save.
-- **Grid:** 24³, 32³, 40³, 48³, 56³ or 64³ cells (default 32³ on desktop, 24³ on narrow
-  screens). The wrapper accepts 8³–64³.
+- **Grid:** 24³, 32³, 40³, 48³, 56³ or 64³ cells. Showcase presets (Campfire
+  Night, Candle, Dusk Smoke, Explosion, Fireball, Jet, Rolling Smoke, New plume)
+  open at **48³** on desktop (110,592 cells, 3.4× the cells of 32³) and 24³ on a
+  phone; a project that stores `web.resolution` keeps that value, and `?res=32`
+  forces a grid for tests or slow machines. The wrapper accepts 8³–64³. The
+  browser cannot match the desktop: this is the CPU reference solver in
+  WebAssembly at up to 64³, not the wgpu GPU solver at 128³–768³, so the
+  EmberGen-style 288³ (4,718,592 voxels) simulation is not possible here, and a
+  software GL adapter still runs Auto quality at 24 steps and half scale.
 - **Renderer quality:** with no hardware GPU (software GL), Auto uses 24
   raymarch steps, one shadow tap and a half-resolution buffer; with a hardware
   GPU it uses 64 steps, two shadow taps and full scale. The details panel can

@@ -111,6 +111,11 @@ uniform int uShadowSteps;
 uniform int uMode;
 uniform int uToneMap;
 uniform float uTime;
+// 0.52.0 render scene: checker ground, horizon sky, fog and volume shadows.
+uniform float uScene;
+// Render-time curl-noise detail pass strength (0 turns it off).
+uniform float uDetail;
+uniform float uSoot;
 out vec4 outColor;
 
 float hash12(vec2 p) {
@@ -135,16 +140,83 @@ vec3 background(vec2 uv) {
   return max(col, vec3(0.0));
 }
 
-vec3 blackbody(float t) {
-  vec3 c0 = vec3(0.18, 0.008, 0.0);
-  vec3 c1 = vec3(1.0, 0.15, 0.012);
-  vec3 c2 = vec3(1.0, 0.50, 0.10);
-  vec3 c3 = vec3(1.0, 0.86, 0.55);
-  vec3 c4 = vec3(1.0, 0.97, 0.88);
-  if (t < 0.25) return mix(c0, c1, t / 0.25);
-  if (t < 0.55) return mix(c1, c2, (t - 0.25) / 0.30);
-  if (t < 0.82) return mix(c2, c3, (t - 0.55) / 0.27);
-  return mix(c3, c4, (t - 0.82) / 0.18);
+// Planckian-locus blackbody colour in linear sRGB: CIE xy from the Krystek
+// (1985) fit, xyY to XYZ, XYZ to linear sRGB, negatives clipped and the
+// result normalised by its brightest channel. No hand-picked colour stops.
+vec3 planck(float kelvin) {
+  float t = clamp(kelvin, 800.0, 4000.0);
+  float x = -0.2661239e9 / (t * t * t) - 0.2343589e6 / (t * t) + 0.8776956e3 / t + 0.179910;
+  float y;
+  if (t <= 2222.0) y = -1.1063814 * x * x * x - 1.34811020 * x * x + 2.18555832 * x - 0.20219683;
+  else y = -0.9549476 * x * x * x - 1.37418593 * x * x + 2.09137015 * x - 0.16748867;
+  float inv = 1.0 / max(y, 1.0e-4);
+  float X = x * inv;
+  float Z = (1.0 - x - y) * inv;
+  vec3 c = vec3(
+    3.2406 * X - 1.5372 - 0.4986 * Z,
+    -0.9689 * X + 1.8758 + 0.0415 * Z,
+    0.0557 * X - 0.2040 + 1.0570 * Z);
+  c = max(c, vec3(0.0));
+  return c / max(max(c.r, max(c.g, c.b)), 1.0e-3);
+}
+
+// The blackbody colour of a gas temperature, in simulation units, with the
+// radiance scaling of the Planck law folded in: cooler gas is dim deep red,
+// hotter gas bright yellow-white.
+vec3 flameSpectrum(float temperature) {
+  float kelvin = 700.0 + clamp(temperature * 500.0, 0.0, 2200.0);
+  float radiance = pow(clamp(kelvin / 1500.0, 0.20, 2.2), 3.0);
+  return planck(kelvin) * radiance;
+}
+
+// Divergence-free curl of a sine vector potential: cheap, smooth, analytic.
+vec3 curlField(vec3 p) {
+  float c1 = cos(2.1 * p.y + 1.3 * p.z + 0.3);
+  float c2 = cos(2.9 * p.z + 1.1 * p.x + 2.3);
+  float c3 = cos(3.1 * p.x + 2.3 * p.y + 0.9);
+  return vec3(2.3 * c3 - 2.9 * c2, 1.3 * c1 - 3.1 * c3, 1.1 * c2 - 2.1 * c1);
+}
+
+// A ray's sky: gradient with a dusty horizon band and a warm glow on the line.
+vec3 skyColor(vec3 rd) {
+  float h = clamp(rd.y, -0.2, 1.0);
+  vec3 top = uBgTop * 1.25;
+  vec3 hor = mix(uBgBottom, vec3(0.30, 0.26, 0.28), 0.45);
+  vec3 sky = mix(hor, top, smoothstep(0.0, 0.22, h));
+  sky += vec3(0.80, 0.46, 0.26) * exp(-abs(rd.y) * 24.0) * 0.16;
+  return max(sky, vec3(0.0));
+}
+
+// How much smoke stands between a ground point and the key light.
+float floorShadow(vec3 p, vec3 ld) {
+  float tau = 0.0;
+  vec3 q = p;
+  for (int i = 0; i < 4; i++) {
+    q += ld * 0.24;
+    vec3 uvw = q / WORLD + 0.5;
+    if (uvw.x < 0.0 || uvw.y < 0.0 || uvw.z < 0.0 || uvw.x > 1.0 || uvw.y > 1.0 || uvw.z > 1.0) break;
+    tau += max(texture(uFields, uvw).r, 0.0);
+  }
+  return exp(-tau * 1.6);
+}
+
+// The lit checker floor: key light with the real volume shadow, cool ambient,
+// fire glow bouncing off the ground, and distance fog into the sky.
+vec3 floorColor(vec3 p, vec3 rd, float tFloor, vec3 sky) {
+  float cell = 0.22;
+  float ch = mod(floor(p.x / cell) + floor(p.z / cell), 2.0);
+  vec3 albedo = mix(vec3(0.205, 0.215, 0.240), vec3(0.098, 0.105, 0.125), ch);
+  float lam = max(uLightDir.y, 0.0);
+  float shadow = floorShadow(p + vec3(0.0, 0.012, 0.0), uLightDir);
+  vec3 keyCol = vec3(1.0, 0.84, 0.66);
+  vec3 ambCol = vec3(0.36, 0.48, 0.72);
+  vec3 lit = ambCol * (0.06 + uAmbient * 1.8) + keyCol * uScatter * lam * (0.07 + 0.93 * shadow) * 0.82 + (uBgTop + uBgBottom) * 0.55;
+  float glow = exp(-dot(p.xz, p.xz) * 1.9) * smoothstep(-HALF_BOX, 0.0, p.y);
+  lit += vec3(1.0, 0.36, 0.10) * uEmission * 9.0 * glow * (0.22 + 0.78 * (1.0 - shadow));
+  // Sky light bounce: the background colours light the ground like an environment.
+  vec3 litFloor = albedo * lit + (uBgTop + uBgBottom) * 0.42;
+  float fog = clamp(1.0 - exp(-tFloor * 0.075), 0.0, 1.0);
+  return mix(litFloor, sky, fog);
 }
 
 float shadowAt(vec3 p, vec3 ld) {
@@ -205,25 +277,42 @@ void main() {
         if (i >= uSteps) break;
         float t = tS + (float(i) + jitter) * dt;
         vec3 p = ro + rd * t;
-        vec3 uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
+        vec3 uv = p / WORLD + 0.5;
+        if (uDetail > 0.0) {
+          // Render-time detail pass: warp the sample with curl noise driven by
+          // the velocity field, so fine wisps appear above the grid resolution.
+          vec3 vel0 = texture(uVel, clamp(uv, 0.001, 0.999)).xyz;
+          vec3 wp = p * 6.0 + vel0 * 0.55 + vec3(0.0, -uTime * 1.1, 0.0);
+          p += curlField(wp) * (uDetail * 0.010);
+          uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
+        }
         vec4 f = texture(uFields, uv);
         float dens = max(f.r, 0.0);
-        float temp = max(f.g, 0.0);
-        float fuel = max(f.b, 0.0);
-        float tn = clamp(temp * (1.0 + fuel * 0.10) / 4.5, 0.0, 1.0);
-        float heat = pow(tn, 1.35) * smoothstep(0.02, 0.20, temp);
-        vec3 fire = blackbody(clamp(tn * uRampPos, 0.0, 1.0));
-        acc += T * fire * heat * uEmission * 24.0 * dt;
         if (dens > 0.0004) {
-          float a = 1.0 - exp(-dens * uAbsorb * dt * 2.2);
+          float temp = max(f.g, 0.0);
+          float fuel = max(f.b, 0.0);
+          // Reaction-weighted emission: the flame front is where fuel burns.
+          float reaction = clamp(fuel * 3.0, 0.0, 1.0);
+          float burn = 0.42 + 0.58 * reaction;
+          // Only gas that is hot and dense glows: the thin flame front.
+          float heatGate = smoothstep(0.10, 0.50, temp) * smoothstep(0.0004, 0.012, dens);
+          vec3 fire = flameSpectrum(temp) * (burn * heatGate);
+          // Blue chemiluminescence at the base: fresh fuel, moderate heat.
+          float blueBand = exp(-pow((temp - 1.5) / 1.0, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
+          fire += vec3(0.07, 0.28, 1.0) * (blueBand * 1.9 * heatGate);
+          // Soot: hot dense gas makes dark smoke that occludes light and flame.
+          float soot = clamp(smoothstep(0.55, 2.2, temp) * min(dens, 4.0) * 0.6 * uSoot, 0.0, 4.0);
+          fire *= 1.0 / (1.0 + soot * 0.85);
+          float ext = dens * (1.0 + soot * 0.9);
+          float a = 1.0 - exp(-ext * uAbsorb * dt * 2.2);
           float lit = shadowAt(p, uLightDir);
-          vec3 smoke = vec3(0.82, 0.83, 0.86) * (ambCol + keyCol * uScatter * (0.02 + 0.98 * lit) * 0.36);
-          smoke += fire * heat * 0.45;
-          smoke += vec3(1.0, 0.42, 0.16) * clamp(temp * 0.16, 0.0, 1.0) * (0.15 + 0.85 * lit) * 0.20 * uScatter;
-          acc += T * smoke * a;
+          vec3 smoke = vec3(0.82, 0.83, 0.86) * (1.0 - 0.85 * clamp(soot, 0.0, 1.0))
+            * (ambCol + keyCol * uScatter * (0.02 + 0.98 * lit) * 0.28);
+          smoke += fire * 0.07;
+          acc += T * (fire * uEmission * 13.0 * dt + smoke * a);
           T *= 1.0 - a;
+          if (T < 0.012) break;
         }
-        if (T < 0.012) break;
       }
     } else if (uMode == 1) {
       for (int i = 0; i < 160; i++) {
@@ -247,7 +336,7 @@ void main() {
         float dens = max(f.r, 0.0);
         float temp = max(f.g, 0.0);
         float tn = clamp(temp / 4.5, 0.0, 1.0);
-        acc += T * blackbody(clamp(tn * uRampPos, 0.0, 1.0)) * pow(tn, 1.25) * 2.4 * dt;
+        acc += T * planck(850.0 + 2150.0 * clamp(tn * uRampPos, 0.0, 1.0)) * pow(tn, 1.25) * 2.4 * dt;
         T *= exp(-dens * 0.30 * dt * 2.0);
       }
     } else if (uMode == 3) {
@@ -269,16 +358,28 @@ void main() {
         if (i >= uSteps) break;
         float t = tS + (float(i) + jitter) * dt;
         vec3 p = ro + rd * t;
-        vec3 uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
+        vec3 uv = p / WORLD + 0.5;
+        if (uDetail > 0.0) {
+          vec3 vel0 = texture(uVel, clamp(uv, 0.001, 0.999)).xyz;
+          vec3 wp = p * 6.0 + vel0 * 0.55 + vec3(0.0, -uTime * 1.1, 0.0);
+          p += curlField(wp) * (uDetail * 0.010);
+          uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
+        }
         vec4 f = texture(uFields, uv);
         float dens = max(f.r, 0.0);
-        float temp = max(f.g, 0.0);
-        float fuel = max(f.b, 0.0);
-        float tn = clamp(temp * (1.0 + fuel * 0.10) / 4.5, 0.0, 1.0);
-        float heat = pow(tn, 1.35) * smoothstep(0.02, 0.20, temp);
-        vec3 fire = blackbody(clamp(tn * uRampPos, 0.0, 1.0));
-        acc += T * fire * heat * uEmission * 24.0 * dt;
-        T *= exp(-dens * 0.35 * dt);
+        if (dens > 0.0004) {
+          float temp = max(f.g, 0.0);
+          float fuel = max(f.b, 0.0);
+          float reaction = clamp(fuel * 3.0, 0.0, 1.0);
+          float heatGate = smoothstep(0.10, 0.50, temp) * smoothstep(0.0004, 0.012, dens);
+          vec3 fire = flameSpectrum(temp) * ((0.42 + 0.58 * reaction) * heatGate);
+          float blueBand = exp(-pow((temp - 1.5) / 1.0, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
+          fire += vec3(0.07, 0.28, 1.0) * (blueBand * 1.9 * heatGate);
+          float soot = clamp(smoothstep(0.55, 2.2, temp) * min(dens, 4.0) * 0.6 * uSoot, 0.0, 4.0);
+          fire *= 1.0 / (1.0 + soot * 0.85);
+          acc += T * fire * uEmission * 13.0 * dt;
+          T *= exp(-dens * (1.0 + soot * 0.9) * 0.35 * dt);
+        }
       }
     } else {
       // Depth AOV: distance to the first dense voxel, white near and black far.
@@ -301,7 +402,17 @@ void main() {
   vec3 col;
   if (uMode == 0) {
     vec3 lit = pow(tonemap(acc * uExposure, uToneMap), vec3(1.0 / uGamma));
-    col = clamp(bg, 0.0, 1.0) * T + lit;
+    vec3 backdrop = bg;
+    if (uScene > 0.5) {
+      // A real 3D scene: sky gradient with a horizon, and a lit checker floor
+      // that the plume casts its shadow and fire glow onto.
+      backdrop = skyColor(rd);
+      if (rd.y < -0.0001) {
+        float tFloor = (-HALF_BOX - ro.y) / rd.y;
+        if (tFloor > 0.0) backdrop = floorColor(ro + rd * tFloor, rd, tFloor, backdrop);
+      }
+    }
+    col = clamp(backdrop, 0.0, 1.0) * T + lit;
   } else {
     col = clamp(bg * 0.20 + pow(clamp(acc, 0.0, 1.0), vec3(1.0 / 2.2)), 0.0, 1.0);
   }
@@ -378,16 +489,27 @@ vec3 background(vec2 uv) {
   return max(col, vec3(0.0));
 }
 
-vec3 blackbody(float t) {
-  vec3 c0 = vec3(0.18, 0.008, 0.0);
-  vec3 c1 = vec3(1.0, 0.15, 0.012);
-  vec3 c2 = vec3(1.0, 0.50, 0.10);
-  vec3 c3 = vec3(1.0, 0.86, 0.55);
-  vec3 c4 = vec3(1.0, 0.97, 0.88);
-  if (t < 0.25) return mix(c0, c1, t / 0.25);
-  if (t < 0.55) return mix(c1, c2, (t - 0.25) / 0.30);
-  if (t < 0.82) return mix(c2, c3, (t - 0.55) / 0.27);
-  return mix(c3, c4, (t - 0.82) / 0.18);
+vec3 planck(float kelvin) {
+  float t = clamp(kelvin, 800.0, 4000.0);
+  float x = -0.2661239e9 / (t * t * t) - 0.2343589e6 / (t * t) + 0.8776956e3 / t + 0.179910;
+  float y;
+  if (t <= 2222.0) y = -1.1063814 * x * x * x - 1.34811020 * x * x + 2.18555832 * x - 0.20219683;
+  else y = -0.9549476 * x * x * x - 1.37418593 * x * x + 2.09137015 * x - 0.16748867;
+  float inv = 1.0 / max(y, 1.0e-4);
+  float X = x * inv;
+  float Z = (1.0 - x - y) * inv;
+  vec3 c = vec3(
+    3.2406 * X - 1.5372 - 0.4986 * Z,
+    -0.9689 * X + 1.8758 + 0.0415 * Z,
+    0.0557 * X - 0.2040 + 1.0570 * Z);
+  c = max(c, vec3(0.0));
+  return c / max(max(c.r, max(c.g, c.b)), 1.0e-3);
+}
+
+vec3 flameSpectrum(float temperature) {
+  float kelvin = 700.0 + clamp(temperature * 500.0, 0.0, 2200.0);
+  float radiance = pow(clamp(kelvin / 1500.0, 0.20, 2.2), 3.0);
+  return planck(kelvin) * radiance;
 }
 
 float shadowAt(vec3 p, vec3 ld) {
@@ -438,16 +560,19 @@ void main() {
         float dens = max(f.r, 0.0) * 4.0;
         float temp = max(f.g, 0.0) * 8.0;
         float fuel = max(f.b, 0.0) * 4.0;
-        float tn = clamp(temp * (1.0 + fuel * 0.10) / 4.5, 0.0, 1.0);
-        float heat = pow(tn, 1.35) * smoothstep(0.02, 0.20, temp);
-        vec3 fire = blackbody(clamp(tn * uRampPos, 0.0, 1.0));
-        acc += T * fire * heat * uEmission * 24.0 * dt;
+        float reaction = clamp(fuel * 3.0, 0.0, 1.0);
+        float heatGate = smoothstep(0.10, 0.50, temp) * smoothstep(0.0004, 0.012, dens);
+        vec3 fire = flameSpectrum(temp) * ((0.42 + 0.58 * reaction) * heatGate);
+        float blueBand = exp(-pow((temp - 1.5) / 1.0, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
+        fire += vec3(0.07, 0.28, 1.0) * (blueBand * 1.9 * heatGate);
+        float soot = clamp(smoothstep(0.55, 2.2, temp) * min(dens, 4.0) * 0.6, 0.0, 4.0);
+        fire *= 1.0 / (1.0 + soot * 0.85);
+        acc += T * fire * uEmission * 13.0 * dt;
         if (dens > 0.0004) {
-          float a = 1.0 - exp(-dens * uAbsorb * dt * 2.2);
+          float a = 1.0 - exp(-dens * (1.0 + soot * 0.9) * uAbsorb * dt * 2.2);
           float lit = shadowAt(p, uLightDir);
-          vec3 smoke = vec3(0.82, 0.83, 0.86) * (ambCol + keyCol * uScatter * (0.02 + 0.98 * lit) * 0.36);
-          smoke += fire * heat * 0.45;
-          smoke += vec3(1.0, 0.42, 0.16) * clamp(temp * 0.16, 0.0, 1.0) * (0.15 + 0.85 * lit) * 0.20 * uScatter;
+          vec3 smoke = vec3(0.82, 0.83, 0.86) * (1.0 - 0.85 * clamp(soot, 0.0, 1.0)) * (ambCol + keyCol * uScatter * (0.02 + 0.98 * lit) * 0.40);
+          smoke += fire * 0.07;
           acc += T * smoke * a;
           T *= 1.0 - a;
         }
@@ -473,7 +598,7 @@ void main() {
         float dens = max(f.r, 0.0) * 4.0;
         float temp = max(f.g, 0.0) * 8.0;
         float tn = clamp(temp / 4.5, 0.0, 1.0);
-        acc += T * blackbody(clamp(tn * uRampPos, 0.0, 1.0)) * pow(tn, 1.25) * 2.4 * dt;
+        acc += T * planck(850.0 + 2150.0 * clamp(tn * uRampPos, 0.0, 1.0)) * pow(tn, 1.25) * 2.4 * dt;
         T *= exp(-dens * 0.30 * dt * 2.0);
       }
     } else {
@@ -828,6 +953,9 @@ export class VolumeRenderer {
     gl.uniform1f(u.uVignette, look.vignette ?? 0.35);
     gl.uniform1f(u.uGamma, look.gamma ?? 2.2);
     gl.uniform1f(u.uRampPos, look.rampPos ?? 1.0);
+    if (u.uScene) gl.uniform1f(u.uScene, look.scene === false ? 0.0 : 1.0);
+    if (u.uDetail) gl.uniform1f(u.uDetail, Math.max(0, Math.min(2, Number(look.detail ?? 1.0))));
+    if (u.uSoot) gl.uniform1f(u.uSoot, Math.max(0, Math.min(4, Number(look.soot ?? 1.0))));
     gl.uniform3fv(u.uLightDir, light);
     gl.uniform3fv(u.uBgTop, look.bgTop ?? [0.1, 0.13, 0.17]);
     gl.uniform3fv(u.uBgBottom, look.bgBottom ?? [0.03, 0.04, 0.055]);
