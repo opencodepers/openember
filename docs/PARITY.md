@@ -69,3 +69,100 @@ and the 32³ sums stay the same.
 | Camera Import | Asset, Transform, Display | no Camera Import node listed | Closed in 0.34.0 | Closed in 0.34.0: OpenEmber-only camera file node; EmberGen's Camera has no import tab in the reference, so this is an extra node with its wired Asset, Transform and Display tabs, not a missing tab. |
 | MIDI Import | MIDI, Output | MIDI (Modulators; rows inline; Output tab documented) | Closed in 0.34.0 | Closed in 0.34.0: the EmberGen reference lists MIDI rows inline under Modulators and names only Output, so the MIDI tab is the node name and all MIDI and Output rows are wired. |
 | Render | Render Passes, Export, Render Settings | Render Passes, Export, Render Settings | Exact | Order fixed to EmberGen. Render Passes holds pass rows; Export holds exposure, glow, grade and layer rows; Render Settings holds the volume look. Labels renamed: Exposure adjustment, Gamma adjustment, Shadowing intensity, Particles Occlude Volume, Volume Occlude Particles, Smoke range min/max, Flames range min/max, Fuel density min limit/scale. |
+
+## Full product and surface parity ledger
+
+The node-tab ledger above proves parameter-tab correspondence for NodeKind entries, not complete EmberGen product parity. This section records wider workflows and boundaries between native app, web build, CLI, MCP, project formats, render farm and Blender bridge.
+
+### Status rules
+- **Implemented:** exact scope wired end to end with tests or reproducible proof.
+- **Partial:** usable subset exists; name missing physics, UI, output, surface or interoperability behavior.
+- **Planned:** roadmap item only.
+- **Unverified:** source/docs do not prove the claim on claimed hardware/app/platform.
+- **Different by design:** intentional difference; document user-visible consequence.
+
+Matching node names or tabs do not prove matching simulation physics, visual output, renderer quality or production workflow.
+
+### Product surfaces
+
+| Surface | Responsibility | Required evidence |
+|---|---|---|
+| Native desktop | Graph editing, simulation preview, node controls, timeline, viewport, render settings, project manager, queue and preferences | Real interaction, project round trips, screenshots and GPU/CPU tests |
+| Browser app | Browser-supported graph, viewport and project workflows | Real browser automation, console checks, WebGL capability tests, file picker/download and responsive checks |
+| Core/solver | Domains, emitters, particles, fields, forces, masks, colliders and render data | Deterministic fixtures, golden hashes, numerical invariants and CPU/GPU comparisons where promised |
+| CLI | Project/scene operations, rendering, exports, benchmark, queue and farm | CLI integration tests, structured JSON, exit/error codes and output validation |
+| MCP | Agent-accessible command table | CLI schema parity, real tool calls, bounded path tests and structured results |
+| Project formats | .ember, .oeg, presets, caches and render-job files | Versioned migration tests, round trips and recovery from partial/corrupt inputs |
+| Render/export | PNG sequences, flipbooks, GIF/MP4, EXR/AOV and OpenVDB | Independent readers, frame continuity, metadata/channel checks and actual playback/import |
+| Render farm | Headless workers, queue persistence, retry/resume and result collection | Multi-process, crash/restart, idempotency, output-hash and security tests |
+| Blender bridge | Transfer supported scene/volume/render data into Blender | Named Blender version and script/API verification; file validity alone is not proof |
+
+### End-to-end workflow matrix
+
+| Workflow | Required lifecycle | Parity evidence |
+|---|---|---|
+| Scene authoring | Create project → add/connect nodes → edit parameters → validate → save/reopen | Graph tests, wiring tests, undo/redo and project round trip |
+| Emitter setup | Choose shape/source → configure activity, transform, emission, pressure, forces, visuals and masks → simulate | Parameter-to-solver wiring tests, shape fixtures and viewport proof |
+| Simulation | Set domains/bounds/grid/timestep/substeps/projection/combustion/dissipation/diffusion/vorticity/forces → run/scrub → cache/reopen | Deterministic CPU fixtures, GPU tolerance rules, stability and cache invalidation |
+| Particle workflow | Spawn/advect/freeze/collide/light/shadow/export | Count/lifetime/attribute tests, collision fixtures and stream validation |
+| Graph authoring | Add/search/connect/reorder/duplicate/delete; edit; undo/redo; copy/paste where supported | Graph invariants, shortcut tests and persistence |
+| Animation | Key parameters/camera → edit curves → scrub/loop → render animation | Key evaluation, interpolation, frame-rate, camera and repeatability tests |
+| Render look | Camera/lighting/volume/tone mapping/bloom/motion blur/passes/AOVs → preview → final render | Golden/numeric image tests, colour-space and pass/channel validation |
+| Project/preset library | Browse/create/open/save/delete projects, presets and examples | File integrity, path safety, metadata and UI/CLI/MCP coverage |
+| Queue/farm | Enqueue → persist → dispatch → monitor → cancel/retry/resume → collect output | Crash/restart, duplicate prevention, worker isolation and output validation |
+| VDB | Import/read/write grids → inspect metadata → export frames → reopen externally | Grid name/type/transform/bounds checks and independent reader |
+| Blender | Export/bridge supported assets → invoke integration → inspect result | Named Blender version; unsupported nodes/fields stated |
+
+### Capability-family coverage
+
+| Family | Dimensions to audit | Boundary |
+|---|---|---|
+| Graph/editor | Creation/search/connection validation, parameter widgets, selection, undo/redo, navigation, copy/paste, persistence | UI resemblance does not prove all commands/hotkeys |
+| Solver | Grid layout, units, timestep, substeps, projection, advection, dissipation, combustion, vorticity, turbulence, boundaries | Compare equations/behavior, not labels |
+| Emitters | Shape, transform, rate/density, temperature/fuel/velocity, pressure, animation, masks, multi-emitter blend | Trace every visible parameter to injected values |
+| Forces/modulators | Wind, vortex, drag, noise, oscillators, overrides, time and domain scope | State grid-field vs particle operation |
+| Particles | Spawn, forces, collision, freeze, lighting, shadows, sprites and export | Do not imply a full particle DCC system |
+| Rendering | Volume shading, emission, absorption, scattering, shadows, camera, background, tone mapping, bloom, motion blur, AOVs, encoders | Separate viewport preview from final render and playback |
+| Animation | Parameter/camera keys, interpolation, curve editor, frame range, playback, turntable, animated export | List unsupported channel/interpolation modes |
+| Formats | .ember, .oeg, presets, PNG/EXR/MP4/GIF/flipbook/VDB/particle streams | Document lossy conversions and unsupported metadata |
+| Automation | CLI, JSON, MCP, queue workers and Blender scripts | Shared command code is not browser parity |
+| Workbench | Spectrum 2 tokens/primitives, density/theme states, component workbench and design audit | Visual audit is separate from functional parity |
+
+### Surface coverage matrix
+
+| Capability | Desktop | Browser | CLI | MCP | External artifact |
+|---|---|---|---|---|---|
+| Project/scene CRUD | Native manager | Browser file workflow | Project commands | Shared tools | .ember/.oeg |
+| Node graph | Full editor | Browser implementation verified separately | Graph commands where exposed | Graph tools where exposed | Project graph |
+| Simulation | Native GPU/CPU | Browser graphics/compute limits explicit | Headless simulation/render | Shared simulation | Cache/frame data |
+| Particles | Viewport/controls | Verify actual browser rendering | Export commands | Particle tools | Particle stream/geometry |
+| Timeline | Timeline/curve editor | Browser parity must be proven | Key/timeline commands | Key/timeline tools | PNG/MP4/GIF/flipbook |
+| Rendering/AOV | Render settings/preview | Browser preview subset | Render/export | Render tools | PNG/EXR/MP4/VDB |
+| Queue/farm | UI queue/workers | Browser controls only if wired | Headless queue/farm | Queue tools | Job manifests/results |
+| Blender bridge | Desktop/script | Download artifacts unless integrated | Bridge commands | Bridge tools if listed | Blender assets |
+| Preferences | Native settings/keymap | Browser-specific settings | N/A | N/A | Preference file |
+
+### Numerical, determinism and data integrity
+
+- Trace every simulation parameter from UI/CLI/MCP through serialization to actual solver field. A visible but unwired control is not implemented.
+- Record grid dimensions, cell spacing, coordinate system, timestep, substeps, domain bounds and boundary conditions in fixtures.
+- CPU/GPU solvers may differ numerically; define tolerance and invariants. Never claim bitwise parity without proof.
+- Fixed-seed simulations and particle spawns are reproducible within declared solver path. Cache keys include every simulation-affecting input.
+- .ember/.oeg migrations preserve supported graph, parameter, animation, camera, render and history data; unknown fields do not disappear silently.
+- Queue jobs are idempotent; retry/resume cannot publish incomplete or duplicate outputs as complete.
+- Exporters validate dimensions, frame count, channels, AOV names, colour space, compression and VDB grid metadata.
+- Project files, presets, textures, meshes, scripts, worker payloads and MCP paths are untrusted.
+
+### Visual and audit procedure
+
+For node/UI parity, compare interactive labels, units, defaults, ranges, enable conditions, tooltips, validation, undo behavior and saved values, not just tab names. For render parity, compare controlled scenes with matching resolution, camera, lighting, simulation state and colour management. Record external product/version/settings.
+
+1. Add reference feature and official source/version.
+2. Identify node, parameter structure, solver/render field, serialized field and automation command/tool.
+3. Trace all surfaces; mark absent/unverified cells explicitly.
+4. Add unit, integration, regression and round-trip tests.
+5. Compare solver metrics and image/volume outputs with documented tolerances.
+6. Verify desktop/browser interaction and external playback/import where claimed.
+7. Update PARITY, NODES, FORMATS, MCP, ROADMAP, release notes and design audit.
+
+The node-tab table can be Exact while wider product workflow remains Partial. Keep these claims separate.
