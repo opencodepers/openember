@@ -63,6 +63,23 @@ pub fn apply_render_settings(look: &mut LookSettings, params: &RenderParams) {
     look.motion_blur = params.motion_blur;
     look.motion_shutter = params.motion_shutter;
     look.motion_samples = params.motion_samples;
+    look.fire_model = u32::from(params.physical_fire);
+    look.fuel_burn_rate = params.fuel_burn_rate;
+    look.soot_density = params.soot_density;
+    look.soot_emission = params.soot_emission;
+    look.blue_emission = params.blue_emission;
+    look.blue_temperature = params.blue_temperature;
+    look.temperature_min_k = params.temperature_min_k;
+    look.temperature_max_k = params.temperature_max_k;
+    look.detail_warp = params.detail_warp;
+    look.scene_on = u32::from(params.scene_on);
+    look.scene_checker = params.scene_checker;
+    look.scene_ground_size = params.scene_ground_size;
+    look.scene_fog = params.scene_fog;
+    look.scene_ground_a = params.scene_ground_a;
+    look.scene_ground_b = params.scene_ground_b;
+    look.scene_horizon = params.scene_horizon;
+    look.scene_sun = params.scene_sun;
 }
 
 /// The look the viewport draws for one Render node.
@@ -231,6 +248,23 @@ pub fn look_from(params: &RenderParams) -> LookSettings {
     look.motion_blur = params.motion_blur;
     look.motion_shutter = params.motion_shutter;
     look.motion_samples = params.motion_samples;
+    look.fire_model = u32::from(params.physical_fire);
+    look.fuel_burn_rate = params.fuel_burn_rate;
+    look.soot_density = params.soot_density;
+    look.soot_emission = params.soot_emission;
+    look.blue_emission = params.blue_emission;
+    look.blue_temperature = params.blue_temperature;
+    look.temperature_min_k = params.temperature_min_k;
+    look.temperature_max_k = params.temperature_max_k;
+    look.detail_warp = params.detail_warp;
+    look.scene_on = u32::from(params.scene_on);
+    look.scene_checker = params.scene_checker;
+    look.scene_ground_size = params.scene_ground_size;
+    look.scene_fog = params.scene_fog;
+    look.scene_ground_a = params.scene_ground_a;
+    look.scene_ground_b = params.scene_ground_b;
+    look.scene_horizon = params.scene_horizon;
+    look.scene_sun = params.scene_sun;
     look.self_shadow_steps = params.self_shadow_steps;
     // Shading node, Lighting advanced. The defaults are the values the look already had, so a
     // default Render node draws the same frame.

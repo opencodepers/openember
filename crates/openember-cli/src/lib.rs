@@ -4,6 +4,7 @@
 //! server builds argument tokens from the same table and calls [`execute`], so
 //! both front ends run the same code.
 
+#![recursion_limit = "256"]
 mod actions;
 pub mod bench_suite;
 pub mod blend_map;

@@ -290,6 +290,44 @@ pub struct RenderParams {
     pub camera_fov: f32,
     /// Focus point of the saved camera, in metres from the box centre.
     pub camera_target: [f32; 3],
+    // ---- 0.52.0 render quality: physical fire and the scene ----
+    /// True shades fire through the physical blackbody curve with fuel-weighted
+    /// emission, the blue base band and soot absorption.
+    pub physical_fire: bool,
+    /// Fuel burn rate in inverse seconds used to read the reaction front.
+    pub fuel_burn_rate: f32,
+    /// Extinction added per unit of hot soot density, 0 to 8.
+    pub soot_density: f32,
+    /// How much soot absorbs its own emission, 0 to 1.
+    pub soot_emission: f32,
+    /// Blue chemiluminescence strength at the flame base.
+    pub blue_emission: f32,
+    /// Temperature in simulation units where the blue band peaks.
+    pub blue_temperature: f32,
+    /// Kelvin at temperature 0 of the physical blackbody.
+    pub temperature_min_k: f32,
+    /// Kelvin at temperature 4 of the physical blackbody.
+    pub temperature_max_k: f32,
+    /// Render-time curl-noise warp of density and temperature, in grid cells.
+    pub detail_warp: f32,
+    /// True draws the scene floor and sky with the key light shadow.
+    pub scene_on: bool,
+    /// Checker contrast of the scene floor, 0 plain to 1 full checker.
+    pub scene_checker: f32,
+    /// Checker cell size in metres.
+    pub scene_ground_size: f32,
+    /// First checker colour of the scene floor.
+    pub scene_ground_a: [f32; 3],
+    /// Second checker colour of the scene floor.
+    pub scene_ground_b: [f32; 3],
+    /// Horizon band softness of the scene sky, in direction.y units.
+    pub scene_horizon: f32,
+    /// Distance fog density of the scene, 0 turns the fog off.
+    pub scene_fog: f32,
+    /// Sun shadow strength the floor receives from the volume, 0 to 1.
+    pub scene_sun: f32,
+    /// Supersampling factor for stills, 1 to 4.
+    pub supersample: u32,
 }
 
 impl Default for RenderParams {
@@ -456,6 +494,24 @@ impl Default for RenderParams {
             camera_radius: 4.6,
             camera_fov: 26.0,
             camera_target: [0.0, -0.12, 0.0],
+            physical_fire: true,
+            fuel_burn_rate: 3.0,
+            soot_density: 1.6,
+            soot_emission: 0.65,
+            blue_emission: 0.9,
+            blue_temperature: 0.9,
+            temperature_min_k: 900.0,
+            temperature_max_k: 3200.0,
+            detail_warp: 1.0,
+            scene_on: true,
+            scene_checker: 0.80,
+            scene_ground_size: 0.25,
+            scene_ground_a: [0.21, 0.21, 0.23],
+            scene_ground_b: [0.07, 0.07, 0.08],
+            scene_horizon: 0.14,
+            scene_fog: 0.35,
+            scene_sun: 1.0,
+            supersample: 2,
         }
     }
 }

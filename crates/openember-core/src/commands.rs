@@ -945,6 +945,18 @@ pub const COMMANDS: &[CommandSpec] = &[
                 help: "Accumulated samples per png or exr frame (default 8).",
             },
             FlagSpec {
+                name: "--ssaa",
+                kind: Some(ArgKind::UInt),
+                default: None,
+                help: "Supersampling factor for PNG stills, 1 to 4; the frame renders at N x size and is box-filtered down. Defaults to the Render node supersample (2).",
+            },
+            FlagSpec {
+                name: "--detail",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Ray-march step scale for stills, 0.25 to 4.0 (default 1.0). Lower is faster and coarser.",
+            },
+            FlagSpec {
                 name: "--res",
                 kind: Some(ArgKind::UInt),
                 default: None,

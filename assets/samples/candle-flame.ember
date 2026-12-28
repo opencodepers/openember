@@ -39,7 +39,7 @@
           "velocity_damping": 0.0,
           "ambient_temperature": 0.0,
           "ignition_temperature": 0.0,
-          "mac_cormack": false,
+          "mac_cormack": true,
           "adaptive_substeps": true,
           "burner_holes": 1,
           "burner_spacing": 0.18,
@@ -60,8 +60,9 @@
             ]
           },
           "projection_relax": 1.0,
-          "subgrid_strength": 0.0,
-          "subgrid_scale": 4.0
+          "subgrid_strength": 0.65,
+          "subgrid_scale": 3.0,
+          "subgrid_octaves": 3
         },
         {
           "id": 2,

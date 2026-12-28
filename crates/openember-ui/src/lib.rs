@@ -122,7 +122,7 @@ impl Resolution {
             Self::Preview => "Preview",
             Self::Large => "Large",
             Self::Final => "Final",
-            Self::Double => "Double",
+            Self::Double => "Quality",
             Self::Quad => "Huge",
             Self::Heavy => "Colossal",
             Self::Max => "Max",
@@ -1549,9 +1549,10 @@ fn simulation_group(ui: &mut Ui, state: &mut UiState) {
                 resolution,
                 format!("{} {}³", resolution.label(), resolution.size()),
             );
+            let n = resolution.size();
             ui.label(
                 egui::RichText::new(format!(
-                    "{} cells · {}",
+                    "{n} x {n} x {n} = {} voxels · {}",
                     thousands(resolution.cells()),
                     resolution.memory_text()
                 ))

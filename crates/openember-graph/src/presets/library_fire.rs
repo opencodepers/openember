@@ -1,7 +1,7 @@
 //! The six flame presets of the library.
 
-use crate::Document;
 use crate::params::{Falloff, RenderParams, ShapeParams, SimulationParams};
+use crate::{Document, NodeKind};
 
 use super::library::{base_sim, build, emitter, fire_look, soft_sphere};
 
@@ -187,4 +187,151 @@ pub fn fire_tornado_document() -> Document {
         fire_look(2.0, 0.7, 1.4),
         (50, 140),
     )
+}
+
+/// The Render node of a document, so a scene preset can tune its look.
+fn render_params(document: &mut Document) -> Option<&mut RenderParams> {
+    let id = document
+        .graph
+        .nodes()
+        .iter()
+        .find_map(|node| match &node.kind {
+            NodeKind::Render(_) => Some(node.id),
+            _ => None,
+        })?;
+    match &mut document.graph.node_mut(id)?.kind {
+        NodeKind::Render(params) => Some(params),
+        _ => None,
+    }
+}
+
+/// 0.52.0 Scene: the Campfire Ring on a lit checker floor under a sky, shaded
+/// with the physical blackbody, fuel-weighted emission and soot absorption.
+pub fn scene_campfire_document() -> Document {
+    let mut document = campfire_ring_document();
+    document.name = "scene_campfire".to_string();
+    if let Some(params) = render_params(&mut document) {
+        params.physical_fire = true;
+        params.scene_on = true;
+        params.scene_checker = 0.85;
+        params.scene_ground_size = 0.24;
+        params.scene_ground_a = [0.30, 0.29, 0.28];
+        params.scene_ground_b = [0.11, 0.11, 0.12];
+        params.scene_horizon = 0.18;
+        params.scene_fog = 0.50;
+        params.scene_sun = 1.0;
+        params.background_top = [0.045, 0.065, 0.12];
+        params.background_bottom = [0.015, 0.02, 0.035];
+        params.exposure = 0.7;
+        params.emission_strength = 0.55;
+        params.tonemap = "aces".to_string();
+        params.bloom_strength = 0.35;
+        params.bloom_threshold = 1.0;
+        params.soot_density = 1.8;
+        params.soot_emission = 0.6;
+        params.blue_emission = 1.2;
+        params.blue_temperature = 0.9;
+        params.fuel_burn_rate = 3.0;
+        params.temperature_min_k = 950.0;
+        params.temperature_max_k = 3200.0;
+        params.detail_warp = 1.2;
+        params.light_azimuth = -48.0;
+        params.light_elevation = 38.0;
+        params.key_temperature = 3200.0;
+        params.ambient_light = 0.08;
+        params.rim_on = true;
+        params.rim_ratio = 0.34;
+        params.rim_temperature = 7000.0;
+        params.stage_on = true;
+        params.stage_ground = true;
+        params.stage_ground_color = [0.12, 0.135, 0.16];
+        params.camera_on = true;
+        params.camera_yaw = 34.0;
+        params.camera_pitch = 9.0;
+        params.camera_radius = 4.2;
+        params.camera_fov = 28.0;
+        params.camera_target = [0.0, -0.35, 0.0];
+        params.render_resolution = 128;
+        params.render_samples = 32;
+        params.supersample = 2;
+    }
+    document
+}
+
+/// 0.52.0 Scene Plume: the EmberGen-style plume. It simulates at 256^3
+/// (Quality) with MacCormack advection, vorticity confinement and three
+/// octaves of sub-grid curl noise, and stands on the checker floor.
+pub fn scene_plume_document() -> Document {
+    let mut document = super::plume::plume_document();
+    document.name = "scene_plume".to_string();
+    let sim = super::plume::plume_sim();
+    let id = document
+        .graph
+        .nodes()
+        .iter()
+        .find_map(|node| match &node.kind {
+            NodeKind::Simulation(_) => Some(node.id),
+            _ => None,
+        });
+    if let Some(id) = id
+        && let Some(node) = document.graph.node_mut(id)
+        && let NodeKind::Simulation(params) = &mut node.kind
+    {
+        params.grid_resolution = 256;
+        params.ignition_temperature = 0.0;
+        params.mac_cormack = true;
+        params.vorticity_confinement = 2.4;
+        params.confinement = 1.6;
+        params.subgrid_strength = 0.7;
+        params.subgrid_scale = 3.0;
+        params.subgrid_octaves = 3;
+        params.buoyancy = sim.buoyancy.max(1.9);
+        params.turbulence = 0.35;
+    }
+    if let Some(params) = render_params(&mut document) {
+        params.physical_fire = true;
+        params.scene_on = true;
+        params.scene_checker = 0.85;
+        params.scene_ground_size = 0.24;
+        params.scene_ground_a = [0.30, 0.29, 0.28];
+        params.scene_ground_b = [0.11, 0.11, 0.12];
+        params.scene_horizon = 0.18;
+        params.scene_fog = 0.50;
+        params.scene_sun = 1.0;
+        params.background_top = [0.045, 0.065, 0.12];
+        params.background_bottom = [0.015, 0.02, 0.035];
+        params.exposure = 0.8;
+        params.emission_strength = 2.6;
+        params.tonemap = "aces".to_string();
+        params.bloom_strength = 0.32;
+        params.bloom_threshold = 1.0;
+        params.soot_density = 1.6;
+        params.soot_emission = 0.6;
+        params.blue_emission = 1.1;
+        params.blue_temperature = 0.9;
+        params.fuel_burn_rate = 3.0;
+        params.temperature_min_k = 950.0;
+        params.temperature_max_k = 3200.0;
+        params.detail_warp = 1.2;
+        params.light_azimuth = -48.0;
+        params.light_elevation = 38.0;
+        params.key_temperature = 3200.0;
+        params.ambient_light = 0.08;
+        params.rim_on = true;
+        params.rim_ratio = 0.34;
+        params.rim_temperature = 7000.0;
+        params.stage_on = true;
+        params.stage_ground = true;
+        params.stage_ground_color = [0.12, 0.135, 0.16];
+        params.camera_on = true;
+        params.camera_yaw = 32.0;
+        params.camera_pitch = 7.0;
+        params.camera_radius = 4.4;
+        params.camera_fov = 28.0;
+        params.camera_target = [0.0, 0.05, 0.0];
+        params.render_resolution = 256;
+        params.render_samples = 32;
+        params.supersample = 2;
+    }
+    document
 }

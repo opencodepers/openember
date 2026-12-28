@@ -182,6 +182,18 @@ struct Look {
     emit_temp: array<vec4<f32>, 16>,
     // variable emission ramp over density: 8 stops, rgb+intensity then position
     emit_dens: array<vec4<f32>, 16>,
+    // 0.52.0 physical fire: model, fuel burn rate, soot density, soot emission
+    fire_a: vec4<f32>,
+    // blue emission, blue temperature, temperature min K, temperature max K
+    fire_b: vec4<f32>,
+    // detail warp in cells, unused, unused, unused
+    fire_c: vec4<f32>,
+    // scene on, checker contrast, checker size in metres, fog density
+    scene_a: vec4<f32>,
+    // first checker colour rgb, horizon softness
+    scene_b: vec4<f32>,
+    // second checker colour rgb, sun shadow strength
+    scene_c: vec4<f32>,
 };
 
 // True runs the light march, so the smoke casts shadows on itself.
@@ -981,6 +993,49 @@ fn look_background(direction: vec3<f32>) -> vec3<f32> {
 }
 
 // The filmic curve of the tone pass, kept here so both passes agree.
+fn look_planck_xy(kelvin: f32) -> vec2<f32> {
+    // Krystek's fit to the Planckian locus, in CIE 1931 xy.
+    let t = clamp(kelvin, 800.0, 12000.0);
+    var x: f32;
+    if (t < 4000.0) {
+        x = -0.2661239e9 / (t * t * t) - 0.2343589e6 / (t * t) + 0.8776956e3 / t + 0.179910;
+    } else {
+        x = -3.0258469e9 / (t * t * t) + 2.1070379e6 / (t * t) + 0.2226347e3 / t + 0.240390;
+    }
+    var y: f32;
+    if (t < 2222.0) {
+        y = -1.1063814 * x * x * x - 1.34811020 * x * x + 2.18555832 * x - 0.20219683;
+    } else if (t < 4000.0) {
+        y = -0.9549476 * x * x * x - 1.37418593 * x * x + 2.09137015 * x - 0.16748867;
+    } else {
+        y = 3.0817580 * x * x * x - 5.87338670 * x * x + 3.75112997 * x - 0.37001483;
+    }
+    return vec2<f32>(x, y);
+}
+
+// 0.52.0: blackbody colour through the real Planckian locus, in linear sRGB.
+// The chromaticity comes from the locus fit, the brightness from the
+// Stefan-Boltzmann law, so 900 K is a dim deep red and 2600 K is bright yellow.
+fn look_planck(kelvin: f32) -> vec3<f32> {
+    let xy = look_planck_xy(kelvin);
+    let yy = max(xy.y, 1.0e-4);
+    let big_x = xy.x / yy;
+    let big_y = 1.0;
+    let big_z = (1.0 - xy.x - xy.y) / yy;
+    let r = 3.2406 * big_x - 1.5372 * big_y - 0.4986 * big_z;
+    let g = -0.9689 * big_x + 1.8758 * big_y + 0.0415 * big_z;
+    let b = 0.0557 * big_x - 0.2040 * big_y + 1.0570 * big_z;
+    var colour = vec3<f32>(max(r, 0.0), max(g, 0.0), max(b, 0.0));
+    let colour_lum = max(dot(colour, vec3<f32>(0.2126, 0.7152, 0.0722)), 1.0e-4);
+    colour = colour / colour_lum;
+    let gain = pow(clamp(kelvin / 1200.0, 0.0, 6.0), 3.2);
+    return colour * gain;
+}
+
+fn look_scene_on() -> bool {
+    return look.scene_a.x > 0.5;
+}
+
 fn look_filmic(color: vec3<f32>) -> vec3<f32> {
     let x = max(color - vec3<f32>(0.004), vec3<f32>(0.0));
     return clamp(

@@ -20,7 +20,7 @@ pub struct PresetMeta {
 }
 
 /// Every preset in the library, sorted by title.
-pub const CATALOGUE: [PresetMeta; 64] = [
+pub const CATALOGUE: [PresetMeta; 66] = [
     PresetMeta {
         name: "box_jet",
         title: "Box Jet",
@@ -531,6 +531,22 @@ pub const CATALOGUE: [PresetMeta; 64] = [
         description: "A small steady candle flame framed close against a dark backdrop.",
         tags: &["fire", "candle", "cinematic"],
         resolution: 128,
+        frames: 120,
+    },
+    PresetMeta {
+        name: "scene_campfire",
+        title: "Scene Campfire",
+        description: "A campfire ring on a lit checker floor under a sky, with physical fire shading.",
+        tags: &["fire", "scene", "ring", "ground"],
+        resolution: 128,
+        frames: 91,
+    },
+    PresetMeta {
+        name: "scene_plume",
+        title: "Scene Plume",
+        description: "An EmberGen-style plume at 256^3 rising from a lit checker floor under a sky.",
+        tags: &["fire", "smoke", "scene", "plume", "quality"],
+        resolution: 256,
         frames: 120,
     },
 ];

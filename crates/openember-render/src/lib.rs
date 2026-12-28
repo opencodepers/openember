@@ -20,11 +20,11 @@ pub use blend::{Blend, BlendMode, BlendSettings, blended};
 pub use buffer::{render_frame_to_buffer, render_to_buffer};
 pub mod sprites;
 pub use look::{
-    EMISSION_RAMP_MAX, LOOK_FLOATS, LOOK_FLOATS_V046, LookLight, LookSettings, LookVolumeLight,
-    MAX_LIGHTS, MAX_VOLUME_LIGHTS, RAMP_POINTS, VolumeLook, blackbody_color, blackbody_ramp,
-    bloom_weight, density_stops, direction_from_angles, ember_ramp, emission_at, emission_at_value,
-    emission_stops, fire_ramp, kelvin_color, primary_steps, ramp_by_name, ramp_is_blackbody,
-    sky_colour, smoke_ramp,
+    EMISSION_RAMP_MAX, LOOK_FLOATS, LOOK_FLOATS_V046, LOOK_FLOATS_V052, LookLight, LookSettings,
+    LookVolumeLight, MAX_LIGHTS, MAX_VOLUME_LIGHTS, RAMP_POINTS, VolumeLook, blackbody_color,
+    blackbody_ramp, bloom_weight, density_stops, direction_from_angles, ember_ramp, emission_at,
+    emission_at_value, emission_stops, fire_ramp, kelvin_color, primary_steps, ramp_by_name,
+    ramp_is_blackbody, sky_colour, smoke_ramp,
 };
 pub use noise::source_noise;
 pub use pass::Pass;
@@ -598,7 +598,7 @@ impl VolumeRenderer {
         });
         let look_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("look params"),
-            size: (look::LOOK_FLOATS_V046 * 4) as u64,
+            size: (look::LOOK_FLOATS_V052 * 4) as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -2364,7 +2364,7 @@ impl VolumeRenderer {
         queue.write_buffer(
             &self.look_buffer,
             0,
-            bytemuck::bytes_of(&self.look.pack_v046()),
+            bytemuck::bytes_of(&self.look.pack_v052()),
         );
     }
 }

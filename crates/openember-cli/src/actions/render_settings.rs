@@ -212,9 +212,43 @@ fn apply_render(params: &mut RenderParams, key: &str, value: &str) -> Result<(),
         "motion_blur" => params.motion_blur = number(key, value)?,
         "motion_shutter" => params.motion_shutter = number(key, value)?,
         "motion_samples" => params.motion_samples = whole(key, value)?,
+        // 0.52.0 render quality: physical fire shading.
+        "physical_fire" => params.physical_fire = boolean(key, value)?,
+        "fuel_burn_rate" => params.fuel_burn_rate = number(key, value)?.clamp(0.0, 20.0),
+        "soot_density" => params.soot_density = number(key, value)?.clamp(0.0, 8.0),
+        "soot_emission" => params.soot_emission = number(key, value)?.clamp(0.0, 1.0),
+        "blue_emission" => params.blue_emission = number(key, value)?.clamp(0.0, 8.0),
+        "blue_temperature" => params.blue_temperature = number(key, value)?.clamp(0.0, 4.0),
+        "temperature_min_k" => params.temperature_min_k = number(key, value)?.clamp(300.0, 12000.0),
+        "temperature_max_k" => params.temperature_max_k = number(key, value)?.clamp(300.0, 12000.0),
+        "detail_warp" => params.detail_warp = number(key, value)?.clamp(0.0, 4.0),
+        // 0.52.0 render quality: the scene.
+        "scene_on" => params.scene_on = boolean(key, value)?,
+        "scene_checker" => params.scene_checker = number(key, value)?.clamp(0.0, 1.0),
+        "scene_ground_size" => params.scene_ground_size = number(key, value)?.clamp(0.01, 10.0),
+        "scene_ground_a" => params.scene_ground_a = colour(key, value)?,
+        "scene_ground_b" => params.scene_ground_b = colour(key, value)?,
+        "scene_ground_colors" => {
+            let parts: Vec<&str> = value
+                .split(';')
+                .map(str::trim)
+                .filter(|p| !p.is_empty())
+                .collect();
+            if parts.len() != 2 {
+                return Err(CliError::usage(
+                    "scene_ground_colors needs two colours as r,g,b;r,g,b",
+                ));
+            }
+            params.scene_ground_a = colour(key, parts[0])?;
+            params.scene_ground_b = colour(key, parts[1])?;
+        }
+        "scene_horizon" => params.scene_horizon = number(key, value)?.clamp(0.001, 2.0),
+        "scene_fog" => params.scene_fog = number(key, value)?.clamp(0.0, 10.0),
+        "scene_sun" => params.scene_sun = number(key, value)?.clamp(0.0, 1.0),
+        "supersample" => params.supersample = whole(key, value)?.clamp(1, 4),
         _ => {
             return Err(CliError::usage(format!(
-                "unknown render settings field {key:?}; use render_resolution, render_samples, render_quality, exposure, gamma, tonemap, bloom_strength, bloom_threshold, bloom_radius, shadows, shadow_strength, self_shadow, self_shadow_strength, self_shadow_distance, shadow_softness, shadow_steps, self_shadow_steps, light_azimuth, light_elevation, key_direction, key_color, key_temperature, ambient_light, ambient_color, scattering, scatter_amount, scatter_color, scatter_albedo, scatter_anisotropy, multiple_scattering, emission_ramp_on, emission_source, emission_ramp, emission_temperature_ramp, emission_density_ramp, density_ramp_on, density_ramp, motion_blur, motion_shutter, motion_samples or a volume_light.* field"
+                "unknown render settings field {key:?}; use render_resolution, render_samples, render_quality, exposure, gamma, tonemap, bloom_strength, bloom_threshold, bloom_radius, shadows, shadow_strength, self_shadow, self_shadow_strength, self_shadow_distance, shadow_softness, shadow_steps, self_shadow_steps, light_azimuth, light_elevation, key_direction, key_color, key_temperature, ambient_light, ambient_color, scattering, scatter_amount, scatter_color, scatter_albedo, scatter_anisotropy, multiple_scattering, emission_ramp_on, emission_source, emission_ramp, emission_temperature_ramp, emission_density_ramp, density_ramp_on, density_ramp, motion_blur, motion_shutter, motion_samples, physical_fire, fuel_burn_rate, soot_density, soot_emission, blue_emission, blue_temperature, temperature_min_k, temperature_max_k, detail_warp, scene_on, scene_checker, scene_ground_size, scene_ground_a, scene_ground_b, scene_ground_colors, scene_horizon, scene_fog, scene_sun, supersample or a volume_light.* field"
             )));
         }
     }
@@ -418,6 +452,24 @@ fn render_json(params: &RenderParams) -> Value {
         "motion_blur": params.motion_blur,
         "motion_shutter": params.motion_shutter,
         "motion_samples": params.motion_samples,
+        "physical_fire": params.physical_fire,
+        "fuel_burn_rate": params.fuel_burn_rate,
+        "soot_density": params.soot_density,
+        "soot_emission": params.soot_emission,
+        "blue_emission": params.blue_emission,
+        "blue_temperature": params.blue_temperature,
+        "temperature_min_k": params.temperature_min_k,
+        "temperature_max_k": params.temperature_max_k,
+        "detail_warp": params.detail_warp,
+        "scene_on": params.scene_on,
+        "scene_checker": params.scene_checker,
+        "scene_ground_size": params.scene_ground_size,
+        "scene_ground_a": params.scene_ground_a,
+        "scene_ground_b": params.scene_ground_b,
+        "scene_horizon": params.scene_horizon,
+        "scene_fog": params.scene_fog,
+        "scene_sun": params.scene_sun,
+        "supersample": params.supersample,
     })
 }
 
@@ -514,6 +566,36 @@ fn render_text(
         ("motion_blur", params.motion_blur.to_string()),
         ("motion_shutter", params.motion_shutter.to_string()),
         ("motion_samples", params.motion_samples.to_string()),
+        ("physical_fire", params.physical_fire.to_string()),
+        ("fuel_burn_rate", params.fuel_burn_rate.to_string()),
+        ("soot_density", params.soot_density.to_string()),
+        ("soot_emission", params.soot_emission.to_string()),
+        ("blue_emission", params.blue_emission.to_string()),
+        ("blue_temperature", params.blue_temperature.to_string()),
+        ("temperature_min_k", params.temperature_min_k.to_string()),
+        ("temperature_max_k", params.temperature_max_k.to_string()),
+        ("detail_warp", params.detail_warp.to_string()),
+        ("scene_on", params.scene_on.to_string()),
+        ("scene_checker", params.scene_checker.to_string()),
+        ("scene_ground_size", params.scene_ground_size.to_string()),
+        (
+            "scene_ground_a",
+            format!(
+                "{}, {}, {}",
+                params.scene_ground_a[0], params.scene_ground_a[1], params.scene_ground_a[2]
+            ),
+        ),
+        (
+            "scene_ground_b",
+            format!(
+                "{}, {}, {}",
+                params.scene_ground_b[0], params.scene_ground_b[1], params.scene_ground_b[2]
+            ),
+        ),
+        ("scene_horizon", params.scene_horizon.to_string()),
+        ("scene_fog", params.scene_fog.to_string()),
+        ("scene_sun", params.scene_sun.to_string()),
+        ("supersample", params.supersample.to_string()),
     ] {
         lines.push(format!("{key} = {value}"));
     }

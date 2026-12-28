@@ -68,6 +68,8 @@ pub fn window(
                 ui_changed |= shadow_section(ui, &mut render);
                 ui_changed |= self_shadow_section(ui, &mut render);
                 ui_changed |= scattering_section(ui, &mut render);
+                ui_changed |= fire_section(ui, &mut render);
+                ui_changed |= scene_section(ui, &mut render);
                 ui_changed |= ramps_section(ui, &mut render);
                 ui_changed |= motion_blur_section(ui, &mut render);
                 ui_changed |= tone_section(ui, &mut render);
@@ -284,6 +286,11 @@ fn render_section(ui: &mut Ui, params: &mut RenderParams) -> bool {
             toggled
         })
         .inner;
+    let mut supersample = params.supersample;
+    if int_row(ui, "Supersample", &mut supersample, 1..=4) {
+        params.supersample = supersample;
+        changed = true;
+    }
     let mut azimuth = params.light_azimuth;
     let mut elevation = params.light_elevation;
     if pair(
@@ -808,4 +815,122 @@ mod tests {
         let back: NodeKind = serde_json::from_value(value).expect("back");
         assert_eq!(back, NodeKind::VolumeLight(params));
     }
+}
+
+/// 0.52.0: the physical fire model. Blackbody colour, fuel-weighted emission,
+/// the blue reaction band, soot absorption and the render-time curl detail.
+fn fire_section(ui: &mut Ui, params: &mut RenderParams) -> bool {
+    section(
+        ui,
+        "flame",
+        "Fire model",
+        "blackbody colour, fuel-weighted emission, soot and detail warp",
+    );
+    let mut changed = false;
+    changed |= bool_row(ui, "Physical fire", &mut params.physical_fire);
+    let mut burn = params.fuel_burn_rate;
+    let mut warp = params.detail_warp;
+    if pair(
+        ui,
+        |ui| number_row(ui, "Fuel burn rate", &mut burn, 0.05, 0.1..=20.0),
+        |ui| number_row(ui, "Detail warp", &mut warp, 0.02, 0.0..=4.0),
+    ) {
+        params.fuel_burn_rate = burn;
+        params.detail_warp = warp;
+        changed = true;
+    }
+    let mut soot = params.soot_density;
+    let mut soot_emission = params.soot_emission;
+    if pair(
+        ui,
+        |ui| number_row(ui, "Soot density", &mut soot, 0.02, 0.0..=8.0),
+        |ui| number_row(ui, "Soot emission", &mut soot_emission, 0.01, 0.0..=4.0),
+    ) {
+        params.soot_density = soot;
+        params.soot_emission = soot_emission;
+        changed = true;
+    }
+    let mut blue = params.blue_emission;
+    let mut blue_temperature = params.blue_temperature;
+    if pair(
+        ui,
+        |ui| number_row(ui, "Blue emission", &mut blue, 0.02, 0.0..=6.0),
+        |ui| {
+            number_row(
+                ui,
+                "Blue temperature",
+                &mut blue_temperature,
+                0.01,
+                0.2..=4.0,
+            )
+        },
+    ) {
+        params.blue_emission = blue;
+        params.blue_temperature = blue_temperature;
+        changed = true;
+    }
+    let mut min_k = params.temperature_min_k;
+    let mut max_k = params.temperature_max_k;
+    if pair(
+        ui,
+        |ui| number_row(ui, "Temperature min (K)", &mut min_k, 10.0, 600.0..=6000.0),
+        |ui| number_row(ui, "Temperature max (K)", &mut max_k, 20.0, 800.0..=12000.0),
+    ) {
+        params.temperature_min_k = min_k;
+        params.temperature_max_k = max_k.max(min_k + 100.0);
+        changed = true;
+    }
+    changed
+}
+
+/// 0.52.0: the render scene. Checker ground, sky and horizon, fog and a
+/// directional sun that shadows the smoke onto the floor.
+fn scene_section(ui: &mut Ui, params: &mut RenderParams) -> bool {
+    section(
+        ui,
+        "sun",
+        "Scene",
+        "checker ground, sky and horizon, fog and shadow-catching sun",
+    );
+    let mut changed = false;
+    changed |= bool_row(ui, "Scene on", &mut params.scene_on);
+    let mut checker = params.scene_checker;
+    let mut ground_size = params.scene_ground_size;
+    if pair(
+        ui,
+        |ui| number_row(ui, "Checker strength", &mut checker, 0.02, 0.0..=1.0),
+        |ui| number_row(ui, "Checker size (m)", &mut ground_size, 0.005, 0.02..=4.0),
+    ) {
+        params.scene_checker = checker;
+        params.scene_ground_size = ground_size;
+        changed = true;
+    }
+    let mut ground_a = params.scene_ground_a;
+    let mut ground_b = params.scene_ground_b;
+    if pair(
+        ui,
+        |ui| color_row(ui, "Ground A", &mut ground_a),
+        |ui| color_row(ui, "Ground B", &mut ground_b),
+    ) {
+        params.scene_ground_a = ground_a;
+        params.scene_ground_b = ground_b;
+        changed = true;
+    }
+    let mut horizon = params.scene_horizon;
+    let mut fog = params.scene_fog;
+    if pair(
+        ui,
+        |ui| number_row(ui, "Horizon", &mut horizon, 0.01, 0.02..=0.9),
+        |ui| number_row(ui, "Fog", &mut fog, 0.02, 0.0..=2.0),
+    ) {
+        params.scene_horizon = horizon;
+        params.scene_fog = fog;
+        changed = true;
+    }
+    let mut sun = params.scene_sun;
+    if number_row(ui, "Sun light", &mut sun, 0.02, 0.0..=4.0) {
+        params.scene_sun = sun;
+        changed = true;
+    }
+    changed
 }

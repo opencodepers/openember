@@ -41,8 +41,8 @@ fn root() -> PathBuf {
 
 #[test]
 fn the_cinematic_presets_are_named_catalogued_and_loadable() {
-    assert_eq!(GRAPH_PRESET_NAMES.len(), 66);
-    assert_eq!(CATALOGUE.len(), 64);
+    assert_eq!(GRAPH_PRESET_NAMES.len(), 68);
+    assert_eq!(CATALOGUE.len(), 66);
     for (name, file, _, emission, radius, target_y) in CINEMATIC {
         assert!(
             GRAPH_PRESET_NAMES.contains(&name),

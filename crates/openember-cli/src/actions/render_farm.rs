@@ -143,6 +143,11 @@ struct Config {
     height: u32,
     bit_depth: u32,
     samples: u32,
+    /// Supersampling factor for PNG stills: the frame renders at this multiple
+    /// and is box-filtered down to width x height.
+    ssaa: u32,
+    /// Ray-march step scale (0.25..4.0). Lower is faster and coarser.
+    detail: f32,
     name: String,
     pattern: String,
     camera: Vec<CameraKey>,
@@ -243,6 +248,7 @@ fn render_inner(parsed: &Parsed, grid: Option<u32>) -> Result<Output, CliError> 
         "resolution": [config.width, config.height],
         "bit_depth": config.bit_depth,
         "samples": config.samples,
+        "supersample": config.ssaa,
         "aovs": config.aovs.iter().map(|aov| aov.name()).collect::<Vec<_>>(),
         "files": files,
         "bytes": total_bytes,
@@ -389,6 +395,19 @@ fn build_config(parsed: &Parsed) -> Result<Config, CliError> {
         .unwrap_or(compiled.render.render_samples)
         .clamp(1, 1024);
 
+    // 0.52.0: stills supersample. The Render node's own supersample is the
+    // default and --ssaa overrides it; the factor is clamped to 1..4.
+    let ssaa = parsed
+        .flag("--ssaa")
+        .and_then(|text| text.parse::<u32>().ok())
+        .unwrap_or(compiled.render.supersample)
+        .clamp(1, 4);
+    let detail = parsed
+        .flag("--detail")
+        .and_then(|text| text.parse::<f32>().ok())
+        .unwrap_or(1.0)
+        .clamp(0.25, 4.0);
+
     let grid_override = match parsed.flag("--res") {
         Some(text) => Some(
             text.parse::<u32>()
@@ -444,6 +463,8 @@ fn build_config(parsed: &Parsed) -> Result<Config, CliError> {
         height,
         bit_depth,
         samples,
+        ssaa,
+        detail,
         name,
         pattern,
         camera,
@@ -1223,7 +1244,7 @@ impl GpuRunner {
             emission: compiled.render.emission_strength,
             fire_threshold: compiled.render.blackbody_ramp_position,
             zoom: 1.0,
-            detail: 1.0,
+            detail: config.detail,
             solid: 0,
         };
         let colliders = load_colliders(grid, &compiled.colliders, &config.root)?;
@@ -1432,17 +1453,35 @@ impl GpuRunner {
         }
         let wants_layers = config.format == Format::ExrLayers;
         let hdr = config.format == Format::Exr || wants_layers;
+        let supersample = if config.format == Format::Png {
+            config.ssaa.max(1)
+        } else {
+            1
+        };
+        let render_width = config.width * supersample;
+        let render_height = config.height * supersample;
         let (rgba8, radiance) = render_frame_to_buffer(
             device,
             queue,
             &mut self.renderer,
-            config.width,
-            config.height,
+            render_width,
+            render_height,
             &self.render,
             config.samples,
             hdr,
         )
         .map_err(|error| CliError::new("render", error.to_string()))?;
+        let rgba8 = if supersample > 1 {
+            downsample_rgba8(
+                &rgba8,
+                render_width,
+                render_height,
+                config.width,
+                config.height,
+            )
+        } else {
+            rgba8
+        };
         let mut aov_images = Vec::new();
         let mut exr_layers: Vec<(String, Vec<f32>)> = Vec::new();
         let mut asked = config.aovs.clone();
@@ -1599,6 +1638,297 @@ fn force_spec(force: &CompiledForce, time: f32, scale: f32) -> ForceSpec {
             0.0,
         ],
     }
+}
+
+/// Wires the Volumetric Light nodes into the look, in the same order the app's
+/// scene map uses. Other lights keep the look the Render node gives, so
+/// existing CLI renders do not change.
+fn apply_volume_lights(graph: &Graph, look: &mut LookSettings) {
+    let Some(render) = graph
+        .nodes()
+        .iter()
+        .find(|node| matches!(node.kind, NodeKind::Render(_)))
+        .map(|node| node.id)
+    else {
+        return;
+    };
+    let mut count = 0usize;
+    for link in graph.links() {
+        if link.to.node != render
+            || link.to.pin.kind != PinKind::Scene
+            || link.to.pin.direction != Direction::Input
+            || count >= MAX_VOLUME_LIGHTS
+        {
+            continue;
+        }
+        let Some(node) = graph.node(link.from.node) else {
+            continue;
+        };
+        let NodeKind::VolumeLight(light) = &node.kind else {
+            continue;
+        };
+        if !light.enabled {
+            continue;
+        }
+        look.volume_lights[count] = LookVolumeLight {
+            enabled: true,
+            directional: light.directional(),
+            position: light.position,
+            direction: light.unit_direction(),
+            intensity: light.intensity.max(0.0),
+            color: light.color,
+            falloff: light.falloff.max(1.0e-3),
+            angle: light.angle.clamp(0.0, 89.0),
+            shadow_density: light.shadow_density.clamp(0.0, 4.0),
+        };
+        count += 1;
+    }
+}
+
+/// The look the renderer uses for one Render node, copied from the app map.
+fn look_from(params: &RenderParams) -> LookSettings {
+    let mut look = LookSettings::fire();
+    look.enabled = !params.legacy();
+    look.ramp = ramp_by_name(&params.ramp);
+    look.ramp_blackbody = u32::from(ramp_is_blackbody(&params.ramp));
+    look.tonemap = match params.tonemap.as_str() {
+        "filmic" => 1,
+        "linear" => 2,
+        "reinhard" => 3,
+        _ => 0,
+    };
+    look.exposure = params.exposure;
+    look.gamma = params.gamma;
+    look.bloom = params.bloom_strength;
+    look.bloom_threshold = params.bloom_threshold;
+    look.dof_focus = params.dof_focus;
+    look.dof_strength = params.dof_strength;
+    look.background = u32::from(params.background == "gradient");
+    look.background_top = params.background_top;
+    look.background_bottom = params.background_bottom;
+    for (slot, light) in look.lights.iter_mut().zip(params.used_lights()) {
+        *slot = LookLight {
+            position: light.position,
+            radius: light.radius,
+            color: light.color,
+            strength: light.strength,
+        };
+    }
+    look.iso_threshold = params.iso_threshold;
+    look.shadows_on = u32::from(params.shadows);
+    look.shadow_strength = params.shadow_strength;
+    look.self_shadow = u32::from(params.self_shadow);
+    look.self_shadow_strength = params.self_shadow_strength;
+    look.self_shadow_distance = params.self_shadow_distance;
+    look.smoke_absorption = params.smoke_absorption;
+    look.scatter_on = u32::from(params.scattering);
+    look.scatter_amount = params.scatter_amount;
+    look.scatter_color = params.scatter_color;
+    look.shade_albedo = params.scatter_albedo;
+    look.scatter_anisotropy = params.scatter_anisotropy;
+    look.light_steps = params.shadow_steps;
+    look.multiple_scattering = params.multiple_scattering;
+    look.emission_ramp_on = u32::from(params.emission_ramp_on);
+    look.emission_source = u32::from(params.emission_source == "density");
+    look.emission_ramp = params.emission_ramp;
+    for (slot, stop) in look
+        .emission_temperature_ramp
+        .iter_mut()
+        .zip(params.emission_temperature_ramp.iter())
+    {
+        *slot = *stop;
+    }
+    look.emission_temperature_count = params.emission_temperature_ramp.len().min(8) as u32;
+    for (slot, stop) in look
+        .emission_density_ramp
+        .iter_mut()
+        .zip(params.emission_density_ramp.iter())
+    {
+        *slot = *stop;
+    }
+    look.emission_density_count = params.emission_density_ramp.len().min(8) as u32;
+    look.density_ramp_on = u32::from(params.density_ramp_on);
+    look.density_ramp = params.density_ramp;
+    let direction = params.key_direction;
+    look.key_direction = if direction.iter().any(|value| *value != 0.0) {
+        let length = (direction[0] * direction[0]
+            + direction[1] * direction[1]
+            + direction[2] * direction[2])
+            .sqrt()
+            .max(1.0e-5);
+        [
+            direction[0] / length,
+            direction[1] / length,
+            direction[2] / length,
+        ]
+    } else {
+        direction_from_angles(params.light_azimuth, params.light_elevation)
+    };
+    look.key_color = if params.key_color.iter().any(|value| *value != 0.0) {
+        params.key_color
+    } else {
+        kelvin_color(params.key_temperature)
+    };
+    look.ambient = params.ambient_light.max(0.0);
+    look.ambient_color = if params.ambient_color.iter().any(|value| *value != 0.0) {
+        params.ambient_color
+    } else {
+        kelvin_color(8000.0)
+    };
+    look.rim_on = u32::from(params.rim_on);
+    look.rim_direction = direction_from_angles(params.rim_azimuth, params.rim_elevation);
+    look.rim_color = kelvin_color(params.rim_temperature);
+    look.rim_intensity = look.key_intensity * params.rim_ratio.max(0.0);
+    look.stage_on = u32::from(params.stage_on);
+    look.stage_ground_on = u32::from(params.stage_ground);
+    look.stage_ground_color = params.stage_ground_color;
+    look.stage_ground_roughness = params.stage_ground_roughness;
+    look.stage_contact_shadow = params.stage_contact_shadow;
+    look.stage_environment = params.stage_environment;
+    // The saved 3/4 low showcase camera for headless renders.
+    look.camera_look_on = u32::from(params.camera_on);
+    look.camera_look_at = params.camera_target;
+    look.camera_look_fov = params.camera_fov;
+    look.camera_look_space = 1;
+    look.camera_look_radius = params.camera_radius.max(0.05);
+    look.camera_look_yaw = params.camera_yaw;
+    look.camera_look_pitch = params.camera_pitch;
+    look.quality = if params.render_quality == "draft" {
+        0
+    } else {
+        1
+    };
+    look.vibrance = params.vibrance;
+    look.brightness = params.brightness;
+    look.saturation = params.saturation;
+    look.swizzle = params.swizzle;
+    look.vignette_width = params.vignette_width;
+    look.vignette_offset = params.vignette_offset;
+    look.vignette_roundness = params.vignette_roundness;
+    look.vignette_intensity = params.vignette_intensity;
+    look.dithering = params.dithering;
+    look.style = params.style;
+    look.pixel_size = params.pixel_size;
+    look.quantize_levels = params.quantize_levels;
+    look.bloom_radius = params.bloom_radius;
+    look.alpha_blend = params.alpha_blend;
+    look.emissive_alpha = params.emissive_alpha;
+    look.invert_alpha = params.invert_alpha;
+    look.shapes_rendering = params.shapes_rendering;
+    look.shapes_masking = params.shapes_masking;
+    look.invert_shapes_alpha = params.invert_shapes_alpha;
+    look.volume_occlude_particles = params.volume_occlude_particles;
+    look.particles_occlude_volume = params.particles_occlude_volume;
+    look.render_volume = params.render_volume;
+    look.render_particles = params.render_particles;
+    look.smoke_range_min = params.smoke_range_min;
+    look.smoke_range_max = params.smoke_range_max;
+    look.flames_range_min = params.flames_range_min;
+    look.flames_range_max = params.flames_range_max;
+    look.temperature_range_min = params.temperature_range_min;
+    look.temperature_range_max = params.temperature_range_max;
+    look.depth_min = params.depth_min;
+    look.depth_max = params.depth_max;
+    look.mv_outer_blur = params.mv_outer_blur;
+    look.mv_inner_blur = params.mv_inner_blur;
+    look.render_fuel = params.render_fuel;
+    look.fuel_min_limit = params.fuel_min_limit;
+    look.fuel_density_scale = params.fuel_density_scale;
+    look.fuel_range_min = params.fuel_range_min;
+    look.fuel_range_max = params.fuel_range_max;
+    look.fuel_color = params.fuel_color;
+    look.motion_blur = params.motion_blur;
+    look.motion_shutter = params.motion_shutter;
+    look.motion_samples = params.motion_samples;
+    look.fire_model = u32::from(params.physical_fire);
+    look.fuel_burn_rate = params.fuel_burn_rate;
+    look.soot_density = params.soot_density;
+    look.soot_emission = params.soot_emission;
+    look.blue_emission = params.blue_emission;
+    look.blue_temperature = params.blue_temperature;
+    look.temperature_min_k = params.temperature_min_k;
+    look.temperature_max_k = params.temperature_max_k;
+    look.detail_warp = params.detail_warp;
+    look.scene_on = u32::from(params.scene_on);
+    look.scene_checker = params.scene_checker;
+    look.scene_ground_size = params.scene_ground_size;
+    look.scene_fog = params.scene_fog;
+    look.scene_ground_a = params.scene_ground_a;
+    look.scene_ground_b = params.scene_ground_b;
+    look.scene_horizon = params.scene_horizon;
+    look.scene_sun = params.scene_sun;
+    look.self_shadow_steps = params.self_shadow_steps;
+    look.volumetric_shadow_intensity = params.volumetric_shadow_intensity;
+    look.shapes_shadow_intensity = params.shapes_shadow_intensity;
+    look.shadow_density_clamp = params.shadow_density_clamp;
+    look.smoke_shadow_density = params.smoke_shadow_density;
+    look.smoke_shadow_intensity = params.smoke_shadow_intensity;
+    look.flames_contribution = params.flames_contribution;
+    look.scattering_radius = params.scattering_radius;
+    look.scattering_occlusion = params.scattering_occlusion;
+    look.shadow_softness = params.shadow_softness;
+    look.cloud_powder = params.cloud_powder;
+    look.ao_active = params.ao_active;
+    look.ao_intensity = params.ao_intensity;
+    look.ao_radius = params.ao_radius;
+    look.ao_direct_scale = params.ao_direct_scale;
+    look.ao_direct_max = params.ao_direct_max;
+    look.ao_emissive_scale = params.ao_emissive_scale;
+    look.flames_min_limit = params.flames_min_limit;
+    look.flames_density_scale = params.flames_density_scale;
+    look.flames_opacity = params.flames_opacity;
+    look.render_smoke = params.render_smoke;
+    look.smoke_remap_temperature = params.smoke_remap_temperature;
+    look.smoke_remap_min = params.smoke_remap_min;
+    look.smoke_remap_max = params.smoke_remap_max;
+    look.smoke_remap_ramp = params.smoke_remap_ramp;
+    look.smoke_coloring = params.smoke_coloring;
+    look.smoke_colour = params.smoke_colour;
+    look.smoke_min_limit = params.smoke_min_limit;
+    look.smoke_density_clamp = params.smoke_density_clamp;
+    look.smoke_density_scale = params.smoke_density_scale;
+    look.pass = Pass::from_name(params.pass_name()).unwrap_or_default().id();
+    look
+}
+
+/// Box-filters an RGBA8 image rendered at a supersampled size down to the
+/// output size. Every output pixel is the mean of its ss x ss block.
+fn downsample_rgba8(
+    source: &[u8],
+    source_width: u32,
+    source_height: u32,
+    width: u32,
+    height: u32,
+) -> Vec<u8> {
+    if width == 0 || height == 0 || source_width < width || source_height < height {
+        return source.to_vec();
+    }
+    let mut out = vec![0u8; (width * height * 4) as usize];
+    let scale_x = source_width / width;
+    let scale_y = source_height / height;
+    let count = (scale_x * scale_y).max(1);
+    for y in 0..height {
+        for x in 0..width {
+            let mut sum = [0u32; 4];
+            for sy in 0..scale_y {
+                for sx in 0..scale_x {
+                    let px = x * scale_x + sx;
+                    let py = y * scale_y + sy;
+                    let at = ((py * source_width + px) * 4) as usize;
+                    if at + 3 < source.len() {
+                        for channel in 0..4 {
+                            sum[channel] += u32::from(source[at + channel]);
+                        }
+                    }
+                }
+            }
+            let at = ((y * width + x) * 4) as usize;
+            for channel in 0..4 {
+                out[at + channel] = ((sum[channel] + count / 2) / count) as u8;
+            }
+        }
+    }
+    out
 }
 
 /// Runs the whole sequence on the deterministic CPU fallback.

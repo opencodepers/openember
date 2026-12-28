@@ -174,7 +174,7 @@ fn the_colour_preset_wires_a_ramp_into_the_render() {
         }
         other => panic!("unexpected source {:?}", other.label()),
     }
-    assert_eq!(GRAPH_PRESET_NAMES.len(), 66);
+    assert_eq!(GRAPH_PRESET_NAMES.len(), 68);
 }
 
 #[test]

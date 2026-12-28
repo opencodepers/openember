@@ -162,7 +162,7 @@ fn the_box_covers_the_emitter() {
 
 #[test]
 fn the_two_new_presets_compile() {
-    assert_eq!(GRAPH_PRESET_NAMES.len(), 66);
+    assert_eq!(GRAPH_PRESET_NAMES.len(), 68);
     for name in ["dust_jet", "hot_lowjet"] {
         let compiled = graph_preset(name)
             .expect("the preset exists")

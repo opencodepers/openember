@@ -18,6 +18,9 @@ pub const LOOK_FLOATS: usize = 488;
 /// Size of the v0.46.0 uniform block: the frozen 488 floats plus the
 /// variable emission ramps and the self-shadow reach.
 pub const LOOK_FLOATS_V046: usize = 620;
+/// Size of the v0.52.0 uniform block: the 620 floats plus six vec4s for the
+/// physical fire model and the scene.
+pub const LOOK_FLOATS_V052: usize = 644;
 /// Most stops one variable emission ramp can hold.
 pub const EMISSION_RAMP_MAX: usize = 8;
 
@@ -638,6 +641,42 @@ pub struct LookSettings {
     pub detail_speed: f32,
     /// How strongly the detail noise carves holes inside dense smoke.
     pub detail_interior: f32,
+    // ---- 0.52.0 render quality: physical fire shading and the scene ----
+    /// 0 keeps the hand-made ramp; 1 turns on the physical blackbody with
+    /// fuel-reaction-weighted emission, the blue base band and soot absorption.
+    pub fire_model: u32,
+    /// Fuel burn rate in inverse seconds used to read the reaction front.
+    pub fuel_burn_rate: f32,
+    /// Extinction added per unit of hot soot density, 0 to 8.
+    pub soot_density: f32,
+    /// How much soot absorbs its own emission, 0 to 1.
+    pub soot_emission: f32,
+    /// Blue chemiluminescence strength at the flame base.
+    pub blue_emission: f32,
+    /// Temperature in simulation units where the blue band peaks.
+    pub blue_temperature: f32,
+    /// Kelvin at temperature 0 of the physical blackbody.
+    pub temperature_min_k: f32,
+    /// Kelvin at temperature 4 of the physical blackbody.
+    pub temperature_max_k: f32,
+    /// Render-time curl-noise warp of density and temperature, in grid cells.
+    pub detail_warp: f32,
+    /// 1 draws the scene floor and sky with the key light shadow.
+    pub scene_on: u32,
+    /// Checker contrast of the scene floor, 0 plain to 1 full checker.
+    pub scene_checker: f32,
+    /// Checker cell size in metres.
+    pub scene_ground_size: f32,
+    /// Distance fog density of the scene, 0 none.
+    pub scene_fog: f32,
+    /// First checker colour of the scene floor.
+    pub scene_ground_a: [f32; 3],
+    /// Second checker colour of the scene floor.
+    pub scene_ground_b: [f32; 3],
+    /// Horizon band softness of the scene sky, in direction.y units.
+    pub scene_horizon: f32,
+    /// Sun shadow strength the floor receives from the volume, 0 to 1.
+    pub scene_sun: f32,
 }
 
 /// Moves a shading term towards one by `strength`. A strength of one keeps the
@@ -964,6 +1003,23 @@ impl LookSettings {
             detail_scale: 2.4,
             detail_speed: 0.70,
             detail_interior: 0.70,
+            fire_model: 0,
+            fuel_burn_rate: 3.0,
+            soot_density: 1.5,
+            soot_emission: 0.6,
+            blue_emission: 0.8,
+            blue_temperature: 1.5,
+            temperature_min_k: 900.0,
+            temperature_max_k: 2600.0,
+            detail_warp: 0.0,
+            scene_on: 0,
+            scene_checker: 0.85,
+            scene_ground_size: 0.25,
+            scene_fog: 0.0,
+            scene_ground_a: [0.20, 0.20, 0.22],
+            scene_ground_b: [0.07, 0.07, 0.08],
+            scene_horizon: 0.12,
+            scene_sun: 1.0,
         }
     }
 
@@ -1182,7 +1238,65 @@ impl LookSettings {
             detail_scale: 2.4,
             detail_speed: 0.70,
             detail_interior: 0.70,
+            fire_model: 0,
+            fuel_burn_rate: 3.0,
+            soot_density: 1.5,
+            soot_emission: 0.6,
+            blue_emission: 0.8,
+            blue_temperature: 1.5,
+            temperature_min_k: 900.0,
+            temperature_max_k: 2600.0,
+            detail_warp: 0.0,
+            scene_on: 0,
+            scene_checker: 0.85,
+            scene_ground_size: 0.25,
+            scene_fog: 0.0,
+            scene_ground_a: [0.20, 0.20, 0.22],
+            scene_ground_b: [0.07, 0.07, 0.08],
+            scene_horizon: 0.12,
+            scene_sun: 1.0,
         }
+    }
+
+    /// The 0.52.0 block: the 620 floats plus the physical fire and scene lanes.
+    pub fn pack_v052(&self) -> [f32; LOOK_FLOATS_V052] {
+        let base = self.pack_v046();
+        let mut out = [0.0f32; LOOK_FLOATS_V052];
+        out[..LOOK_FLOATS_V046].copy_from_slice(&base);
+        let at = LOOK_FLOATS_V046;
+        out[at..at + 4].copy_from_slice(&[
+            self.fire_model as f32,
+            self.fuel_burn_rate.max(0.0),
+            self.soot_density.clamp(0.0, 8.0),
+            self.soot_emission.clamp(0.0, 1.0),
+        ]);
+        out[at + 4..at + 8].copy_from_slice(&[
+            self.blue_emission.max(0.0),
+            self.blue_temperature,
+            self.temperature_min_k.max(300.0),
+            self.temperature_max_k
+                .max(self.temperature_min_k.max(300.0)),
+        ]);
+        out[at + 8..at + 12].copy_from_slice(&[self.detail_warp.clamp(0.0, 4.0), 0.0, 0.0, 0.0]);
+        out[at + 12..at + 16].copy_from_slice(&[
+            self.scene_on as f32,
+            self.scene_checker.clamp(0.0, 1.0),
+            self.scene_ground_size.max(0.001),
+            self.scene_fog.max(0.0),
+        ]);
+        out[at + 16..at + 20].copy_from_slice(&[
+            self.scene_ground_a[0],
+            self.scene_ground_a[1],
+            self.scene_ground_a[2],
+            self.scene_horizon.max(0.001),
+        ]);
+        out[at + 20..at + 24].copy_from_slice(&[
+            self.scene_ground_b[0],
+            self.scene_ground_b[1],
+            self.scene_ground_b[2],
+            self.scene_sun.clamp(0.0, 1.0),
+        ]);
+        out
     }
 
     /// How strongly heat and density mix soot into the smoke albedo, 0 to 1.
