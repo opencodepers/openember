@@ -27,6 +27,12 @@ pub(crate) struct BenchState {
     pub report: Option<BenchReport>,
     /// Path of the report file this state reads and writes.
     pub report_path: PathBuf,
+    /// Baseline report to compare against, when one is loaded.
+    pub baseline: Option<BenchReport>,
+    /// Editable baseline path shown in the Benchmark tab.
+    pub baseline_text: String,
+    /// Error from the last baseline load attempt, when one failed.
+    pub baseline_error: Option<String>,
     /// One status sentence for the panel, when an action just happened.
     pub message: Option<String>,
     /// True while the worker thread runs the suite.
@@ -49,6 +55,9 @@ impl BenchState {
             tab: BenchTab::Profile,
             report: None,
             report_path: directory.join(BENCH_JSON_FILE),
+            baseline: None,
+            baseline_text: "bench-baseline.json".to_owned(),
+            baseline_error: None,
             message: None,
             running: false,
             receiver: None,
@@ -83,6 +92,48 @@ impl BenchState {
     #[cfg(test)]
     pub(crate) fn set_report(&mut self, report: BenchReport) {
         self.report = Some(report);
+    }
+
+    /// Shows a baseline in a panel test or a capture.
+    #[cfg(test)]
+    pub(crate) fn set_baseline(&mut self, baseline: BenchReport) {
+        self.baseline_text = format!("baseline {}", baseline.app_version);
+        self.baseline = Some(baseline);
+        self.baseline_error = None;
+    }
+
+    /// Reads a baseline report from `path`. Leaves the previous baseline in
+    /// place when the file cannot be read, and shows the error in the tab.
+    pub(crate) fn load_baseline_from(&mut self, path: &Path) {
+        match BenchReport::read_from(path) {
+            Ok(report) => {
+                self.baseline_text = path.display().to_string();
+                self.baseline = Some(report);
+                self.baseline_error = None;
+            }
+            Err(error) => {
+                self.baseline_error = Some(format!("Cannot read the baseline: {error}"));
+            }
+        }
+    }
+
+    /// Loads the path in the baseline field, so the button and the capture use
+    /// the same code path.
+    pub(crate) fn load_baseline(&mut self) {
+        let path = PathBuf::from(self.baseline_text.trim());
+        self.load_baseline_from(&path);
+    }
+
+    /// Clears the loaded baseline and the comparison column.
+    pub(crate) fn clear_baseline(&mut self) {
+        self.baseline = None;
+        self.baseline_error = None;
+    }
+
+    /// The comparison of the current report against the loaded baseline, when
+    /// both are present.
+    pub(crate) fn comparison(&self) -> Option<openember_core::BenchComparison> {
+        Some(self.report.as_ref()?.compare(self.baseline.as_ref()?))
     }
 
     /// Clears the report to show the empty state.
@@ -193,6 +244,53 @@ mod tests {
         );
         state.clear();
         assert!(state.report.is_none());
+    }
+
+    #[test]
+    fn a_baseline_loads_and_compares_against_the_report() {
+        let mut state = BenchState::new();
+        state.set_report(report());
+        assert!(state.comparison().is_none(), "no baseline yet");
+        let dir =
+            std::env::temp_dir().join(format!("openember-bench-state-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut baseline = report();
+        baseline.cases[0].value = Some(4.0);
+        baseline.cases[0].median = Some(4.0);
+        baseline.cases[0].min = Some(4.0);
+        baseline.cases[0].max = Some(4.0);
+        baseline.cases[0].runs = vec![4.0];
+        let (path, _) = baseline.write_to_dir(&dir).expect("baseline written");
+        state.load_baseline_from(&path);
+        assert!(state.baseline.is_some());
+        assert!(state.baseline_error.is_none());
+        let compare = state.comparison().expect("comparison");
+        assert!(compare.passed);
+        assert_eq!(
+            compare.cases[0].status,
+            openember_core::CompareStatus::Faster
+        );
+        assert!((compare.cases[0].delta_percent.unwrap() + 50.0).abs() < 1.0e-9);
+        state.clear_baseline();
+        assert!(state.baseline.is_none());
+        assert!(state.comparison().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_broken_baseline_keeps_the_previous_one_and_shows_the_error() {
+        let mut state = BenchState::new();
+        state.set_report(report());
+        state.set_baseline(report());
+        let missing = std::env::temp_dir().join("openember-no-such-bench-baseline.json");
+        state.load_baseline_from(&missing);
+        assert!(state.baseline.is_some(), "previous baseline stays loaded");
+        assert!(
+            state
+                .baseline_error
+                .as_deref()
+                .is_some_and(|text| text.contains("Cannot read the baseline"))
+        );
     }
 
     #[test]

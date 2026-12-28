@@ -12,10 +12,20 @@ use crate::sim;
 
 use super::{Output, backend_text, backend_value};
 
-/// `bench`: the v0.51.0 performance close-out suite. Writes
-/// `bench-report.json` and `bench-report.md` and prints every measured case.
+/// `bench`: the performance close-out suite. Writes `bench-report.json` and
+/// `bench-report.md`, prints every measured case and, with `--compare`, checks
+/// each case against a stored baseline report.
 pub fn bench(parsed: &Parsed) -> Result<Output, CliError> {
     let out_dir = std::path::PathBuf::from(parsed.flag("--out-dir").unwrap_or("."));
+    // Read the baseline before the run writes a new report, so comparing
+    // against the same folder's stored bench-report.json still works.
+    let baseline = match parsed.flag("--compare") {
+        Some(path) => Some(
+            openember_core::BenchReport::read_from(std::path::Path::new(path))
+                .map_err(|error| CliError::new("compare", error))?,
+        ),
+        None => None,
+    };
     let only = parsed.flag("--only").map(|text| {
         text.split(',')
             .map(|item| item.trim().to_ascii_lowercase())
@@ -31,7 +41,11 @@ pub fn bench(parsed: &Parsed) -> Result<Output, CliError> {
     let report = run_bench(&options)?;
     let json_path = options.out_dir.join(openember_core::BENCH_JSON_FILE);
     let md_path = options.out_dir.join(openember_core::BENCH_MD_FILE);
-    let text = report_text(&report, &json_path, &md_path);
+    let mut text = report_text(&report, &json_path, &md_path);
+    let comparison = baseline.as_ref().map(|base| report.compare(base));
+    if let (Some(base), Some(compare)) = (&baseline, &comparison) {
+        text.push_str(&compare_text(base, compare));
+    }
     let mut value =
         serde_json::to_value(&report).map_err(|error| CliError::new("io", error.to_string()))?;
     if let Some(object) = value.as_object_mut() {
@@ -40,8 +54,57 @@ pub fn bench(parsed: &Parsed) -> Result<Output, CliError> {
             json!(json_path.display().to_string()),
         );
         object.insert("md_file".to_owned(), json!(md_path.display().to_string()));
+        if let Some(compare) = &comparison {
+            object.insert("compare".to_owned(), json!(compare));
+        }
     }
     Ok(Output { text, value })
+}
+
+/// Human text for the baseline comparison. The exit status follows the same
+/// pass/fail result, so a script can gate on a regression past the threshold.
+fn compare_text(
+    baseline: &openember_core::BenchReport,
+    compare: &openember_core::BenchComparison,
+) -> String {
+    use openember_core::CompareStatus;
+    let mut out = format!(
+        "compare | baseline {} {} on {} | threshold {:.1}%\n",
+        baseline.app_version, baseline.date, baseline.machine, compare.threshold_percent
+    );
+    for case in &compare.cases {
+        let name = format!("{:<28}", case.name);
+        match case.status {
+            CompareStatus::Faster | CompareStatus::Slower => {
+                let base = case.baseline.unwrap_or(0.0);
+                let now = case.current.unwrap_or(0.0);
+                let delta = case.delta_percent.unwrap_or(0.0);
+                out.push_str(&format!(
+                    "{name} {:<7} {:>8.1}%  {:.3} -> {:.3} {}{}\n",
+                    case.status.name(),
+                    delta,
+                    base,
+                    now,
+                    case.unit,
+                    if case.regressed { "  REGRESSION" } else { "" }
+                ));
+            }
+            CompareStatus::New => {
+                out.push_str(&format!("{name} new\n"));
+            }
+            CompareStatus::Skipped => {
+                out.push_str(&format!(
+                    "{name} skipped  {}\n",
+                    case.reason.as_deref().unwrap_or("one report skipped it")
+                ));
+            }
+            CompareStatus::Removed => {
+                out.push_str(&format!("{name} removed  not in the current report\n"));
+            }
+        }
+    }
+    out.push_str(&format!("{}\n", compare.summary()));
+    out
 }
 
 /// Times a fixed workload on the chosen backend.

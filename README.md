@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.51.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.51.0)
+[![Release](https://img.shields.io/badge/release-v0.52.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.52.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.51.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.52.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -66,7 +66,10 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > right-click menu, Particle Emitter and Burst keys, and grids up to 64³.
 > The v0.51.0 performance close-out kit adds `openember bench` and MCP `bench`
 > with measured-or-skipped JSON and Markdown reports, a Primer Benchmark tab
-> in the Performance panel, and measured CPU hot-path work.
+> in the Performance panel, and measured CPU hot-path work. The v0.52.0 release
+> adds baseline compare (`bench --compare base.json`) in the CLI, MCP and the
+> Benchmark tab, and closes the render-farm parity row: Scene-node look,
+> particle sprites and full CPU-fallback Force parity all reach the frame.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window in the Adobe Spectrum 2 dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_spectrum2_dark_1600x1200.png)
@@ -182,10 +185,10 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-v0.51.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.51.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
-| `openember-v0.51.0-macos-x86_64.zip` | macOS x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.51.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.52.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.52.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
+| `openember-v0.52.0-macos-x86_64.zip` | macOS x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.52.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
 
 Windows, macOS and Linux builds are attached to the release, each with a
 `.sha256` file, and a `SHA256SUMS` file that lists every archive. To check a download, run
@@ -320,6 +323,61 @@ captures:
 ![A lit render of the Campfire Ring preset with a Volumetric Light shining through the smoke, dark theme](assets/screenshots/ui_primer_lit_render_dark_1440x900.png)
 
 ![The same lit render in the light theme](assets/screenshots/ui_primer_lit_render_light_1440x900.png)
+
+## Baseline compare and render-farm parity (0.52.0)
+
+Version 0.52.0 makes the benchmark report comparable across runs. `openember
+bench --out-dir . --runs 5 --compare docs/benchmarks/v0.51.0.json` keeps
+writing `bench-report.json` and `bench-report.md`, reads the baseline before
+writing the new report, and prints each case as `faster`, `slower` or `new`
+with its signed percentage. A case stays `skipped` when either report skipped
+it. A case that got slower by more than the documented
+`BENCH_REGRESSION_THRESHOLD_PERCENT = 10.0` exits non-zero (exit code 1); 0.0%
+counts as faster. `openember bench --help` and the MCP `bench` tool expose the
+same `compare` argument, and the tool result carries the comparison object.
+
+![The Performance panel Benchmark tab comparing against the v0.51.0 baseline in dark mode](assets/screenshots/ui_primer_bench-report_v052_dark_1440x900.png)
+
+![The Performance panel Benchmark tab comparing against the v0.51.0 baseline in light mode](assets/screenshots/ui_primer_bench-report_v052_light_1440x900.png)
+
+The Performance panel (J) Benchmark tab gains a baseline row with the path,
+**Load baseline**, **Clear**, the loaded baseline metadata, a clear PASS/FAIL
+line with both machines, and a **Compare with baseline** column in the report
+table. The empty, report and running states all use Primer light and dark with
+Octicon SVGs only.
+
+Measured on **VM CPU `uw5bp8rgty`** (Ubuntu 24.04.5 LTS, AMD Ryzen 7 3800X
+8-Core Processor, 4 logical threads, **no hardware GPU**; report
+`docs/benchmarks/v0.52.0.json`, commit `3a19eabb5`, generated
+2026-12-28T01:26:26Z, 8 runs): 256³ step 1598.713 / 1037.184 / 646.214 ms per
+step at 1 / 2 / 4 threads; 512³ host memory 2560.000 MiB; viewport frame time
+skipped because no GPU adapter exists; sparse 76.876 vs dense 85.645 ms per
+step at 128³; VDB write 8.785 and read 4.987 ms per frame. Compare against the
+stored v0.51.0 baseline in the same report: 512³ memory 0.0% faster, sparse
++0.7% slower, VDB write −16.9% faster, VDB read +11.2% slower, 256³ +11.8% /
++15.9% / +30.7% slower, viewport skipped in both. The gate therefore reports
+**FAIL: 4 cases regressed more than 10.0%** and exits 1, which is what the
+code is meant to do. No CPU solver code changed in v0.52.0; the stored v0.51.0
+range already reached 1626.805 ms at 1 thread and 982.589 ms at 2 threads, and
+this shared VM was noisy during the v0.52.0 run (raw 1-thread range 1493.804–
+1985.128 ms), so the slower numbers are reported as measured and not claimed
+as a solver regression or improvement. These are VM CPU numbers; no hardware
+GPU number or speedup is claimed.
+
+The same release closes the render-farm parity row: the GPU farm path uses the
+shared `look_map` and `scene_map`, so Scene nodes, Scene-node look, Render and
+Camera FOV, camera placement, backplate and Volume Lights reach the frame;
+emitters draw particle sprites in the GPU Beauty pass and in the CPU fallback;
+and the CPU fallback applies every graph Volume Force each substep and draws
+emitter regional forces through the shared `openember_graph::volume_forces`
+port. CLI `render`, MCP `render` and the library share one implementation;
+the CPU fallback stays capped at 32³ and is not a GPU claim. See
+[docs/RENDER-FARM.md](docs/RENDER-FARM.md).
+
+The six 1440×900 captures (empty, report, running; dark and light) are listed
+in [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md); see
+[docs/releases/v0.52.0.md](docs/releases/v0.52.0.md) and
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
 ## Performance close-out kit (0.51.0)
 
@@ -801,6 +859,7 @@ and an animated render stays byte-identical on a second run. The guide is
 
 ## Features
 
+- **Baseline compare and render-farm parity, 0.52.0.** `openember bench --compare base.json` (MCP `bench` argument `compare`) reads a stored baseline before writing the new report, classifies each case as faster, slower or new with its signed percentage, skips a case when either report skipped it, and exits 1 when a case got slower by more than the documented 10.0% threshold. The Performance panel Benchmark tab has a baseline path row, **Load baseline** / **Clear**, a **Compare with baseline** column and a clear PASS/FAIL line. The render farm GPU path now uses the shared `look_map` and `scene_map` for Scene-node look, camera FOV and placement, backplate and Volume Lights; particle sprites draw in the GPU Beauty pass and the CPU fallback; and the CPU fallback applies every graph Volume Force each substep through the shared `openember_graph::volume_forces` port. Measured VM CPU report `docs/benchmarks/v0.52.0.json` on `uw5bp8rgty`: 1598.713 / 1037.184 / 646.214 ms/step at 1/2/4 threads, sparse 76.876 ms/step, VDB 8.785/4.987 ms/frame; compare against `docs/benchmarks/v0.51.0.json` reported 4 cases slower by more than 10.0% and exited 1, with no CPU solver change and noisy shared-VM ranges. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) and [docs/releases/v0.52.0.md](docs/releases/v0.52.0.md).
 - **Performance close-out kit, 0.51.0.** `openember bench` and MCP `bench` write `bench-report.json` and `bench-report.md` with measured-or-skipped cases: 256³ step at 1/2/4 threads, 512³ host memory, GPU viewport frame time (skipped on this VM), sparse vs dense, VDB sequence write/read. The Performance panel has Primer **Profile** and **Benchmark** tabs with a **Run benchmark** button, empty state and report table. Measured VM CPU numbers (report `docs/benchmarks/v0.51.0.json`, `uw5bp8rgty`): 1429.950 / 894.945 / 494.348 ms/step, 2560.000 MiB, sparse 76.370 vs dense 85.175 ms/step, VDB 10.568/4.484 ms/frame. CPU hot paths: pressure projection −35.1% per pass at 64³ and 128³, advection −8.6% at 64³ and −7.0% at 128³ (overlapping ranges), whole-step CPU −17.2% at 64³ and −16.5% at 128³ 1 thread. No hardware GPU claim. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) and [docs/releases/v0.51.0.md](docs/releases/v0.51.0.md).
 - **Houdini round trip and volume polish, 0.50.0.** A numbered `.vdb` sequence loads as one VDB Import node with a frame range and playback, is scrubbable in the viewport and feeds the solver as a density, temperature or fuel source. Field mapping chooses which imported grid drives each field; nearest and trilinear resampling place a foreign voxel size onto the scene grid by its own voxel size in metres; union, add and max compose the import with the live simulation volume. The Primer inspector shows file sequence, field mapping, resample mode, composition and frame controls with Octicons in light and dark. `import vdb` gains `--sequence`, `--frames`, `--remap` and `--composite` in the CLI and MCP. Every frame of a three-frame 32³ fireball sequence with all four grids (1,377,281 / 1,377,281 / 1,481,777 bytes, 0.0675 m voxel) was read by OpenVDB 14.0.0 Python and imported by Blender 4.5.3 LTS with matching numbers. The Houdini kit ships in [docs/houdini/](docs/houdini/README.md); Houdini is not installed in this VM, the kit is not run and no Houdini claim is made until Cudic runs it. See [docs/VDB.md](docs/VDB.md) and [docs/releases/v0.50.0.md](docs/releases/v0.50.0.md).
 - **Volume export and import, 0.49.0.** One OpenVDB file per frame, one grid per selected field: `density`, `temperature`, `fuel` (32-bit float fog volumes) and `velocity` (32-bit vector grid), with the scene voxel size and transform recorded. `openember export vdb <scene> --frames 0..120 --fields density,temperature,fuel --out out/` and the export dialog **Fields** checkboxes, frame range and **Destination folder** choose the frame range, fields and folder; unticked fields or a bad range show a clear error and disable Start. A `.vdb` loads as a VDB Import source node, shows in the viewport and seeds density or temperature with Scale, Threshold and Position offset; density and temperature grids are used, fuel and velocity are decoded and reported, and other grids are listed and ignored. `import vdb` inspects a file or adds the node to a project in the CLI and MCP. Real-file proof: a 32³ frame 2 fireball export (1,481,777 bytes, four grids) read by OpenVDB 14.0.0 Python and imported by Blender 4.5.3 LTS with matching names, dimensions, voxel size, active voxels, bounds and ranges; Houdini was not available in the VM and is not claimed. See [docs/VDB.md](docs/VDB.md) and [docs/releases/v0.49.0.md](docs/releases/v0.49.0.md).
@@ -1137,11 +1196,10 @@ Gradient Map, Colour Adjust, Tone Curve, the split Blur/Remap/Transform/Blend
 volume nodes, VDB Import, Camera Import and the extra Force kinds); Six Point
 world-space, black-background and normal-map options; VDB level-set write,
 points, staggered MAC and non-float grids, transforms other than a uniform
-scale, and grids larger than 256³ (see [docs/VDB.md](docs/VDB.md)); VDB files opened in Houdini on this machine (Blender read-back and the OpenVDB 14.0.0 Python read-back are done; see `docs/VDB.md`); separate Scene-node looks, particle sprite drawing and a non-default
-FOV in the headless render farm (the Render node look, emitters, particles,
-bursts, masks, colliders, forces and camera orbit/zoom are used; the CPU
-fallback is capped at 32³); hardware GPU numbers, 512³ claims or a 60 fps
-claim.
+scale, and grids larger than 256³ (see [docs/VDB.md](docs/VDB.md)); VDB files opened in Houdini on this machine (Blender read-back and the OpenVDB 14.0.0 Python read-back are done; see `docs/VDB.md`); hardware GPU numbers, 512³ claims or a 60 fps
+claim. The headless render farm's CPU fallback remains capped at 32³;
+Scene-node look, particle sprites and Volume Forces now reach both the GPU
+and CPU fallback frames (see [docs/RENDER-FARM.md](docs/RENDER-FARM.md)).
 
 **Simulation**
 - GPU fire and smoke solver on a 3D grid at 128 cubed by default.

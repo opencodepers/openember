@@ -375,7 +375,7 @@ reads and writes standalone files. It now also reports and writes the `fuel`
 grid alongside `density`, `temperature` and `velocity`. See `docs/VDB.md` for
 accepted grid names and types and how other grids are handled.
 
-## Performance close-out benchmark: `bench` (v0.51.0)
+## Performance close-out benchmark: `bench` (v0.51.0, baseline compare in v0.52.0)
 
 `bench` runs the same close-out suite as `openember bench` and writes
 `bench-report.json` and `bench-report.md` in `out-dir`. Each case is either
@@ -389,6 +389,7 @@ with a reason and no number. The tool result is the report object plus the
 | `steps` | integer | `2` | Timed steps per run for the 256³ and sparse/dense cases |
 | `runs` | integer | `3` | Timed runs per case, 1 to 20 |
 | `only` | string | all cases | Comma list of `sim256`, `memory`, `viewport`, `sparse`, `vdb` |
+| `compare` | string (path) | none | Stored `bench-report.json` baseline; adds a `compare` object with every case classified faster, slower or new, its signed percentage and the pass/fail result |
 
 The report schema is `openember-bench-report` version 1. It records machine,
 OS, architecture, CPU, visible threads, GPU, driver, app version, commit (the
@@ -403,9 +404,26 @@ A subset call, for example `{"only": "vdb", "runs": 1, "steps": 1}`,
 returns only those cases. On a machine with no hardware GPU adapter the
 viewport case is returned as `status: "skipped"` with its reason and no value;
 all other cases still run. The viewport case requires a real GPU adapter with
-`TIMESTAMP_QUERY`. See [docs/PERFORMANCE.md](PERFORMANCE.md) for the commands
-on Windows, macOS and Linux, what each case measures, the VM CPU numbers and
-the blank rows for a hardware GPU run.
+`TIMESTAMP_QUERY`.
+
+With `"compare": "baseline/bench-report.json"` the result also contains
+`compare`: `threshold_percent` (10.0), `passed`, `regressions`, both machines
+and dates, and one `cases` entry per case with `status` (`faster`, `slower`,
+`new`, `skipped` or `removed`), `baseline`, `current`, `delta_percent` (negative
+is faster; absent for new, skipped and removed), `regressed` and a skip reason
+when relevant. A case that either report skipped stays `skipped` with no
+percentage and never fails the gate. `passed` is false only when a measured
+case got slower by more than 10.0%. The CLI prints the same comparison and
+exits non-zero on a failed gate; the MCP tool returns the JSON with
+`compare.passed` false. Example:
+
+```json
+{"name": "bench", "arguments": {"out-dir": "bench-out", "runs": 5, "steps": 2, "compare": "docs/benchmarks/v0.51.0.json"}}
+```
+
+See [docs/PERFORMANCE.md](PERFORMANCE.md) for the commands on Windows, macOS
+and Linux, what each case measures, the compare threshold, the VM CPU numbers
+and the blank rows for a hardware GPU run.
 
 ## Other domain-facing tools
 

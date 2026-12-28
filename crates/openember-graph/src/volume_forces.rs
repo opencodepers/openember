@@ -12,8 +12,8 @@
 //! output frame just before the solver step, with the frame `dt`, while the GPU
 //! solver runs them every substep. The fields stay deterministic and real.
 
+use crate::{CompiledForce, ForceKind};
 use openember_core::Volume;
-use openember_graph::{CompiledForce, ForceKind};
 
 const MASK_DENSITY: u32 = 1;
 const MASK_TEMPERATURE: u32 = 2;
@@ -549,7 +549,7 @@ pub fn apply_volume_forces(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openember_graph::{Document, ForceMode, Graph, NodeKind, Pin, PinKind, PinRef};
+    use crate::{Document, ForceMode, Graph, NodeKind, Pin, PinKind, PinRef};
 
     fn wind(mode: ForceMode) -> CompiledForce {
         let mut graph = Graph::default();
@@ -557,14 +557,14 @@ mod tests {
             .add_node(NodeKind::Simulation(Default::default()))
             .expect("sim");
         let force = graph
-            .add_node(NodeKind::Force(openember_graph::ForceParams {
+            .add_node(NodeKind::Force(crate::ForceParams {
                 kind: ForceKind::Wind,
                 mode,
                 strength: 2.0,
                 direction: [1.0, 0.0, 0.0],
                 size: [0.5, 0.5, 0.5],
                 falloff: 0.0,
-                mask: openember_graph::params::ChannelMask::all(),
+                mask: crate::params::ChannelMask::all(),
                 ..Default::default()
             }))
             .expect("force");
@@ -619,7 +619,7 @@ mod tests {
         assert!(volume.velocity.iter().all(|v| *v == [0.0; 3]));
     }
 
-    fn compile_one(params: openember_graph::ForceParams) -> CompiledForce {
+    fn compile_one(params: crate::ForceParams) -> CompiledForce {
         let mut graph = Graph::default();
         let sim = graph
             .add_node(NodeKind::Simulation(Default::default()))
@@ -641,7 +641,7 @@ mod tests {
     #[test]
     fn every_force_kind_changes_the_volume() {
         for kind in ForceKind::ALL {
-            let params = openember_graph::ForceParams {
+            let params = crate::ForceParams {
                 kind,
                 mode: ForceMode::Volume,
                 strength: 3.0,
@@ -657,7 +657,7 @@ mod tests {
                 vorticles: 8,
                 vorticle_size: 0.2,
                 spin: 0.7,
-                mask: openember_graph::params::ChannelMask::all(),
+                mask: crate::params::ChannelMask::all(),
                 ..Default::default()
             };
             let force = compile_one(params);

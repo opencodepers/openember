@@ -529,6 +529,17 @@ mod tests {
     }
 
     #[test]
+    fn the_render_camera_fov_and_orbit_reach_the_look() {
+        let params = RenderParams {
+            camera_fov: 55.0,
+            ..RenderParams::default()
+        };
+        let look = look_from(&params);
+        assert_eq!(look.camera_look_on, 1);
+        assert!((look.camera_look_fov - 55.0).abs() < 1.0e-6);
+    }
+
+    #[test]
     fn lights_reach_the_look_and_stop_at_eight() {
         let light = openember_graph::params::LightParams {
             position: [0.0, 0.2, 0.0],

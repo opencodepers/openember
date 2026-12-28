@@ -21,6 +21,11 @@ pub const BENCH_REPORT_VERSION: u32 = 1;
 pub const BENCH_JSON_FILE: &str = "bench-report.json";
 /// Default Markdown file name in the report folder.
 pub const BENCH_MD_FILE: &str = "bench-report.md";
+/// A case regresses when its median is slower than the baseline by more than
+/// this percent. The threshold is part of the report contract: `bench
+/// --compare` exits non-zero only past it, so ordinary run-to-run noise does
+/// not fail a build.
+pub const BENCH_REGRESSION_THRESHOLD_PERCENT: f64 = 10.0;
 
 /// Whether a case measured a number or was skipped.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -232,6 +237,103 @@ impl BenchCase {
             }
         }
         Ok(())
+    }
+}
+
+/// How one case changed against a baseline report.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompareStatus {
+    /// The case got faster (lower value), including an unchanged value.
+    Faster,
+    /// The case got slower (higher value).
+    Slower,
+    /// The case is not in the baseline report.
+    New,
+    /// One or both reports skipped the case; no percentage is reported.
+    Skipped,
+    /// The baseline had the case but the current report does not.
+    Removed,
+}
+
+impl CompareStatus {
+    /// Stable lowercase name used in JSON, Markdown and the UI.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Faster => "faster",
+            Self::Slower => "slower",
+            Self::New => "new",
+            Self::Skipped => "skipped",
+            Self::Removed => "removed",
+        }
+    }
+}
+
+/// One case's result in a baseline comparison.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct CompareCase {
+    /// Stable machine name matching the report case.
+    pub id: String,
+    /// Short name shown to a person.
+    pub name: String,
+    /// Faster, slower, new, skipped or removed.
+    pub status: CompareStatus,
+    /// Baseline median, when the baseline measured the case.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baseline: Option<f64>,
+    /// Current median, when the current report measured the case.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<f64>,
+    /// Unit of the values, for example `ms`.
+    pub unit: String,
+    /// Signed change against the baseline in percent; negative is faster.
+    /// Absent for new, skipped and removed cases.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delta_percent: Option<f64>,
+    /// True when the case got slower by more than the threshold.
+    pub regressed: bool,
+    /// Why the case was skipped or removed; absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// The comparison of a current benchmark report against a stored baseline.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct BenchComparison {
+    /// Machine name of the baseline report.
+    pub baseline_machine: String,
+    /// Machine name of the current report.
+    pub current_machine: String,
+    /// UTC date of the baseline report.
+    pub baseline_date: String,
+    /// UTC date of the current report.
+    pub current_date: String,
+    /// Threshold in percent above which a slower case fails the compare.
+    pub threshold_percent: f64,
+    /// True when no case regressed past the threshold.
+    pub passed: bool,
+    /// Number of cases that regressed past the threshold.
+    pub regressions: usize,
+    /// Every case, current report order first and baseline-only cases last.
+    pub cases: Vec<CompareCase>,
+}
+
+impl BenchComparison {
+    /// One-line pass or fail sentence for a person or a log.
+    pub fn summary(&self) -> String {
+        if self.passed {
+            format!(
+                "PASS: no case regressed more than {:.1}% against the baseline",
+                self.threshold_percent
+            )
+        } else {
+            format!(
+                "FAIL: {} case{} regressed more than {:.1}% against the baseline",
+                self.regressions,
+                if self.regressions == 1 { "" } else { "s" },
+                self.threshold_percent
+            )
+        }
     }
 }
 
@@ -467,6 +569,145 @@ impl BenchReport {
     pub fn skipped_count(&self) -> usize {
         self.cases.len() - self.measured_count()
     }
+
+    /// Compares this report against an earlier baseline report.
+    ///
+    /// Every case is classified as faster, slower or new, with the signed
+    /// percentage change. A case that either report skipped stays skipped and
+    /// carries no percentage. A case fails the comparison only when it got
+    /// slower by more than [`BENCH_REGRESSION_THRESHOLD_PERCENT`].
+    pub fn compare(&self, baseline: &BenchReport) -> BenchComparison {
+        let base_by_id: BTreeMap<&str, &BenchCase> = baseline
+            .cases
+            .iter()
+            .map(|case| (case.id.as_str(), case))
+            .collect();
+        let current_ids: std::collections::BTreeSet<&str> =
+            self.cases.iter().map(|case| case.id.as_str()).collect();
+        let mut cases = Vec::new();
+        for case in &self.cases {
+            let base = base_by_id.get(case.id.as_str()).copied();
+            let entry = match base {
+                None if case.status == CaseStatus::Skipped => CompareCase {
+                    id: case.id.clone(),
+                    name: case.name.clone(),
+                    status: CompareStatus::Skipped,
+                    baseline: None,
+                    current: None,
+                    unit: case.unit.clone(),
+                    delta_percent: None,
+                    regressed: false,
+                    reason: Some(format!(
+                        "current skipped: {}",
+                        case.reason.as_deref().unwrap_or("not run")
+                    )),
+                },
+                None => CompareCase {
+                    id: case.id.clone(),
+                    name: case.name.clone(),
+                    status: CompareStatus::New,
+                    baseline: None,
+                    current: case.value,
+                    unit: case.unit.clone(),
+                    delta_percent: None,
+                    regressed: false,
+                    reason: None,
+                },
+                Some(base)
+                    if base.status == CaseStatus::Skipped || case.status == CaseStatus::Skipped =>
+                {
+                    let mut reasons = Vec::new();
+                    if let Some(base_reason) = base.reason.as_deref() {
+                        reasons.push(format!("baseline skipped: {base_reason}"));
+                    }
+                    if let Some(current_reason) = case.reason.as_deref() {
+                        reasons.push(format!("current skipped: {current_reason}"));
+                    }
+                    CompareCase {
+                        id: case.id.clone(),
+                        name: case.name.clone(),
+                        status: CompareStatus::Skipped,
+                        baseline: base.value,
+                        current: case.value,
+                        unit: case.unit.clone(),
+                        delta_percent: None,
+                        regressed: false,
+                        reason: Some(reasons.join("; ")),
+                    }
+                }
+                Some(base) => match (base.value, case.value) {
+                    (Some(base_value), Some(current_value)) => {
+                        let delta = if base_value.abs() <= f64::EPSILON {
+                            if current_value.abs() <= f64::EPSILON {
+                                0.0
+                            } else if current_value > 0.0 {
+                                100.0
+                            } else {
+                                -100.0
+                            }
+                        } else {
+                            (current_value - base_value) / base_value * 100.0
+                        };
+                        let status = if delta <= 0.0 {
+                            CompareStatus::Faster
+                        } else {
+                            CompareStatus::Slower
+                        };
+                        CompareCase {
+                            id: case.id.clone(),
+                            name: case.name.clone(),
+                            status,
+                            baseline: Some(base_value),
+                            current: Some(current_value),
+                            unit: case.unit.clone(),
+                            delta_percent: Some(delta),
+                            regressed: delta > BENCH_REGRESSION_THRESHOLD_PERCENT,
+                            reason: None,
+                        }
+                    }
+                    _ => CompareCase {
+                        id: case.id.clone(),
+                        name: case.name.clone(),
+                        status: CompareStatus::Skipped,
+                        baseline: base.value,
+                        current: case.value,
+                        unit: case.unit.clone(),
+                        delta_percent: None,
+                        regressed: false,
+                        reason: Some("one side has no measured value".to_owned()),
+                    },
+                },
+            };
+            cases.push(entry);
+        }
+        for base in &baseline.cases {
+            if current_ids.contains(base.id.as_str()) {
+                continue;
+            }
+            cases.push(CompareCase {
+                id: base.id.clone(),
+                name: base.name.clone(),
+                status: CompareStatus::Removed,
+                baseline: base.value,
+                current: None,
+                unit: base.unit.clone(),
+                delta_percent: None,
+                regressed: false,
+                reason: Some("not in the current report".to_owned()),
+            });
+        }
+        let regressions = cases.iter().filter(|case| case.regressed).count();
+        BenchComparison {
+            baseline_machine: baseline.machine.clone(),
+            current_machine: self.machine.clone(),
+            baseline_date: baseline.date.clone(),
+            current_date: self.date.clone(),
+            threshold_percent: BENCH_REGRESSION_THRESHOLD_PERCENT,
+            passed: regressions == 0,
+            regressions,
+            cases,
+        }
+    }
 }
 
 fn escape_md(text: &str) -> String {
@@ -627,5 +868,122 @@ mod tests {
     fn the_date_formats_utc() {
         assert_eq!(utc_from_unix(0), "1970-01-01T00:00:00Z");
         assert_eq!(utc_from_unix(1_798_400_000), "2026-12-27T19:33:20Z");
+    }
+
+    fn report_with(cases: Vec<BenchCase>) -> BenchReport {
+        BenchReport::new(
+            "2026-12-27T22:00:00Z".to_owned(),
+            "0.52.0".to_owned(),
+            "abcdef1".to_owned(),
+            "vm-test".to_owned(),
+            "Ubuntu 24.04".to_owned(),
+            "x86_64".to_owned(),
+            "Test CPU 4 vCPU".to_owned(),
+            4,
+            None,
+            None,
+            cases,
+        )
+        .expect("valid report")
+    }
+
+    #[test]
+    fn compare_classifies_faster_slower_new_and_skipped_with_percentages() {
+        let baseline = report_with(vec![
+            BenchCase::measured("fast", "Fast case", "ms/step", "ms", "vm", vec![100.0], ""),
+            BenchCase::measured("slow", "Slow case", "ms/step", "ms", "vm", vec![100.0], ""),
+            BenchCase::measured(
+                "ok",
+                "Within threshold",
+                "ms/step",
+                "ms",
+                "vm",
+                vec![100.0],
+                "",
+            ),
+            BenchCase::skipped("gpu", "GPU", "ms/frame", "ms", "vm", "no adapter", ""),
+            BenchCase::measured("gone", "Removed case", "ms/step", "ms", "vm", vec![5.0], ""),
+        ]);
+        let current = report_with(vec![
+            BenchCase::measured("fast", "Fast case", "ms/step", "ms", "vm", vec![80.0], ""),
+            BenchCase::measured("slow", "Slow case", "ms/step", "ms", "vm", vec![125.0], ""),
+            BenchCase::measured(
+                "ok",
+                "Within threshold",
+                "ms/step",
+                "ms",
+                "vm",
+                vec![108.0],
+                "",
+            ),
+            BenchCase::skipped("gpu", "GPU", "ms/frame", "ms", "vm", "no adapter", ""),
+            BenchCase::measured("new", "New case", "ms/step", "ms", "vm", vec![2.0], ""),
+        ]);
+        let compare = current.compare(&baseline);
+        assert_eq!(compare.cases.len(), 6);
+        assert_eq!(compare.threshold_percent, 10.0);
+        assert!(!compare.passed);
+        assert_eq!(compare.regressions, 1);
+        let by_id = |id: &str| {
+            compare
+                .cases
+                .iter()
+                .find(|case| case.id == id)
+                .expect("case")
+        };
+        assert_eq!(by_id("fast").status, CompareStatus::Faster);
+        assert!((by_id("fast").delta_percent.unwrap() + 20.0).abs() < 1.0e-9);
+        assert_kind(by_id("fast"), false);
+        assert_eq!(by_id("slow").status, CompareStatus::Slower);
+        assert!((by_id("slow").delta_percent.unwrap() - 25.0).abs() < 1.0e-9);
+        assert_kind(by_id("slow"), true);
+        assert_eq!(by_id("ok").status, CompareStatus::Slower);
+        assert_kind(by_id("ok"), false);
+        assert_eq!(by_id("new").status, CompareStatus::New);
+        assert!(by_id("new").delta_percent.is_none());
+        assert_eq!(by_id("gpu").status, CompareStatus::Skipped);
+        assert!(by_id("gpu").delta_percent.is_none());
+        assert!(
+            by_id("gpu")
+                .reason
+                .as_deref()
+                .is_some_and(|text| text.contains("skipped"))
+        );
+        assert_eq!(by_id("gone").status, CompareStatus::Removed);
+        assert!(compare.summary().starts_with("FAIL: 1 case regressed"));
+    }
+
+    fn assert_kind(case: &CompareCase, regressed: bool) {
+        assert_eq!(case.regressed, regressed, "{}", case.id);
+    }
+
+    #[test]
+    fn compare_passes_at_or_below_the_threshold_and_round_trips_json() {
+        let baseline = report_with(vec![BenchCase::measured(
+            "sim",
+            "Sim",
+            "ms/step",
+            "ms",
+            "vm",
+            vec![100.0],
+            "",
+        )]);
+        let current = report_with(vec![BenchCase::measured(
+            "sim",
+            "Sim",
+            "ms/step",
+            "ms",
+            "vm",
+            vec![110.0],
+            "",
+        )]);
+        let compare = current.compare(&baseline);
+        assert!(compare.passed);
+        assert_eq!(compare.regressions, 0);
+        assert!(compare.summary().starts_with("PASS:"));
+        let text = serde_json::to_string(&compare).expect("json");
+        let back: BenchComparison = serde_json::from_str(&text).expect("back");
+        assert_eq!(back, compare);
+        assert!(text.contains("\"status\":\"slower\""));
     }
 }

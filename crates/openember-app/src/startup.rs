@@ -1495,8 +1495,10 @@ impl State {
         self.rebuild_grids();
     }
 
-    /// The v0.51.0 Performance panel on its Benchmark tab. View 0 shows the
-    /// empty state, view 1 the last real report and view 2 the running state.
+    /// The v0.52.0 Performance panel on its Benchmark tab. View 0 shows the
+    /// empty state, view 1 the current report compared with the v0.51.0
+    /// baseline (PASS line and Compare with baseline column) and view 2 the
+    /// running state with that baseline loaded.
     fn shot_bench(&mut self, view: u8) {
         self.profiler_panel_open = true;
         self.bench.tab = crate::bench_state::BenchTab::Benchmark;
@@ -1504,13 +1506,19 @@ impl State {
         self.bench.message = None;
         let repo = std::fs::canonicalize(crate::mesh_root::repo_root())
             .unwrap_or_else(|_| crate::mesh_root::repo_root());
-        let path = repo.join("docs/benchmarks/v0.51.0.json");
+        let path = repo.join("docs/benchmarks/v0.52.0.json");
+        let baseline = repo.join("docs/benchmarks/v0.51.0.json");
         if view == 0 {
             self.bench.clear();
-            self.bench.report_path = path;
+            self.bench.clear_baseline();
+            self.bench.report_path = std::path::PathBuf::from("bench-report.json");
+            self.bench.baseline_text = "bench-baseline.json".to_owned();
             return;
         }
         self.bench.load_from(&path);
+        self.bench.load_baseline_from(&baseline);
+        self.bench.report_path = std::path::PathBuf::from("docs/benchmarks/v0.52.0.json");
+        self.bench.baseline_text = "docs/benchmarks/v0.51.0.json".to_owned();
         if view == 2 {
             self.bench.running = true;
             self.bench.message = None;

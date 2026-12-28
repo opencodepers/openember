@@ -6,9 +6,14 @@
 
 mod actions;
 pub mod bench_suite;
+pub mod blend_map;
 mod front;
+pub mod look_map;
 mod parse;
+pub mod scene_map;
 mod sim;
+pub mod sprite_map;
+pub mod volume_ops;
 
 use std::path::Path;
 

@@ -1,6 +1,8 @@
 mod app;
 mod bench_state;
-mod blend_map;
+mod blend_map {
+    pub use openember_cli::blend_map::*;
+}
 mod burst_panel;
 mod camera;
 mod camera_bar;
@@ -41,7 +43,9 @@ mod library_handoff;
 mod library_state;
 mod library_thumbs;
 mod library_view;
-mod look_map;
+mod look_map {
+    pub use openember_cli::look_map::*;
+}
 mod mask_gizmo;
 mod mask_panel;
 mod menu;
@@ -76,13 +80,17 @@ mod render_sync;
 mod render_tab;
 mod save_preset;
 mod scene;
-mod scene_map;
+mod scene_map {
+    pub use openember_cli::scene_map::*;
+}
 mod scene_panel;
 mod scene_view;
 mod second_solver;
 mod shape_nodes_panel;
 mod shortcuts;
-mod sprite_map;
+mod sprite_map {
+    pub use openember_cli::sprite_map::*;
+}
 mod start_state;
 mod startup;
 mod statistics;
@@ -99,7 +107,7 @@ mod timing;
 mod ui_shot;
 mod variations_panel;
 mod viewport_bar;
-mod volume_ops;
+
 mod window;
 
 use std::process::ExitCode;

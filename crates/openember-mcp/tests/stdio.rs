@@ -494,6 +494,7 @@ fn bench_tool_has_the_schema_and_writes_the_report() {
         ("steps", "integer"),
         ("runs", "integer"),
         ("only", "string"),
+        ("compare", "string"),
     ] {
         assert_eq!(
             schema[key]["type"], kind,
@@ -537,6 +538,42 @@ fn bench_tool_has_the_schema_and_writes_the_report() {
             .join(openember_core::BENCH_MD_FILE)
             .exists()
     );
+    // A slower stored baseline makes every measured case faster by a wide
+    // margin, so the MCP compare result has percentages and a pass verdict.
+    let mut baseline = report.clone();
+    for case in &mut baseline.cases {
+        case.value = Some(1.0e9);
+        case.median = Some(1.0e9);
+        case.min = Some(1.0e9);
+        case.max = Some(1.0e9);
+        case.runs = vec![1.0e9];
+    }
+    let base_dir = root.join("bench-base");
+    baseline.write_to_dir(&base_dir).expect("baseline report");
+    let compared = client.ok_tool(
+        "bench",
+        json!({
+            "only": "vdb",
+            "runs": 1,
+            "steps": 1,
+            "out-dir": "bench-out",
+            "compare": "bench-base/bench-report.json",
+        }),
+    );
+    assert_eq!(compared["compare"]["passed"], true);
+    assert_eq!(compared["compare"]["threshold_percent"], 10.0);
+    let entries = compared["compare"]["cases"]
+        .as_array()
+        .expect("compare cases");
+    assert_eq!(entries.len(), 2);
+    for entry in entries {
+        assert_eq!(entry["status"], "faster", "{entry}");
+        assert!(
+            entry["delta_percent"]
+                .as_f64()
+                .is_some_and(|value| value < 0.0)
+        );
+    }
     assert_eq!(client.close(), 0);
     let _ = std::fs::remove_dir_all(&root);
 }

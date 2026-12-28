@@ -7,8 +7,8 @@
 use egui::{Align, Layout, RichText, Sense, Stroke, Ui, pos2, vec2};
 
 use openember_core::{
-    BenchCase, BenchReport, CaseStatus, FrameRecord, PROFILE_SPARKLINE, PROFILE_WARMUP_SKIP,
-    ProfileAggregate, ProfilePass, Profiler, TimingSummary,
+    BenchCase, BenchReport, CaseStatus, CompareCase, CompareStatus, FrameRecord, PROFILE_SPARKLINE,
+    PROFILE_WARMUP_SKIP, ProfileAggregate, ProfilePass, Profiler, TimingSummary,
 };
 use openember_ui::{icons, memory_text, theme};
 
@@ -329,6 +329,86 @@ fn bench_section(ui: &mut Ui, bench: &mut BenchState, message: &mut Option<Strin
         );
     }
     ui.add_space(8.0);
+    // Baseline chooser: a stored bench-report.json to compare every case with.
+    egui::Frame::new()
+        .fill(theme::surface_2())
+        .stroke(Stroke::new(1.0, theme::line()))
+        .corner_radius(theme::RADIUS_PANEL)
+        .inner_margin(egui::Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                icons::icon(ui, "arrow-left", 13.0, theme::muted());
+                ui.label(
+                    RichText::new("Baseline")
+                        .size(theme::FONT_LABEL)
+                        .color(theme::muted()),
+                );
+                ui.add(
+                    egui::TextEdit::singleline(&mut bench.baseline_text)
+                        .desired_width(360.0)
+                        .hint_text("bench-baseline.json"),
+                )
+                .on_hover_text("Path to a stored bench-report.json to compare with");
+                if theme::button(ui, "Load baseline")
+                    .on_hover_text("Read this bench-report.json and compare every case with it")
+                    .clicked()
+                {
+                    bench.load_baseline();
+                }
+                if bench.baseline.is_some() && theme::button(ui, "Clear").clicked() {
+                    bench.clear_baseline();
+                }
+                if let Some(baseline) = &bench.baseline {
+                    ui.label(
+                        RichText::new(format!(
+                            "{} · {} · {}",
+                            baseline.app_version, baseline.date, baseline.machine
+                        ))
+                        .size(theme::FONT_SMALL)
+                        .color(theme::muted()),
+                    )
+                    .on_hover_text(format!(
+                        "Baseline report from {} on {}",
+                        baseline.date, baseline.machine
+                    ));
+                }
+            });
+            if let Some(error) = &bench.baseline_error {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    icons::icon(ui, "alert", 13.0, theme::negative());
+                    ui.label(
+                        RichText::new(error.as_str())
+                            .size(theme::FONT_SMALL)
+                            .color(theme::negative()),
+                    );
+                });
+            }
+        });
+    let comparison = bench.comparison();
+    if let Some(compare) = &comparison {
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if compare.passed {
+                icons::icon(ui, "check-circle", 14.0, theme::positive());
+                ui.label(
+                    RichText::new(compare.summary())
+                        .size(theme::FONT_LABEL)
+                        .strong()
+                        .color(theme::positive()),
+                );
+            } else {
+                icons::icon(ui, "x-circle", 14.0, theme::negative());
+                ui.label(
+                    RichText::new(compare.summary())
+                        .size(theme::FONT_LABEL)
+                        .strong()
+                        .color(theme::negative()),
+                );
+            }
+        });
+    }
+    ui.add_space(8.0);
     let Some(report) = &bench.report else {
         egui::Frame::new()
             .fill(theme::surface_2())
@@ -414,10 +494,11 @@ fn bench_section(ui: &mut Ui, bench: &mut BenchState, message: &mut Option<Strin
                         .striped(false)
                         .show(ui, |ui| {
                             for (text, width) in [
-                                ("Status", 78.0),
-                                ("Case", 250.0),
-                                ("Value", 150.0),
-                                ("Machine and what it measured", 380.0),
+                                ("Status", 70.0),
+                                ("Case", 315.0),
+                                ("Value", 115.0),
+                                ("Compare with baseline", 165.0),
+                                ("Machine and what it measured", 218.0),
                             ] {
                                 ui.add_sized(
                                     [width, 18.0],
@@ -429,7 +510,7 @@ fn bench_section(ui: &mut Ui, bench: &mut BenchState, message: &mut Option<Strin
                                     )
                                     .truncate(),
                                 );
-                                if width == 380.0 {
+                                if width == 218.0 {
                                     ui.label("");
                                     break;
                                 }
@@ -464,7 +545,7 @@ fn bench_section(ui: &mut Ui, bench: &mut BenchState, message: &mut Option<Strin
                                     }
                                 }
                                 ui.add_sized(
-                                    [250.0, 18.0],
+                                    [315.0, 18.0],
                                     egui::Label::new(
                                         RichText::new(case.name.as_str())
                                             .size(theme::FONT_LABEL)
@@ -475,7 +556,7 @@ fn bench_section(ui: &mut Ui, bench: &mut BenchState, message: &mut Option<Strin
                                 .on_hover_text(format!("{} ({})", case.name, case.id));
                                 let value = case_value_text(case);
                                 ui.add_sized(
-                                    [150.0, 18.0],
+                                    [115.0, 18.0],
                                     egui::Label::new(
                                         RichText::new(value)
                                             .size(theme::FONT_LABEL)
@@ -488,6 +569,22 @@ fn bench_section(ui: &mut Ui, bench: &mut BenchState, message: &mut Option<Strin
                                     )
                                     .truncate(),
                                 );
+                                let compared = comparison.as_ref().and_then(|compare| {
+                                    compare.cases.iter().find(|entry| entry.id == case.id)
+                                });
+                                let (compare_text, compare_color, compare_tip) =
+                                    compare_cell(compared);
+                                ui.add_sized(
+                                    [165.0, 18.0],
+                                    egui::Label::new(
+                                        RichText::new(compare_text)
+                                            .size(theme::FONT_SMALL)
+                                            .strong()
+                                            .color(compare_color),
+                                    )
+                                    .truncate(),
+                                )
+                                .on_hover_text(compare_tip);
                                 let detail = match case.status {
                                     CaseStatus::Measured => {
                                         let mut text = format!(
@@ -515,7 +612,7 @@ fn bench_section(ui: &mut Ui, bench: &mut BenchState, message: &mut Option<Strin
                                     ),
                                 };
                                 ui.add_sized(
-                                    [380.0, 18.0],
+                                    [218.0, 18.0],
                                     egui::Label::new(
                                         RichText::new(detail.as_str())
                                             .size(theme::FONT_SMALL)
@@ -529,6 +626,84 @@ fn bench_section(ui: &mut Ui, bench: &mut BenchState, message: &mut Option<Strin
                         });
                 });
         });
+}
+
+/// Text, colour and hover tip for one case in the Compare with baseline
+/// column. Without a baseline every row shows a muted dash.
+fn compare_cell(case: Option<&CompareCase>) -> (String, egui::Color32, String) {
+    let Some(case) = case else {
+        return (
+            "—".to_owned(),
+            theme::muted(),
+            "Load a baseline bench-report.json to compare every case with it".to_owned(),
+        );
+    };
+    match case.status {
+        CompareStatus::Faster => {
+            let percent = case.delta_percent.unwrap_or(0.0).abs();
+            (
+                format!("{percent:.1}% faster"),
+                theme::positive(),
+                format!(
+                    "Baseline {:.3} {} -> current {:.3} {}",
+                    case.baseline.unwrap_or(0.0),
+                    case.unit,
+                    case.current.unwrap_or(0.0),
+                    case.unit
+                ),
+            )
+        }
+        CompareStatus::Slower => {
+            let percent = case.delta_percent.unwrap_or(0.0);
+            let text = if case.regressed {
+                format!("+{percent:.1}% slower · regressed")
+            } else {
+                format!("+{percent:.1}% slower")
+            };
+            let color = if case.regressed {
+                theme::negative()
+            } else {
+                theme::text()
+            };
+            let tip = if case.regressed {
+                format!(
+                    "Baseline {:.3} {} -> current {:.3} {}; past the {:.1}% threshold",
+                    case.baseline.unwrap_or(0.0),
+                    case.unit,
+                    case.current.unwrap_or(0.0),
+                    case.unit,
+                    openember_core::BENCH_REGRESSION_THRESHOLD_PERCENT
+                )
+            } else {
+                format!(
+                    "Baseline {:.3} {} -> current {:.3} {}; within the {:.1}% threshold",
+                    case.baseline.unwrap_or(0.0),
+                    case.unit,
+                    case.current.unwrap_or(0.0),
+                    case.unit,
+                    openember_core::BENCH_REGRESSION_THRESHOLD_PERCENT
+                )
+            };
+            (text, color, tip)
+        }
+        CompareStatus::New => (
+            "new".to_owned(),
+            theme::accent_deep(),
+            "This case is not in the baseline report".to_owned(),
+        ),
+        CompareStatus::Skipped => (
+            "skipped".to_owned(),
+            theme::muted(),
+            case.reason
+                .clone()
+                .unwrap_or_else(|| "One report skipped this case".to_owned()),
+        ),
+        CompareStatus::Removed => (
+            "removed".to_owned(),
+            theme::muted(),
+            "This case is in the baseline report but not in the current report".to_owned(),
+        ),
+    }
 }
 
 fn controls(ui: &mut Ui, profiler: &mut Profiler, note: &mut String, message: &mut Option<String>) {
@@ -1137,6 +1312,64 @@ mod tests {
         });
         output.textures_delta.clear();
         assert!(bench.report.is_some());
+        // No baseline: the compare column shows a dash and no pass/fail line.
+        let (text, _, _) = compare_cell(None);
+        assert_eq!(text, "—");
+        // Faster baseline: 50% lower than the stored 4.0 ms baseline.
+        let mut faster = bench_report();
+        faster.cases[0].value = Some(4.0);
+        faster.cases[0].median = Some(4.0);
+        faster.cases[0].min = Some(4.0);
+        faster.cases[0].max = Some(4.0);
+        faster.cases[0].runs = vec![4.0];
+        bench.set_baseline(faster);
+        let compare = bench.comparison().expect("comparison");
+        assert!(compare.passed);
+        let (text, colour, _) = compare_cell(Some(&compare.cases[0]));
+        assert_eq!(text, "50.0% faster");
+        assert_eq!(colour, theme::positive());
+        let (skipped, _, _) = compare_cell(Some(&compare.cases[1]));
+        assert_eq!(skipped, "skipped");
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let _ = window(
+                ui.ctx(),
+                &mut open,
+                &mut profiler,
+                &solver,
+                &mut note,
+                &mut bench,
+            );
+        });
+        output.textures_delta.clear();
+        // Regression baseline: 1.0 ms stored against the measured 2.0 ms is
+        // 100% slower and past the 10% threshold, so the line turns to FAIL.
+        let mut slower = bench_report();
+        slower.cases[0].value = Some(1.0);
+        slower.cases[0].median = Some(1.0);
+        slower.cases[0].min = Some(1.0);
+        slower.cases[0].max = Some(1.0);
+        slower.cases[0].runs = vec![1.0];
+        bench.set_baseline(slower);
+        let compare = bench.comparison().expect("comparison");
+        assert!(!compare.passed);
+        assert!(compare.summary().starts_with("FAIL: 1 case regressed"));
+        let (text, colour, _) = compare_cell(Some(&compare.cases[0]));
+        assert!(
+            text.contains("slower") && text.contains("regressed"),
+            "{text}"
+        );
+        assert_eq!(colour, theme::negative());
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let _ = window(
+                ui.ctx(),
+                &mut open,
+                &mut profiler,
+                &solver,
+                &mut note,
+                &mut bench,
+            );
+        });
+        output.textures_delta.clear();
     }
 
     #[test]

@@ -477,3 +477,171 @@ fn an_aov_name_cannot_follow_a_link_out_of_the_output_folder() {
     assert!(message.contains("leaves the output folder"), "{message}");
     assert!(!target.exists());
 }
+
+/// Adds a strong Wind Force wired to the simulation, so the CPU fallback has
+/// to run a graph Force node to match the GPU solver.
+fn write_forced_project(root: &Path) -> PathBuf {
+    let mut document = plume_document();
+    assert!(document.graph.set_resolution(24));
+    let sim = document
+        .graph
+        .nodes()
+        .iter()
+        .find(|node| matches!(node.kind, NodeKind::Simulation(_)))
+        .map(|node| node.id)
+        .expect("plume has a simulation");
+    let force = document
+        .graph
+        .add_node(NodeKind::Force(openember_graph::ForceParams {
+            kind: openember_graph::ForceKind::Wind,
+            mode: openember_graph::ForceMode::Both,
+            strength: 8.0,
+            direction: [1.0, 0.2, 0.0],
+            size: [3.0, 3.0, 3.0],
+            ..Default::default()
+        }))
+        .expect("a force node fits");
+    document
+        .graph
+        .add_link(
+            openember_graph::PinRef::new(
+                force,
+                openember_graph::Pin::output(openember_graph::PinKind::Force),
+            ),
+            openember_graph::PinRef::new(
+                sim,
+                openember_graph::Pin::input(openember_graph::PinKind::Force),
+            ),
+        )
+        .expect("force link");
+    let render = document
+        .graph
+        .nodes()
+        .iter()
+        .find(|node| matches!(node.kind, NodeKind::Render(_)))
+        .map(|node| node.id);
+    if let Some(node) = render.and_then(|id| document.graph.node_mut(id))
+        && let NodeKind::Render(params) = &mut node.kind
+    {
+        params.render_resolution = 24;
+    }
+    let mut project = Project::new(document);
+    project.export.name = "forge".to_string();
+    project.export.width = 160;
+    project.export.height = 90;
+    project.export.start = 0;
+    project.export.end = 2;
+    let path = root.join("force.ember");
+    project.save(&path).expect("save forced project");
+    path
+}
+
+/// A project whose only content is a particle emitter and its render, with
+/// sprite drawing on or off.
+fn write_sparks_project(root: &Path, particles_on: bool) -> PathBuf {
+    let mut document = openember_graph::presets::sparks_document();
+    assert!(document.graph.set_resolution(24));
+    let render = document
+        .graph
+        .nodes()
+        .iter()
+        .find(|node| matches!(node.kind, NodeKind::Render(_)))
+        .map(|node| node.id);
+    if let Some(node) = render.and_then(|id| document.graph.node_mut(id))
+        && let NodeKind::Render(params) = &mut node.kind
+    {
+        params.render_resolution = 24;
+    }
+    let emitter = document
+        .graph
+        .nodes()
+        .iter()
+        .find(|node| matches!(node.kind, NodeKind::ParticleEmitter(_)))
+        .map(|node| node.id)
+        .expect("sparks has a particle emitter");
+    if let Some(node) = document.graph.node_mut(emitter)
+        && let NodeKind::ParticleEmitter(params) = &mut node.kind
+    {
+        params.render_particles = particles_on;
+    }
+    let mut project = Project::new(document);
+    project.export.name = "sparks".to_string();
+    project.export.width = 160;
+    project.export.height = 90;
+    project.export.start = 0;
+    project.export.end = 2;
+    let file = if particles_on {
+        "sparks.ember"
+    } else {
+        "sparks-off.ember"
+    };
+    let path = root.join(file);
+    project.save(&path).expect("save sparks project");
+    path
+}
+
+fn render_cpu(root: &Path, project: &str, frame: &str, out: &str) -> Output {
+    run_command(
+        Command::new(binary())
+            .current_dir(root)
+            .env("OPENEMBER_CPU", "1"),
+        &[
+            "render",
+            "--project",
+            project,
+            "--frame",
+            frame,
+            "--out",
+            out,
+            "--format",
+            "png",
+        ],
+    )
+}
+
+#[test]
+fn the_cpu_fallback_applies_graph_force_nodes() {
+    let root = temp_root("cpu-force");
+    write_project(&root);
+    write_forced_project(&root);
+    let plain = render_cpu(&root, "small.ember", "2", "plain");
+    let forced = render_cpu(&root, "force.ember", "2", "forced");
+    assert_eq!(plain.status.code(), Some(0), "plain render");
+    assert_eq!(forced.status.code(), Some(0), "forced render");
+    let plain_png = std::fs::read(root.join("plain/farm_0002.png")).expect("plain png");
+    let forced_png = std::fs::read(root.join("forced/forge_0002.png")).expect("forced png");
+    assert!(
+        plain_png != forced_png,
+        "a Wind Force node must change the CPU fallback frame"
+    );
+}
+
+#[test]
+fn the_cpu_fallback_draws_particle_sprites() {
+    let root = temp_root("cpu-sprites");
+    write_sparks_project(&root, true);
+    write_sparks_project(&root, false);
+    let with = render_cpu(&root, "sparks.ember", "2", "with");
+    let without = render_cpu(&root, "sparks-off.ember", "2", "without");
+    assert_eq!(with.status.code(), Some(0), "particle render");
+    assert_eq!(without.status.code(), Some(0), "plain render");
+    let with_png = std::fs::read(root.join("with/sparks_0002.png")).expect("with png");
+    let without_png = std::fs::read(root.join("without/sparks_0002.png")).expect("without png");
+    assert!(
+        with_png != without_png,
+        "particle sprites must change the CPU fallback frame"
+    );
+    // The sprite frame has warm pixels above the dark background.
+    let decoder = png::Decoder::new(std::io::Cursor::new(with_png));
+    let mut reader = decoder.read_info().expect("png info");
+    let mut buffer = vec![0u8; reader.output_buffer_size().expect("png buffer")];
+    let info = reader.next_frame(&mut buffer).expect("png frame");
+    let pixels = &buffer[..info.buffer_size()];
+    let bright = pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|pixel| pixel[3] > 0 && (pixel[0] > 110 || pixel[1] > 70))
+        .count();
+    assert!(bright > 0, "the particle frame has no bright sprite pixels");
+}

@@ -1,0 +1,187 @@
+{
+  "schema": "openember-bench-report",
+  "version": 1,
+  "date": "2026-12-28T01:26:26Z",
+  "app_version": "0.52.0",
+  "commit": "3a19eabb5",
+  "machine": "uw5bp8rgty",
+  "os": "Ubuntu 24.04.5 LTS",
+  "arch": "x86_64",
+  "cpu": "AMD Ryzen 7 3800X 8-Core Processor",
+  "threads": 4,
+  "cases": [
+    {
+      "id": "sim_256_threads_1",
+      "name": "256³ simulation step, 1 thread",
+      "status": "measured",
+      "metric": "ms/step",
+      "unit": "ms",
+      "value": 1598.71275625,
+      "min": 1493.8039385,
+      "median": 1598.71275625,
+      "max": 1985.1278615,
+      "runs": [
+        1493.8039385,
+        1985.1278615,
+        1891.986265,
+        1587.4090205,
+        1550.2886915000001,
+        1572.5019415000002,
+        1610.016492,
+        1668.4018885
+      ],
+      "machine": "uw5bp8rgty",
+      "detail": "256³ CPU solver, 1 worker thread, 2 steps per run, 8 runs, fixed 1 substep, seeded fireball"
+    },
+    {
+      "id": "sim_256_threads_2",
+      "name": "256³ simulation step, 2 threads",
+      "status": "measured",
+      "metric": "ms/step",
+      "unit": "ms",
+      "value": 1037.1839365,
+      "min": 978.094705,
+      "median": 1037.1839365,
+      "max": 1220.6242745,
+      "runs": [
+        1220.6242745,
+        1064.2908705,
+        978.094705,
+        1080.5679475000002,
+        1095.9141225,
+        1010.0770025,
+        983.5511379999999,
+        996.6299670000001
+      ],
+      "machine": "uw5bp8rgty",
+      "detail": "256³ CPU solver, 2 worker threads, 2 steps per run, 8 runs, fixed 1 substep, seeded fireball"
+    },
+    {
+      "id": "sim_256_threads_4",
+      "name": "256³ simulation step, 4 threads",
+      "status": "measured",
+      "metric": "ms/step",
+      "unit": "ms",
+      "value": 646.2143512499999,
+      "min": 561.9491125000001,
+      "median": 646.2143512499999,
+      "max": 761.4290695,
+      "runs": [
+        761.4290695,
+        645.811158,
+        646.6175445,
+        674.277077,
+        700.5689219999999,
+        561.9491125000001,
+        630.488303,
+        572.2684115
+      ],
+      "machine": "uw5bp8rgty",
+      "detail": "256³ CPU solver, 4 worker threads, 2 steps per run, 8 runs, fixed 1 substep, seeded fireball"
+    },
+    {
+      "id": "memory_512",
+      "name": "512³ volume memory footprint",
+      "status": "measured",
+      "metric": "MiB allocated",
+      "unit": "MiB",
+      "value": 2560.0,
+      "min": 2560.0,
+      "median": 2560.0,
+      "max": 2560.0,
+      "runs": [
+        2560.0
+      ],
+      "machine": "uw5bp8rgty",
+      "detail": "512³ host volume fields allocated and touched: density 4 B, temperature 4 B, velocity 12 B per cell; 134217728 cells; 2684354560 bytes; 20.00 B/cell"
+    },
+    {
+      "id": "viewport_frame",
+      "name": "Viewport frame time, GPU timestamps",
+      "status": "skipped",
+      "metric": "ms/frame",
+      "unit": "ms",
+      "runs": [],
+      "machine": "uw5bp8rgty",
+      "reason": "no GPU adapter: no GPU adapter was found; install a Vulkan or Metal driver",
+      "detail": "GPU timestamp timing needs a hardware adapter"
+    },
+    {
+      "id": "sparse_vs_dense",
+      "name": "Sparse vs dense step cost, 128³, 4 threads",
+      "status": "measured",
+      "metric": "ms/step",
+      "unit": "ms",
+      "value": 76.87579925,
+      "min": 61.351729,
+      "median": 76.87579925,
+      "max": 108.424491,
+      "runs": [
+        90.852186,
+        62.833141999999995,
+        68.3041195,
+        61.351729,
+        80.49363249999999,
+        73.257966,
+        82.3529715,
+        108.424491
+      ],
+      "machine": "uw5bp8rgty",
+      "detail": "128³ CPU solver, 4 threads, 2 steps per run, 8 runs; sparse = seeded fireball (2097152 cells); dense = every cell filled; dense median 85.645 ms/step (min 65.181, max 93.536)",
+      "extra": {
+        "dense_max_ms": 93.53577200000001,
+        "dense_median_ms": 85.6453965,
+        "dense_min_ms": 65.1811975
+      }
+    },
+    {
+      "id": "vdb_sequence_write",
+      "name": "VDB sequence write",
+      "status": "measured",
+      "metric": "ms/frame",
+      "unit": "ms",
+      "value": 8.784538333333334,
+      "min": 7.540360333333333,
+      "median": 8.784538333333334,
+      "max": 10.763720999999999,
+      "runs": [
+        10.763720999999999,
+        7.916418,
+        7.758837666666666,
+        7.540360333333333,
+        9.652658666666666,
+        10.694587333333333,
+        7.779471,
+        10.118483
+      ],
+      "machine": "uw5bp8rgty",
+      "detail": "3 frames, 64³, density/temperature/fuel/velocity, no compression, seeded fireball; 8 runs of the full sequence",
+      "extra": {
+        "first_frame_bytes": 2378249.0
+      }
+    },
+    {
+      "id": "vdb_sequence_read",
+      "name": "VDB sequence read",
+      "status": "measured",
+      "metric": "ms/frame",
+      "unit": "ms",
+      "value": 4.987491166666667,
+      "min": 4.827347666666667,
+      "median": 4.987491166666667,
+      "max": 8.540476,
+      "runs": [
+        8.540476,
+        4.938898,
+        4.942784333333333,
+        4.900858,
+        5.471012333333333,
+        8.106811666666667,
+        5.032198,
+        4.827347666666667
+      ],
+      "machine": "uw5bp8rgty",
+      "detail": "3 frames, 64³, density/temperature/fuel/velocity read back and checked for 64³ shape; 8 runs of the full sequence"
+    }
+  ]
+}

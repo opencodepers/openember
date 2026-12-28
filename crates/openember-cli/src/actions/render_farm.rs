@@ -16,20 +16,18 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use openember_core::{CpuSolver, Grid, SimParams, Solver, Volume};
+use openember_core::{CpuSolver, Grid, SimParams, Volume};
 use openember_gpu::{ColliderField, FieldSource, ForceSpec, GpuSolver, HeadlessGpu, MaskField};
 use openember_graph::{
-    ColliderParams, CompiledForce, CompiledGraph, Direction, EmitterSource, ForceKind, Graph,
-    MaskGrid, NodeKind, PinKind, Project, RenderParams, Timeline, apply_masks, emitter_fields_over,
-    force_scale, mask_fields,
+    ColliderParams, CompiledForce, CompiledGraph, EmitterSource, ForceKind, MaskGrid, Project,
+    Timeline, apply_masks, emitter_fields_over, force_scale, mask_fields,
+    volume_forces::apply_volume_forces,
 };
 use openember_io::export::exr::{Layer, write_exr_layers, write_exr_rgba_with_depth};
 use openember_io::export::{Aov, expand_aovs, naming};
 use openember_io::{VDB_MAX_AXIS, density_front, write_rgba_png, write_vdb};
 use openember_render::{
-    LookLight, LookSettings, LookVolumeLight, MAX_VOLUME_LIGHTS, Pass, RenderSettings,
-    VolumeRenderer, direction_from_angles, kelvin_color, ramp_by_name, ramp_is_blackbody,
-    render_frame_to_buffer,
+    LookSettings, Pass, RenderSettings, SpriteInstance, VolumeRenderer, render_frame_to_buffer,
 };
 use serde_json::{Value, json};
 
@@ -209,7 +207,7 @@ fn render_inner(parsed: &Parsed, grid: Option<u32>) -> Result<Output, CliError> 
             backend = "cpu";
             fallback = true;
             note = Some(format!(
-                "{reason}; CPU fallback at {}^3 (emitters, masks and colliders; graph Force nodes and the GPU look renderer need an adapter)",
+                "{reason}; CPU fallback at {}^3 (emitters, masks, colliders, graph Volume Forces and particle sprites)",
                 render_cells(&config).min(sim::CPU_FALLBACK_RES)
             ));
             run_cpu(&config, json_mode, &mut files)?;
@@ -1189,6 +1187,8 @@ struct GpuRunner {
     look: LookSettings,
     render: RenderSettings,
     pass: Pass,
+    /// Simulation time of the last solved frame, in seconds, for sprites.
+    sprite_time: f32,
 }
 
 impl GpuRunner {
@@ -1202,8 +1202,11 @@ impl GpuRunner {
                 .map_err(|error| error.to_string())?;
         let compiled = &config.compiled;
         let pass = Pass::from_name(compiled.render.pass_name()).unwrap_or_default();
-        let mut look = look_from(&compiled.render);
-        apply_volume_lights(&config.project.document.graph, &mut look);
+        // The same look mapping the viewport and export use: the Render node
+        // plus every Scene node wired into it (lights, camera, sky, ground,
+        // shade, tone curve and volume lights), so the farm matches the app.
+        let mut look = crate::look_map::look_from(&compiled.render);
+        crate::scene_map::apply(&config.project.document.graph, &mut look);
         look.pass = pass.id();
         look.quality = 1;
         // Camera keys of a sequence or job drive the camera, so the saved
@@ -1239,12 +1242,14 @@ impl GpuRunner {
             look,
             render,
             pass,
+            sprite_time: 0.0,
         })
     }
 
     fn step(&mut self, frame: u32) -> Result<(), CliError> {
         self.apply_keys(frame as f32);
         let time = frame as f32 * self.sim.dt;
+        self.sprite_time = time;
         self.renderer.set_time(time);
         let fields = emitter_fields_over(
             self.grid,
@@ -1403,7 +1408,28 @@ impl GpuRunner {
             .map_err(|error| CliError::new("render", error.to_string()))?;
         self.renderer.set_orbit(camera.yaw, camera.pitch);
         self.render.zoom = camera.zoom;
-        self.renderer.clear_sprites();
+        let half = [
+            self.grid.cell_size * self.grid.size[0] as f32 * 0.5,
+            self.grid.cell_size * self.grid.size[1] as f32 * 0.5,
+            self.grid.cell_size * self.grid.size[2] as f32 * 0.5,
+        ];
+        let sprites = if self.pass == Pass::Beauty {
+            crate::sprite_map::sprites_of(
+                &self.emitters,
+                &self.forces,
+                &config.compiled.colliders,
+                Some(half),
+                self.sprite_time,
+                true,
+            )
+        } else {
+            None
+        };
+        if let Some(list) = &sprites {
+            self.renderer.set_sprites(device, queue, list);
+        } else {
+            self.renderer.clear_sprites();
+        }
         let wants_layers = config.format == Format::ExrLayers;
         let hdr = config.format == Format::Exr || wants_layers;
         let (rgba8, radiance) = render_frame_to_buffer(
@@ -1569,240 +1595,6 @@ fn force_spec(force: &CompiledForce, time: f32, scale: f32) -> ForceSpec {
     }
 }
 
-/// Wires the Volumetric Light nodes into the look, in the same order the app's
-/// scene map uses. Other lights keep the look the Render node gives, so
-/// existing CLI renders do not change.
-fn apply_volume_lights(graph: &Graph, look: &mut LookSettings) {
-    let Some(render) = graph
-        .nodes()
-        .iter()
-        .find(|node| matches!(node.kind, NodeKind::Render(_)))
-        .map(|node| node.id)
-    else {
-        return;
-    };
-    let mut count = 0usize;
-    for link in graph.links() {
-        if link.to.node != render
-            || link.to.pin.kind != PinKind::Scene
-            || link.to.pin.direction != Direction::Input
-            || count >= MAX_VOLUME_LIGHTS
-        {
-            continue;
-        }
-        let Some(node) = graph.node(link.from.node) else {
-            continue;
-        };
-        let NodeKind::VolumeLight(light) = &node.kind else {
-            continue;
-        };
-        if !light.enabled {
-            continue;
-        }
-        look.volume_lights[count] = LookVolumeLight {
-            enabled: true,
-            directional: light.directional(),
-            position: light.position,
-            direction: light.unit_direction(),
-            intensity: light.intensity.max(0.0),
-            color: light.color,
-            falloff: light.falloff.max(1.0e-3),
-            angle: light.angle.clamp(0.0, 89.0),
-            shadow_density: light.shadow_density.clamp(0.0, 4.0),
-        };
-        count += 1;
-    }
-}
-
-/// The look the renderer uses for one Render node, copied from the app map.
-fn look_from(params: &RenderParams) -> LookSettings {
-    let mut look = LookSettings::fire();
-    look.enabled = !params.legacy();
-    look.ramp = ramp_by_name(&params.ramp);
-    look.ramp_blackbody = u32::from(ramp_is_blackbody(&params.ramp));
-    look.tonemap = match params.tonemap.as_str() {
-        "filmic" => 1,
-        "linear" => 2,
-        "reinhard" => 3,
-        _ => 0,
-    };
-    look.exposure = params.exposure;
-    look.gamma = params.gamma;
-    look.bloom = params.bloom_strength;
-    look.bloom_threshold = params.bloom_threshold;
-    look.dof_focus = params.dof_focus;
-    look.dof_strength = params.dof_strength;
-    look.background = u32::from(params.background == "gradient");
-    look.background_top = params.background_top;
-    look.background_bottom = params.background_bottom;
-    for (slot, light) in look.lights.iter_mut().zip(params.used_lights()) {
-        *slot = LookLight {
-            position: light.position,
-            radius: light.radius,
-            color: light.color,
-            strength: light.strength,
-        };
-    }
-    look.iso_threshold = params.iso_threshold;
-    look.shadows_on = u32::from(params.shadows);
-    look.shadow_strength = params.shadow_strength;
-    look.self_shadow = u32::from(params.self_shadow);
-    look.self_shadow_strength = params.self_shadow_strength;
-    look.self_shadow_distance = params.self_shadow_distance;
-    look.smoke_absorption = params.smoke_absorption;
-    look.scatter_on = u32::from(params.scattering);
-    look.scatter_amount = params.scatter_amount;
-    look.scatter_color = params.scatter_color;
-    look.shade_albedo = params.scatter_albedo;
-    look.scatter_anisotropy = params.scatter_anisotropy;
-    look.light_steps = params.shadow_steps;
-    look.multiple_scattering = params.multiple_scattering;
-    look.emission_ramp_on = u32::from(params.emission_ramp_on);
-    look.emission_source = u32::from(params.emission_source == "density");
-    look.emission_ramp = params.emission_ramp;
-    for (slot, stop) in look
-        .emission_temperature_ramp
-        .iter_mut()
-        .zip(params.emission_temperature_ramp.iter())
-    {
-        *slot = *stop;
-    }
-    look.emission_temperature_count = params.emission_temperature_ramp.len().min(8) as u32;
-    for (slot, stop) in look
-        .emission_density_ramp
-        .iter_mut()
-        .zip(params.emission_density_ramp.iter())
-    {
-        *slot = *stop;
-    }
-    look.emission_density_count = params.emission_density_ramp.len().min(8) as u32;
-    look.density_ramp_on = u32::from(params.density_ramp_on);
-    look.density_ramp = params.density_ramp;
-    let direction = params.key_direction;
-    look.key_direction = if direction.iter().any(|value| *value != 0.0) {
-        let length = (direction[0] * direction[0]
-            + direction[1] * direction[1]
-            + direction[2] * direction[2])
-            .sqrt()
-            .max(1.0e-5);
-        [
-            direction[0] / length,
-            direction[1] / length,
-            direction[2] / length,
-        ]
-    } else {
-        direction_from_angles(params.light_azimuth, params.light_elevation)
-    };
-    look.key_color = if params.key_color.iter().any(|value| *value != 0.0) {
-        params.key_color
-    } else {
-        kelvin_color(params.key_temperature)
-    };
-    look.ambient = params.ambient_light.max(0.0);
-    look.ambient_color = if params.ambient_color.iter().any(|value| *value != 0.0) {
-        params.ambient_color
-    } else {
-        kelvin_color(8000.0)
-    };
-    look.rim_on = u32::from(params.rim_on);
-    look.rim_direction = direction_from_angles(params.rim_azimuth, params.rim_elevation);
-    look.rim_color = kelvin_color(params.rim_temperature);
-    look.rim_intensity = look.key_intensity * params.rim_ratio.max(0.0);
-    look.stage_on = u32::from(params.stage_on);
-    look.stage_ground_on = u32::from(params.stage_ground);
-    look.stage_ground_color = params.stage_ground_color;
-    look.stage_ground_roughness = params.stage_ground_roughness;
-    look.stage_contact_shadow = params.stage_contact_shadow;
-    look.stage_environment = params.stage_environment;
-    // The saved 3/4 low showcase camera for headless renders.
-    look.camera_look_on = u32::from(params.camera_on);
-    look.camera_look_at = params.camera_target;
-    look.camera_look_fov = params.camera_fov;
-    look.camera_look_space = 1;
-    look.camera_look_radius = params.camera_radius.max(0.05);
-    look.camera_look_yaw = params.camera_yaw;
-    look.camera_look_pitch = params.camera_pitch;
-    look.quality = if params.render_quality == "draft" {
-        0
-    } else {
-        1
-    };
-    look.vibrance = params.vibrance;
-    look.brightness = params.brightness;
-    look.saturation = params.saturation;
-    look.swizzle = params.swizzle;
-    look.vignette_width = params.vignette_width;
-    look.vignette_offset = params.vignette_offset;
-    look.vignette_roundness = params.vignette_roundness;
-    look.vignette_intensity = params.vignette_intensity;
-    look.dithering = params.dithering;
-    look.style = params.style;
-    look.pixel_size = params.pixel_size;
-    look.quantize_levels = params.quantize_levels;
-    look.bloom_radius = params.bloom_radius;
-    look.alpha_blend = params.alpha_blend;
-    look.emissive_alpha = params.emissive_alpha;
-    look.invert_alpha = params.invert_alpha;
-    look.shapes_rendering = params.shapes_rendering;
-    look.shapes_masking = params.shapes_masking;
-    look.invert_shapes_alpha = params.invert_shapes_alpha;
-    look.volume_occlude_particles = params.volume_occlude_particles;
-    look.particles_occlude_volume = params.particles_occlude_volume;
-    look.render_volume = params.render_volume;
-    look.render_particles = params.render_particles;
-    look.smoke_range_min = params.smoke_range_min;
-    look.smoke_range_max = params.smoke_range_max;
-    look.flames_range_min = params.flames_range_min;
-    look.flames_range_max = params.flames_range_max;
-    look.temperature_range_min = params.temperature_range_min;
-    look.temperature_range_max = params.temperature_range_max;
-    look.depth_min = params.depth_min;
-    look.depth_max = params.depth_max;
-    look.mv_outer_blur = params.mv_outer_blur;
-    look.mv_inner_blur = params.mv_inner_blur;
-    look.render_fuel = params.render_fuel;
-    look.fuel_min_limit = params.fuel_min_limit;
-    look.fuel_density_scale = params.fuel_density_scale;
-    look.fuel_range_min = params.fuel_range_min;
-    look.fuel_range_max = params.fuel_range_max;
-    look.fuel_color = params.fuel_color;
-    look.motion_blur = params.motion_blur;
-    look.motion_shutter = params.motion_shutter;
-    look.motion_samples = params.motion_samples;
-    look.self_shadow_steps = params.self_shadow_steps;
-    look.volumetric_shadow_intensity = params.volumetric_shadow_intensity;
-    look.shapes_shadow_intensity = params.shapes_shadow_intensity;
-    look.shadow_density_clamp = params.shadow_density_clamp;
-    look.smoke_shadow_density = params.smoke_shadow_density;
-    look.smoke_shadow_intensity = params.smoke_shadow_intensity;
-    look.flames_contribution = params.flames_contribution;
-    look.scattering_radius = params.scattering_radius;
-    look.scattering_occlusion = params.scattering_occlusion;
-    look.shadow_softness = params.shadow_softness;
-    look.cloud_powder = params.cloud_powder;
-    look.ao_active = params.ao_active;
-    look.ao_intensity = params.ao_intensity;
-    look.ao_radius = params.ao_radius;
-    look.ao_direct_scale = params.ao_direct_scale;
-    look.ao_direct_max = params.ao_direct_max;
-    look.ao_emissive_scale = params.ao_emissive_scale;
-    look.flames_min_limit = params.flames_min_limit;
-    look.flames_density_scale = params.flames_density_scale;
-    look.flames_opacity = params.flames_opacity;
-    look.render_smoke = params.render_smoke;
-    look.smoke_remap_temperature = params.smoke_remap_temperature;
-    look.smoke_remap_min = params.smoke_remap_min;
-    look.smoke_remap_max = params.smoke_remap_max;
-    look.smoke_remap_ramp = params.smoke_remap_ramp;
-    look.smoke_coloring = params.smoke_coloring;
-    look.smoke_colour = params.smoke_colour;
-    look.smoke_min_limit = params.smoke_min_limit;
-    look.smoke_density_clamp = params.smoke_density_clamp;
-    look.smoke_density_scale = params.smoke_density_scale;
-    look.pass = Pass::from_name(params.pass_name()).unwrap_or_default().id();
-    look
-}
-
 /// Runs the whole sequence on the deterministic CPU fallback.
 fn run_cpu(config: &Config, json_mode: bool, files: &mut Vec<Value>) -> Result<(), CliError> {
     if !config.aovs.is_empty() {
@@ -1819,6 +1611,8 @@ fn run_cpu(config: &Config, json_mode: bool, files: &mut Vec<Value>) -> Result<(
         grid,
         sim: config.compiled.params,
         emitters: config.compiled.emitters.clone(),
+        forces: config.compiled.forces.clone(),
+        force_scale: force_scale(&config.compiled.masks),
         masks: config.compiled.masks.clone(),
         colliders: load_colliders(grid, &config.compiled.colliders, &config.root)
             .map_err(|error| CliError::new("project", error))?,
@@ -1879,6 +1673,8 @@ struct CpuRunner {
     grid: Grid,
     sim: SimParams,
     emitters: Vec<EmitterSource>,
+    forces: Vec<CompiledForce>,
+    force_scale: f32,
     masks: Vec<openember_graph::CompiledMask>,
     colliders: Vec<SolidField>,
     timeline: Timeline,
@@ -1937,8 +1733,34 @@ impl CpuRunner {
                 }
             }
         }
+        // Apply every graph Volume Force each substep, the same CPU port the
+        // web build uses and the same rules as the GPU solver's force pass.
+        // Emitter-pin forces of active emitters get the same regional box the
+        // GPU runner gives them.
+        let mut active_forces = self.forces.clone();
+        for emitter in self
+            .emitters
+            .iter()
+            .filter(|emitter| emitter.is_active(time))
+        {
+            let (min, max) = openember_graph::sample::bounds(&emitter.shape);
+            let size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
+            for force in &emitter.forces {
+                let mut regional = force.clone();
+                regional.centre = emitter.shape.position;
+                regional.size = size;
+                regional.falloff = 0.6;
+                active_forces.push(regional);
+            }
+        }
+        let forces = &active_forces;
+        let force_scale = self.force_scale;
+        let cell = self.grid.cell_size;
+        let size = [nx as usize, ny as usize, nz as usize];
         self.solver
-            .step(&mut self.volume, &self.sim)
+            .step_with_substep_hook(&mut self.volume, &self.sim, |vol, dt| {
+                let _ = apply_volume_forces(vol, forces, force_scale, time, dt, cell, size);
+            })
             .map_err(|error| CliError::new("sim", error.to_string()))?;
         self.frame += 1;
         Ok(())
@@ -1951,7 +1773,29 @@ impl CpuRunner {
         let rgba = density_front(&self.grid, &self.volume, config.width, config.height)
             .map_err(export_error)?;
         let _ = camera;
-        let composed = compose_dark(&rgba);
+        let mut composed = compose_dark(&rgba);
+        let half = [
+            self.grid.cell_size * self.grid.size[0] as f32 * 0.5,
+            self.grid.cell_size * self.grid.size[1] as f32 * 0.5,
+            self.grid.cell_size * self.grid.size[2] as f32 * 0.5,
+        ];
+        let time = self.frame.saturating_sub(1) as f32 * self.sim.dt;
+        if let Some(sprites) = crate::sprite_map::sprites_of(
+            &self.emitters,
+            &self.forces,
+            &config.compiled.colliders,
+            Some(half),
+            time,
+            true,
+        ) {
+            draw_cpu_sprites(
+                &mut composed,
+                self.grid,
+                &sprites,
+                config.width,
+                config.height,
+            );
+        }
         if config.format == Format::Png {
             return Ok((Some(composed), None));
         }
@@ -1960,6 +1804,69 @@ impl CpuRunner {
             .map(|byte| f32::from(*byte) / 255.0)
             .collect();
         Ok((None, Some(rgba32)))
+    }
+}
+
+/// Draws particle sprites over the CPU fallback's front view as additive or
+/// alpha-blended puffs. World positions are metres from the box centre, the
+/// same coordinates the GPU sprite pass takes.
+fn draw_cpu_sprites(
+    image: &mut [u8],
+    grid: Grid,
+    sprites: &[SpriteInstance],
+    width: u32,
+    height: u32,
+) {
+    let box_w = (grid.cell_size * grid.size[0] as f32).max(1.0e-6);
+    let box_h = (grid.cell_size * grid.size[1] as f32).max(1.0e-6);
+    for sprite in sprites {
+        if sprite.opacity <= 0.0 || sprite.brightness <= 0.0 || sprite.radius <= 0.0 {
+            continue;
+        }
+        let u = sprite.position[0] / box_w + 0.5;
+        let v = sprite.position[1] / box_h + 0.5;
+        if !(-0.25..=1.25).contains(&u) || !(-0.25..=1.25).contains(&v) {
+            continue;
+        }
+        let cx = u * width as f32;
+        let cy = (1.0 - v) * height as f32;
+        let radius = (sprite.radius / box_w * width as f32).clamp(0.75, 96.0);
+        let x0 = (cx - radius).floor().max(0.0) as i32;
+        let x1 = (cx + radius).ceil().min(width as f32 - 1.0) as i32;
+        let y0 = (cy - radius).floor().max(0.0) as i32;
+        let y1 = (cy + radius).ceil().min(height as f32 - 1.0) as i32;
+        let gain = sprite.brightness * sprite.opacity;
+        let colour = [
+            (sprite.colour[0].clamp(0.0, 1.0) * gain).min(1.0),
+            (sprite.colour[1].clamp(0.0, 1.0) * gain).min(1.0),
+            (sprite.colour[2].clamp(0.0, 1.0) * gain).min(1.0),
+        ];
+        for py in y0..=y1 {
+            for px in x0..=x1 {
+                let dx = (px as f32 + 0.5 - cx) / radius;
+                let dy = (py as f32 + 0.5 - cy) / radius;
+                let distance = if sprite.roundness > 0.5 {
+                    (dx * dx + dy * dy).sqrt()
+                } else {
+                    dx.abs().max(dy.abs())
+                };
+                if distance >= 1.0 {
+                    continue;
+                }
+                let edge = (1.0 - distance).powf(1.0 + (1.0 - sprite.sharpness) * 4.0);
+                let offset = (px as usize + py as usize * width as usize) * 4;
+                for channel in 0..3 {
+                    let add = colour[channel] * edge;
+                    let dst = f32::from(image[offset + channel]) / 255.0;
+                    let blended = if sprite.blend < 0.5 {
+                        dst * (1.0 - edge) + colour[channel] * edge
+                    } else {
+                        dst + add
+                    };
+                    image[offset + channel] = (blended.clamp(0.0, 1.0) * 255.0).round() as u8;
+                }
+            }
+        }
     }
 }
 
@@ -1981,4 +1888,74 @@ fn compose_dark(rgba: &[u8]) -> Vec<u8> {
         target[3] = 255;
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sprite(position: [f32; 3], radius: f32) -> SpriteInstance {
+        let mut sprite = SpriteInstance::new(position, radius, 0.5, 2.0, 1.0, 0.2);
+        sprite.colour = [1.0, 0.5, 0.1];
+        sprite.blend = 1.0;
+        sprite
+    }
+
+    #[test]
+    fn cpu_sprites_add_light_inside_their_radius_only() {
+        let grid = Grid {
+            size: [16, 16, 16],
+            cell_size: 0.1,
+        };
+        let mut image = vec![0u8; 32 * 18 * 4];
+        for pixel in image.as_chunks_mut::<4>().0 {
+            pixel.copy_from_slice(&[18, 18, 22, 255]);
+        }
+        let centre = [0.0, 0.0, 0.0];
+        let mut sprites = vec![sprite(centre, 0.3)];
+        // A puff outside the box is clipped and changed nothing.
+        sprites.push(sprite([9.0, 0.0, 0.0], 0.3));
+        draw_cpu_sprites(&mut image, grid, &sprites, 32, 18);
+        let middle = (16 + 9 * 32) * 4;
+        assert!(image[middle] > 100, "centre lit: {}", image[middle]);
+        assert!(image[middle + 1] > 40, "green from the sprite colour");
+        let corner = 0;
+        assert_eq!(&image[corner..corner + 3], &[18, 18, 22]);
+    }
+
+    #[test]
+    fn a_force_spec_carries_the_mode_and_channel_mask() {
+        let mut graph = openember_graph::Graph::default();
+        let sim = graph
+            .add_node(openember_graph::NodeKind::Simulation(Default::default()))
+            .expect("sim");
+        let force = graph
+            .add_node(openember_graph::NodeKind::Force(
+                openember_graph::ForceParams {
+                    kind: ForceKind::Wind,
+                    strength: 2.0,
+                    ..Default::default()
+                },
+            ))
+            .expect("force");
+        graph
+            .add_link(
+                openember_graph::PinRef::new(
+                    force,
+                    openember_graph::Pin::output(openember_graph::PinKind::Force),
+                ),
+                openember_graph::PinRef::new(
+                    sim,
+                    openember_graph::Pin::input(openember_graph::PinKind::Force),
+                ),
+            )
+            .expect("link");
+        let compiled = openember_graph::Document::new("force", graph)
+            .compile()
+            .expect("compiles");
+        let spec = force_spec(&compiled.forces[0], 1.0, 1.0);
+        assert_eq!(spec.kind, force_kind_code(ForceKind::Wind));
+        assert_eq!(spec.mask, compiled.forces[0].mask.bits());
+        assert_eq!(spec.strength, 2.0);
+    }
 }

@@ -1445,7 +1445,7 @@ pub const COMMANDS: &[CommandSpec] = &[
     },
     CommandSpec {
         name: "bench",
-        summary: "Run the performance close-out suite and write bench-report.json and bench-report.md.",
+        summary: "Run the performance close-out suite, write bench-report.json and bench-report.md, and optionally compare with a baseline report.",
         args: &[],
         flags: &[
             JSON,
@@ -1472,6 +1472,12 @@ pub const COMMANDS: &[CommandSpec] = &[
                 kind: Some(ArgKind::Text),
                 default: None,
                 help: "Comma list of cases: sim256, memory, viewport, sparse, vdb. Default runs all.",
+            },
+            FlagSpec {
+                name: "--compare",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: "Baseline bench-report.json to compare with; reports each case as faster, slower or new and exits non-zero when a case regresses more than 10%.",
             },
         ],
     },

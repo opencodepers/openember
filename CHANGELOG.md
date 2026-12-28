@@ -2,6 +2,75 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.52.0] — 2026-12-28
+
+OpenEmber 0.52.0 is the baseline compare and render-farm parity release. It
+makes `openember bench` comparable against a stored report in the CLI, MCP and
+the Performance panel, and closes the open render-farm parity row for Scene
+nodes, particle sprites and CPU-fallback Volume Forces.
+
+- **Benchmark compare in the CLI.** `openember bench --out-dir . --runs 5
+  --compare docs/benchmarks/v0.51.0.json` keeps writing
+  `bench-report.json` and `bench-report.md`, reads the baseline before writing
+  the new report (safe when both paths are the same), and reports every case
+  as `faster`, `slower`, `new`, `skipped` or `removed` with its signed
+  percentage. A case stays skipped when either report skipped it. A missing
+  or unreadable baseline fails with error code `compare`. The documented
+  threshold is `BENCH_REGRESSION_THRESHOLD_PERCENT = 10.0`: a case slower by
+  more than 10.0% sets `passed: false` and the CLI exits 1 after printing the
+  result; 0.0% counts as faster. The human output adds a `compare | baseline
+  … | threshold 10.0%` header, one line per case, and a final PASS or FAIL
+  line.
+- **MCP `bench`.** The existing `bench` tool schema gains the `compare`
+  argument and the tool result carries the `compare` object (baseline
+  metadata, threshold, counts, passed and each case's classification and
+  percentage); all other flags stay as in 0.51.0.
+- **Performance panel Benchmark tab.** Adds a baseline row with the path,
+  **Load baseline**, **Clear**, the loaded baseline version/date/machine
+  metadata, a clear PASS or FAIL line with both machines, and a **Compare with
+  baseline** column in the report table (for example `+11.8% slower ·
+  regressed`, `−16.9% faster`, `0.0% faster`, `skipped`). The panel reloads a
+  `bench-baseline.json` beside the report on startup. Primer light and dark,
+  Octicon SVGs only, no typed glyphs or emoji.
+- **Render-farm parity closed.** The GPU farm path uses the shared
+  `openember-cli::look_map` and `scene_map` helpers, so Scene-node look,
+  Render and Camera FOV, camera placement, backplate and Volume Lights reach
+  the frame. Particle emitters draw sprites in the GPU Beauty pass and in the
+  CPU fallback. The CPU fallback applies every graph Volume Force each
+  substep and every active emitter's regional force through the shared
+  `openember_graph::volume_forces` port, and draws sprites over its front
+  projection. The CPU fallback remains capped at 32³ and is not a GPU claim.
+  CLI `render`, MCP `render` and the library share the same mapping code.
+- **Tests.** Core compare classification (faster, slower, new, skipped,
+  removed, threshold edge, 0.0%, summary and JSON round trip); CLI compare
+  pass, regression exit 1, skipped case, missing baseline and same-path
+  baseline; MCP schema and compare result; app benchmark state baseline
+  load/clear/comparison and PASS/FAIL panel text; render-farm CPU fallback
+  graph Force and particle sprite integration renders plus mapping tests.
+  `cargo clippy --all-targets -- -D warnings` and `cargo fmt --all --check`
+  pass.
+- **Measured on VM CPU `uw5bp8rgty`** (Ubuntu 24.04.5 LTS, AMD Ryzen 7 3800X
+  8-Core Processor, 4 logical threads, no hardware GPU), report
+  `docs/benchmarks/v0.52.0.json`, commit `3a19eabb5`, generated
+  2026-12-28T01:26:26Z, 8 runs: 256³ step 1598.713 / 1037.184 / 646.214
+  ms/step at 1/2/4 threads; 512³ host memory 2560.000 MiB; viewport skipped
+  (no GPU adapter); sparse 76.876 vs dense 85.645 ms/step at 128³; VDB write
+  8.785 and read 4.987 ms/frame. Against `docs/benchmarks/v0.51.0.json`:
+  512³ memory 0.0% faster, sparse +0.7% slower, VDB write −16.9% faster, VDB
+  read +11.2% slower, 256³ +11.8% / +15.9% / +30.7% slower, viewport skipped
+  in both. The compare gate therefore printed **FAIL: 4 cases regressed more
+  than 10.0%** and exited 1. No CPU solver code changed in this release; the
+  shared VM was noisy (v0.51.0 raw 1-thread range up to 1626.805 ms, v0.52.0
+  raw 1-thread range 1493.804–1985.128 ms), so these are reported as measured
+  and no solver regression or speedup is claimed.
+- **Docs and captures.** New six 1440×900 screenshots (empty, report,
+  running; dark and light) viewed before release; README, CHANGELOG,
+  `docs/ROADMAP.md`, `docs/PERFORMANCE.md`, `docs/MCP.md`,
+  `docs/RENDER-FARM.md`, `docs/SCREENSHOTS.md` and
+  `docs/releases/v0.52.0.md`. The Houdini box and GPU performance boxes stay
+  unticked; the blank rows for Cudic's GPU run and the shipped Houdini kit are
+  unchanged.
+
 ## [0.51.0] — 2026-12-27
 
 OpenEmber 0.51.0 is the performance close-out kit. It adds one reproducible

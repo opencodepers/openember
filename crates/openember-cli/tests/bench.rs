@@ -192,6 +192,220 @@ fn bench_rejects_bad_flags_with_a_usage_error() {
 }
 
 #[test]
+fn bench_compare_passes_faster_cases_and_exits_nonzero_on_regression() {
+    let dir = temp_dir("compare");
+    let base_out = run(&[
+        "bench",
+        "--only",
+        "vdb",
+        "--runs",
+        "1",
+        "--steps",
+        "1",
+        "--out-dir",
+        dir.to_str().unwrap(),
+        "--json",
+    ]);
+    assert!(base_out.status.success(), "baseline bench");
+    let current = BenchReport::read_from(&dir.join(BENCH_JSON_FILE)).expect("baseline report");
+    // A baseline 0.0001 ms case makes the measured run look slower by far more
+    // than the documented 10% threshold.
+    let mut slow = current.clone();
+    for case in &mut slow.cases {
+        case.value = Some(0.0001);
+        case.median = Some(0.0001);
+        case.min = Some(0.0001);
+        case.max = Some(0.0001);
+        case.runs = vec![0.0001];
+    }
+    let slow_dir = dir.join("slow");
+    slow.write_to_dir(&slow_dir).expect("slow baseline");
+    let slow_path = slow_dir.join(BENCH_JSON_FILE);
+    let failing = run(&[
+        "bench",
+        "--only",
+        "vdb",
+        "--runs",
+        "1",
+        "--steps",
+        "1",
+        "--out-dir",
+        dir.to_str().unwrap(),
+        "--compare",
+        slow_path.to_str().unwrap(),
+        "--json",
+    ]);
+    assert_eq!(
+        failing.status.code(),
+        Some(1),
+        "a regression past the threshold must exit non-zero"
+    );
+    let value = parse_json(&failing);
+    assert_eq!(value["compare"]["passed"], false);
+    assert_eq!(value["compare"]["threshold_percent"], 10.0);
+    let regressions = value["compare"]["regressions"].as_u64().unwrap();
+    assert_eq!(regressions, 2);
+    for entry in value["compare"]["cases"].as_array().unwrap() {
+        assert_eq!(entry["status"], "slower", "{entry}");
+        assert!(entry["delta_percent"].as_f64().unwrap() > 10.0);
+        assert_eq!(entry["regressed"], true);
+    }
+    // The human text carries the same pass or fail line as the panel.
+    let text = run(&[
+        "bench",
+        "--only",
+        "vdb",
+        "--runs",
+        "1",
+        "--steps",
+        "1",
+        "--out-dir",
+        dir.to_str().unwrap(),
+        "--compare",
+        slow_path.to_str().unwrap(),
+    ]);
+    assert_eq!(text.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&text.stdout);
+    assert!(stdout.contains("FAIL:"), "{stdout}");
+    assert!(stdout.contains("REGRESSION"), "{stdout}");
+
+    let mut fast = current.clone();
+    for case in &mut fast.cases {
+        case.value = Some(1.0e9);
+        case.median = Some(1.0e9);
+        case.min = Some(1.0e9);
+        case.max = Some(1.0e9);
+        case.runs = vec![1.0e9];
+    }
+    let fast_dir = dir.join("fast");
+    fast.write_to_dir(&fast_dir).expect("fast baseline");
+    let passing = run(&[
+        "bench",
+        "--only",
+        "vdb",
+        "--runs",
+        "1",
+        "--steps",
+        "1",
+        "--out-dir",
+        dir.to_str().unwrap(),
+        "--compare",
+        fast_dir.join(BENCH_JSON_FILE).to_str().unwrap(),
+        "--json",
+    ]);
+    assert!(passing.status.success(), "a faster run passes");
+    let value = parse_json(&passing);
+    assert_eq!(value["compare"]["passed"], true);
+    assert_eq!(value["compare"]["regressions"], 0);
+    for entry in value["compare"]["cases"].as_array().unwrap() {
+        assert_eq!(entry["status"], "faster", "{entry}");
+        assert!(entry["delta_percent"].as_f64().unwrap() < 0.0);
+    }
+    // Comparing against the same path the run overwrites still reads the old
+    // report first.
+    let same_dir = dir.join("same");
+    fast.write_to_dir(&same_dir).expect("same folder baseline");
+    let same = run(&[
+        "bench",
+        "--only",
+        "vdb",
+        "--runs",
+        "1",
+        "--steps",
+        "1",
+        "--out-dir",
+        same_dir.to_str().unwrap(),
+        "--compare",
+        same_dir.join(BENCH_JSON_FILE).to_str().unwrap(),
+        "--json",
+    ]);
+    assert!(same.status.success());
+    let value = parse_json(&same);
+    assert_eq!(value["compare"]["passed"], true);
+    assert_eq!(value["compare"]["cases"][0]["status"], "faster");
+}
+
+#[test]
+fn bench_compare_skips_a_case_when_either_report_skips_it() {
+    let dir = temp_dir("compare-skip");
+    let out = run(&[
+        "bench",
+        "--only",
+        "viewport",
+        "--runs",
+        "1",
+        "--steps",
+        "1",
+        "--out-dir",
+        dir.to_str().unwrap(),
+        "--json",
+    ]);
+    assert!(out.status.success());
+    let current = BenchReport::read_from(&dir.join(BENCH_JSON_FILE)).expect("report");
+    let mut baseline = current.clone();
+    baseline.cases = vec![openember_core::BenchCase::skipped(
+        "viewport_frame",
+        "Viewport frame time",
+        "ms/frame",
+        "ms",
+        &current.machine,
+        "no real GPU adapter",
+        "GPU timestamps need a hardware adapter",
+    )];
+    baseline.write_to_dir(&dir.join("base")).expect("baseline");
+    let compared = run(&[
+        "bench",
+        "--only",
+        "viewport",
+        "--runs",
+        "1",
+        "--steps",
+        "1",
+        "--out-dir",
+        dir.to_str().unwrap(),
+        "--compare",
+        dir.join("base").join(BENCH_JSON_FILE).to_str().unwrap(),
+        "--json",
+    ]);
+    assert!(compared.status.success(), "a skipped case does not fail");
+    let value = parse_json(&compared);
+    let entry = &value["compare"]["cases"][0];
+    assert_eq!(entry["status"], "skipped");
+    assert!(entry.get("delta_percent").is_none());
+    assert!(
+        entry["reason"]
+            .as_str()
+            .is_some_and(|text| text.contains("skipped"))
+    );
+    assert_eq!(value["compare"]["passed"], true);
+}
+
+#[test]
+fn bench_compare_rejects_a_missing_baseline() {
+    let dir = temp_dir("compare-missing");
+    let out = run(&[
+        "bench",
+        "--only",
+        "vdb",
+        "--runs",
+        "1",
+        "--steps",
+        "1",
+        "--out-dir",
+        dir.to_str().unwrap(),
+        "--compare",
+        "nope.json",
+    ]);
+    assert_eq!(out.status.code(), Some(1));
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(text.contains("nope.json"), "{text}");
+}
+
+#[test]
 fn the_report_folder_is_usable_from_a_path() {
     let dir = temp_dir("path");
     assert!(Path::new(&dir).is_dir());

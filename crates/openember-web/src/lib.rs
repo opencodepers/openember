@@ -8,7 +8,7 @@
 //!
 //! Two additions ride on that reference path: graph Force nodes set to volume
 //! or both are applied to the fields every substep through
-//! [`volume_forces::apply_volume_forces`] (a CPU port of the GPU solver's force
+//! [`openember_graph::volume_forces::apply_volume_forces`] (a CPU port of the GPU solver's force
 //! pass, called from the solver's substep hook), and the document timeline is
 //! evaluated every frame for the keyed
 //! volume parameters (`sim.buoyancy`, `sim.turbulence`, `sim.vorticity`,
@@ -36,8 +36,6 @@ use openember_graph::{
     ColliderParams, CompiledForce, CompiledMask, EmitterSource, NodeKind, ParticleRender, Project,
     Timeline, apply_masks, emitter_fields_over, force_scale,
 };
-
-mod volume_forces;
 
 /// World edge length in metres, the same 2.16 m box the desktop app and the CLI
 /// use at every resolution.
@@ -355,7 +353,7 @@ impl Engine {
         let substeps = self
             .solver
             .step_with_substep_hook(&mut self.volume, &self.sim, |vol, dt| {
-                if volume_forces::apply_volume_forces(
+                if openember_graph::volume_forces::apply_volume_forces(
                     vol,
                     forces,
                     force_scale,

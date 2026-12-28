@@ -51,7 +51,8 @@ Flags:
   export size and the sequence resolution.
 - `--bit-depth 16|32`: bits per channel for EXR, default 32.
 - `--samples <n>`: accumulated samples per PNG or EXR frame on the GPU
-  renderer, default 8. The CPU fallback draws one front projection.
+  renderer, default 8. The CPU fallback draws one front projection with
+  particle sprites.
 - `--res <n>`: simulation grid size along one axis, 1 to 1024. It is also the
   VDB grid. The default is the Render node `render_resolution` (256 unless the
   project changes it), **not** the Simulation node's grid, so a project can
@@ -181,11 +182,13 @@ Deterministic on the same machine, backend and driver:
   `crates/openember-cli/tests/render_farm.rs` renders three frames twice and
   compares every PNG byte for byte.
 - The CPU fallback is single-threaded in its solver path and deterministic.
-  It simulates at up to 32³ and renders the front projection (the same image
-  as `render still` fallback). It applies emitters, particles, bursts, masks
-  and colliders, but not graph Force nodes and not the GPU look renderer;
-  camera yaw and pitch do not change the front projection. Use a GPU device
-  for full look and Force parity.
+  It simulates at up to 32³ and renders the front projection with particle
+  sprites drawn as soft puffs. It applies emitters, particles, bursts, masks,
+  colliders and every graph Volume Force each substep through the shared
+  `openember_graph::volume_forces` port (the same rules as the GPU solver's
+  force pass). The GPU look renderer (tone mapping, bloom, Scene-node lights,
+  camera placement/FOV) still needs a GPU adapter or software Vulkan; camera
+  yaw and pitch do not change the CPU front projection.
 
 Not deterministic across machines:
 
@@ -231,6 +234,20 @@ A minimal farm manifest is a folder of job JSON files plus a launcher that
 runs `openember-cli render --job <job>` for each and checks the exit code.
 No window, display server or GPU window is opened. `OPENEMBER_CPU=1` forces
 the CPU fallback for a worker with no adapter.
+
+## Scene-node look, camera FOV and sprites (v0.52.0)
+
+On the GPU path the farm now uses the same `look_map` and `scene_map` code as
+the desktop viewport and export: the Render node look plus every Scene node
+wired into it (Point, Directional, Ambient, Spot and Volume lights, Camera,
+Camera Look At, Tone Curve, Skybox, Ground, Volume Shade and the volume
+processing chain). A non-default Render or Camera FOV, camera placement and
+backplate reach the offscreen renderer instead of the old fixed 42° lens.
+Particle emitters draw the same camera-facing `SpriteInstance` list the
+viewport and export use, with their forces, colliders, box bounds and emitter
+look. The CPU fallback draws the same sprite list over its front view. Camera
+orbit/zoom keys still drive the offscreen orbit; a sequence camera key list
+turns off the saved camera placement for that shot, as before.
 
 
 ## Launch clip: 10 seconds at 1080p60

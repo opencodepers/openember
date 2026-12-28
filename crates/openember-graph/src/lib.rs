@@ -33,6 +33,7 @@ pub mod sample;
 pub mod timeline;
 pub mod turbulence;
 pub mod variations;
+pub mod volume_forces;
 
 pub mod document;
 

@@ -1440,6 +1440,46 @@ the report records the reason and the UI shows `skipped` with that reason. The
 bytes = 20 bytes/cell at 134,217,728 cells); it is not a GPU memory claim and
 it does not say the 512³ solver ran.
 
+### v0.52.0 baseline compare on this VM
+
+Version 0.52.0 adds `openember bench --compare base.json` (MCP `bench`
+argument `compare`, Performance panel Benchmark tab **Load baseline**).
+The documented threshold is `BENCH_REGRESSION_THRESHOLD_PERCENT = 10.0` in
+`crates/openember-core/src/bench_report.rs`: a case slower by more than 10.0%
+sets `passed: false`, the CLI prints the comparison and exits 1, and 0.0%
+counts as faster. A case stays `skipped` when either the baseline or the new
+report skipped it; a missing or unreadable baseline fails with error code
+`compare`. The baseline is read before the new report is written, so
+`--compare bench-report.json --out-dir .` is safe.
+
+Report `docs/benchmarks/v0.52.0.json`, generated 2026-12-28T01:26:26Z by
+app 0.52.0 at commit `3a19eabb5`, 8 runs. **Machine: cloud VM `uw5bp8rgty`**,
+Ubuntu 24.04.5 LTS, x86_64, AMD Ryzen 7 3800X 8-Core Processor with 4 logical
+threads visible, **no hardware GPU** (GPU `none found`, driver `none found`).
+These are **VM CPU numbers**, not hardware GPU numbers.
+
+| Case | v0.51.0 baseline | v0.52.0 measured | Change | Compare result |
+| --- | --- | --- | --- | --- |
+| 256³ simulation step, 1 thread | 1429.950 ms/step | 1598.713 ms/step | +11.8% | slower, regressed |
+| 256³ simulation step, 2 threads | 894.945 ms/step | 1037.184 ms/step | +15.9% | slower, regressed |
+| 256³ simulation step, 4 threads | 494.348 ms/step | 646.214 ms/step | +30.7% | slower, regressed |
+| 512³ volume memory footprint | 2560.000 MiB | 2560.000 MiB | 0.0% | faster |
+| Viewport frame time, GPU timestamps | skipped | skipped | — | skipped (either report skipped: no GPU adapter) |
+| Sparse vs dense step cost, 128³, 4 threads | 76.370 ms/step | 76.876 ms/step | +0.7% | slower (within threshold) |
+| Dense volume, same case (`extra`) | 85.175 ms/step | 85.645 ms/step | +0.6% | part of sparse case |
+| VDB sequence write, 3 frames, 64³ | 10.568 ms/frame | 8.785 ms/frame | −16.9% | faster |
+| VDB sequence read, 3 frames, 64³ | 4.484 ms/frame | 4.987 ms/frame | +11.2% | slower, regressed |
+
+Result: **FAIL: 4 cases regressed more than 10.0% against the baseline**, exit
+code 1. Raw per-run values are in the JSON report. The 1-thread 256³ runs in
+v0.52.0 ranged from 1493.804 to 1985.128 ms (median 1598.713); the v0.51.0
+raw range already reached 1626.805 ms. No CPU solver code changed in v0.52.0;
+the shared VM was under load during the v0.52.0 run (a second measured run on
+the same VM gave 1733.425 / 1114.964 / 834.176 ms/step and the same FAIL
+result), so the slower numbers are reported as measured and are not claimed
+as a solver regression. The gate itself is covered by the CLI and core tests
+(pass, regression exit 1, skipped case, missing baseline).
+
 ### Blank rows for Cudic's own GPU run
 
 Fill this table only by sending the `bench-report.json` that

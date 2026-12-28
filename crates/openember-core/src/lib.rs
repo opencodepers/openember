@@ -22,8 +22,9 @@ mod volume;
 
 pub use advection::AdvectionScheme;
 pub use bench_report::{
-    BENCH_JSON_FILE, BENCH_MD_FILE, BENCH_REPORT_VERSION, BENCH_SCHEMA, BUILD_COMMIT, BenchCase,
-    BenchReport, CaseStatus, utc_from_unix, utc_now,
+    BENCH_JSON_FILE, BENCH_MD_FILE, BENCH_REGRESSION_THRESHOLD_PERCENT, BENCH_REPORT_VERSION,
+    BENCH_SCHEMA, BUILD_COMMIT, BenchCase, BenchComparison, BenchReport, CaseStatus, CompareCase,
+    CompareStatus, utc_from_unix, utc_now,
 };
 pub use collider::ColliderSolid;
 pub use commands::{

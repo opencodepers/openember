@@ -39,14 +39,27 @@ pub fn run(argv: &[String]) -> ExitCode {
                 object.insert("version".to_owned(), json!(1));
                 object.insert("command".to_owned(), json!(command_name(argv)));
                 object.insert("ok".to_owned(), json!(true));
-                if let Value::Object(fields) = output.value {
-                    object.extend(fields);
+                if let Value::Object(fields) = &output.value {
+                    object.extend(fields.clone());
                 }
                 println!("{}", Value::Object(object));
             } else {
                 println!("{}", output.text);
             }
-            ExitCode::SUCCESS
+            // A benchmark compare that fails the regression threshold is a
+            // successful command with a failing gate: print the full result
+            // and exit non-zero so CI or a script can stop on it.
+            let regressed = output
+                .value
+                .get("compare")
+                .and_then(|compare| compare.get("passed"))
+                .and_then(Value::as_bool)
+                == Some(false);
+            if regressed {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            }
         }
         Err(error) => fail(want_json, &command_name(argv), &error),
     }
