@@ -98,6 +98,32 @@ S2 component, the token count and the checks, [docs/DESIGN_AUDIT.md](docs/DESIGN
 for the audit and before/after pictures in `docs/measurements/`, and
 [docs/spectrum2-gallery.html](docs/spectrum2-gallery.html) for the component gallery.
 
+## Render quality (0.52.0)
+
+OpenEmber 0.52.0 makes fire and smoke read as fire and smoke and puts them in
+a real render scene: a checker ground, a sky with a horizon, fog and a
+directional sun that shadows the smoke onto the floor, with a Planckian
+blackbody flame, fuel-weighted emission, a blue base band and soot
+absorption. The showcase presets default to 128³ with MacCormack advection
+and three-octave sub-grid turbulence, **Quality** is 256³, and the web
+viewport gets the same shading with ground and sky.
+
+![Campfire Night, frame 30 before 0.52.0: nine soft orange puffs on black](docs/measurements/render-quality-before-campfire-night-f30.png)
+
+![Campfire Night, frame 30 at 0.52.0: physical fire on a lit checker floor under a sky](docs/measurements/render-quality-after-campfire-night-f30.png)
+
+![Scene Campfire at 0.52.0: fire on a lit checker floor with horizon and sky](docs/measurements/render-quality-scene-campfire-f30.png)
+
+Both stills use the same camera, frame 30, 640×360, 8 samples and a 128³
+simulation on software Vulkan (llvmpipe). The before still took 94.9 s and
+the after still 19.8 s (2.8 s to render) on this VM; step times are 419.2
+ms/step at 128³ with the new defaults and 7514.6 ms/step at 256³ on llvmpipe,
+and 127.3 ms/step on the 4-thread CPU solver at 128³. This VM has no hardware
+GPU, so these are software numbers. Full settings, proof paths, the EmberGen
+comparison and what still differs are in
+[docs/RENDER-QUALITY.md](docs/RENDER-QUALITY.md) and
+[docs/releases/v0.52.0.md](docs/releases/v0.52.0.md).
+
 It is not a video or a mock. The simulation runs the repository's own CPU
 reference solver (`openember-core`) and graph compiler (`openember-graph`),
 compiled to WebAssembly (2,028,022 bytes, 1,980.5 KB built on the 0.48.0

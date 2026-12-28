@@ -219,3 +219,7 @@ hashes over `pack_v046()`:
   through the CLI and clamps or rejects bad input.
 - Full suite with `OPENEMBER_GPU_TESTS=1` on software Vulkan, `cargo fmt --all
   -- --check` and `cargo clippy --workspace --all-targets -- -D warnings`.
+
+## 0.52.0 render quality
+
+See [RENDER-QUALITY.md](RENDER-QUALITY.md) for the physical fire model, the render scene, new settings and proof images.

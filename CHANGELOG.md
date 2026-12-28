@@ -4,6 +4,55 @@ All notable changes to OpenEmber go here. The project uses semantic versioning.
 
 ## [0.52.0] — 2026-12-28
 
+OpenEmber 0.52.0 is the render quality release. Fire and smoke now use a
+physical shading model and stand in a real render scene, the showcase presets
+default to 128³ with MacCormack advection and curl-noise sub-grid turbulence,
+the web viewport gets the same shading, and proof images before/after are in
+`docs/measurements/`. Full page: `docs/RENDER-QUALITY.md`; release notes:
+`docs/releases/v0.52.0.md`.
+
+- **Resolution and defaults.** Showcase presets and shipped samples default to
+  128³ (Draft stays 32³); `Resolution::Double` is labelled **Quality** (256³);
+  the grid list shows `128 x 128 x 128 = 2,097,152 voxels · 96.0 MB`; new
+  presets `scene_campfire` (128³) and `scene_plume` (256³), 68 graph presets
+  and 66 catalogue entries. Measured on VM `ca68ikfvwm` (llvmpipe software
+  Vulkan, no hardware GPU): 128³ old defaults 319.5 ms/step; 128³ MacCormack
+  + sub-grid 419.2 ms/step; 256³ device-only 7514.6 ms/step; CPU 4 threads
+  128³ 127.3 ms/step.
+- **Finer flame.** MacCormack advection, vorticity confinement and seeded
+  three-octave curl-noise sub-grid turbulence (0.65 strength, 3.0 cells,
+  3 octaves) on by default; render-time curl detail warp driven by the
+  velocity field (`detail_warp`, default 1.0).
+- **Shading.** Planckian-locus blackbody colour (Krystek fit, XYZ to linear
+  sRGB), fuel-weighted emission, blue reaction band, soot extinction and
+  absorption, luminance-preserving shoulder, volume self-shadowing. New
+  settings: `physical_fire`, `fuel_burn_rate`, `soot_density`, `soot_emission`,
+  `blue_emission`, `blue_temperature`, `temperature_min_k`, `temperature_max_k`,
+  `detail_warp` in `.ember`, Render Settings panel, CLI and MCP.
+- **Render scene.** Checker ground, sky and horizon gradient, fog, directional
+  sun with ground shadow catcher and volume shadows, camera field of view;
+  `scene_on`, `scene_checker`, `scene_ground_size`, `scene_ground_a/b`,
+  `scene_horizon`, `scene_fog`, `scene_sun` in `.ember`, Render Settings
+  panel, CLI and MCP; new "Fire model" and "Scene" panel groups; web viewport
+  draws ground and sky.
+- **Image quality.** Jittered accumulated samples, `--ssaa 1..4` (Render node
+  `supersample`, default 2), `--detail 0.25..4.0`, ACES Filmic default for the
+  Scene presets, HDR bloom and non-clipping exposure/gamma. Proof stills
+  (640×360, frame 30, 8 samples, 128³ sim, llvmpipe): before 94.9 s total /
+  15.2 s render; after 19.8 s warm / 2.8 s render (first run after rebuild
+  136.5 s / 121.8 s); Scene Campfire 15.6 s / 1.3 s; Candle Flame 17.1 s /
+  1.5 s; Dusk Smoke 15.7 s / 1.3 s.
+- **Web viewport (0.52.0-web.1).** Blackbody, fuel-weighted emission, blue
+  band, soot absorption and curl detail warp in the WebGL 2 raymarcher (64³
+  cap), ground plane and sky with shadow, Scene toggle in the Render panel,
+  default 48³ desktop / 24³ phone; `check-web.mjs` 141/141 and
+  `check-spectrum.mjs` pass; 1440 captures in `docs/measurements/`.
+- **Proof and honesty.** `docs/measurements/render-quality-{before,after}-campfire-night-f30.png`,
+  `render-quality-scene-campfire-f30.png`,
+  `render-quality-after-{candle-flame,dusk-smoke}-f30.png`; what still
+  differs from EmberGen (sharp 288³ Kutta-order flame tongues, hardware GPU
+  speed) is listed in `docs/RENDER-QUALITY.md`. Not tested: hardware GPU,
+  macOS, Windows, real phones.
 OpenEmber 0.52.0 is the baseline compare and render-farm parity release. It
 makes `openember bench` comparable against a stored report in the CLI, MCP and
 the Performance panel, and closes the open render-farm parity row for Scene

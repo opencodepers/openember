@@ -437,3 +437,7 @@ The rest of the 0.44.0 and 0.45.0 behaviour uses existing tools:
 
 The app's Domains tab, viewport picker and save/load path use the same
 `SimulationParams::domains` list and the same `DomainRuntime` as these tools.
+
+## 0.52.0 render quality settings
+
+The `render settings` tool also reads and writes `physical_fire`, `fuel_burn_rate`, `soot_density`, `soot_emission`, `blue_emission`, `blue_temperature`, `temperature_min_k`, `temperature_max_k`, `detail_warp`, `scene_on`, `scene_checker`, `scene_ground_size`, `scene_ground_a`, `scene_ground_b`, `scene_ground_colors`, `scene_horizon`, `scene_fog`, `scene_sun` and `supersample`. See [RENDER-QUALITY.md](RENDER-QUALITY.md).
