@@ -1476,7 +1476,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 // the dense smoke column above the flame (temperature 0.18 to
                 // 0.75) and drops off again inside the hot core, so the smoke
                 // occludes the sky while the core stays bright.
-                let cooling = 1.0 - 0.80 * smoothstep(2.4, 5.0, temperature);
+                // 0.55.3: soot forms only in fuel-rich cool gas. Production
+                // ramps in over T 0.22..0.9 and the cooling cut-off removes it
+                // over T 1.8..2.4, so hot flame cells hold no soot (was
+                // 1 - 0.80*smoothstep(2.4, 5.0, T), which reached soot 1.0 in
+                // every hot cell at soot_density 6.0).
+                let cooling = 1.0 - smoothstep(1.8, 2.4, temperature);
                 let soot = select(
                     0.0,
                     clamp(

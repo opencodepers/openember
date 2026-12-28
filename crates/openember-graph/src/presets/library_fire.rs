@@ -233,7 +233,7 @@ pub fn scene_campfire_document() -> Document {
         // temperature 0 to 2.2, the core keeps a yellow-white shoulder
         // without clipping, and the blue band peaks at temperature 0.85.
         params.exposure = 1.15;
-        params.emission_strength = 6.3;
+        params.emission_strength = 2.4;
         params.tonemap = "aces".to_string();
         params.bloom_strength = 0.22;
         params.bloom_threshold = 1.2;
@@ -368,7 +368,7 @@ pub fn scene_plume_document() -> Document {
         params.background_top = [0.045, 0.065, 0.12];
         params.background_bottom = [0.015, 0.02, 0.035];
         params.exposure = 1.15;
-        params.emission_strength = 11.0;
+        params.emission_strength = 4.2;
         params.tonemap = "aces".to_string();
         params.bloom_strength = 0.22;
         params.bloom_threshold = 1.2;
