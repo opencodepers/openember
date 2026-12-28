@@ -137,3 +137,23 @@ jobs:
         with:
           name: web-checks
           path: web/checks/
+
+  workbench-shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Playwright Chromium
+        working-directory: web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Capture the web workbench (dark/light, comfortable/compact, 1440x900 and 390x844)
+        run: node web/scripts/workbench-shots.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: workbench-web-shots
+          path: docs/measurements/workbench-web-*.png
+          if-no-files-found: error

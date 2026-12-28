@@ -277,3 +277,26 @@ before the committed shots.
 - Web workbench screenshots and a CI screenshot job.
 - Compact density in the desktop primitives (they read the comfortable
   constants).
+
+## Order 2, third pass
+
+- Crop 28: the timeline view row is now `controls::toolbar` with priority
+  overflow: Snap step (icon, label and number field in one control, priority
+  9), Fit keys 8, Reset zoom 7, Loop in 6, Loop out 6, Zoom out/in 5, Pan
+  left/right 4. Labels drop to icons first, then the lowest priorities move
+  into the overflow button. The loop range keeps a reserved cell on the right.
+  Test `timeline_toolbar_never_clips_or_overlaps_from_1100_to_1600` in
+  `controls.rs`. Shots: `after-crop28-timeline-toolbar.png` (1600),
+  `after-crop28-timeline-toolbar-1100.png`, `after-crop28-timeline-toolbar-760.png`
+  (icons and overflow).
+- Compact density: `openember_ui::primitives::{set_compact, compact}` switches
+  row heights and gaps; `OPENEMBER_WORKBENCH=compact` selects it for the
+  desktop workbench. Shots: `workbench-desktop-dark-compact-1600x1200.png`,
+  `workbench-desktop-light-compact-1440x900.png`. Test
+  `compact_density_shortens_rows_and_gaps`.
+- Web workbench screenshots: `web/scripts/workbench-shots.mjs` runs in the CI
+  job `workbench-shots` (Playwright Chromium, 1440x900 and 390x844, dark/light,
+  comfortable/compact) and uploads `workbench-web-shots`. Playwright cannot
+  launch in this VM (Chromium crashes on launch/navigation), so the images
+  come from the CI artifact.
+- Still open: crop 27 (Node Info), the web app panel rebuild.

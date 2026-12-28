@@ -11,7 +11,10 @@ No feature work until the workbench exists and the audit is clean.
 - [x] Remaining primitives in `controls.rs` (tabs, segmented, picker, combobox, checkbox, tooltip, disclosure, split pane, table, toast, dialog, scroll list, status bar, toolbar with overflow).
 - [x] Desktop workbench view (`--view workbench`) and desktop screenshots in `docs/measurements/`.
 - [ ] Crop 27 (Node Info) on the primitives.
-- [ ] Crop 28 moved onto `controls::toolbar` for narrow widths.
+- [x] Crop 28 on `controls::toolbar`: priority overflow, a number field in the Snap control, loop range in a reserved cell; tested at 1100/1200/1440/1600 px.
+- [x] Compact density in the primitives (switch in `primitives`, workbench case in both densities).
+- [ ] Crop 27 (Node Info).
+- [ ] Web app panels rebuilt on the primitives; web workbench screenshots.
 - [ ] Web app panels rebuilt from the same primitives; generated CSS consumed by `index.html` as well as the workbench.
 
 # OpenEmber — roadmap to 100% of EmberGen

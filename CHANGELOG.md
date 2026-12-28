@@ -4,6 +4,8 @@ All notable changes to OpenEmber go here. The project uses semantic versioning.
 
 ## [Unreleased] - design system foundation
 
+Third pass: timeline toolbar on `controls::toolbar` (number field in an item, priority overflow, loop range in a reserved cell; overflow test at 1100/1200/1440/1600 px); compact density switch in `openember_ui::primitives` with compact workbench shots; CI job `workbench-shots` captures the web workbench with Playwright (`web/scripts/workbench-shots.mjs`).
+
 Second pass: the remaining primitives (`controls.rs`: tabs, segmented, picker, combobox, checkbox, tooltip, disclosure, split pane, table, toast, dialog, scroll list, status bar, toolbar with priority overflow), the desktop workbench view (`--view workbench`, dark and light, 1600x1200 and 1440x900), before/after crop images and the re-audit in `docs/DESIGN_AUDIT.md`. The mp4 no-ffmpeg test now skips when ffmpeg is on PATH instead of asserting success.
 
 Three-tier design tokens generated from @adobe/spectrum-tokens 15.9.1 (`design/gen-tokens.mjs` -> `crates/openember-ui/src/design_tokens.rs`, `web/vendor/openember-tokens.css`), literal gate in CI, base primitives (`crates/openember-ui/src/primitives.rs`), node card and viewport overlay rows rebuilt on them, web workbench at `workbench.html`. Audit in `docs/DESIGN_AUDIT.md` (order 2). Crops 27 and 28 still open.
