@@ -13,10 +13,14 @@ use egui::Color32;
 pub const TOKEN_VERSION: &str = "15.9.1";
 
 pub mod tier1 {
-    #[allow(unused_imports)] use egui::Color32;
-    #[derive(Clone, Copy)] pub struct Space(pub f32);
-    #[derive(Clone, Copy)] pub struct Radius(pub u8);
-    #[derive(Clone, Copy)] pub struct FontSize(pub f32);
+    #[allow(unused_imports)]
+    use egui::Color32;
+    #[derive(Clone, Copy)]
+    pub struct Space(pub f32);
+    #[derive(Clone, Copy)]
+    pub struct Radius(pub u8);
+    #[derive(Clone, Copy)]
+    pub struct FontSize(pub f32);
     pub const SPACE_50: Space = Space(2.0);
     pub const SPACE_75: Space = Space(4.0);
     pub const SPACE_85: Space = Space(6.0);

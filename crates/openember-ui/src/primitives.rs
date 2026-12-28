@@ -13,8 +13,11 @@
 //! * a label column, a control column and a value column have fixed widths
 //!   from the component tokens, so controls line up down a panel.
 
-use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Response, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use crate::design_tokens::{tier1, tier2, tier3};
+use egui::{
+    Align2, Color32, FontId, Painter, Pos2, Rect, Response, Stroke, StrokeKind, Ui, Vec2, pos2,
+    vec2,
+};
 
 /// Gap between two stacked overlay rows, in px (Tier 2 density gap).
 pub fn stack_gap() -> f32 {
@@ -72,7 +75,13 @@ pub fn elide(painter: &Painter, text: &str, font: FontId, room: f32) -> (String,
 /// Lays `text` out on at most `max_lines` lines of `room` px, cutting with an
 /// ellipsis at the end of the last line. Used for node summaries and toast
 /// bodies so wrapped text can never spill out of its reserved body box.
-pub fn elide_lines(painter: &Painter, text: &str, font: FontId, room: f32, max_lines: usize) -> Vec<String> {
+pub fn elide_lines(
+    painter: &Painter,
+    text: &str,
+    font: FontId,
+    room: f32,
+    max_lines: usize,
+) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     let mut rest = text.trim().to_owned();
     while !rest.is_empty() && lines.len() < max_lines {
@@ -91,7 +100,11 @@ pub fn elide_lines(painter: &Painter, text: &str, font: FontId, room: f32, max_l
         let mut line = String::new();
         let mut used = 0usize;
         for (index, word) in words.iter().enumerate() {
-            let candidate = if line.is_empty() { word.to_string() } else { format!("{line} {word}") };
+            let candidate = if line.is_empty() {
+                word.to_string()
+            } else {
+                format!("{line} {word}")
+            };
             let w = painter
                 .layout_no_wrap(candidate.clone(), font.clone(), Color32::WHITE)
                 .size()
@@ -133,7 +146,12 @@ pub struct Stack {
 impl Stack {
     /// A stack at `origin` with the given available width.
     pub fn new(origin: Pos2, width: f32) -> Self {
-        Self { x: origin.x, y: origin.y, width, gap: stack_gap() }
+        Self {
+            x: origin.x,
+            y: origin.y,
+            width,
+            gap: stack_gap(),
+        }
     }
 
     /// Reserves `height` px and returns the rect.
@@ -147,15 +165,24 @@ impl Stack {
 /// A badge: the one small status/label mark in the system.
 pub fn badge(ui: &mut Ui, text: &str, colour: Color32) -> Response {
     let font = FontId::proportional(tier1::FONT_75.0);
-    let galley = ui.painter().layout_no_wrap(text.to_owned(), font.clone(), colour);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font.clone(), colour);
     let size = vec2(
         galley.size().x + tier3::badge::PAD_X * 2.0,
         tier3::badge::HEIGHT,
     );
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
-    ui.painter().rect_filled(rect, egui::CornerRadius::same(tier3::badge::RADIUS as u8), crate::theme::surface_3());
+    ui.painter().rect_filled(
+        rect,
+        egui::CornerRadius::same(tier3::badge::RADIUS as u8),
+        crate::theme::surface_3(),
+    );
     ui.painter().galley(
-        pos2(rect.min.x + tier3::badge::PAD_X, rect.center().y - galley.size().y * 0.5),
+        pos2(
+            rect.min.x + tier3::badge::PAD_X,
+            rect.center().y - galley.size().y * 0.5,
+        ),
         galley,
         colour,
     );
@@ -165,7 +192,8 @@ pub fn badge(ui: &mut Ui, text: &str, colour: Color32) -> Response {
 /// A section header with a reserved height and a hairline under it.
 pub fn section(ui: &mut Ui, title: &str) -> Response {
     let height = tier3::panel::HEADER_H;
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), egui::Sense::hover());
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), height), egui::Sense::hover());
     let painter = ui.painter_at(rect);
     let font = FontId::proportional(tier1::FONT_75.0);
     let (shown, cut) = elide(&painter, title, font.clone(), rect.width());
@@ -176,8 +204,16 @@ pub fn section(ui: &mut Ui, title: &str) -> Response {
         font,
         crate::theme::muted(),
     );
-    painter.hline(rect.x_range(), rect.max.y, Stroke::new(1.0, crate::theme::line()));
-    if cut { response.on_hover_text(title) } else { response }
+    painter.hline(
+        rect.x_range(),
+        rect.max.y,
+        Stroke::new(1.0, crate::theme::line()),
+    );
+    if cut {
+        response.on_hover_text(title)
+    } else {
+        response
+    }
 }
 
 /// Button kinds. Colour encodes the job, never decoration.
@@ -197,11 +233,19 @@ pub enum ButtonKind {
 /// disabled states. Good for one-shot actions. Returns the response.
 pub fn button(ui: &mut Ui, label: &str, kind: ButtonKind, enabled: bool) -> Response {
     let font = FontId::proportional(tier1::FONT_100.0);
-    let galley = ui.painter().layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE);
-    let width = (galley.size().x + tier3::button::PAD_X * 2.0).min(ui.available_width()).max(tier3::button::HEIGHT);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), font.clone(), Color32::WHITE);
+    let width = (galley.size().x + tier3::button::PAD_X * 2.0)
+        .min(ui.available_width())
+        .max(tier3::button::HEIGHT);
     let (rect, response) = ui.allocate_exact_size(
         vec2(width, tier3::button::HEIGHT),
-        if enabled { egui::Sense::click() } else { egui::Sense::hover() },
+        if enabled {
+            egui::Sense::click()
+        } else {
+            egui::Sense::hover()
+        },
     );
     let hovered = enabled && response.hovered();
     let down = enabled && response.is_pointer_button_down_on();
@@ -210,16 +254,34 @@ pub fn button(ui: &mut Ui, label: &str, kind: ButtonKind, enabled: bool) -> Resp
     } else {
         match kind {
             ButtonKind::Accent => (
-                if down { tier2::dark::ACCENT_DOWN } else if hovered { tier2::dark::ACCENT_HOVER } else { tier2::dark::ACCENT },
+                if down {
+                    tier2::dark::ACCENT_DOWN
+                } else if hovered {
+                    tier2::dark::ACCENT_HOVER
+                } else {
+                    tier2::dark::ACCENT
+                },
                 tier2::dark::INK_ON_ACCENT,
             ),
             ButtonKind::Negative => (crate::theme::negative(), tier2::dark::INK_ON_ACCENT),
             ButtonKind::Primary => (
-                if down { crate::theme::surface_3() } else if hovered { crate::theme::hover_fill() } else { crate::theme::surface_2() },
+                if down {
+                    crate::theme::surface_3()
+                } else if hovered {
+                    crate::theme::hover_fill()
+                } else {
+                    crate::theme::surface_2()
+                },
                 crate::theme::text(),
             ),
             ButtonKind::Quiet => (
-                if down { crate::theme::surface_3() } else if hovered { crate::theme::hover_fill() } else { Color32::TRANSPARENT },
+                if down {
+                    crate::theme::surface_3()
+                } else if hovered {
+                    crate::theme::hover_fill()
+                } else {
+                    Color32::TRANSPARENT
+                },
                 crate::theme::text(),
             ),
         }
@@ -228,7 +290,12 @@ pub fn button(ui: &mut Ui, label: &str, kind: ButtonKind, enabled: bool) -> Resp
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, round, fill);
     if kind != ButtonKind::Quiet && kind != ButtonKind::Accent && kind != ButtonKind::Negative {
-        painter.rect_stroke(rect, round, Stroke::new(1.0, crate::theme::line()), StrokeKind::Inside);
+        painter.rect_stroke(
+            rect,
+            round,
+            Stroke::new(1.0, crate::theme::line()),
+            StrokeKind::Inside,
+        );
     }
     if response.has_focus() {
         ring(&painter, rect);
@@ -236,8 +303,16 @@ pub fn button(ui: &mut Ui, label: &str, kind: ButtonKind, enabled: bool) -> Resp
     let room = rect.width() - tier3::button::PAD_X * 2.0;
     let (shown, cut) = elide(&painter, label, font.clone(), room);
     painter.text(rect.center(), Align2::CENTER_CENTER, shown, font, ink);
-    let response = if cut { response.on_hover_text(label) } else { response };
-    if enabled { response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { response }
+    let response = if cut {
+        response.on_hover_text(label)
+    } else {
+        response
+    };
+    if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    }
 }
 
 /// The 2 px focus ring with the 2 px offset that every focusable primitive
@@ -256,8 +331,13 @@ pub fn ring(painter: &Painter, rect: Rect) {
 /// A label/value/control row: label column, control column, value column,
 /// all measured. `control` gets the middle rect. The row height comes from
 /// the field tokens, so rows line up down a panel.
-pub fn field_row<R>(ui: &mut Ui, label: &str, control: impl FnOnce(&mut Ui, Rect) -> R) -> (Response, Option<R>) {
-    let height = tier3::field::HEIGHT.max(tier1::FONT_100.0 + tier2::density::comfortable::DENSITY_GAP);
+pub fn field_row<R>(
+    ui: &mut Ui,
+    label: &str,
+    control: impl FnOnce(&mut Ui, Rect) -> R,
+) -> (Response, Option<R>) {
+    let height =
+        tier3::field::HEIGHT.max(tier1::FONT_100.0 + tier2::density::comfortable::DENSITY_GAP);
     let total = ui.available_width();
     let label_w = tier3::field::LABEL_COL.min(total * 0.45);
     let value_w = tier3::field::VALUE_COL;
@@ -268,17 +348,39 @@ pub fn field_row<R>(ui: &mut Ui, label: &str, control: impl FnOnce(&mut Ui, Rect
     let font = FontId::proportional(tier1::FONT_100.0);
     let label_rect = Rect::from_min_size(rect.min, vec2(label_w, height));
     let (shown, cut) = elide(&painter, label, font.clone(), label_rect.width());
-    painter.text(label_rect.left_center(), Align2::LEFT_CENTER, shown, font, crate::theme::muted());
-    let response = if cut { response.on_hover_text(label) } else { response };
-    let control_rect = Rect::from_min_size(pos2(rect.min.x + label_w + gap, rect.min.y), vec2(control_w, height));
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(control_rect).layout(egui::Layout::left_to_right(egui::Align::Center)));
+    painter.text(
+        label_rect.left_center(),
+        Align2::LEFT_CENTER,
+        shown,
+        font,
+        crate::theme::muted(),
+    );
+    let response = if cut {
+        response.on_hover_text(label)
+    } else {
+        response
+    };
+    let control_rect = Rect::from_min_size(
+        pos2(rect.min.x + label_w + gap, rect.min.y),
+        vec2(control_w, height),
+    );
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(control_rect)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
     let out = control(&mut child, control_rect);
     (response, Some(out))
 }
 
 /// A slider with its own number field: the one control for a value with a
 /// range. The number field sits in the value column, right aligned.
-pub fn slider_field(ui: &mut Ui, label: &str, value: &mut f32, range: std::ops::RangeInclusive<f32>) -> bool {
+pub fn slider_field(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+) -> bool {
     let mut changed = false;
     field_row(ui, label, |ui, rect| {
         let w = rect.width() - tier3::field::VALUE_COL - tier3::field::GAP;
@@ -291,7 +393,10 @@ pub fn slider_field(ui: &mut Ui, label: &str, value: &mut f32, range: std::ops::
         ui.add_space(tier3::field::GAP);
         let field = egui::DragValue::new(value).range(range).speed(0.01);
         rect.width();
-        if ui.add_sized([tier3::field::VALUE_COL, tier3::field::HEIGHT], field).changed() {
+        if ui
+            .add_sized([tier3::field::VALUE_COL, tier3::field::HEIGHT], field)
+            .changed()
+        {
             changed = true;
         }
     });
@@ -300,8 +405,7 @@ pub fn slider_field(ui: &mut Ui, label: &str, value: &mut f32, range: std::ops::
 
 /// A switch with a label.
 pub fn switch(ui: &mut Ui, label: &str, on: &mut bool) -> Response {
-    field_row(ui, label, |ui, _| ui.checkbox(on, ""))
-        .0
+    field_row(ui, label, |ui, _| ui.checkbox(on, "")).0
 }
 
 // ---------------------------------------------------------------- node card
@@ -369,12 +473,15 @@ pub fn node_card_layout(
     let font_label = tier1::FONT_100.0;
 
     // Title slot: from the left pad to the chip slot (or the right pad).
-    let chip_w = chip.map(|c| measure(c, font_small) + pad_x * 2.0).unwrap_or(0.0);
+    let chip_w = chip
+        .map(|c| measure(c, font_small) + pad_x * 2.0)
+        .unwrap_or(0.0);
     let title_room = (width - pad_x * 2.0 - gap - chip_w - gap).max(0.0);
     let (shown_title, title_cut) = elide_with(title, title_room, &|s| measure(s, font_label));
 
     let rows = inputs.len().max(outputs.len());
-    let half = width * 0.5 - pad_x - tier3::node_card::PORT_R - crate::design_tokens::tier1::SPACE_100.0;
+    let half =
+        width * 0.5 - pad_x - tier3::node_card::PORT_R - crate::design_tokens::tier1::SPACE_100.0;
     let mut ports = Vec::new();
     if !labels_hidden {
         for (index, label) in inputs.iter().enumerate() {
@@ -398,7 +505,11 @@ pub fn node_card_layout(
             });
         }
     }
-    let rows_h = if labels_hidden { 0.0 } else { rows as f32 * row_h + gap };
+    let rows_h = if labels_hidden {
+        0.0
+    } else {
+        rows as f32 * row_h + gap
+    };
     let body_w = width - pad_x * 2.0;
     let max_lines = tier3::node_card::BODY_LINES as usize;
     let summary_lines: Vec<String> = if labels_hidden {
@@ -409,7 +520,11 @@ pub fn node_card_layout(
         lines
     };
     let line_h = font_small * tier1::LINE_TIGHT.0;
-    let body_h = if labels_hidden { 0.0 } else { summary_lines.len() as f32 * line_h + tier3::node_card::PAD_Y };
+    let body_h = if labels_hidden {
+        0.0
+    } else {
+        summary_lines.len() as f32 * line_h + tier3::node_card::PAD_Y
+    };
     let size = vec2(width, header_h + rows_h + body_h + tier3::node_card::PAD_Y);
     NodeCardLayout {
         size,
@@ -460,12 +575,20 @@ mod tests {
         let chip_w = measure(layout.chip.as_deref().unwrap(), 11.0) + 2.0 * tier3::node_card::PAD_X;
         assert!(title_w + chip_w + 3.0 * tier3::node_card::GAP <= tier3::node_card::WIDTH);
         // Port rows are one row height apart and inside the body.
-        let ins: Vec<f32> = layout.ports.iter().filter(|p| p.input).map(|p| p.y).collect();
+        let ins: Vec<f32> = layout
+            .ports
+            .iter()
+            .filter(|p| p.input)
+            .map(|p| p.y)
+            .collect();
         for pair in ins.windows(2) {
             assert!((pair[1] - pair[0] - tier3::node_card::ROW_H).abs() < 0.01);
         }
         for port in &layout.ports {
-            assert!(port.y >= layout.header_h && port.y <= tier3::node_card::HEADER_H + 3.0 * tier3::node_card::ROW_H);
+            assert!(
+                port.y >= layout.header_h
+                    && port.y <= tier3::node_card::HEADER_H + 3.0 * tier3::node_card::ROW_H
+            );
         }
         // Input labels and output labels never cross the midline.
         let mid = tier3::node_card::WIDTH * 0.5;
@@ -479,7 +602,16 @@ mod tests {
         // Summary never exceeds the reserved line box.
         assert!(layout.summary.len() <= tier3::node_card::BODY_LINES as usize);
         // Zoomed out: header only.
-        let far = node_card_layout("Simulation", Some("emitter"), &["emitter"], &["volume"], "128^3", 0.4, &wrap, &measure);
+        let far = node_card_layout(
+            "Simulation",
+            Some("emitter"),
+            &["emitter"],
+            &["volume"],
+            "128^3",
+            0.4,
+            &wrap,
+            &measure,
+        );
         assert!(far.labels_hidden && far.ports.is_empty() && far.summary.is_empty());
         assert!(far.size.y < layout.size.y);
     }

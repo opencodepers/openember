@@ -30,7 +30,10 @@ pub fn slot(viewport: Rect, row: usize) -> Rect {
     } else {
         viewport.width() - 16.0
     };
-    Rect::from_min_size(pos2(viewport.min.x + 8.0, top), egui::vec2(width.max(0.0), row_h()))
+    Rect::from_min_size(
+        pos2(viewport.min.x + 8.0, top),
+        egui::vec2(width.max(0.0), row_h()),
+    )
 }
 
 /// The rect of the quality chip at the right of row 0.
@@ -67,28 +70,28 @@ pub fn bar(ui: &mut Ui, viewport: Rect, pass: &mut Pass) -> bool {
                     .id_salt("openember_pass_strip")
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    for option in Pass::ALL {
-                        let active = *pass == option;
-                        let label = RichText::new(option.label()).size(theme::FONT_SMALL).color(
-                            if active {
-                                theme::text()
-                            } else {
-                                theme::muted()
-                            },
-                        );
-                        let button = ui.selectable_label(active, label);
-                        let button = if option == Pass::Pressure {
-                            button.on_hover_text("pressure field of the projection solve")
-                        } else {
-                            button
-                        };
-                        if button.clicked() {
-                            chosen = Some(option);
-                        }
-                    }
-                });
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 2.0;
+                            for option in Pass::ALL {
+                                let active = *pass == option;
+                                let label = RichText::new(option.label())
+                                    .size(theme::FONT_SMALL)
+                                    .color(if active {
+                                        theme::text()
+                                    } else {
+                                        theme::muted()
+                                    });
+                                let button = ui.selectable_label(active, label);
+                                let button = if option == Pass::Pressure {
+                                    button.on_hover_text("pressure field of the projection solve")
+                                } else {
+                                    button
+                                };
+                                if button.clicked() {
+                                    chosen = Some(option);
+                                }
+                            }
+                        });
                     });
             });
     });
@@ -167,7 +170,10 @@ pub fn corner_kind(ui: &Ui, viewport: Rect, pass: Pass, kind: Option<PassKind>, 
         ssize + pad * 2.0,
     );
     let title_rect = Rect::from_min_size(
-        pos2(right - tsize.x - pad.x, sub_rect.min.y - 4.0 - (tsize.y + pad.y * 2.0)),
+        pos2(
+            right - tsize.x - pad.x,
+            sub_rect.min.y - 4.0 - (tsize.y + pad.y * 2.0),
+        ),
         tsize + pad * 2.0,
     );
     let (shown_title, cut_title) =

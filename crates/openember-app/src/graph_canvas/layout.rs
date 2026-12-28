@@ -100,7 +100,10 @@ pub fn card_size(node: &Node) -> Vec2 {
         .len()
         .max(node.kind.outputs().len())
         .max(1);
-    vec2(CARD_W, HEADER_H + rows as f32 * PORT_H + ROWS_GAP + BODY_H + PAD_Y)
+    vec2(
+        CARD_W,
+        HEADER_H + rows as f32 * PORT_H + ROWS_GAP + BODY_H + PAD_Y,
+    )
 }
 
 /// Card geometry for a node.

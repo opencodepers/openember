@@ -194,7 +194,12 @@ pub fn card(
         )
     };
     let inputs: Vec<&str> = node.kind.inputs().iter().map(|kind| kind.label()).collect();
-    let outputs: Vec<&str> = node.kind.outputs().iter().map(|kind| kind.label()).collect();
+    let outputs: Vec<&str> = node
+        .kind
+        .outputs()
+        .iter()
+        .map(|kind| kind.label())
+        .collect();
     let chip = kind_chip(node);
     let layout = openember_ui::primitives::node_card_layout(
         &card_title(node),
@@ -210,10 +215,14 @@ pub fn card(
     let pad_x = openember_ui::design_tokens::tier3::node_card::PAD_X;
     if let (Some((kind, tint)), Some(shown)) = (chip, layout.chip.clone()) {
         let galley = painter.layout_no_wrap(shown, font_small.clone(), tint);
-        let pad = vec2(openember_ui::design_tokens::tier3::badge::PAD_X * 0.5, 2.0 * k);
+        let pad = vec2(
+            openember_ui::design_tokens::tier3::badge::PAD_X * 0.5,
+            2.0 * k,
+        );
         let size = galley.size() + pad * 2.0;
         let top = origin.y + (screen.header.height() - size.y) * 0.5;
-        let chip_rect = Rect::from_min_size(pos2(screen.header.max.x - size.x - pad_x * k, top), size);
+        let chip_rect =
+            Rect::from_min_size(pos2(screen.header.max.x - size.x - pad_x * k, top), size);
         let round = egui::CornerRadius::same(theme::RADIUS_CHIP);
         painter.rect_filled(chip_rect, round, card_fill());
         painter.rect_stroke(
@@ -250,8 +259,18 @@ pub fn card(
         }
         for port in &layout.ports {
             let at = origin + vec2(port.x * k, port.y * k);
-            let align = if port.input { Align2::LEFT_CENTER } else { Align2::RIGHT_CENTER };
-            painter.text(at, align, port.label.clone(), font_small.clone(), theme::text());
+            let align = if port.input {
+                Align2::LEFT_CENTER
+            } else {
+                Align2::RIGHT_CENTER
+            };
+            painter.text(
+                at,
+                align,
+                port.label.clone(),
+                font_small.clone(),
+                theme::text(),
+            );
         }
     }
     let _ = &card;
