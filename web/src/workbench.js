@@ -15,7 +15,7 @@
   function row(state, ...nodes) {
     const line = el("div", "oe-row");
     line.appendChild(el("span", "oe-state", state));
-    for (const n of nodes) line.appendChild(n);
+    for (const n of nodes) line.appendChild(typeof n === "string" ? el("span", "oe-wb-note", n) : n);
     return line;
   }
 
@@ -29,7 +29,7 @@
   function card(title, ...children) {
     const c = el("section", "oe-card");
     c.appendChild(el("h2", null, title));
-    for (const child of children) c.appendChild(child);
+    for (const child of children) c.appendChild(typeof child === "string" ? el("span", "oe-wb-note", child) : child);
     return c;
   }
 
