@@ -63,6 +63,9 @@ impl State {
         let mut look = self.ui.look;
         crate::scene_map::apply(&self.document.graph, &mut look);
         crate::colour_map::apply_document(&self.document.graph, &mut look);
+        // Timeline camera keys win over the static Camera-node lens/placement.
+        let timeline = self.document.timeline.clone();
+        crate::keyed_params::apply_camera_keys(&timeline, self.ui.frame as u32, &mut look);
         self.ui.look = look;
         let pixels_per_point = self.egui_ctx.pixels_per_point();
         let screen = egui_wgpu::ScreenDescriptor {

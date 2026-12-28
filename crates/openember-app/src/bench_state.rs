@@ -85,11 +85,11 @@ impl BenchState {
             && let Ok(report) = BenchReport::read_from(&self.report_path)
         {
             self.report = Some(report);
-            if self.baseline.is_none() {
-                let beside = self.report_path.with_file_name("bench-baseline.json");
-                if beside.is_file() {
-                    self.load_baseline_from(&beside);
-                }
+        }
+        if self.baseline.is_none() {
+            let beside = self.report_path.with_file_name("bench-baseline.json");
+            if beside.is_file() {
+                self.load_baseline_from(&beside);
             }
         }
     }
