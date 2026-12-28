@@ -108,3 +108,8 @@ Still open, not attempted in the 0.55.0 turn: the second header row split in
 egui, the Source Sans 3 UI font (needs the font file vendored with its SIL OFL
 licence), the viewport strip overflow at 1440x900, and the Spectrum 2 icons.
 The 0.55.0 turn worked on fire physics and look only.
+
+
+## 0.55.2 status (28 December 2026)
+
+All four Spectrum 2 leftovers remain open: second header row split, vendored Source Sans 3 font, viewport strip at 1440x900, Spectrum 2 icons. Not attempted in 0.55.2.
