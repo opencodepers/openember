@@ -538,6 +538,55 @@ pub fn node_card_layout(
     }
 }
 
+// ---------------------------------------------------------------------------
+// Row fitting shared by tabs, segmented controls, toolbars and tables.
+// ---------------------------------------------------------------------------
+
+/// Shrinks `natural` column widths proportionally so that they and their gaps
+/// fit in `avail` px. A column never gets less than `min` px and the result
+/// never sums past `avail`, so two columns can never overlap or be clipped at
+/// the right edge (it is cut with an ellipsis inside its own column instead).
+pub fn fit_columns(natural: &[f32], gap: f32, avail: f32, min: f32) -> Vec<f32> {
+    let n = natural.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let gaps = gap * n.saturating_sub(1) as f32;
+    let room = (avail - gaps).max(0.0);
+    let total: f32 = natural.iter().sum();
+    if total <= room || total <= 0.0 {
+        return natural.to_vec();
+    }
+    // Water-fill: give every column `min`, share the rest by natural width.
+    let floor = min.min(room / n as f32);
+    let flex = room - floor * n as f32;
+    let extra: f32 = natural.iter().map(|w| (w - floor).max(0.0)).sum();
+    natural
+        .iter()
+        .map(|w| {
+            if extra > 0.0 {
+                floor + (w - floor).max(0.0) * flex / extra
+            } else {
+                floor
+            }
+        })
+        .collect()
+}
+
+/// Fills `area` with a row of `widths` columns, separated by `gap`, with the
+/// left edge of every column. The last column ends at `area.max.x` or before,
+/// never after it.
+pub fn row_rects(area: Rect, widths: &[f32], gap: f32, height: f32) -> Vec<Rect> {
+    let mut x = area.min.x;
+    let mut out = Vec::with_capacity(widths.len());
+    for w in widths {
+        let r = Rect::from_min_size(pos2(x, area.min.y), vec2(*w, height.min(area.height())));
+        out.push(r);
+        x += *w + gap;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

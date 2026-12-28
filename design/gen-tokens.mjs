@@ -245,6 +245,7 @@ P("pub mod tier3 {");
 P("    /// Component values. Lengths are px; names follow the component part.");
 for (const [comp, vals] of Object.entries(tier3)) {
   P(`    pub mod ${comp.replace(/-/g, "_")} {`);
+  P("        use super::super::tier1;");
   for (const [n, v] of Object.entries(vals)) {
     if (typeof v === "string" && (v.startsWith("space-") || v.startsWith("radius-") || v.startsWith("font-"))) {
       P(`        pub const ${n.toUpperCase().replace(/-/g, "_")}: f32 = tier1::${v.toUpperCase().replace(/-/g, "_")}.0 as f32;`);
