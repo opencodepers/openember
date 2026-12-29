@@ -4,6 +4,8 @@ All notable changes to OpenEmber go here. The project uses semantic versioning.
 
 ## [Unreleased] - design system foundation
 
+Crop 27 (Node Info) on the primitives: `controls::tabs_with_trailing` and `controls::filter_field` reserve the filter/icon cluster so tabs elide instead of colliding; Node Info uses `primitives::section_action`, `primitives::field_row_wide`, `primitives::slider_field_actions`, `primitives::text_line` and `controls::segmented` for Quality; node tabs use `controls::tabs`; long node names and values elide with tooltips. Desktop workbench now shows a Node Info specimen, and CI job `workbench-shots` builds the app, captures dark/light comfortable/compact 1440x900 workbench shots (software Vulkan on the runner) and uploads `workbench-desktop-shots`.
+
 Third pass: timeline toolbar on `controls::toolbar` (number field in an item, priority overflow, loop range in a reserved cell; overflow test at 1100/1200/1440/1600 px); compact density switch in `openember_ui::primitives` with compact workbench shots; CI job `workbench-shots` captures the web workbench with Playwright (`web/scripts/workbench-shots.mjs`).
 
 Second pass: the remaining primitives (`controls.rs`: tabs, segmented, picker, combobox, checkbox, tooltip, disclosure, split pane, table, toast, dialog, scroll list, status bar, toolbar with priority overflow), the desktop workbench view (`--view workbench`, dark and light, 1600x1200 and 1440x900), before/after crop images and the re-audit in `docs/DESIGN_AUDIT.md`. The mp4 no-ffmpeg test now skips when ffmpeg is on PATH instead of asserting success.

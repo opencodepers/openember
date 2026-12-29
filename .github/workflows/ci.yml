@@ -142,6 +142,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install Linux GPU system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libvulkan-dev \
+            mesa-vulkan-drivers \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libx11-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the desktop app for the workbench capture
+        run: cargo build --release -p openember-app --bin openember
+      - name: Capture the desktop workbench (dark/light, comfortable/compact, 1440x900)
+        run: |
+          ./target/release/openember --ui-shot docs/measurements/workbench-desktop-dark-1440x900.png --size 1440x900 --view workbench
+          OPENEMBER_LIGHT=1 ./target/release/openember --ui-shot docs/measurements/workbench-desktop-light-1440x900.png --size 1440x900 --view workbench
+          OPENEMBER_WORKBENCH=compact ./target/release/openember --ui-shot docs/measurements/workbench-desktop-dark-compact-1440x900.png --size 1440x900 --view workbench
+          OPENEMBER_LIGHT=1 OPENEMBER_WORKBENCH=compact ./target/release/openember --ui-shot docs/measurements/workbench-desktop-light-compact-1440x900.png --size 1440x900 --view workbench
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -156,4 +175,9 @@ jobs:
         with:
           name: workbench-web-shots
           path: docs/measurements/workbench-web-*.png
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: workbench-desktop-shots
+          path: docs/measurements/workbench-desktop-*.png
           if-no-files-found: error

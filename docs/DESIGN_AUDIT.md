@@ -272,7 +272,7 @@ after images are crops of the new `docs/measurements/after-desktop-*-dark-1600x1
 | 24 menu bar | `before-crop24-menu-bar.png` | `after-crop24-menu-bar.png` | Fixed. File, Edit and License draw with one button kind and even gaps. |
 | 25 quality / Library | `before-crop25-quality-library.png` | `after-crop25-quality-library.png` | Fixed. The chip reads "High" in its own reserved rect; Library sits in its own row below; nothing is clipped or covered. |
 | 26 "Combined" chip | `before-crop26-corner.png` | `after-crop26-corner.png` | Fixed. Title chip above the note line, measured stack from the corner; the note is elided with the full text in a tooltip. |
-| 27 Node Info | `before-crop27-node-info.png` | `after-crop27-node-info.png` | OPEN. The Reset button still sits under the filter cluster, the tab row touches "TIMING CONTROL", dt/Substeps still use the old rows and Quality is plain text, not a segmented control. Fix needs `controls::tabs`/`segmented`/`slider_field` wired into `panels.rs`. |
+| 27 Node Info | `before-crop27-node-info.png` | CI artifact `workbench-desktop-dark-1440x900.png` | Fixed in code: tab row uses `controls::tabs_with_trailing` with a measured trailing cluster (`controls::filter_field`, icon buttons), Node Info rows use `primitives::section_action`, `primitives::slider_field_actions`, `primitives::field_row_wide`, `primitives::text_line` and `controls::segmented` for Quality, node tabs use `controls::tabs`, and long node names/values elide with tooltips. The desktop workbench specimen (`workbench.rs`) shows the same controls; CI job `workbench-shots` builds the app and uploads `workbench-desktop-shots`. Visual check by eye on the artifact is still the owner's. |
 | 28 timeline toolbar | `before-crop28-timeline-toolbar.png` | `after-crop28-timeline-toolbar.png` | Partly fixed. At 1600 px the row is clean and evenly spaced (Snap step, Fit keys, Reset zoom, zoom icons, Loop in, Loop out, loop 0-119). It is not yet on `controls::toolbar`, so its overflow at narrow widths is untested. |
 
 New defects seen in the workbench capture and fixed there: the page frame did
@@ -282,7 +282,7 @@ before the committed shots.
 
 ### Still open
 
-- Crop 27 (Node Info) and crop 28 on the toolbar primitive.
+- Crop 28 on the toolbar primitive (crop 27 is now on the primitives; its desktop workbench capture comes from CI `workbench-shots`).
 - Web app panels (`index.html`, `app.js`) still use their own markup; not
   rebuilt on the primitives.
 - Web workbench screenshots and a CI screenshot job.
@@ -310,4 +310,4 @@ before the committed shots.
   comfortable/compact) and uploads `workbench-web-shots`. Playwright cannot
   launch in this VM (Chromium crashes on launch/navigation), so the images
   come from the CI artifact.
-- Still open: crop 27 (Node Info), the web app panel rebuild.
+- Still open: the web app panel rebuild.

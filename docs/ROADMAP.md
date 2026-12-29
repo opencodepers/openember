@@ -10,10 +10,10 @@ No feature work until the workbench exists and the audit is clean.
 - [x] Web workbench page (`workbench.html`, `web/src/workbench.css`, `web/src/workbench.js`).
 - [x] Remaining primitives in `controls.rs` (tabs, segmented, picker, combobox, checkbox, tooltip, disclosure, split pane, table, toast, dialog, scroll list, status bar, toolbar with overflow).
 - [x] Desktop workbench view (`--view workbench`) and desktop screenshots in `docs/measurements/`.
-- [ ] Crop 27 (Node Info) on the primitives.
+- [x] Crop 27 (Node Info) on the primitives: `controls::tabs_with_trailing`, `controls::filter_field`, `primitives::section_action`, `primitives::field_row_wide`, `primitives::slider_field_actions`, `primitives::text_line`, quality `controls::segmented`; CI `workbench-shots` captures the desktop workbench (`workbench-desktop-shots`).
 - [x] Crop 28 on `controls::toolbar`: priority overflow, a number field in the Snap control, loop range in a reserved cell; tested at 1100/1200/1440/1600 px.
 - [x] Compact density in the primitives (switch in `primitives`, workbench case in both densities).
-- [ ] Crop 27 (Node Info).
+- [x] Crop 27 (Node Info).
 - [ ] Web app panels rebuilt on the primitives; web workbench screenshots.
 - [ ] Web app panels rebuilt from the same primitives; generated CSS consumed by `index.html` as well as the workbench.
 

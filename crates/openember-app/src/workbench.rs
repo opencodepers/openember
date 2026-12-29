@@ -5,7 +5,7 @@
 //! `openember_ui::controls`, so a design defect shows up here first.
 
 use crate::app::{DrawOut, State};
-use egui::{Align, FontId, Layout, RichText, Ui};
+use egui::{Align, FontId, Layout, Rect, RichText, Ui, vec2};
 use openember_ui::design_tokens::{tier1, tier3};
 use openember_ui::primitives::{self, ButtonKind};
 use openember_ui::{controls, theme};
@@ -44,7 +44,8 @@ impl State {
                 .id_salt("workbench")
                 .show(ui, |ui| {
                     ui.columns(3, |cols| {
-                        // Column 1: buttons, badges, tabs, segmented.
+                        // Column 1: the Node Info specimen, buttons, badges, tabs.
+                        node_info_case(&mut cols[0]);
                         buttons(&mut cols[0]);
                         tabs_and_segments(&mut cols[0]);
                         fields(&mut cols[0]);
@@ -65,6 +66,78 @@ impl State {
 
 fn heading(ui: &mut Ui, title: &str) {
     primitives::section(ui, title);
+}
+
+fn node_info_case(ui: &mut Ui) {
+    heading(ui, "Node Info");
+    let mut info_tab = 0usize;
+    let mut query = String::from("temperature");
+    let icon_side = 12.0f32.max(theme::FONT_SMALL).max(12.0 + theme::SPACE_8);
+    let icons_w = icon_side * 2.0 + theme::SPACE_4;
+    let avail = ui.available_width().max(1.0);
+    controls::tabs_with_trailing(
+        ui,
+        &["Properties", "Stats"],
+        &mut info_tab,
+        true,
+        (avail * 0.48).max(icons_w),
+        |ui| {
+            let room = ui.available_width().max(0.0);
+            let filter_w = (room - icons_w - theme::SPACE_4).max(0.0);
+            if filter_w >= theme::FONT_LABEL * 4.0 + theme::SPACE_8 * 2.0 {
+                let mut field_ui = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(Rect::from_min_size(
+                            ui.cursor().min,
+                            vec2(filter_w, primitives::toolbar_h()),
+                        ))
+                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                );
+                controls::filter_field(&mut field_ui, &mut query, "filter rows");
+                ui.add_space(filter_w + theme::SPACE_4);
+            }
+            openember_ui::icons::icon_button(ui, "ellipsis", 12.0, theme::muted(), "row menu");
+            openember_ui::icons::icon_button(ui, "key", 12.0, theme::muted(), "key filter");
+        },
+    );
+    let mut tab = 1usize;
+    controls::tabs(
+        ui,
+        &[
+            "General",
+            "A very long parameter tab name that has to elide",
+        ],
+        &mut tab,
+        true,
+    );
+    primitives::section_action(ui, "TIMING CONTROL", "Reset");
+    let mut dt = 0.016f32;
+    primitives::slider_field(ui, "dt (s)", &mut dt, 0.001..=0.05);
+    let mut substeps = 2.0f32;
+    primitives::slider_field(ui, "Substeps", &mut substeps, 1.0..=4.0);
+    let mut quality = 2usize;
+    controls::segmented(
+        ui,
+        &["Low", "Medium", "High", "Ultra"],
+        &mut quality,
+        true,
+        false,
+    );
+    primitives::field_row_wide(ui, "A very long node name that must elide", |ui, _| {
+        primitives::text_line(
+            ui,
+            "a very long value that cannot collide with the label",
+            theme::FONT_SMALL,
+            theme::text(),
+        );
+    });
+    primitives::text_line(
+        ui,
+        "Summary: a very long node summary that elides inside its row with a tooltip",
+        theme::FONT_SMALL,
+        theme::muted(),
+    );
+    ui.add_space(primitives::density_gap());
 }
 
 fn buttons(ui: &mut Ui) {

@@ -142,6 +142,68 @@ pub fn tabs(ui: &mut Ui, labels: &[&str], selected: &mut usize, enabled: bool) -
     changed
 }
 
+/// A tab strip with a measured trailing cluster on the right, such as a
+/// filter field and its icon buttons. The tabs get the remaining width, elide
+/// inside it, and never overlap the trailing controls. Returns true when the
+/// selected tab changed.
+pub fn tabs_with_trailing(
+    ui: &mut Ui,
+    labels: &[&str],
+    selected: &mut usize,
+    enabled: bool,
+    trailing_width: f32,
+    trailing: impl FnOnce(&mut Ui),
+) -> bool {
+    let height = toolbar_h();
+    let gap = tier3::tabs::GAP;
+    let avail = ui.available_width().max(1.0);
+    let min_tabs = tier1::FONT_100.0 + tier3::tabs::ITEM_PAD_X * 2.0;
+    let reserved = trailing_width
+        .max(0.0)
+        .min((avail - min_tabs - gap).max(0.0));
+    let (row, _) = ui.allocate_exact_size(vec2(avail, height), egui::Sense::hover());
+    let tabs_w = (avail - reserved - if reserved > 0.0 { gap } else { 0.0 }).max(0.0);
+    let tabs_rect = Rect::from_min_size(row.min, vec2(tabs_w, height));
+    let mut changed = false;
+    {
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(tabs_rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        let mut pick = *selected;
+        if tabs(&mut child, labels, &mut pick, enabled) {
+            *selected = pick;
+            changed = true;
+        }
+    }
+    if reserved > 0.0 {
+        let trailing_rect = Rect::from_min_size(
+            pos2(row.max.x - reserved, row.min.y),
+            vec2(reserved, height),
+        );
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(trailing_rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        child.spacing_mut().item_spacing.x = tier3::tabs::GAP;
+        trailing(&mut child);
+    }
+    changed
+}
+
+/// A single-line filter field in the current row width, at the field height.
+pub fn filter_field(ui: &mut Ui, text: &mut String, hint: &str) -> Response {
+    let width = ui.available_width().max(1.0);
+    ui.add_sized(
+        vec2(width, field_h()),
+        egui::TextEdit::singleline(text)
+            .hint_text(hint)
+            .font(egui::TextStyle::Small),
+    )
+}
+
 /// Equal-width segmented control: one of `options` is on. `error` draws the
 /// negative border (a value outside its allowed set), `enabled = false` the
 /// disabled look. Returns true when the selection changed.
