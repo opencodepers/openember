@@ -454,12 +454,12 @@ try {
   const seq = await grabDownload(page, () => page.click("#btn-export-seq-zip"), 300000);
   await pause(page);
   const seqEnd = await page.evaluate(() => window.__openember.status().frame);
-  const seqAudit = JSON.parse(execFileSync("python3", ["-c", "import json,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); m=json.loads(z.read('manifest.json')); exr=[n for n in z.namelist() if n.endswith('.exr')]; b=z.read(exr[0]) if exr else b''; print(json.dumps({'bad': z.testzip(), 'names': z.namelist(), 'manifest': m, 'magic': b[:4].hex(), 'half': b'PIXEL_HALF' in b[:4096], 'size': len(b)}))", seq.path], { encoding: "utf8" }));
+  const seqAudit = JSON.parse(execFileSync("python3", ["-c", "import json,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); m=json.loads(z.read('manifest.json')); exr=[n for n in z.namelist() if n.endswith('.exr')]; b=z.read(exr[0]) if exr else b''; print(json.dumps({'bad': z.testzip(), 'names': z.namelist(), 'manifest': m, 'magic': b[:4].hex(), 'half': (b.find(b'chli') >= 0 and b[b.find(b'chli') + 13] == 1 if b.find(b'chli') + 13 < len(b) else False), 'size': len(b)}))", seq.path], { encoding: "utf8" }));
   const seqExrs = seqAudit.names.filter((n) => n.endsWith(".exr"));
   const seqNamesOk = seqExrs.length === 3 && seqExrs.every((n, i) => n === `${seqAudit.manifest.name}_${String(seqStart + i).padStart(4, "0")}.exr`);
   numbers.exportSequence = { name: seq.name, bytes: seq.buf.length, frames: seqAudit.manifest.files.length, format: seqAudit.manifest.format, bitDepth: seqAudit.manifest.bit_depth, resumed: seqAudit.manifest.resumed, startFrame: seqStart, endFrame: seqEnd, firstFrameBytes: seqAudit.size };
   ok("Half-float EXR sequence export uses the shared naming, half encoder and manifest", seq.buf.length > 1000 && seq.name.endsWith(".zip") && seqAudit.bad === null && seqAudit.magic === "762f3101" && seqAudit.half && seqNamesOk && seqAudit.manifest.format === "exr" && seqAudit.manifest.bit_depth === 16 && seqAudit.manifest.files.length === 3 && seqAudit.manifest.resumed === 0 && seqAudit.manifest.cancelled === false && seqAudit.manifest.width === 320 && seqAudit.manifest.height === 180 && seqAudit.manifest.start === seqStart && seqAudit.manifest.end === seqEnd && seqEnd - seqStart === 2,
-    `${seq.name}, ${Math.round(seq.buf.length / 1024)} KB, entries ${seqAudit.names.join(", ")}, ${seqAudit.manifest.format} ${seqAudit.manifest.bit_depth}-bit, first EXR ${seqAudit.size} bytes with PIXEL_HALF ${seqAudit.half}`);
+    `${seq.name}, ${Math.round(seq.buf.length / 1024)} KB, entries ${seqAudit.names.join(", ")}, ${seqAudit.manifest.format} ${seqAudit.manifest.bit_depth}-bit, first EXR ${seqAudit.size} bytes with channel pixel type 1 (half) ${seqAudit.half}`);
 
   const vdbDownload = await grabDownload(page, () => page.click("#btn-export-vdb"), 180000);
   await page.waitForTimeout(200);
