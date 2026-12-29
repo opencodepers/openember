@@ -129,7 +129,6 @@ pub fn saved_camera(
     grid: Grid,
     target: [f32; 3],
 ) -> CameraParams {
-    let centre = centre(grid);
     CameraParams {
         yaw,
         pitch,
@@ -140,7 +139,7 @@ pub fn saved_camera(
         target,
         ..CameraParams::default()
     }
-    .with_eye(centre, distance(grid, zoom))
+    .with_eye(target, distance(grid, zoom))
 }
 
 /// The volume centre in grid units.
@@ -215,6 +214,21 @@ mod tests {
     fn the_orbit_moves_with_the_frame() {
         assert!(orbit_yaw(120) > orbit_yaw(0));
         assert!(orbit_yaw(60) > orbit_yaw(30));
+    }
+
+    #[test]
+    fn the_saved_camera_keeps_the_pan_target() {
+        let target = [0.4, 0.0, -0.3];
+        let saved = saved_camera(0.6, 0.35, 1.0, 28.0, 2.0, false, grid(), target);
+        assert!((saved.target[0] - target[0]).abs() < 1e-6);
+        assert!((saved.target[2] - target[2]).abs() < 1e-6);
+        let centre = centre(grid());
+        let dx = saved.position[0] - saved.target[0];
+        let dy = saved.position[1] - saved.target[1];
+        let dz = saved.position[2] - saved.target[2];
+        let d = (dx * dx + dy * dy + dz * dz).sqrt();
+        assert!((d - distance(grid(), 1.0)).abs() < 1e-4);
+        assert!((saved.target[0] - centre[0]).abs() > 0.1);
     }
 }
 

@@ -525,13 +525,52 @@ pub fn shapes_to_draw(
     scene: &Scene<'_>,
 ) -> Vec<Shape> {
     let mut out = Vec::new();
+    // A segment with one endpoint outside the viewport can still cross it;
+    // clip it to the viewport rect instead of dropping the whole segment.
+    let clip = |a: Pos2, b: Pos2| -> Option<(Pos2, Pos2)> {
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let mut t0 = 0.0f32;
+        let mut t1 = 1.0f32;
+        for (p, q) in [
+            (-dx, a.x - rect.min.x),
+            (dx, rect.max.x - a.x),
+            (-dy, a.y - rect.min.y),
+            (dy, rect.max.y - a.y),
+        ] {
+            if p.abs() < f32::EPSILON {
+                if q < 0.0 {
+                    return None;
+                }
+                continue;
+            }
+            let r = q / p;
+            if p < 0.0 {
+                if r > t1 {
+                    return None;
+                }
+                t0 = t0.max(r);
+            } else {
+                if r < t0 {
+                    return None;
+                }
+                t1 = t1.min(r);
+            }
+        }
+        if t0 > t1 {
+            return None;
+        }
+        Some((
+            Pos2::new(a.x + dx * t0, a.y + dy * t0),
+            Pos2::new(a.x + dx * t1, a.y + dy * t1),
+        ))
+    };
     let line = |from: Vec3, to: Vec3, stroke: Stroke, out: &mut Vec<Shape>| {
         let (Some(a), Some(b)) = (project(from, cam, rect), project(to, cam, rect)) else {
             return;
         };
-        if !rect.contains(a) || !rect.contains(b) {
+        let Some((a, b)) = clip(a, b) else {
             return;
-        }
+        };
         out.push(Shape::line_segment([a, b], stroke));
     };
     if view.bounds {

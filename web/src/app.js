@@ -4047,6 +4047,11 @@ async function saveProject() {
   const canonical = state.engine.normalizeProject(JSON.stringify({ ...p, web }));
   const out = JSON.parse(canonical);
   out.render = { ...(out.render || {}), yaw: p.render.yaw, pitch: p.render.pitch, zoom: p.render.zoom };
+  // Keep the optional lens settings the loader accepts; the canonical render
+  // struct has no rows for them, so restore what the project carried.
+  for (const key of ["camera_fov", "fov", "camera_roll", "roll", "lens_zoom"]) {
+    if (p.render?.[key] !== undefined) out.render[key] = p.render[key];
+  }
   out.web = web;
   const text = JSON.stringify(out, null, 2) + "\n";
   downloadBlob(new Blob([text], { type: "application/json" }), `${docName()}.ember`);
