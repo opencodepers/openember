@@ -1795,3 +1795,33 @@ v0.53.0 rows above stay as measured on their own runs. The v0.56.0 changes are
 browser-side plus the version envelope; the desktop solver hot path is
 unchanged. The viewport row is skipped because no hardware GPU adapter is
 present.
+
+
+## v0.57.0 final-tree benchmark and browser worker numbers (2026-12-29)
+
+`openember-cli bench --out-dir . --steps 2 --runs 5` ran from the v0.57.0
+release tree on `rh0l6v20ah` (Ubuntu 24.04.5 LTS, x86_64, Intel Xeon E-2386G
+at 3.50 GHz, 4 logical threads, 15 GiB RAM, **no hardware GPU**; software
+Vulkan llvmpipe LLVM 20.1.2, Mesa 25.2.8). The report keeps build stamp
+`b84549bbf` and is saved as `docs/benchmarks/v0.57.0.{json,md}`.
+
+| Case | Measured | Range |
+| --- | ---: | ---: |
+| 256³ step, 1 / 2 / 4 threads | 1475.046 / 637.727 / 555.675 ms/step | 1463.386–1830.438 / 626.522–703.889 / 508.962–811.798 |
+| 512³ memory footprint | 2560.000 MiB | — |
+| Viewport GPU timestamps | skipped | no hardware GPU adapter |
+| Sparse / dense 128³ 4 threads | 60.075 / 61.994 ms/step | 51.770–76.922 / 51.867–65.491 |
+| VDB sequence write / read 64³ | 6.610 / 3.801 ms/frame | 6.429–92.527 / 3.676–4.262 |
+
+The VM was less busy than in v0.56.0 and ranges overlap; no speedup is
+claimed.
+
+Browser check on the same VM in headless Chromium with SwiftShader (software
+GL, no hardware GPU), 32³ Campfire Night: the OffscreenCanvas render worker
+drew a frame in 249.1 ms wall time with a 10.3 ms longest main-thread timer
+gap; the main-thread fallback (`?offscreen=0`) took 287.0 ms wall with a
+4.4 ms gap; the 10-frame step+draw probe took 324.1 ms wall with a 23.7 ms
+longest gap. The five new AOVs draw distinct images (mean Fuel 10.71, Normal
+12.57, Motion Vector 12.49, Shadow 11.30, Scattering 10.66 vs Beauty 41.94 on
+Twin Domain at 32³). These are software-raster numbers, not hardware-GPU
+frame rates.

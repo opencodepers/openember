@@ -149,7 +149,7 @@ for (const m of html.matchAll(INTERACTIVE)) {
     if (type === "file" || type === "hidden") continue;
   }
   const cls = (/class="([^"]*)"/.exec(attrs) || [])[1] || "";
-  if (!/\bspectrum-(Button|ActionButton|Picker-input|NumberField-input|Slider-input|Tabs-item|Switch-input|Checkbox-input|Link|Menu-item|FieldLabel)\b/.test(cls)) {
+  if (!/\bspectrum-(Button|ActionButton|Picker-input|NumberField-input|Slider-input|Text-input|Tabs-item|Switch-input|Checkbox-input|Link|Menu-item|FieldLabel)\b/.test(cls)) {
     fail("s2-class", `index.html <${tag} ${(attrs.match(/id="[^"]*"/) || [""])[0]}> has no Spectrum 2 component class (class="${cls}")`);
   }
 }

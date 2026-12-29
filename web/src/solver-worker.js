@@ -74,6 +74,11 @@ function post(id, out, transfer) {
 
 async function handle({ id, cmd, args = {} }) {
   try {
+    if (cmd === "vdb") {
+      const bytes = engine.exportVdb();
+      post(id, { ok: true, bytes }, [bytes.buffer]);
+      return;
+    }
     if (cmd === "init") {
       engine = await loadEngine(args.url || "openember_web.wasm");
       post(id, { ok: true, wasmBytes: engine.wasmBytes, res: engine.res(), cells: engine.cells(), volumeForces: engine.volumeForces() });

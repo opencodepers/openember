@@ -98,6 +98,9 @@
             <button class="spectrum-ActionButton spectrum-ActionButton--sizeS oe-btn" id="btn-add-emitter" type="button" title="Add a linked Shape and Emitter node">
               <span data-icon="plus"></span><span class="oe-btn-label">Emitter</span>
             </button>
+            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS oe-btn" id="btn-add-node" type="button" title="Add any other node kind from the desktop graph">
+              <span data-icon="plus"></span><span class="oe-btn-label">Node</span>
+            </button>
             <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only oe-btn oe-btn--quiet oe-btn--icon" id="btn-delete" type="button" title="Delete the selected node or wire (Delete)" aria-label="Delete selection" disabled>
               <span data-icon="trash"></span>
             </button>
@@ -331,6 +334,70 @@
       </div>
       <div class="oe-export-item">
         <div class="oe-export-text">
+          <h3>PNG sequence (.zip)</h3>
+          <p>Consecutive frames of the current AOV with the Render node's look, stored PNGs plus a manifest in one ZIP. Steps the simulation forward between frames.</p>
+        </div>
+        <div class="oe-export-controls">
+          <label class="sr-only" for="export-zip-size">Sequence size</label>
+          <span class="spectrum-Picker spectrum-Picker--sizeS"><select id="export-zip-size" class="spectrum-Picker-input">
+            <option value="960x540">960 × 540</option>
+            <option value="640x360">640 × 360</option>
+            <option value="1280x720">1280 × 720</option>
+          </select></span>
+          <label class="sr-only" for="export-zip-frames">Sequence frames</label>
+          <span class="spectrum-Picker spectrum-Picker--sizeS"><select id="export-zip-frames" class="spectrum-Picker-input">
+            <option value="4" selected>4 frames</option>
+            <option value="8">8 frames</option>
+            <option value="16">16 frames</option>
+          </select></span>
+          <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="btn-export-zip" type="button"><span data-icon="image"></span> Download ZIP</button>
+        </div>
+      </div>
+      <div class="oe-export-item">
+        <div class="oe-export-text">
+          <h3>OpenEXR frame</h3>
+          <p>One still of the current AOV as a single-part scanline float32 EXR, linearised from the rendered sRGB pixels, with the desktop channel order A, B, G, R.</p>
+        </div>
+        <div class="oe-export-controls">
+          <label class="sr-only" for="export-exr-size">EXR size</label>
+          <span class="spectrum-Picker spectrum-Picker--sizeS"><select id="export-exr-size" class="spectrum-Picker-input">
+            <option value="640x360">640 × 360</option>
+            <option value="960x540">960 × 540</option>
+            <option value="1280x720">1280 × 720</option>
+          </select></span>
+          <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="btn-export-exr" type="button"><span data-icon="file-binary"></span> Download EXR</button>
+        </div>
+      </div>
+      <div class="oe-export-item">
+        <div class="oe-export-text">
+          <h3>OpenVDB volume</h3>
+          <p>The live solver grid as an uncompressed OpenVDB 224 file with density and temperature grids, checked with the same header validator as the desktop examples. The browser build uses the compact two-grid layout; velocity is not included.</p>
+        </div>
+        <div class="oe-export-controls">
+          <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="btn-export-vdb" type="button"><span data-icon="table"></span> Download VDB</button>
+        </div>
+      </div>
+      <div class="oe-export-item">
+        <div class="oe-export-text">
+          <h3>Particle stream</h3>
+          <p>Emitter particle rows at the current frame as JSON or CSV, using the desktop <code>rows_for_frame</code> sampler.</p>
+        </div>
+        <div class="oe-export-controls">
+          <label class="sr-only" for="export-particle-format">Particle format</label>
+          <span class="spectrum-Picker spectrum-Picker--sizeS"><select id="export-particle-format" class="spectrum-Picker-input">
+            <option value="json" selected>JSON</option>
+            <option value="csv">CSV</option>
+          </select></span>
+          <label class="sr-only" for="export-particle-stream">Particle stream</label>
+          <span class="spectrum-Picker spectrum-Picker--sizeS"><select id="export-particle-stream" class="spectrum-Picker-input">
+            <option value="full" selected>Full stream</option>
+            <option value="points">Points only</option>
+          </select></span>
+          <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="btn-export-particles" type="button"><span data-icon="table"></span> Download particles</button>
+        </div>
+      </div>
+      <div class="oe-export-item">
+        <div class="oe-export-text">
           <h3>Project file</h3>
           <p>A real <code>.ember</code> project (format version 5) checked by the repo's project reader. Opens here and in the desktop app.</p>
         </div>
@@ -339,7 +406,7 @@
         </div>
       </div>
       <div class="oe-flash spectrum-InLineAlert" id="export-flash" hidden></div>
-      <p class="oe-export-foot">Missing here, desktop only: EXR, VDB, MP4 through ffmpeg, particle sprite sheets and multi-layer compositing.</p>
+      <p class="oe-export-foot">Still desktop only: MP4 through ffmpeg (the viewport clip records WebM/MP4 with the browser recorder), particle sprite sheets and multi-layer compositing.</p>
     </div>
     <div class="oe-dialog-footer">
       <button class="spectrum-Button spectrum-Button--fill spectrum-Button--accent spectrum-Button--sizeM oe-btn oe-btn--accent" type="button" data-close="export">Close</button>
@@ -357,6 +424,26 @@
     <div class="oe-modal-body" id="status-body"></div>
     <div class="oe-dialog-footer">
       <button class="spectrum-Button spectrum-Button--fill spectrum-Button--accent spectrum-Button--sizeM oe-btn oe-btn--accent" type="button" data-close="status">Close</button>
+    </div>
+  </div>
+</div>
+
+<div class="oe-modal" id="modal-add" hidden>
+  <div class="oe-modal-backdrop" data-close="add"></div>
+  <div class="oe-modal-box spectrum-Dialog spectrum-Dialog--sizeL" role="dialog" aria-modal="true" aria-labelledby="add-title">
+    <div class="oe-box-head">
+      <h2 class="oe-box-title" id="add-title"><span data-icon="plus"></span> Add node</h2>
+      <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only oe-btn oe-btn--quiet oe-btn--icon" type="button" data-close="add" aria-label="Close add node dialog"><span data-icon="x"></span></button>
+    </div>
+    <div class="oe-modal-body">
+      <div class="oe-row spectrum-Text oe-add-search"><label class="sr-only" for="node-add-search">Search node kinds</label>
+        <input id="node-add-search" class="spectrum-Text-input oe-text" type="text" placeholder="Search node kinds" aria-label="Search node kinds" spellcheck="false" autocomplete="off">
+      </div>
+      <p class="oe-add-note spectrum-HelpText">All remaining desktop node kinds. A new node lands at the bottom of the graph; drag wires to connect it. Shape Transform, Blend, Modifier, Noise and Mask nodes compile in the browser solver; other kinds edit and save in the project, and Import kinds need the desktop app to read local files.</p>
+      <div id="node-add-body"></div>
+    </div>
+    <div class="oe-dialog-footer">
+      <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeM oe-btn" type="button" data-close="add">Close</button>
     </div>
   </div>
 </div>
