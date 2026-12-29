@@ -10,7 +10,7 @@ use egui::{Rect, RichText, Ui, pos2, vec2};
 use crate::app::{AppError, DrawOut, InfoTab, State, ViewMode, ViewportTab};
 use crate::layout::Pane;
 use crate::menu::{menu_bar, menu_dialog};
-use openember_ui::theme;
+use openember_ui::{controls, primitives, theme};
 
 impl State {
     pub(crate) fn draw_ui(&mut self, ui: &mut egui::Ui) -> DrawOut {
@@ -297,29 +297,57 @@ impl State {
             if panel_header(ui, head, "Node Info", Pane::NodeInfo, layout) {
                 layout_changed = true;
             }
-            let (tabs, rows) = split_header(after_head);
+            let tabs_h = primitives::toolbar_h().min(after_head.height());
+            let tabs = Rect::from_min_size(after_head.min, vec2(after_head.width(), tabs_h));
+            let rows = Rect::from_min_max(pos2(after_head.min.x, tabs.max.y), after_head.max);
             let mut tab_ui = child(ui, tabs);
-            tab_ui.add_space(4.0);
             let previous_tabs = openember_ui::details::tab_labels(ui.ctx());
             let row_selected = openember_ui::details::selected(ui.ctx());
             let mut scope_action: Option<(
                 crate::node_details::RowAction,
                 crate::node_details::Scope,
             )> = None;
-            tab_ui.horizontal(|ui| {
-                info_tabs(ui, info_tab);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.add_space(6.0);
-                    let field = ui.add(
-                        egui::TextEdit::singleline(details_search)
-                            .hint_text("filter rows")
-                            .desired_width(0.0)
-                            .desired_width(130.0)
-                            .font(egui::TextStyle::Small),
-                    );
-                    if *details_search_focus {
-                        field.request_focus();
-                        *details_search_focus = false;
+            let labels: Vec<&str> = InfoTab::ALL.iter().map(|tab| tab.label()).collect();
+            let mut selected = match *info_tab {
+                InfoTab::Properties => 0,
+                InfoTab::Stats => 1,
+            };
+            let icon_side = 12.0f32.max(theme::FONT_SMALL).max(12.0 + theme::SPACE_8);
+            let icons_w = icon_side * 2.0 + theme::SPACE_4;
+            let gap = theme::SPACE_8;
+            let avail = tab_ui.available_width().max(1.0);
+            let max_trailing = (avail - (theme::FONT_LABEL + theme::SPACE_8 * 4.0) - gap).max(0.0);
+            let filter_desired = (avail * 0.32).clamp(
+                theme::FONT_LABEL * 6.0 + theme::SPACE_8 * 5.0,
+                theme::FONT_LABEL * 11.0 + theme::SPACE_8 * 4.0,
+            );
+            let desired = filter_desired + theme::SPACE_4 + icons_w;
+            let trailing = desired.min(max_trailing);
+            let changed = controls::tabs_with_trailing(
+                &mut tab_ui,
+                &labels,
+                &mut selected,
+                true,
+                trailing,
+                |ui| {
+                    let room = ui.available_width().max(0.0);
+                    let filter_w = (room - icons_w - theme::SPACE_4).max(0.0);
+                    if filter_w >= theme::FONT_LABEL * 4.0 + theme::SPACE_8 * 2.0 {
+                        let mut field_ui = ui.new_child(
+                            egui::UiBuilder::new()
+                                .max_rect(Rect::from_min_size(
+                                    ui.cursor().min,
+                                    vec2(filter_w, tabs_h),
+                                ))
+                                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                        );
+                        let field =
+                            controls::filter_field(&mut field_ui, details_search, "filter rows");
+                        if *details_search_focus {
+                            field.request_focus();
+                            *details_search_focus = false;
+                        }
+                        ui.add_space(filter_w + theme::SPACE_4);
                     }
                     let menu = openember_ui::icons::icon_button(
                         ui,
@@ -381,8 +409,11 @@ impl State {
                             }
                         }
                     });
-                });
-            });
+                },
+            );
+            if changed && let Some(tab) = InfoTab::ALL.get(selected) {
+                *info_tab = *tab;
+            }
             let mut child = child(ui, rows);
             // The rows read the filter and the override states from here.
             let keyed = crate::graph_panel::keyed_labels(document);
@@ -1071,25 +1102,6 @@ fn move_icon(ui: &mut Ui) -> bool {
     response
         .on_hover_text("move icon: swap this panel with the next one")
         .clicked()
-}
-
-/// The tab row of the node info panel.
-fn info_tabs(ui: &mut Ui, tab: &mut InfoTab) {
-    ui.horizontal(|ui| {
-        for option in InfoTab::ALL {
-            let active = *tab == option;
-            let text = RichText::new(option.label())
-                .size(theme::FONT_SMALL)
-                .color(if active {
-                    theme::text()
-                } else {
-                    theme::muted()
-                });
-            if ui.selectable_label(active, text).clicked() {
-                *tab = option;
-            }
-        }
-    });
 }
 
 /// The tab row of the viewport: Scene, Render and Export.

@@ -1476,19 +1476,27 @@ fn transport(ui: &mut Ui, state: &mut UiState, output: &mut UiOutput, tips: &Key
 /// The quality row: four levels that set resolution and substeps together.
 fn quality_row(ui: &mut Ui, state: &mut UiState) {
     ui.label("Quality");
-    ui.horizontal_wrapped(|ui| {
-        for (label, cells, substeps, _) in QUALITY_LEVELS {
-            let active = state.resolution.size() == cells && state.sim.substeps == substeps;
-            let text = format!("{label} {cells}/{substeps}");
-            if ui.selectable_label(active, text).clicked() {
-                if let Some(resolution) = Resolution::of_size(cells) {
-                    state.resolution = resolution;
-                }
-                state.sim.substeps = substeps;
-                state.touch("quality");
-            }
+    let labels: Vec<&str> = QUALITY_LEVELS
+        .iter()
+        .map(|(label, _, _, _)| *label)
+        .collect();
+    let current = QUALITY_LEVELS
+        .iter()
+        .position(|(_, cells, substeps, _)| {
+            state.resolution.size() == *cells && state.sim.substeps == *substeps
+        })
+        .unwrap_or(usize::MAX);
+    let mut selected = current;
+    if crate::controls::segmented(ui, &labels, &mut selected, true, false)
+        && selected < QUALITY_LEVELS.len()
+    {
+        let (_, cells, substeps, _) = QUALITY_LEVELS[selected];
+        if let Some(resolution) = Resolution::of_size(cells) {
+            state.resolution = resolution;
         }
-    });
+        state.sim.substeps = substeps;
+        state.touch("quality");
+    }
     let caption = QUALITY_LEVELS
         .iter()
         .find(|(_, cells, substeps, _)| {
@@ -1496,11 +1504,7 @@ fn quality_row(ui: &mut Ui, state: &mut UiState) {
         })
         .map(|(_, _, _, cost)| *cost)
         .unwrap_or("Custom: your own resolution and substeps");
-    ui.label(
-        egui::RichText::new(caption)
-            .size(theme::FONT_SMALL)
-            .color(theme::muted()),
-    );
+    crate::primitives::text_line(ui, caption, theme::FONT_SMALL, theme::muted());
 }
 
 /// One line of measured timings, or dashes before the first step.
@@ -2826,38 +2830,22 @@ fn camera(ui: &mut Ui, state: &mut UiState, viewport: Rect) {
 }
 
 fn group_header(ui: &mut Ui, title: &str) -> bool {
+    if !theme::current(ui.ctx()).is_legacy() {
+        let title = title.to_uppercase();
+        return crate::primitives::section_action(ui, &title, "Reset");
+    }
     let mut reset = false;
-    let spectrum = !theme::current(ui.ctx()).is_legacy();
     ui.horizontal(|ui| {
-        if spectrum {
-            ui.label(
-                egui::RichText::new(title.to_uppercase())
-                    .size(theme::FONT_LABEL)
-                    .strong()
-                    .color(theme::muted()),
-            );
-        } else {
-            ui.strong(title);
-        }
+        ui.strong(title);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             reset = ui.small_button("Reset").clicked();
         });
     });
-    if spectrum {
-        let width = ui.available_width();
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 1.0), egui::Sense::hover());
-        ui.painter().hline(
-            rect.x_range(),
-            rect.center().y,
-            egui::Stroke::new(1.0, theme::line()),
-        );
-    }
     reset
 }
 
 /// One inspector row: the label, a small slider, a number field, and the
 /// reset and randomise icons.
-#[allow(clippy::too_many_arguments)]
 fn value_row(
     ui: &mut Ui,
     label: &str,
@@ -2869,60 +2857,43 @@ fn value_row(
     if !details::row_visible(ui, label) {
         return;
     }
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        let width = ui.max_rect().width();
-        let label_width = (width * 0.22).clamp(70.0, 140.0);
-        ui.add_sized(
-            [label_width, theme::CONTROL_HEIGHT],
-            egui::Label::new(
-                egui::RichText::new(label)
-                    .size(theme::FONT_LABEL)
-                    .color(theme::muted()),
-            )
-            .truncate(),
-        );
-        let icons = 46.0;
-        let middle = (width - label_width - icons - 8.0).max(60.0);
-        let number = (middle * 0.34).clamp(44.0, 66.0);
-        let slider_width = (middle - number - 4.0).max(30.0);
-        // S2 Slider: the 4 px `slider-track-height-medium` rail in `gray-300`
-        // and the accent handle, with the S2 NumberField at the right.
-        let row_height = theme::CONTROL_HEIGHT;
-        ui.scope(|ui| {
-            let visuals = ui.visuals_mut();
-            visuals.extreme_bg_color = theme::track();
-            for widget in [
-                &mut visuals.widgets.inactive,
-                &mut visuals.widgets.hovered,
-                &mut visuals.widgets.active,
-            ] {
-                widget.bg_fill = theme::brand();
-                widget.weak_bg_fill = theme::brand();
-                widget.bg_stroke = egui::Stroke::new(theme::BORDER_WIDTH, theme::brand());
-                widget.fg_stroke = egui::Stroke::new(theme::BORDER_WIDTH, theme::on_brand());
-            }
-            ui.spacing_mut().slider_rail_height = theme::TRACK_HEIGHT;
-            ui.add_sized(
-                [slider_width, row_height],
-                egui::Slider::new(value, range.clone()).show_value(false),
-            );
-        });
-        ui.add_sized(
-            [number, row_height],
-            egui::DragValue::new(value)
-                .speed(speed)
-                .range(range.clone()),
-        );
-        if icons::icon_button(ui, "sync", 12.0, theme::muted(), "reset this value").clicked() {
-            *value = default;
+    ui.scope(|ui| {
+        let visuals = ui.visuals_mut();
+        visuals.extreme_bg_color = theme::track();
+        for widget in [
+            &mut visuals.widgets.inactive,
+            &mut visuals.widgets.hovered,
+            &mut visuals.widgets.active,
+        ] {
+            widget.bg_fill = theme::brand();
+            widget.weak_bg_fill = theme::brand();
+            widget.bg_stroke = egui::Stroke::new(theme::BORDER_WIDTH, theme::brand());
+            widget.fg_stroke = egui::Stroke::new(theme::BORDER_WIDTH, theme::on_brand());
         }
-        if icons::icon_button(ui, "undo", 12.0, theme::muted(), "randomise this value").clicked() {
-            *value = random_in(&range, label, ui);
-        }
-        details::chip(ui, label);
-        details::arrived(ui, label);
+        ui.spacing_mut().slider_rail_height = theme::TRACK_HEIGHT;
+        crate::primitives::slider_field_actions(
+            ui,
+            label,
+            value,
+            range.clone(),
+            speed,
+            80.0,
+            |ui, value| {
+                if icons::icon_button(ui, "sync", 12.0, theme::muted(), "reset this value")
+                    .clicked()
+                {
+                    *value = default;
+                }
+                if icons::icon_button(ui, "undo", 12.0, theme::muted(), "randomise this value")
+                    .clicked()
+                {
+                    *value = random_in(&range, label, ui);
+                }
+                details::chip(ui, label);
+            },
+        );
     });
+    details::arrived(ui, label);
 }
 
 fn drag_f32(
@@ -2944,20 +2915,12 @@ fn drag_u32(
     range: RangeInclusive<u32>,
     default: u32,
 ) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
-        let width = ui.max_rect().width();
-        let label_width = (width * 0.22).clamp(70.0, 140.0);
+    crate::primitives::field_row_wide(ui, label, |ui, rect| {
+        let width = rect
+            .width()
+            .min(crate::design_tokens::tier3::field::VALUE_COL);
         ui.add_sized(
-            [label_width, 18.0],
-            egui::Label::new(
-                egui::RichText::new(label)
-                    .size(theme::FONT_LABEL)
-                    .color(theme::muted()),
-            )
-            .truncate(),
-        );
-        ui.add(
+            [width, crate::primitives::field_h()],
             egui::DragValue::new(value)
                 .speed(speed)
                 .range(range.clone()),

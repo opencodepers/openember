@@ -4,6 +4,8 @@ All notable changes to OpenEmber go here. The project uses semantic versioning.
 
 ## [Unreleased] - design system foundation
 
+Crop 27 (Node Info) on the primitives: `controls::tabs_with_trailing` and `controls::filter_field` reserve the filter/icon cluster so tabs elide instead of colliding; Node Info uses `primitives::section_action`, `primitives::field_row_wide`, `primitives::slider_field_actions`, `primitives::text_line` and `controls::segmented` for Quality; node tabs use `controls::tabs`; long node names and values elide with tooltips. Desktop workbench now shows a Node Info specimen, and CI job `workbench-shots` builds the app, captures dark/light comfortable/compact 1440x900 workbench shots (software Vulkan on the runner) and uploads `workbench-desktop-shots`.
+
 Web panels: shared `web/src/primitives.css` extracted from the workbench; `index.html` and `workbench.html` both load `vendor/openember-tokens.css` and `src/primitives.css`; index panel markup and generated buttons/tabs/fields use the primitive classes beside the Spectrum 2 classes (static `check-spectrum.mjs` and `design/check-literals.mjs` pass locally). Web workbench shots stay in `docs/measurements/workbench-web-*.png` from CI `workbench-web-shots`.
 
 Third pass: timeline toolbar on `controls::toolbar` (number field in an item, priority overflow, loop range in a reserved cell; overflow test at 1100/1200/1440/1600 px); compact density switch in `openember_ui::primitives` with compact workbench shots; CI job `workbench-shots` captures the web workbench with Playwright (`web/scripts/workbench-shots.mjs`).

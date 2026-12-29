@@ -291,6 +291,76 @@ pub fn section(ui: &mut Ui, title: &str) -> Response {
     }
 }
 
+/// A section header with an action button in a reserved right column. The
+/// title is measured inside the remaining width and elided with a tooltip, so
+/// a long title never runs under the button. Returns true when the action was
+/// clicked.
+pub fn section_action(ui: &mut Ui, title: &str, action: &str) -> bool {
+    let height = tier3::panel::HEADER_H;
+    let (rect, response) = ui.allocate_exact_size(
+        vec2(ui.available_width().max(1.0), height),
+        egui::Sense::hover(),
+    );
+    let action_font = FontId::proportional(tier1::FONT_100.0);
+    let action_text = ui
+        .painter()
+        .layout_no_wrap(action.to_owned(), action_font, Color32::WHITE)
+        .size()
+        .x;
+    let action_w = (action_text + tier3::button::PAD_X * 2.0)
+        .max(control_h())
+        .min(rect.width() * 0.45);
+    let gap = tier3::field::GAP;
+    let title_w = (rect.width() - action_w - gap).max(0.0);
+    let painter = ui.painter_at(rect);
+    let font = FontId::proportional(tier1::FONT_75.0);
+    let (shown, cut) = elide(&painter, title, font.clone(), title_w);
+    painter.text(
+        pos2(rect.min.x, rect.center().y),
+        Align2::LEFT_CENTER,
+        shown,
+        font,
+        crate::theme::muted(),
+    );
+    painter.hline(
+        rect.x_range(),
+        rect.max.y,
+        Stroke::new(1.0, crate::theme::line()),
+    );
+    if cut {
+        response.on_hover_text(title);
+    }
+    let button_rect = Rect::from_min_size(
+        pos2(rect.max.x - action_w, rect.min.y),
+        vec2(action_w, rect.height()),
+    );
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(button_rect)
+            .layout(egui::Layout::right_to_left(egui::Align::Center)),
+    );
+    button(&mut child, action, ButtonKind::Quiet, true).clicked()
+}
+
+/// One line of text in a measured row. Long text is shortened with an ellipsis
+/// and the full text sits in a tooltip, so it never runs into the next column.
+pub fn text_line(ui: &mut Ui, text: &str, size: f32, colour: Color32) -> Response {
+    let font = FontId::proportional(size);
+    let height = (size + density_gap()).max(tier1::FONT_100.0 + density_gap());
+    let (rect, response) = ui.allocate_exact_size(
+        vec2(ui.available_width().max(1.0), height),
+        egui::Sense::hover(),
+    );
+    let painter = ui.painter_at(rect);
+    let (shown, cut) = elide(&painter, text, font.clone(), rect.width());
+    painter.text(rect.left_center(), Align2::LEFT_CENTER, shown, font, colour);
+    if cut {
+        response.on_hover_text(text)
+    } else {
+        response
+    }
+}
+
 /// Button kinds. Colour encodes the job, never decoration.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ButtonKind {
@@ -447,6 +517,48 @@ pub fn field_row<R>(
     (response, Some(out))
 }
 
+/// A row with an elided label column and the whole remaining width handed to
+/// `control`. Use this when the control needs more room than the fixed value
+/// column leaves, such as a slider with its own action icons.
+pub fn field_row_wide<R>(
+    ui: &mut Ui,
+    label: &str,
+    control: impl FnOnce(&mut Ui, Rect) -> R,
+) -> (Response, Option<R>) {
+    let height = field_h().max(tier1::FONT_100.0 + density_gap());
+    let total = ui.available_width();
+    let label_w = tier3::field::LABEL_COL.min(total * 0.45);
+    let gap = tier3::field::GAP;
+    let (rect, response) = ui.allocate_exact_size(vec2(total, height), egui::Sense::hover());
+    let painter = ui.painter_at(rect);
+    let font = FontId::proportional(tier1::FONT_100.0);
+    let label_rect = Rect::from_min_size(rect.min, vec2(label_w, height));
+    let (shown, cut) = elide(&painter, label, font.clone(), label_rect.width());
+    painter.text(
+        label_rect.left_center(),
+        Align2::LEFT_CENTER,
+        shown,
+        font,
+        crate::theme::muted(),
+    );
+    let response = if cut {
+        response.on_hover_text(label)
+    } else {
+        response
+    };
+    let control_rect = Rect::from_min_size(
+        pos2(rect.min.x + label_w + gap, rect.min.y),
+        vec2((rect.width() - label_w - gap).max(0.0), height),
+    );
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(control_rect)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    let out = control(&mut child, control_rect);
+    (response, Some(out))
+}
+
 /// A slider with its own number field: the one control for a value with a
 /// range. The number field sits in the value column, right aligned.
 pub fn slider_field(
@@ -455,23 +567,53 @@ pub fn slider_field(
     value: &mut f32,
     range: std::ops::RangeInclusive<f32>,
 ) -> bool {
+    slider_field_actions(ui, label, value, range, 0.01, 0.0, |_, _| {})
+}
+
+/// A slider row with a measured trailing cluster for action icons or badges.
+/// The slider takes the room left between the label, the number field and the
+/// trailing width, so words and values never overlap.
+#[allow(clippy::too_many_arguments)]
+pub fn slider_field_actions(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut f32,
+    range: std::ops::RangeInclusive<f32>,
+    speed: f32,
+    trailing_width: f32,
+    trailing: impl FnOnce(&mut Ui, &mut f32),
+) -> bool {
     let mut changed = false;
-    field_row(ui, label, |ui, rect| {
-        let w = rect.width() - tier3::field::VALUE_COL - tier3::field::GAP;
-        if w > tier1::SPACE_500.0 {
+    field_row_wide(ui, label, |ui, rect| {
+        let gap = tier3::field::GAP;
+        let trail_w = trailing_width.max(0.0).min(rect.width() * 0.5);
+        let number_w = (rect.width() * 0.27).min(tier3::field::VALUE_COL);
+        let gaps = if trail_w > 0.0 { gap * 2.0 } else { gap };
+        let slider_w = (rect.width() - trail_w - number_w - gaps).max(0.0);
+        if slider_w >= tier1::SPACE_400.0 {
             let slider = egui::Slider::new(value, range.clone()).show_value(false);
-            if ui.add_sized([w, rect.height()], slider).changed() {
+            if ui.add_sized([slider_w, rect.height()], slider).changed() {
                 changed = true;
             }
         }
-        ui.add_space(tier3::field::GAP);
-        let field = egui::DragValue::new(value).range(range).speed(0.01);
-        rect.width();
-        if ui
-            .add_sized([tier3::field::VALUE_COL, field_h()], field)
-            .changed()
-        {
+        ui.add_space(gap);
+        let field = egui::DragValue::new(value).range(range).speed(speed);
+        if ui.add_sized([number_w, field_h()], field).changed() {
             changed = true;
+        }
+        if trail_w > 0.0 {
+            ui.add_space(gap);
+            let trail_rect = Rect::from_min_size(
+                pos2(ui.cursor().min.x, rect.min.y),
+                vec2(trail_w, rect.height()),
+            );
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(trail_rect)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            child.spacing_mut().item_spacing.x = tier1::SPACE_50.0;
+            trailing(&mut child, value);
         }
     });
     changed
