@@ -157,7 +157,7 @@ fn the_preset_puts_a_plume_over_a_floor_under_a_sky() {
         })
         .expect("the floor");
     assert!(ground.receive_shadows);
-    assert_eq!(GRAPH_PRESET_NAMES.len(), 66);
+    assert_eq!(GRAPH_PRESET_NAMES.len(), 68);
 }
 
 #[test]

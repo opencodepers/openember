@@ -61,7 +61,7 @@ pub use particles::{
     step as particle_step,
 };
 pub use quality::Quality;
-pub use render::{LightParams, MAX_LIGHTS, RenderParams};
+pub use render::{GroundMaterial, LightParams, MAX_LIGHTS, RenderParams};
 pub use scene::curve_value;
 pub use scene::{
     AmbientParams, CameraLookAtParams, CameraNodeParams, DirectionalLightParams, PointLightParams,

@@ -31,7 +31,12 @@ impl State {
         let main_differs = configs.first().is_some_and(|config| {
             config.pressure_iterations != self.ui.sim.pressure_iterations
                 || (config.projection_relax - self.ui.sim.projection_relax).abs() > 1.0e-6
-                || config.advection.mac_cormack() != self.ui.sim.mac_cormack
+                || config.advection.key()
+                    != openember_core::AdvectionScheme::from_flags(
+                        self.ui.sim.mac_cormack,
+                        self.ui.sim.rk4,
+                    )
+                    .key()
                 || (config.subgrid_strength - self.ui.sim.subgrid_strength).abs() > 1.0e-6
                 || (config.subgrid_scale - self.ui.sim.subgrid_scale).abs() > 1.0e-6
                 || config.subgrid_octaves != self.ui.sim.subgrid_octaves

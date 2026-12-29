@@ -58,6 +58,9 @@ pub struct SceneSim {
     pub pressure_iterations: u32,
     /// MacCormack correction.
     pub mac_cormack: bool,
+    /// Enables four-stage Runge-Kutta advection.
+    #[serde(default)]
+    pub rk4: bool,
     /// Turbulence seed.
     pub turbulence_seed: u32,
     /// Burner hole count.
@@ -159,6 +162,7 @@ impl From<&SimParams> for SceneSim {
             velocity_damping: params.velocity_damping,
             pressure_iterations: params.pressure_iterations,
             mac_cormack: params.mac_cormack,
+            rk4: params.rk4,
             turbulence_seed: params.turbulence_seed,
             burner_holes: params.burner_holes,
             burner_spacing: params.burner_spacing,
@@ -195,6 +199,7 @@ impl SceneSim {
             velocity_damping: self.velocity_damping,
             pressure_iterations: self.pressure_iterations,
             mac_cormack: self.mac_cormack,
+            rk4: self.rk4,
             turbulence_seed: self.turbulence_seed,
             adaptive_substeps: self.adaptive_substeps,
             burner_holes: self.burner_holes,

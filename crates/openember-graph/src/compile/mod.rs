@@ -62,6 +62,14 @@ pub struct EmitterSource {
     pub density_curve: crate::params::EmissionCurve,
     /// Temperature multiplier over the emitter's normalized life.
     pub temperature_curve: crate::params::EmissionCurve,
+    /// Thin flame sheet strength above the reaction zone, 0 to 1.
+    pub flame_sheet: f32,
+    /// Upward speed of the flame sheet, metres per second.
+    pub sheet_speed: f32,
+    /// Height of the flame sheet above the shape, metres.
+    pub sheet_height: f32,
+    /// Soot carried by the emitter, 0 to 2.
+    pub soot: f32,
 }
 
 impl EmitterSource {
@@ -321,6 +329,26 @@ fn collect_emitters(graph: &Graph, sim: NodeId, root: Option<&Path>) -> Vec<Emit
                 },
                 density_curve: params.density_curve.clone(),
                 temperature_curve: params.temperature_curve.clone(),
+                flame_sheet: if params.flame_sheet.is_finite() {
+                    params.flame_sheet.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                },
+                sheet_speed: if params.sheet_speed.is_finite() {
+                    params.sheet_speed.max(0.0)
+                } else {
+                    1.0
+                },
+                sheet_height: if params.sheet_height.is_finite() {
+                    params.sheet_height.clamp(0.0, 4.0)
+                } else {
+                    0.25
+                },
+                soot: if params.soot.is_finite() {
+                    params.soot.clamp(0.0, 2.0)
+                } else {
+                    0.0
+                },
             })
         })
         .collect()

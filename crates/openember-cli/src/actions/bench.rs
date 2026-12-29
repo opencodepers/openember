@@ -260,7 +260,7 @@ pub fn benchmark(parsed: &Parsed) -> Result<Output, CliError> {
             "projection": openember_core::ProjectionPreset::from_settings(params.pressure_iterations, params.projection_relax).map(|preset| preset.key()),
             "pressure_iterations": params.pressure_iterations,
             "projection_relax": params.projection_relax,
-            "advection": openember_core::AdvectionScheme::from_mac_cormack(params.mac_cormack).key(),
+            "advection": openember_core::AdvectionScheme::from_flags(params.mac_cormack, params.rk4).key(),
             "mac_cormack": params.mac_cormack,
             "subgrid_strength": params.subgrid_strength,
             "subgrid_scale": params.subgrid_scale,

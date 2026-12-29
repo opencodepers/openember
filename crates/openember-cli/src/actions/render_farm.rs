@@ -143,6 +143,11 @@ struct Config {
     height: u32,
     bit_depth: u32,
     samples: u32,
+    /// Supersampling factor for PNG stills: the frame renders at this multiple
+    /// and is box-filtered down to width x height.
+    ssaa: u32,
+    /// Ray-march step scale (0.25..4.0). Lower is faster and coarser.
+    detail: f32,
     name: String,
     pattern: String,
     camera: Vec<CameraKey>,
@@ -150,6 +155,9 @@ struct Config {
     /// Grid cells along one axis from `--res`, over the Render node tier.
     grid_override: Option<u32>,
     aovs: Vec<Aov>,
+    /// Sky HDR loaded once during preflight and reused for the render look, so
+    /// a later file change cannot silently drop the validated sky.
+    sky_hdr: Option<openember_render::SkyRadiance>,
 }
 
 /// Runs the `render` command.
@@ -167,6 +175,9 @@ fn render_inner(parsed: &Parsed, grid: Option<u32>) -> Result<Output, CliError> 
     let started = Instant::now();
     let mut config = build_config(parsed)?;
     config.grid_override = grid.or(config.grid_override);
+    // A missing or wrong-format sky HDR slot is a hard error before any step.
+    config.sky_hdr = crate::look_map::load_sky_hdr_for(&config.compiled.render, Some(&config.root))
+        .map_err(|error| CliError::new("sky", error.to_string()))?;
     let json_mode = parsed.switch("--json");
     let started_frames = config.targets.len();
     std::fs::create_dir_all(&config.out_dir)
@@ -243,6 +254,7 @@ fn render_inner(parsed: &Parsed, grid: Option<u32>) -> Result<Output, CliError> 
         "resolution": [config.width, config.height],
         "bit_depth": config.bit_depth,
         "samples": config.samples,
+        "supersample": config.ssaa,
         "aovs": config.aovs.iter().map(|aov| aov.name()).collect::<Vec<_>>(),
         "files": files,
         "bytes": total_bytes,
@@ -389,6 +401,19 @@ fn build_config(parsed: &Parsed) -> Result<Config, CliError> {
         .unwrap_or(compiled.render.render_samples)
         .clamp(1, 1024);
 
+    // 0.52.0: stills supersample. The Render node's own supersample is the
+    // default and --ssaa overrides it; the factor is clamped to 1..4.
+    let ssaa = parsed
+        .flag("--ssaa")
+        .and_then(|text| text.parse::<u32>().ok())
+        .unwrap_or(compiled.render.supersample)
+        .clamp(1, 4);
+    let detail = parsed
+        .flag("--detail")
+        .and_then(|text| text.parse::<f32>().ok())
+        .unwrap_or(1.0)
+        .clamp(0.25, 4.0);
+
     let grid_override = match parsed.flag("--res") {
         Some(text) => Some(
             text.parse::<u32>()
@@ -433,6 +458,7 @@ fn build_config(parsed: &Parsed) -> Result<Config, CliError> {
     }
 
     let config = Config {
+        sky_hdr: None,
         project_path,
         root,
         compiled,
@@ -444,6 +470,8 @@ fn build_config(parsed: &Parsed) -> Result<Config, CliError> {
         height,
         bit_depth,
         samples,
+        ssaa,
+        detail,
         name,
         pattern,
         camera,
@@ -1207,6 +1235,7 @@ impl GpuRunner {
         // shade, tone curve and volume lights), so the farm matches the app.
         let mut look = crate::look_map::look_from(&compiled.render);
         crate::scene_map::apply(&config.project.document.graph, &mut look);
+        crate::look_map::set_sky_hdr(&mut look, config.sky_hdr);
         look.pass = pass.id();
         look.quality = 1;
         // Camera keys of a sequence or job drive the camera, so the saved
@@ -1223,7 +1252,7 @@ impl GpuRunner {
             emission: compiled.render.emission_strength,
             fire_threshold: compiled.render.blackbody_ramp_position,
             zoom: 1.0,
-            detail: 1.0,
+            detail: config.detail,
             solid: 0,
         };
         let colliders = load_colliders(grid, &compiled.colliders, &config.root)?;
@@ -1432,17 +1461,35 @@ impl GpuRunner {
         }
         let wants_layers = config.format == Format::ExrLayers;
         let hdr = config.format == Format::Exr || wants_layers;
+        let supersample = if config.format == Format::Png {
+            config.ssaa.max(1)
+        } else {
+            1
+        };
+        let render_width = config.width * supersample;
+        let render_height = config.height * supersample;
         let (rgba8, radiance) = render_frame_to_buffer(
             device,
             queue,
             &mut self.renderer,
-            config.width,
-            config.height,
+            render_width,
+            render_height,
             &self.render,
             config.samples,
             hdr,
         )
         .map_err(|error| CliError::new("render", error.to_string()))?;
+        let rgba8 = if supersample > 1 {
+            downsample_rgba8(
+                &rgba8,
+                render_width,
+                render_height,
+                config.width,
+                config.height,
+            )
+        } else {
+            rgba8
+        };
         let mut aov_images = Vec::new();
         let mut exr_layers: Vec<(String, Vec<f32>)> = Vec::new();
         let mut asked = config.aovs.clone();
@@ -1599,6 +1646,46 @@ fn force_spec(force: &CompiledForce, time: f32, scale: f32) -> ForceSpec {
             0.0,
         ],
     }
+}
+
+/// Box-filters an RGBA8 image rendered at a supersampled size down to the
+/// output size. Every output pixel is the mean of its ss x ss block.
+fn downsample_rgba8(
+    source: &[u8],
+    source_width: u32,
+    source_height: u32,
+    width: u32,
+    height: u32,
+) -> Vec<u8> {
+    if width == 0 || height == 0 || source_width < width || source_height < height {
+        return source.to_vec();
+    }
+    let mut out = vec![0u8; (width * height * 4) as usize];
+    let scale_x = source_width / width;
+    let scale_y = source_height / height;
+    let count = (scale_x * scale_y).max(1);
+    for y in 0..height {
+        for x in 0..width {
+            let mut sum = [0u32; 4];
+            for sy in 0..scale_y {
+                for sx in 0..scale_x {
+                    let px = x * scale_x + sx;
+                    let py = y * scale_y + sy;
+                    let at = ((py * source_width + px) * 4) as usize;
+                    if at + 3 < source.len() {
+                        for channel in 0..4 {
+                            sum[channel] += u32::from(source[at + channel]);
+                        }
+                    }
+                }
+            }
+            let at = ((y * width + x) * 4) as usize;
+            for channel in 0..4 {
+                out[at + channel] = ((sum[channel] + count / 2) / count) as u8;
+            }
+        }
+    }
+    out
 }
 
 /// Runs the whole sequence on the deterministic CPU fallback.

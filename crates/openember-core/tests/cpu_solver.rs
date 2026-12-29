@@ -787,3 +787,57 @@ fn turbulence_frequency_octaves_and_time_scale_change_the_flow() {
     });
     assert_ne!(legacy, still, "the time scale changes the animation clock");
 }
+
+#[test]
+fn rk4_advection_moves_scalars_and_stays_finite_with_a_large_dt() {
+    let grid = make_grid(16, 0.1);
+    let params = SimParams {
+        dt: 0.5,
+        substeps: 4,
+        adaptive_substeps: false,
+        mac_cormack: false,
+        rk4: true,
+        cooling: 0.0,
+        density_dissipation: 0.0,
+        velocity_damping: 0.0,
+        turbulence: 0.0,
+        vorticity: 0.0,
+        buoyancy: 0.0,
+        gravity: [0.0; 3],
+        ..SimParams::default()
+    };
+    let mut solver = CpuSolver::new(grid).expect("solver builds");
+    let mut volume = make_volume(&grid);
+    seed_block(&mut volume, &grid, 5..8, 4..7, 5..8, 1.0, 1.0);
+    volume.velocity.fill([0.5, 0.2, 0.0]);
+    for _ in 0..3 {
+        solver
+            .step(&mut volume, &params)
+            .expect("RK4 step succeeds");
+    }
+    assert!(all_finite(&volume), "large dt blew RK4 up");
+    assert!(total(&volume.density) > 0.0, "density vanished");
+    assert!(volume.density.iter().all(|&value| value >= 0.0));
+    assert!(solver.fuel().iter().all(|value| value.is_finite()));
+
+    // The RK4 path is a different advection scheme from Semi-Lagrangian.
+    let mut semi_params = params;
+    semi_params.rk4 = false;
+    let mut semi_solver = CpuSolver::new(grid).expect("solver builds");
+    let mut semi_volume = make_volume(&grid);
+    seed_block(&mut semi_volume, &grid, 5..8, 4..7, 5..8, 1.0, 1.0);
+    semi_volume.velocity.fill([0.5, 0.2, 0.0]);
+    for _ in 0..3 {
+        semi_solver
+            .step(&mut semi_volume, &semi_params)
+            .expect("semi step succeeds");
+    }
+    assert!(
+        volume
+            .density
+            .iter()
+            .zip(&semi_volume.density)
+            .any(|(a, b)| (a - b).abs() > 1.0e-6),
+        "RK4 matched Semi-Lagrangian exactly"
+    );
+}

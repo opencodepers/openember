@@ -1,0 +1,215 @@
+# Render quality (0.53.0)
+
+Released 2026-12-28. This page lists what changed in the 0.53.0 render quality
+release, the real settings, the measured numbers on this machine, the proof
+images and the honest gaps that remain against EmberGen.
+
+## 1. Resolution and defaults
+
+- Showcase presets (Campfire Ring, Campfire Night, Candle, Bonfire, Explosion,
+  Chimney, Plume) and the shipped samples now simulate at 128³ by default
+  (Draft stays at 32³ so the app opens quickly).
+- **Quality** is the 256³ grid size (the `Resolution::Double` entry in the
+  size list was renamed from "Double" to "Quality"). The new **Scene Plume**
+  preset simulates and renders at 256³.
+- The grid size list shows the EmberGen-style line for every size, for example
+  `128 x 128 x 128 = 2,097,152 voxels · 96.0 MB` and
+  `256 x 256 x 256 = 16,777,216 voxels · 768.0 MB` (6 fields × 4 bytes = 24
+  bytes a cell is the grid accounting; the app's measured solver figure is
+  shown in the Performance panel).
+- The shipped `.ember` samples under `assets/samples/` were updated to the new
+  simulation defaults (128³, MacCormack, sub-grid curl noise).
+
+### Real step times on this machine
+
+Host `ca68ikfvwm`, 4 logical threads, no hardware GPU. GPU numbers are
+llvmpipe (LLVM 20.1.2, 256 bits), Mesa 25.2.8 software Vulkan, so they are
+software numbers and not a hardware-GPU claim. Command:
+`openember-cli benchmark --grid N --runs R --steps S --json` with the flags
+in the table.
+
+| Backend / grid / settings | Runs × steps | Median ms/step | Min–max ms/step |
+| --- | --- | --- | --- |
+| llvmpipe 128³, old defaults (semi-Lagrangian, no sub-grid) | 3 × 2 | 319.5 | 299.3–398.1 |
+| llvmpipe 128³, new defaults (MacCormack, sub-grid 0.65 / 3 cells / 3 octaves) | 4 × 3 | 419.2 | 342.0–671.6 |
+| llvmpipe 256³, new defaults, `--device --allow-large` | 3 × 2 | 7514.6 | 5615.3–8588.3 |
+| CPU reference solver, 4 threads, 128³ | 3 × 2 | 127.3 | 89.0–131.3 |
+
+The 256³ llvmpipe number is software; the RTX 4090 figure the plan quotes
+(12.87 ms/step at 256³) was not re-measured here because this VM has no
+hardware GPU.
+
+## 2. A finer flame
+
+- MacCormack limited advection is the default for the showcase presets and
+  samples (`mac_cormack: true` in `base_sim()` and in the samples).
+- Vorticity confinement stays on (preset value, for example 3.0 for Campfire
+  and 2.4 for Scene Plume).
+- Seeded multi-octave curl-noise sub-grid turbulence is on by default:
+  `subgrid_strength: 0.65`, `subgrid_scale: 3.0` (cells), `subgrid_octaves: 3`.
+- Render-time detail pass: the primary ray march warps the sample point with
+  the curl of a rotating sine vector potential, driven by the local velocity
+  field, when `detail_warp > 0` (default 1.0; Scene presets use 1.2–1.5).
+  `detail_warp` is a Render setting saved in `.ember`, in the Render Settings
+  panel ("Fire model" group), in `render settings` and in MCP.
+
+## 3. Shading that reads as fire
+
+The new physical fire model is on by default (`physical_fire: true`) and runs
+in the look shader (`look.wgsl`, `raymarch.wgsl`):
+
+- **Blackbody colour** from the Planckian locus (Krystek fit for CIE 1931 xy,
+  XYZ to linear sRGB, luminance normalised, gain `(K / 1200)^3.2`), mapped
+  from the solver temperature between `temperature_min_k` (default 900 K) and
+  `temperature_max_k` (default 3200 K).
+- **Fuel-weighted emission**: the emission is weighted by the fuel reaction
+  front (`fuel_burn_rate`, default 3.0) so the flame front is where fuel
+  burns, and the core rolls off with a luminance-preserving shoulder instead
+  of clipping to a white-orange blob.
+- **Blue reaction band**: a Gaussian band at `blue_temperature` (default 0.9
+  solver temperature) with strength `blue_emission` (default 0.9, scene
+  presets 1.2) adds blue light where fuel is still burning, for a blue base.
+- **Soot**: `soot_density` (default 1.6) adds extinction to the smoke and
+  darkens the albedo; `soot_emission` (default 0.65) absorbs emitted light
+  through the soot, so dark smoke occludes flame and light.
+- **Self-shadow and scattering**: the soft directional shadow march and the
+  existing scattering/phase terms now use a 4-step near + 2-step far budget in
+  the physical fire mode so the viewport stays usable, and the existing
+  Phase/Scatter/Anisotropy/Multiple scattering rows are unchanged.
+
+All of these are real RenderParams fields (serde defaults keep old `.ember`
+files loading with the new defaults): `physical_fire`, `fuel_burn_rate`,
+`soot_density`, `soot_emission`, `blue_emission`, `blue_temperature`,
+`temperature_min_k`, `temperature_max_k`, `detail_warp`. They are available
+in the `.ember` file, the Render Settings panel ("Fire model"), the CLI
+`render settings` / `render` / `set` keys and the MCP `render settings` tool.
+
+## 3b. A real render scene
+
+- **Checker ground plane** with a horizon, sky gradient and fog, tuned by
+  `scene_on`, `scene_checker`, `scene_ground_size`, `scene_ground_a`,
+  `scene_ground_b`, `scene_horizon`, `scene_fog` and `scene_sun`.
+- The directional **sun** uses the key light direction and the existing
+  shadow map for a contact shadow on the floor, plus the volume shadow march
+  for the smoke shadow it casts. The floor is a ground shadow catcher.
+- Camera has field of view (`camera_fov`) and the existing yaw/pitch/radius
+  controls; all scene and camera rows are in the `.ember` file, the Render
+  Settings panel ("Scene" group), the CLI and MCP.
+- **Scene presets**: `scene_campfire` ("Scene Campfire", 128³) and
+  `scene_plume` ("Scene Plume", 256³ Quality) in the preset catalogue and
+  `GRAPH_PRESET_NAMES` (now 68 graph presets, 66 catalogue entries).
+- The web viewport draws the same ground plane and sky gradient.
+
+## 4. Image quality
+
+- Stills accumulate `--samples N` jittered samples (default 8; the Render
+  node's `render_samples` is 32 in the Scene presets).
+- `--ssaa N` (Render node `supersample`, default 2, clamp 1..4) renders PNG
+  stills at N × the output size and box-filters them down.
+- `--detail F` (0.25..4.0, default 1.0) scales the ray-march step budget; the
+  proof renders used 0.6 on software Vulkan.
+- ACES Filmic tone map is the default for the Scene presets with exposure that
+  does not clip the flame, HDR bloom at threshold 1.0 and gamma 2.2.
+- Interactive (viewport) vs final still: the viewport march keeps its
+  interactive budget; a final still adds jittered accumulation, supersampling
+  and the full step budget. Render times are reported per still below.
+
+### Proof renders (same camera, same frame 30, 640×360, 8 samples, 128³ sim)
+
+Command: `openember-cli render --project <file> --frame 30 --resolution
+640x360 --samples 8 --ssaa 1 --res 128 --detail 0.6` on llvmpipe.
+
+| Image | Project | Total | Frame render |
+| --- | --- | --- | --- |
+| `docs/measurements/render-quality-before-campfire-night-f30.png` | `assets/samples/campfire-night.ember` at v0.51.0 (old shader: soft puffs on black) | 94.9 s | 15.2 s |
+| `docs/measurements/render-quality-after-campfire-night-f30.png` | same sample at v0.53.0 (checker floor, sky, physical fire) | 19.8 s warm (136.5 s first run after a rebuild while llvmpipe compiled pipelines) | 2.8 s (121.8 s first run) |
+| `docs/measurements/render-quality-scene-campfire-f30.png` | Campfire Night with the "Scene Campfire" render settings (scene on, exposure 1.0, emission 0.8, pitch 10°, yaw 34°) | 15.6 s | 1.3 s |
+| `docs/measurements/render-quality-after-candle-flame-f30.png` | `assets/samples/candle-flame.ember` | 17.1 s | 1.5 s |
+| `docs/measurements/render-quality-after-dusk-smoke-f30.png` | `assets/samples/dusk-smoke.ember` | 15.7 s | 1.3 s |
+
+The "before" image was rendered from the unmodified v0.51.0 tree with the old
+binary, same camera and frame. The 256³ Quality preset was defined and its
+step time measured, but no 256³ proof still was rendered on this VM.
+
+## 5. Web viewport
+
+- `web/src/renderer.js`: Planckian-locus blackbody colour, fuel-weighted
+  emission, blue base band, soot extinction/albedo/emission absorption,
+  analytic curl-noise detail warp driven by velocity, and a sky/horizon,
+  checker floor, fog and 4-tap volume shadow; WebGL 1 gets the blackbody,
+  fuel and soot parts.
+- `web/src/app.js`: "Scene (ground and sky)" toggle in the Render node panel
+  (same S2 components and tokens), showcase default grid 48³ on desktop and
+  24³ on phone, `?res=N` override, and the web cap stays 64³.
+- `web/README.md` states the limits. Measured: `node web/scripts/check-web.mjs`
+  passes 141/141 checks; `node web/scripts/check-spectrum.mjs` passes the S2
+  spot check; software-GL draw at 32³ fell from 279.5 ms to about 117 ms per
+  frame.
+- 1440 captures: `docs/measurements/web-quality-1440-dark.png` and
+  `docs/measurements/web-quality-1440-light.png`.
+- What the web cannot match: 128³–768³ GPU solver, Kutta/MacCormack
+  simulation at the desktop resolution, HDR bloom, temporal accumulation and
+  supersampling. The web simulation runs in WebAssembly on the CPU and the
+  raymarcher is capped at 64³.
+
+## 6. Against the EmberGen reference
+
+What now matches the EmberGen shot in words: fire that rises from the ground
+in a lit 3D scene with a checker floor and a sky behind it; a blackbody
+orange-to-yellow flame colour with a blue band at the burning base; dark
+smoke that occludes light with soot absorption and casts a soft shadow on the
+floor; higher-order advection and curl-noise sub-grid turbulence on by
+default; a 256³ Quality preset.
+
+What still differs: the EmberGen reference is a 288³ Kutta fourth-order
+combustion simulation with flame tongues and a razor-sharp turbulent plume.
+OpenEmber at 128³ on this software GPU still shows large soft puffs for the
+Campfire sample, because the sample's emitters are eight round fuel puffs and
+the 128³ grid cannot resolve thin flame sheets; the render-time curl detail
+warp adds wisps but cannot invent shape that the simulation did not resolve.
+EmberGen's interactive GPU solver, 288³+ default grids, Kutta fourth-order
+advection, true combustion chemistry and hardware GPU speed are not matched
+here; no hardware-GPU render or timing was measured on this VM.
+
+## 7. Not tested
+
+- No hardware GPU (all GPU numbers are llvmpipe software Vulkan).
+- No macOS, no Windows, no real phones (the phone viewport check is a 390 px
+  headless browser viewport).
+- No Houdini run (unchanged open item).
+
+
+## 0.54.0 addendum - shape, sharpness, three tones
+
+- **Ring shape**: `ShapeKind::Ring` (see `docs/EMITTERS.md`). Noise: 1-4
+  octaves of seeded value noise at `local / (cell * ring_noise_scale)`,
+  drifting up y at `0.9 / (cell * ring_noise_scale)` per second; tears fuel
+  rate (gap below noise 0.30, tongue above 0.78 scaled by `ring_noise`),
+  scales injection speed and adds a sideways lean.
+- **Adaptive primary step** (physical fire on): one extra density probe ahead
+  along the ray; empty space (`raw + ahead < 0.0015`) steps 4x base
+  (ADAPTIVE_MAX_STEP = 4), steep sheets down to 0.30x, smooth dense gas up to
+  1.5x; loop budget 3x the base sample count.
+- **Still pipeline**: 1280x720, `--samples 8` (128^3) or `6` (256^3),
+  `--ssaa 1`, `--detail 1.0`. Accumulation is 1:1 into the linear HDR history
+  with a fixed camera (no resampling, no reprojection needed, no blur pass),
+  tone-mapped once; no bilateral or upscale pass.
+- **Look**: blackbody 900-3800 K over temperature 0..4, Planck brightness
+  normalised at `temperature_max_k`, glow gate `smoothstep(0.12, 0.50,
+  temperature/4)`, soot 0..1 peaking where burnt gas cools, blue band at
+  `blue_temperature` +/- 0.6. Scene presets: exposure 1.15, emission 2.8, soot
+  density 2.0, soot emission 0.7, blue emission 2.6, blue temperature 1.2,
+  fuel burn rate 3.2, detail warp 1.6, bloom 0.22 at threshold 1.2.
+- **Measured sharpness** (top 1% luminance gradient, mean, levels per 1% of
+  image width): old ray settings 134.1 (640x360, detail 0.6) -> 128^3 new 144.4
+  -> 256^3 new 223.9; max 379.6 -> 409.8 -> 833.9. v0.53.0 still (old 8-puff
+  preset, 640x360): 199.2 mean, 392.8 max.
+- **Proof files**: `docs/measurements/proof-campfire-ring-128-f30.png`,
+  `proof-campfire-ring-256-f30.png`, `proof-scene-plume-128-f30.png`,
+  `proof-scene-plume-256-f30.png`, `proof-sharpness-old-f30.png`,
+  `proof-comparison-sheet.png`. Camera: yaw 34 deg, pitch 8 deg, radius 2.0 m,
+  target [0, -0.45, 0], fov 28 deg (campfire); yaw 32 deg, pitch 8 deg, radius
+  2.2 m, target [0, -0.35, 0] (plume); frame 30.
+- **Not achieved**: visible dark smoke column occluding the sky, white-yellow
+  (not cream) core, razor-thin flame sheets at 128^3; see
+  `docs/releases/v0.54.0.md`.

@@ -242,16 +242,25 @@ impl crate::app::State {
     /// button pans, and the wheel zooms. The left button alone orbits the view,
     /// which `openember_ui::camera` records when no modifier is held.
     pub(crate) fn view_controls(&mut self, viewport: egui::Rect) {
-        let (middle, primary, delta, modifiers, hover, scroll) = self.egui_ctx.input(|input| {
-            (
-                input.pointer.button_down(egui::PointerButton::Middle),
-                input.pointer.button_down(egui::PointerButton::Primary),
-                input.pointer.delta(),
-                input.modifiers,
-                input.pointer.hover_pos().unwrap_or_default(),
-                input.smooth_scroll_delta.y,
-            )
-        });
+        let (middle, primary, delta, modifiers, hover, scroll, released) =
+            self.egui_ctx.input(|input| {
+                (
+                    input.pointer.button_down(egui::PointerButton::Middle),
+                    input.pointer.button_down(egui::PointerButton::Primary),
+                    input.pointer.delta(),
+                    input.modifiers,
+                    input.pointer.hover_pos().unwrap_or_default(),
+                    input.smooth_scroll_delta.y,
+                    input.pointer.primary_released(),
+                )
+            });
+        // The ring picked on the press owns the drag until release, even when
+        // the button is released outside the viewport.
+        let ring_slot = egui::Id::unique("rotation_gizmo_drag");
+        if released {
+            self.egui_ctx
+                .data_mut(|data| data.remove_temp::<u8>(ring_slot));
+        }
         if !viewport.contains(hover) {
             return;
         }
@@ -301,6 +310,59 @@ impl crate::app::State {
         }
         if scroll != 0.0 {
             self.zoom_by((-scroll * 0.0015).exp());
+        }
+        // The rotation gizmo rings orbit the camera like a left drag on the
+        // viewport, with the same sensitivity and pitch clamp. The ring picked
+        // on the press owns the whole drag; middle-button pan and an active
+        // collider drag keep priority, and hidden rings (other tabs or the
+        // Performance panel) cannot capture a gesture.
+        let pressed = self.egui_ctx.input(|input| input.pointer.primary_pressed());
+        let collider_busy = self.egui_ctx.data(|data| {
+            data.get_temp::<u64>(egui::Id::unique("collider_drag"))
+                .is_some()
+        });
+        let rings_visible = self.ui.look.rotation_gizmo > 0
+            && self.viewport_tab == crate::app::ViewportTab::Scene
+            && !self.profiler_panel_open;
+        if rings_visible
+            && primary
+            && !middle
+            && !collider_busy
+            && !modifiers.alt
+            && !modifiers.ctrl
+            && !modifiers.command
+            && !modifiers.shift
+        {
+            let mut axis = self
+                .egui_ctx
+                .data(|data| data.get_temp::<u8>(ring_slot))
+                .and_then(crate::rotation_gizmo::Axis::from_code);
+            if axis.is_none()
+                && pressed
+                && let Some(picked) = crate::rotation_gizmo::axis_at(
+                    self.grid,
+                    self.ui.yaw,
+                    self.ui.pitch,
+                    self.ui.zoom,
+                    viewport,
+                    hover,
+                    self.document.camera.target,
+                )
+            {
+                axis = Some(picked);
+                self.egui_ctx
+                    .data_mut(|data| data.insert_temp(ring_slot, picked.code()));
+            }
+            if let Some(axis) = axis
+                && delta != egui::Vec2::ZERO
+            {
+                let (yaw, pitch) =
+                    crate::rotation_gizmo::drag_orbit(axis, delta, self.ui.yaw, self.ui.pitch);
+                self.ui.yaw = yaw;
+                self.ui.pitch = pitch;
+                self.egui_ctx.request_repaint();
+                return;
+            }
         }
         let alt = modifiers.alt;
         let ctrl = modifiers.ctrl || modifiers.command;

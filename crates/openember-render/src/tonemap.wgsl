@@ -292,6 +292,12 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     mapped = mapped * vignette_at(uv);
     let dither = (bayer(input.position.xy) - 0.5) * (1.0 / 255.0) * (1.0 + params.style.x);
     mapped = clamp(mapped + vec3<f32>(dither), vec3<f32>(0.0), vec3<f32>(1.0));
+    // 0.55.1 filmic highlight rolloff: a soft knee at 0.92 sends the hottest
+    // highlight towards 0.994 (253 of 255) asymptotically, so a white core
+    // stays near white and never clips.
+    let knee = vec3<f32>(0.92);
+    let span = vec3<f32>(0.074);
+    mapped = select(mapped, knee + span * tanh((mapped - knee) / span), mapped > knee);
     // Alpha: the emissive modes put the fire into the alpha, the invert row
     // flips it, and a straight alpha target divides the colour out.
     // Alpha blending mode: 0 opaque, 1 alpha, 2 straight alpha. The emissive

@@ -185,12 +185,16 @@ openember-cli export vdb scene.json --frames 0..1 --fields density,temperature,f
   (meaning `0..N`; default `0..0`); `--fields <list>` is a comma-separated list
   of `density`, `temperature`, `fuel`, `velocity` or `all` (default all four);
   `--out <path>` is the destination folder such as `out/` (default `out`);
-  `--compression none|zip|blosc` (default `none`); `--res <n>` and
-  `--allow-large` choose the simulation grid; `--json` prints one JSON object.
+  `--compression none|zip|blosc` (default `none`); `--unit-scale <number>`
+  sets metres per VDB unit (default `1.0`; use `0.01` for Unreal
+  centimetres); `--up-axis y|z` sets the file up axis (default `y`); `--res <n>`
+  and `--allow-large` choose the simulation grid; `--json` prints one JSON
+  object.
 - **Folder mode:** every file is written directly into the folder as
   `<scene_stem>_<frame:04>.vdb`, one file per frame. `files` lists those paths.
   The JSON result carries `scene`, `out`, `bytes`, `frame_range`, `frames`,
-  `fields`, `grids`, `grid`, `compression`, `files` and `elapsed_ms`.
+  `fields`, `grids`, `grid`, `compression`, `unit_scale`, `up_axis`, `files`
+  and `elapsed_ms`.
 - **Single-file form:** `--out name.vdb` (a path ending in `.vdb` that is not a
   folder) keeps the old single-file form and writes only the last frame of the
   range to that file.
@@ -431,6 +435,11 @@ Writing (`crates/openember-io/src/vdb.rs`):
 - A zero or chosen scalar background value, and a zero vector background for
   velocity. A scalar field equal to its background everywhere writes no
   active leaves.
+- **Unit scale and up axis:** `write_vdb_with_fields_transform` and
+  `write_vdb_with_options_transform` take `VdbTransform { unit_scale, up_axis }`.
+  The stored voxel size is `cell_size / unit_scale`; Z-up swaps Y and Z in the
+  file grid size, index order and velocity. The default transform keeps the
+  compact bytes unchanged.
 - Cell size is a uniform diagonal affine scale; grid index (0,0,0) is the cell
   centre.
 
@@ -462,7 +471,10 @@ files OpenEmber writes:
   is present, otherwise from the active-voxel bounding box. Values are placed
   at their grid coordinates and everything else is the background value.
 - All decoded grids must share the primary grid's extent; the transform must
-  be a uniform positive scale and becomes `cell_size`.
+  be a uniform positive scale and becomes `cell_size`. `read_vdb_with_transform`
+  multiplies that voxel size by `unit_scale` and swaps Y and Z back for a Z-up
+  file, so a write at `0.01` with `z` and a read with the same settings returns
+  the original grid, cell size, values and velocity.
 - The dense result is limited to 512 cells along one axis and 512^3 cells in
   total. Non-finite values are refused.
 - Symlinks, network paths and delayed loading are not used; the file is read
@@ -476,25 +488,48 @@ accepts the old `VDBLITE1` container as a density-only source.
 
 ## Units and axes
 
-- **Unit: metres.** The transform is a uniform scale of `cell_size` metres. The
-  simulation box is 2.16 m wide, so a 128³ grid has 0.016875 m cells.
-- **Up axis: +Y**. The file stores grid index `(x, y, z)` with no
-  rotation.
+- **Unit scale: `--unit-scale` (default `1.0`).** The value is metres per VDB
+  unit. A world cell of `cell_size` metres is stored with voxel size
+  `cell_size / unit_scale`. With the default `1.0` the transform is a uniform
+  scale of `cell_size` metres, so the 2.16 m simulation box at 128³ has
+  0.016875 m cells. With `0.01` the same cell is stored as `1.6875` VDB units,
+  which a program that reads VDB units as centimetres sees as 1.6875 cm.
+- **Up axis: `--up-axis y|z` (default `y`).** `y` keeps the grid index
+  `(x, y, z)` with +Y up and no rotation. `z` swaps Y and Z: the file grid has
+  size `(nx, nz, ny)`, world cell `(x, y, z)` is stored at `(x, z, y)` and a
+  velocity `(vx, vy, vz)` is stored as `(vx, vz, vy)`.
+- **Reading back.** `vdb read` and `import vdb` take the same `--unit-scale`
+  and `--up-axis` values. Reading multiplies the stored voxel size by
+  `unit_scale` and swaps Y and Z back for Z-up, so a write at `0.01` with `z`
+  followed by a read with `0.01` and `z` returns the original grid shape, cell
+  size, values and velocity.
 - Grid index (0,0,0) is the centre of the first cell and is at the world
   origin. The box therefore starts half a cell before the origin, at
   -0.5 × `cell_size` on each axis, and is not centred on it.
 
-A program with another unit or up axis needs a transform on import:
+```sh
+# Export for Unreal Engine: centimetre units, Z up, all four grids
+openember export vdb scene.json --out out/ --unit-scale 0.01 --up-axis z
 
-| Program | Unit, up axis | Scale | Rotation |
-| --- | --- | --- | --- |
-| Unreal Engine | cm, Z | ×100 | roll −90° about X |
+# The same transform on a standalone write, then read back unchanged
+openember-cli vdb write volume.json --out out.vdb --unit-scale 0.01 --up-axis z
+openember-cli vdb read out.vdb --out back.json --unit-scale 0.01 --up-axis z
+```
 
-The Unreal row is a user report, not a check on this project's machines:
-Unreal Engine 5.9 read a 91-frame 128³ sequence from v0.26.0 through its Sparse
-Volume Texture importer and drew it as a Heterogeneous Volume
-([issue 4](https://github.com/opencodepers/openember/issues/4)). Without the
-scale the volume is 2.16 cm wide.
+The desktop Export panel has **Unit scale** and **Up axis** rows in the VDB
+section with the same defaults. Both are saved in `.ember` as `vdb_unit_scale`
+and `vdb_up_axis`; older projects without those rows default to `1.0` and `y`.
+The MCP `export vdb` and `vdb` tools expose `unit-scale` and `up-axis`
+arguments.
+
+The Unreal Engine recipe from
+([issue 4](https://github.com/opencodepers/openember/issues/4)) is now built
+in: `--unit-scale 0.01 --up-axis z`. Unreal Engine 5.9 read a 91-frame 128³
+sequence from v0.26.0 through its Sparse Volume Texture importer and drew it as
+a Heterogeneous Volume; without the old manual ×100 scale and −90° roll the
+volume appeared 2.16 cm wide and Y-up. Unreal was not available in this VM, so
+the export settings are tested by the round-trip test, not by a new Unreal
+render.
 
 ## What is not covered
 
@@ -541,12 +576,15 @@ scale the volume is 2.16 cm wide.
   samples with `cargo test -p openember-io --test vdb_roundtrip write_examples
   -- --ignored`.
 - `crates/openember-io/tests/vdb_roundtrip.rs` covers density/temperature
-  round-trip, the independent OpenVDB-rs writer, velocity round-trip, real Zip
+  round-trip, an 8×12×6 grid written at `unit_scale = 0.01` with Z-up and read
+  back unchanged (shape, cell size, density, temperature, fuel and velocity),
+  the independent OpenVDB-rs writer, velocity round-trip, real Zip
   and Blosc compression flags and round-trip, a 160^3 write and read, a
   chunked 300^3 write and read past the old 256 limit, chunked slab-order and
   velocity errors, level-set read (primary and beside density), the samples and
   the 512 refusal.
 - `crates/openember-cli/tests/vdb.rs` covers the CLI JSON and text output,
+  `--unit-scale` and `--up-axis z` write/read round-trip and usage errors,
   velocity + compression round-trip, level-set sample read and error codes.
 - `crates/openember-io/tests/vdb.rs` parses the compact uncompressed bytes
   with its own parser; `vdb_bytes.rs` checks the 32^3 compact bytes match the

@@ -28,7 +28,7 @@
 // requires on every exported C ABI symbol.
 #![allow(unsafe_code)]
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use openember_core::{CpuSolver, DomainConfig, DomainRuntime, Grid, SimParams, Volume};
 use openember_graph::sample::sprite_puffs_with_scene;
@@ -40,9 +40,41 @@ use openember_graph::{
 /// World edge length in metres, the same 2.16 m box the desktop app and the CLI
 /// use at every resolution.
 const WORLD_SIZE: f32 = 2.16;
-/// Lowest and highest grid resolution the browser wrapper accepts per axis.
+/// Lowest grid resolution the browser wrapper accepts per axis.
 const MIN_RES: u32 = 8;
-const MAX_RES: u32 = 64;
+/// Worst-case solver, solver-seed, volume, packed-buffer and WebGL texture
+/// memory per cell, used to refuse a grid before any allocation. The CPU
+/// solver and volume account for about 122 bytes a cell; the packed RGBA
+/// fields and velocity buffers add 32 bytes and two WebGL 2 RGBA32F 3D
+/// textures at 16 bytes each add 32, rounded up to 192 bytes a cell.
+const BYTES_PER_CELL: u64 = 192;
+/// Default device limits used until the page reports its real limits.
+const DEFAULT_MAX_TEXTURE: u32 = 2048;
+const DEFAULT_MEMORY_BYTES: u32 = 1_073_741_824;
+
+#[derive(Clone, Copy)]
+struct DeviceLimits {
+    max_texture: u32,
+    memory_bytes: u32,
+}
+
+thread_local! {
+    static LIMITS: Cell<DeviceLimits> = const { Cell::new(DeviceLimits {
+        max_texture: DEFAULT_MAX_TEXTURE,
+        memory_bytes: DEFAULT_MEMORY_BYTES,
+    }) };
+}
+
+/// Bytes a grid needs at the 192 bytes/cell accounting rule, before allocation.
+fn grid_bytes(resolution: u32) -> u64 {
+    let cells = (resolution as u64).saturating_mul(resolution as u64);
+    let cells = cells.saturating_mul(resolution as u64);
+    cells.saturating_mul(BYTES_PER_CELL)
+}
+
+fn current_limits() -> DeviceLimits {
+    LIMITS.with(|limits| limits.get())
+}
 
 /// Which node kind a compiled source came from; the keyed rules differ.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -104,7 +136,21 @@ struct Engine {
 
 impl Engine {
     fn new(project: Project, resolution: u32) -> Result<Self, String> {
-        let res = resolution.clamp(MIN_RES, MAX_RES);
+        let res = resolution.max(MIN_RES);
+        let limits = current_limits();
+        let needed = grid_bytes(res);
+        if res > limits.max_texture {
+            return Err(format!(
+                "grid {res}³ needs {needed} bytes of solver and texture memory and exceeds the device max 3D texture size ({} cells per axis)",
+                limits.max_texture
+            ));
+        }
+        if needed > limits.memory_bytes as u64 {
+            return Err(format!(
+                "grid {res}³ needs {needed} bytes of solver and texture memory; device limit is {} bytes ({BYTES_PER_CELL} bytes/cell)",
+                limits.memory_bytes
+            ));
+        }
         let compiled = project
             .document
             .compile()
@@ -688,6 +734,46 @@ pub extern "C" fn oe_new_project(len: u32, _resolution: u32) -> i32 {
         }
         Err(error) => finish(Err(format!("project: {error}"))),
     }
+}
+
+/// Sets the device limits the page reports: the WebGL max 3D texture size
+/// and the memory ceiling for grid allocation. A zero value keeps the default.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_set_limits(max_texture: u32, memory_bytes: u32) -> i32 {
+    let old = current_limits();
+    LIMITS.with(|limits| {
+        limits.set(DeviceLimits {
+            max_texture: if max_texture == 0 {
+                old.max_texture
+            } else {
+                max_texture
+            },
+            memory_bytes: if memory_bytes == 0 {
+                old.memory_bytes
+            } else {
+                memory_bytes
+            },
+        })
+    });
+    0
+}
+
+/// Bytes a grid needs at the 192 bytes/cell accounting rule.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_grid_bytes(resolution: u32) -> u32 {
+    grid_bytes(resolution).min(u32::MAX as u64) as u32
+}
+
+/// Memory ceiling in bytes currently set for grid allocation.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_memory_limit() -> u32 {
+    current_limits().memory_bytes
+}
+
+/// Max 3D texture size in cells per axis currently set.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_max_texture_limit() -> u32 {
+    current_limits().max_texture
 }
 
 /// Parses a project from the input buffer and starts a fresh run at
@@ -1558,5 +1644,36 @@ mod tests {
         engine.set_domain_view(0).expect("composite");
         engine.step_once().expect("step again");
         assert_eq!(engine.domain_steps, 2);
+    }
+    #[test]
+    fn grids_above_64_run_and_over_limit_grids_refuse_before_allocating() {
+        let project = Project::new_empty("limits");
+        // Default limits allow 72³ (above the old 64³ cap) and allocate it.
+        let engine = Engine::new(project.clone(), 72).expect("72³ within limits");
+        assert_eq!(engine.grid.size, [72; 3]);
+        assert_eq!(oe_grid_bytes(72), 373_248 * 192);
+        // 256³ needs 3,221,225,472 bytes; the default 1 GiB ceiling refuses it.
+        let err = Engine::new(project.clone(), 256)
+            .err()
+            .expect("256³ refused");
+        assert!(err.contains("grid 256³ needs 3221225472 bytes"), "{err}");
+        assert!(err.contains("device limit is 1073741824 bytes"), "{err}");
+        assert!(err.contains("192 bytes/cell"), "{err}");
+        // A smaller limit refuses a grid that would otherwise fit, before allocation.
+        oe_set_limits(DEFAULT_MAX_TEXTURE, 1_000_000);
+        let err = Engine::new(project.clone(), 72)
+            .err()
+            .expect("72³ over 1 MB");
+        assert!(err.contains("needs 71663616 bytes"), "{err}");
+        assert!(err.contains("device limit is 1000000 bytes"), "{err}");
+        // Texture size limit is enforced too.
+        oe_set_limits(64, 1_073_741_824);
+        let err = Engine::new(project, 72).err().expect("72³ over 64 texture");
+        assert!(
+            err.contains("needs 71663616 bytes")
+                && err.contains("max 3D texture size (64 cells per axis)"),
+            "{err}"
+        );
+        assert_eq!(oe_set_limits(DEFAULT_MAX_TEXTURE, DEFAULT_MEMORY_BYTES), 0);
     }
 }

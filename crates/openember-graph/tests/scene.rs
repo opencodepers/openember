@@ -172,7 +172,7 @@ fn the_preset_lights_the_render_once() {
         })
         .count();
     assert_eq!(point_lights, 1, "one light low at the left side");
-    assert_eq!(GRAPH_PRESET_NAMES.len(), 66);
+    assert_eq!(GRAPH_PRESET_NAMES.len(), 68);
 }
 
 #[test]

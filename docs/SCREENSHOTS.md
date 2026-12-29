@@ -873,7 +873,7 @@ XDG_DATA_HOME=/tmp/v050-shot-home \
 # other views: --view vdb-remap --frame 2, --view vdb-composite --frame 2
 ```
 
-## v0.54.0 force falloff shape, collider handles and curve tools captures
+## v0.55.4 force falloff shape, collider handles and curve tools captures
 
 Six 1440×900 headless captures were generated from the release binary at commit
 `54b7dbce4` under software Vulkan (lavapipe 25.2.8, llvmpipe LLVM 20.1.2) with

@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use super::{Aov, ExportFailure, ExportSettings, Format, Frame, exr, naming};
 use crate::{
-    VdbField, VdbFieldData, canonical_fields, write_rgba_png, write_vdb_with_fields,
-    write_vdb_with_options,
+    VdbField, VdbFieldData, VdbTransform, canonical_fields, write_rgba_png,
+    write_vdb_with_fields_transform, write_vdb_with_options_transform,
 };
 
 /// Extension of one format.
@@ -57,7 +57,11 @@ pub fn write_frame(
                 }
                 None => &[],
             };
-            write_vdb_with_fields(
+            let transform = VdbTransform {
+                unit_scale: settings.vdb_unit_scale,
+                up_axis: settings.vdb_up_axis,
+            };
+            write_vdb_with_fields_transform(
                 path,
                 grid,
                 &VdbFieldData {
@@ -69,6 +73,7 @@ pub fn write_frame(
                 },
                 settings.vdb_background,
                 settings.vdb_compression,
+                transform,
             )?;
             // Each extra grid of the node is a file of its own beside this
             // one, named after the grid and written at its own voxel size.
@@ -83,12 +88,13 @@ pub fn write_frame(
                     extra.name,
                     path.extension().unwrap_or_default().to_string_lossy()
                 ));
-                write_vdb_with_options(
+                write_vdb_with_options_transform(
                     &beside,
                     &extra.grid,
                     &extra.volume,
                     settings.vdb_background,
                     settings.vdb_compression,
+                    transform,
                 )?;
                 written.push(beside);
             }

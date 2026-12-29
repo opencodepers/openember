@@ -350,6 +350,7 @@ impl DomainRuntime {
             params.pressure_iterations = config.pressure_iterations;
             params.projection_relax = config.projection_relax;
             params.mac_cormack = config.advection.mac_cormack();
+            params.rk4 = config.advection.rk4();
             params.subgrid_strength = config.subgrid_strength;
             params.subgrid_scale = config.subgrid_scale;
             params.subgrid_octaves = config.subgrid_octaves;

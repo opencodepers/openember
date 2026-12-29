@@ -252,7 +252,7 @@ their bits.
 - [docs/SIMULATION.md](SIMULATION.md): the domain list and runtime.
 - [docs/SOLVER.md](SOLVER.md): the v0.41.0 tuning guide.
 
-## Force falloff shapes (v0.54.0)
+## Force falloff shapes (v0.55.4)
 
 `ForceParams` adds `falloff_shape` (`box` default, `sphere`, `cylinder`),
 compiled into `CompiledForce.falloff_shape`, `ForceSpec.falloff_shape` (GPU

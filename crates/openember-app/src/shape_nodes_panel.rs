@@ -168,6 +168,31 @@ fn primitive_rows(ui: &mut Ui, shape: &mut ShapeParams, tab: usize) -> bool {
                 0.001..=5.0,
             );
         }
+        ShapeKind::Ring => {
+            drag(ui, "Inner radius", &mut shape.ring_inner, 0.005, 0.0..=10.0);
+            drag(ui, "Band width", &mut shape.ring_width, 0.005, 0.001..=10.0);
+            drag(
+                ui,
+                "Thickness",
+                &mut shape.ring_thickness,
+                0.002,
+                0.005..=5.0,
+            );
+            drag(ui, "Noise", &mut shape.ring_noise, 0.01, 0.0..=1.0);
+            drag(
+                ui,
+                "Noise cells",
+                &mut shape.ring_noise_scale,
+                0.1,
+                1.0..=40.0,
+            );
+            let mut octaves = shape.ring_noise_octaves as f32;
+            drag(ui, "Noise octaves", &mut octaves, 0.05, 1.0..=4.0);
+            shape.ring_noise_octaves = octaves.round().clamp(1.0, 4.0) as u32;
+            let mut seed = shape.ring_noise_seed as f32;
+            drag(ui, "Noise seed", &mut seed, 1.0, 0.0..=9999.0);
+            shape.ring_noise_seed = seed.round().clamp(0.0, 9999.0) as u32;
+        }
         ShapeKind::Plane => {
             drag(ui, "Width", &mut shape.size[0], 0.01, 0.01..=10.0);
             drag(ui, "Depth", &mut shape.size[2], 0.01, 0.01..=10.0);

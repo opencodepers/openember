@@ -21,7 +21,14 @@ pub(crate) fn base_sim() -> SimulationParams {
         domains: Vec::new(),
         gravity: [0.0, 0.0, 0.0],
         substeps: 2,
+        // 0.52.0 render quality: the showcase presets start at 128^3 with the
+        // limited MacCormack advection and three octaves of sub-grid curl
+        // noise, so a new preset has a sharp plume from the first frame.
         grid_resolution: 128,
+        mac_cormack: true,
+        subgrid_strength: 0.65,
+        subgrid_scale: 3.0,
+        subgrid_octaves: 3,
         frame_rate: 60.0,
         turbulence_seed: SEED,
         adaptive_substeps: true,

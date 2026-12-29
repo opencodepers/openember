@@ -197,10 +197,11 @@ pub(crate) fn apply_solver_flags(
     if let Some(text) = parsed.flag("--advection") {
         let scheme = openember_core::AdvectionScheme::parse(text).ok_or_else(|| {
             CliError::usage(format!(
-                "--advection must be semi-lagrangian or mac-cormack, got {text:?}"
+                "--advection must be semi-lagrangian, mac-cormack or rk4, got {text:?}"
             ))
         })?;
         sim.mac_cormack = scheme.mac_cormack();
+        sim.rk4 = scheme.rk4();
     }
     if parsed.switch("--mac-cormack") && parsed.switch("--no-mac-cormack") {
         return Err(CliError::usage(

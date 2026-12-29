@@ -15,8 +15,9 @@ use openember_graph::{
     NodeKind, Project, VdbComposite, VdbFieldMap, VdbImportParams, VdbResample, VdbSource,
 };
 use openember_io::{
-    VdbCompression, VdbField, VdbFieldData, VdbGridInfo, VdbVolume, read_vdb,
-    write_vdb_with_fields, write_vdb_with_options,
+    VdbCompression, VdbField, VdbFieldData, VdbGridInfo, VdbTransform, VdbUpAxis, VdbVolume,
+    read_vdb, read_vdb_with_transform, write_vdb_with_fields_transform,
+    write_vdb_with_options_transform,
 };
 use serde_json::{Value, json};
 
@@ -567,8 +568,39 @@ fn validate_field_map(
     Ok(())
 }
 
+/// Reads `--unit-scale` and `--up-axis` from a command line.
+fn parse_vdb_transform(parsed: &Parsed) -> Result<VdbTransform, CliError> {
+    let unit_scale = match parsed.flag("--unit-scale") {
+        None | Some("") => 1.0,
+        Some(text) => {
+            let value: f32 = text.trim().parse().map_err(|_| {
+                CliError::usage(format!(
+                    "invalid --unit-scale {text:?}; expected a positive number of metres per VDB unit"
+                ))
+            })?;
+            if !value.is_finite() || value <= 0.0 {
+                return Err(CliError::usage(
+                    "--unit-scale must be a positive number of metres per VDB unit",
+                ));
+            }
+            value
+        }
+    };
+    let up_axis = match parsed.flag("--up-axis") {
+        None | Some("") => VdbUpAxis::Y,
+        Some(text) => VdbUpAxis::from_name(text).ok_or_else(|| {
+            CliError::usage(format!("unknown --up-axis {text:?}; expected y or z"))
+        })?,
+    };
+    Ok(VdbTransform {
+        unit_scale,
+        up_axis,
+    })
+}
+
 fn read_command(parsed: &Parsed, path: &Path) -> Result<Output, CliError> {
-    let decoded = read_vdb(path).map_err(export_error)?;
+    let transform = parse_vdb_transform(parsed)?;
+    let decoded = read_vdb_with_transform(path, transform).map_err(export_error)?;
     let bytes = std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
     let out = parsed.flag("--out").map(PathBuf::from);
     if let Some(out) = &out {
@@ -581,6 +613,8 @@ fn read_command(parsed: &Parsed, path: &Path) -> Result<Output, CliError> {
         "file": path,
         "bytes": bytes,
         "grid": { "size": decoded.grid.size, "cell_size": decoded.grid.cell_size },
+        "unit_scale": transform.unit_scale,
+        "up_axis": transform.up_axis.name(),
         "grids": grid_list(&decoded),
         "density": scalar_stats(&decoded.volume.density),
         "temperature": if decoded.temperature.is_some() {
@@ -644,6 +678,7 @@ fn write_command(parsed: &Parsed, path: &Path) -> Result<Output, CliError> {
         })?,
         None => VdbCompression::None,
     };
+    let transform = parse_vdb_transform(parsed)?;
     let (grid, volume, fuel, wrote_level_set) = parse_volume_json(&value)?;
     if wrote_level_set {
         return Err(CliError::new(
@@ -657,7 +692,7 @@ fn write_command(parsed: &Parsed, path: &Path) -> Result<Output, CliError> {
         if has_velocity {
             fields.push(VdbField::Velocity);
         }
-        write_vdb_with_fields(
+        write_vdb_with_fields_transform(
             &out,
             &grid,
             &VdbFieldData {
@@ -669,10 +704,12 @@ fn write_command(parsed: &Parsed, path: &Path) -> Result<Output, CliError> {
             },
             0.0,
             compression,
+            transform,
         )
         .map_err(export_error)?;
     } else {
-        write_vdb_with_options(&out, &grid, &volume, 0.0, compression).map_err(export_error)?;
+        write_vdb_with_options_transform(&out, &grid, &volume, 0.0, compression, transform)
+            .map_err(export_error)?;
     }
     let bytes = std::fs::metadata(&out).map(|meta| meta.len()).unwrap_or(0);
     let density = min_max(&volume.density);
@@ -689,6 +726,8 @@ fn write_command(parsed: &Parsed, path: &Path) -> Result<Output, CliError> {
         "out": out,
         "bytes": bytes,
         "compression": compression.name(),
+        "unit_scale": transform.unit_scale,
+        "up_axis": transform.up_axis.name(),
         "grid": { "size": grid.size, "cell_size": grid.cell_size },
         "grids": grids,
         "density": scalar_stats(&volume.density),

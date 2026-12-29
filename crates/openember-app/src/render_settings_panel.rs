@@ -4,9 +4,9 @@
 //! the same undo and redo history as the node graph.
 
 use egui::{RichText, Ui};
-use openember_graph::params::RenderParams;
+use openember_graph::params::{GroundMaterial, RenderParams};
 use openember_graph::{Document, NodeKind, Pin, PinKind, PinRef, VolumeLightParams};
-use openember_render::LookSettings;
+use openember_render::{LookSettings, load_sky_hdr_cached};
 use openember_ui::theme;
 
 /// Draws the panel. True when the document or the look changed.
@@ -16,6 +16,7 @@ pub fn window(
     scroll_offset: Option<f32>,
     document: &mut Document,
     look: &mut LookSettings,
+    project_root: &std::path::Path,
 ) -> bool {
     if !*open {
         return false;
@@ -68,6 +69,8 @@ pub fn window(
                 ui_changed |= shadow_section(ui, &mut render);
                 ui_changed |= self_shadow_section(ui, &mut render);
                 ui_changed |= scattering_section(ui, &mut render);
+                ui_changed |= fire_section(ui, &mut render);
+                ui_changed |= scene_section(ui, &mut render, project_root);
                 ui_changed |= ramps_section(ui, &mut render);
                 ui_changed |= motion_blur_section(ui, &mut render);
                 ui_changed |= tone_section(ui, &mut render);
@@ -88,6 +91,7 @@ pub fn window(
                 *look = crate::look_map::look_from(&render);
                 crate::scene_map::apply(&document.graph, look);
                 crate::look_map::apply_render_settings(look, &render);
+                let _ = crate::look_map::apply_sky_hdr(&render, Some(project_root), look);
                 changed = true;
             }
         });
@@ -284,6 +288,11 @@ fn render_section(ui: &mut Ui, params: &mut RenderParams) -> bool {
             toggled
         })
         .inner;
+    let mut supersample = params.supersample;
+    if int_row(ui, "Supersample", &mut supersample, 1..=4) {
+        params.supersample = supersample;
+        changed = true;
+    }
     let mut azimuth = params.light_azimuth;
     let mut elevation = params.light_elevation;
     if pair(
@@ -754,6 +763,193 @@ fn write_render_quality(document: &mut Document, render: RenderParams) -> bool {
     }
     *params = next;
     true
+}
+
+/// 0.52.0: the physical fire model. Blackbody colour, fuel-weighted emission,
+/// the blue reaction band, soot absorption and the render-time curl detail.
+fn fire_section(ui: &mut Ui, params: &mut RenderParams) -> bool {
+    section(
+        ui,
+        "flame",
+        "Fire model",
+        "blackbody colour, fuel-weighted emission, soot and detail warp",
+    );
+    let mut changed = false;
+    changed |= bool_row(ui, "Physical fire", &mut params.physical_fire);
+    let mut burn = params.fuel_burn_rate;
+    let mut warp = params.detail_warp;
+    if pair(
+        ui,
+        |ui| number_row(ui, "Fuel burn rate", &mut burn, 0.05, 0.1..=20.0),
+        |ui| number_row(ui, "Detail warp", &mut warp, 0.02, 0.0..=4.0),
+    ) {
+        params.fuel_burn_rate = burn;
+        params.detail_warp = warp;
+        changed = true;
+    }
+    let mut soot = params.soot_density;
+    let mut soot_emission = params.soot_emission;
+    if pair(
+        ui,
+        |ui| number_row(ui, "Soot density", &mut soot, 0.02, 0.0..=8.0),
+        |ui| number_row(ui, "Soot emission", &mut soot_emission, 0.01, 0.0..=4.0),
+    ) {
+        params.soot_density = soot;
+        params.soot_emission = soot_emission;
+        changed = true;
+    }
+    let mut blue = params.blue_emission;
+    let mut blue_temperature = params.blue_temperature;
+    if pair(
+        ui,
+        |ui| number_row(ui, "Blue emission", &mut blue, 0.02, 0.0..=6.0),
+        |ui| {
+            number_row(
+                ui,
+                "Blue temperature",
+                &mut blue_temperature,
+                0.01,
+                0.2..=8.0,
+            )
+        },
+    ) {
+        params.blue_emission = blue;
+        params.blue_temperature = blue_temperature;
+        changed = true;
+    }
+    let mut min_k = params.temperature_min_k;
+    let mut max_k = params.temperature_max_k;
+    if pair(
+        ui,
+        |ui| number_row(ui, "Temperature min (K)", &mut min_k, 10.0, 600.0..=6000.0),
+        |ui| number_row(ui, "Temperature max (K)", &mut max_k, 20.0, 800.0..=12000.0),
+    ) {
+        params.temperature_min_k = min_k;
+        params.temperature_max_k = max_k.max(min_k + 100.0);
+        changed = true;
+    }
+    changed
+}
+
+/// 0.52.0: the render scene. Checker ground, sky and horizon, fog and a
+/// directional sun that shadows the smoke onto the floor.
+fn scene_section(ui: &mut Ui, params: &mut RenderParams, project_root: &std::path::Path) -> bool {
+    section(
+        ui,
+        "sun",
+        "Scene",
+        "checker ground, sky and horizon, fog and shadow-catching sun",
+    );
+    let mut changed = false;
+    changed |= bool_row(ui, "Scene on", &mut params.scene_on);
+    // Ground material preset: three looks, saved in the Render node.
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Ground material")
+                .size(theme::FONT_LABEL)
+                .color(theme::muted()),
+        );
+        for material in GroundMaterial::ALL {
+            let active = params.ground_material == material;
+            if ui.selectable_label(active, material.label()).clicked() && !active {
+                params.ground_material = material;
+                params.scene_ground_a = material.color_a();
+                params.scene_ground_b = material.color_b();
+                params.scene_checker = material.checker();
+                changed = true;
+            }
+        }
+    });
+    changed |= bool_row(ui, "Shadow catcher", &mut params.shadow_catcher);
+    changed |= bool_row(ui, "Rotation gizmo", &mut params.rotation_gizmo);
+    // Sky HDR slot: a real file path with a clear error line under it.
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Sky HDR")
+                .size(theme::FONT_LABEL)
+                .color(theme::muted()),
+        );
+        let mut path = params.sky_hdr.clone();
+        let response = ui.add(
+            egui::TextEdit::singleline(&mut path)
+                .desired_width(theme::SPACE_8 * 30.0)
+                .hint_text("path/to/sky.hdr"),
+        );
+        if response.changed() {
+            params.sky_hdr = path;
+            changed = true;
+        }
+    });
+    let hdr_text = params.sky_hdr.trim().to_owned();
+    if !hdr_text.is_empty() {
+        let hdr_path = std::path::Path::new(&hdr_text);
+        let hdr_path = if hdr_path.is_absolute() {
+            hdr_path.to_path_buf()
+        } else {
+            project_root.join(hdr_path)
+        };
+        match load_sky_hdr_cached(&hdr_path) {
+            Ok(sky) => {
+                ui.label(
+                    RichText::new(format!(
+                        "HDR loaded: {}x{} bands top [{:.2}, {:.2}, {:.2}] horizon [{:.2}, {:.2}, {:.2}]",
+                        sky.width,
+                        sky.height,
+                        sky.top[0], sky.top[1], sky.top[2],
+                        sky.horizon[0], sky.horizon[1], sky.horizon[2],
+                    ))
+                    .size(theme::FONT_SMALL)
+                    .color(theme::muted()),
+                );
+            }
+            Err(error) => {
+                ui.label(
+                    RichText::new(error.to_string())
+                        .size(theme::FONT_SMALL)
+                        .color(theme::negative()),
+                );
+            }
+        }
+    }
+    let mut checker = params.scene_checker;
+    let mut ground_size = params.scene_ground_size;
+    if pair(
+        ui,
+        |ui| number_row(ui, "Checker strength", &mut checker, 0.02, 0.0..=1.0),
+        |ui| number_row(ui, "Checker size (m)", &mut ground_size, 0.005, 0.02..=4.0),
+    ) {
+        params.scene_checker = checker;
+        params.scene_ground_size = ground_size;
+        changed = true;
+    }
+    let mut ground_a = params.scene_ground_a;
+    let mut ground_b = params.scene_ground_b;
+    if pair(
+        ui,
+        |ui| color_row(ui, "Ground A", &mut ground_a),
+        |ui| color_row(ui, "Ground B", &mut ground_b),
+    ) {
+        params.scene_ground_a = ground_a;
+        params.scene_ground_b = ground_b;
+        changed = true;
+    }
+    let mut horizon = params.scene_horizon;
+    let mut fog = params.scene_fog;
+    if pair(
+        ui,
+        |ui| number_row(ui, "Horizon", &mut horizon, 0.01, 0.02..=0.9),
+        |ui| number_row(ui, "Fog", &mut fog, 0.02, 0.0..=2.0),
+    ) {
+        params.scene_horizon = horizon;
+        params.scene_fog = fog;
+        changed = true;
+    }
+    let mut sun = params.scene_sun;
+    if number_row(ui, "Sun light", &mut sun, 0.02, 0.0..=4.0) {
+        params.scene_sun = sun;
+        changed = true;
+    }
+    changed
 }
 
 #[cfg(test)]

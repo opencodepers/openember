@@ -33,6 +33,7 @@ fn base_sim() -> SimulationParams {
         ambient_temperature: 0.0,
         ignition_temperature: 0.0,
         mac_cormack: false,
+        rk4: false,
         adaptive_substeps: true,
         burner_holes: 1,
         burner_spacing: 0.18,

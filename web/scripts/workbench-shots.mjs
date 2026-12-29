@@ -1,0 +1,68 @@
+// Captures the web workbench (web/workbench.html) with Playwright Chromium at
+// 1440x900 and 390x844, dark and light, comfortable and compact. Output:
+// docs/measurements/workbench-web-<mode>-<density>-<W>x<H>.png
+// Run from the repo root:  node web/scripts/workbench-shots.mjs
+// Setup: npm ci in web/, npx playwright install --with-deps chromium
+import { chromium } from "playwright";
+import { spawn } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, resolve } from "node:path";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, "..", "..");
+const web = resolve(here, "..");
+const out = resolve(root, "docs", "measurements");
+const port = 8137;
+mkdirSync(out, { recursive: true });
+
+const server = spawn("python3", ["-m", "http.server", String(port)], { cwd: web, stdio: "ignore" });
+const stop = () => { try { server.kill(); } catch {} };
+process.on("exit", stop);
+
+const sizes = [[1440, 900], [390, 844]];
+const modes = ["dark", "light"];
+const densities = ["comfortable", "compact"];
+
+let browser;
+for (let attempt = 0; attempt < 30 && !browser; attempt++) {
+  try {
+    browser = await chromium.launch({ args: ["--no-sandbox", "--disable-gpu", "--use-gl=swiftshader"] });
+  } catch (error) {
+    if (attempt === 29) throw error;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
+for (const [width, height] of sizes) {
+  for (const mode of modes) {
+    for (const density of densities) {
+      const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+      await context.addInitScript(([m, d]) => {
+        localStorage.setItem("openember-wb-mode", m);
+        localStorage.setItem("openember-wb-density", d);
+      }, [mode, density]);
+      const page = await context.newPage();
+      page.on("pageerror", (e) => console.log(`pageerror (${mode} ${density} ${width}x${height}): ${e.message}`));
+      page.on("console", (m) => { if (m.type() === "error") console.log(`console error: ${m.text()}`); });
+      let ready = false;
+      for (let attempt = 0; attempt < 30 && !ready; attempt++) {
+        try {
+          await page.goto(`http://127.0.0.1:${port}/workbench.html`, { waitUntil: "load", timeout: 15000 });
+          ready = true;
+        } catch (error) {
+          if (attempt === 29) throw error;
+          await new Promise((r) => setTimeout(r, 500));
+        }
+      }
+      await page.waitForTimeout(400);
+      const cards = await page.locator("#workbench > .oe-card").count();
+      if (cards === 0) throw new Error(`workbench is empty at ${width}x${height} (${mode} ${density}): no .oe-card rendered`);
+      const name = `workbench-web-${mode}-${density}-${width}x${height}.png`;
+      await page.screenshot({ path: resolve(out, name), fullPage: false });
+      console.log(`wrote docs/measurements/${name}`);
+      await context.close();
+    }
+  }
+}
+await browser.close();
+stop();

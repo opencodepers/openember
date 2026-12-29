@@ -843,14 +843,18 @@ pub fn pick_icon(
 
 /// The quality the viewport shows, in the corner, in EmberGen's wording.
 pub fn quality_chip(ui: &egui::Ui, rect: Rect, view: &ViewSettings) {
-    let text = format!("{} quality", quality(view).label());
-    let painter = ui.painter_at(rect);
-    let at = pos2(rect.max.x - 12.0, rect.min.y + 46.0);
+    // The quality label in its own reserved rect at the right of overlay row
+    // 0, clear of the Library button (row 1) and shortened if it must be.
+    let text = quality(view).label().to_owned();
+    let slot = crate::viewport_bar::quality_rect(rect);
+    let painter = ui.painter_at(slot);
+    let font = egui::FontId::proportional(openember_ui::design_tokens::tier1::FONT_75.0);
+    let (shown, _) = openember_ui::primitives::elide(&painter, &text, font.clone(), slot.width());
     painter.text(
-        at,
-        egui::Align2::RIGHT_TOP,
-        text,
-        egui::FontId::proportional(theme::FONT_SMALL),
+        pos2(slot.max.x, slot.center().y),
+        egui::Align2::RIGHT_CENTER,
+        shown,
+        font,
         theme::muted(),
     );
 }

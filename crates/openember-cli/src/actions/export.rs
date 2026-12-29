@@ -6,8 +6,8 @@ use std::time::Instant;
 use openember_core::SimParams;
 use openember_io::export::{ExportFailure, ExportSettings, Format, Frame, FrameSource, export};
 use openember_io::{
-    VDB_MAX_AXIS, VdbCompression, VdbFieldData, density_front, parse_vdb_fields, write_sheet_png,
-    write_vdb_with_fields,
+    VDB_MAX_AXIS, VdbCompression, VdbFieldData, VdbTransform, VdbUpAxis, density_front,
+    parse_vdb_fields, write_sheet_png, write_vdb_with_fields_transform,
 };
 use serde_json::json;
 
@@ -225,6 +225,32 @@ pub fn export_vdb(parsed: &Parsed) -> Result<Output, CliError> {
         })?,
         None => VdbCompression::None,
     };
+    let unit_scale = match parsed.flag("--unit-scale") {
+        None | Some("") => 1.0,
+        Some(text) => {
+            let value: f32 = text.trim().parse().map_err(|_| {
+                CliError::usage(format!(
+                    "invalid --unit-scale {text:?}; expected a positive number of metres per VDB unit"
+                ))
+            })?;
+            if !value.is_finite() || value <= 0.0 {
+                return Err(CliError::usage(
+                    "--unit-scale must be a positive number of metres per VDB unit",
+                ));
+            }
+            value
+        }
+    };
+    let up_axis = match parsed.flag("--up-axis") {
+        None | Some("") => VdbUpAxis::Y,
+        Some(text) => VdbUpAxis::from_name(text).ok_or_else(|| {
+            CliError::usage(format!("unknown --up-axis {text:?}; expected y or z"))
+        })?,
+    };
+    let transform = VdbTransform {
+        unit_scale,
+        up_axis,
+    };
     let single_file = out_text.to_ascii_lowercase().ends_with(".vdb") && !out.is_dir();
     let (mut backend, res) = sim::select(parsed.number("--res"), parsed.switch("--allow-large"))?;
     let grid = sim::grid(res);
@@ -270,7 +296,7 @@ pub fn export_vdb(parsed: &Parsed) -> Result<Output, CliError> {
             } else {
                 out.join(format!("{stem}_{frame:04}.vdb"))
             };
-            write_vdb_with_fields(
+            write_vdb_with_fields_transform(
                 &path,
                 &grid,
                 &VdbFieldData {
@@ -282,6 +308,7 @@ pub fn export_vdb(parsed: &Parsed) -> Result<Output, CliError> {
                 },
                 0.0,
                 compression,
+                transform,
             )
             .map_err(export_error)?;
             bytes += std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
@@ -321,6 +348,8 @@ pub fn export_vdb(parsed: &Parsed) -> Result<Output, CliError> {
         json!({ "size": grid.size, "cell_size": grid.cell_size }),
     );
     object.insert("compression".to_owned(), json!(compression.name()));
+    object.insert("unit_scale".to_owned(), json!(unit_scale));
+    object.insert("up_axis".to_owned(), json!(up_axis.name()));
     object.insert("files".to_owned(), json!(written));
     object.insert("elapsed_ms".to_owned(), json!(elapsed));
     Ok(Output { text, value })

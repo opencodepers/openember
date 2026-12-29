@@ -12,8 +12,8 @@ import { createSolverClient } from "./solver-client.js";
 
 const NODE_W = 156;
 const NODE_H = 56;
-const SHAPE_KINDS = ["box", "sphere", "cylinder", "cone", "torus", "plane", "capsule"];
-const RESOLUTIONS = [24, 32, 40, 48, 56, 64];
+const SHAPE_KINDS = ["box", "sphere", "cylinder", "cone", "torus", "plane", "capsule", "ring"];
+const RESOLUTIONS = [24, 32, 40, 48, 56, 64, 72, 80, 96, 128, 256];
 const ACCEPTED_RES = RESOLUTIONS;
 const QUALITY_NAMES = ["auto", "low", "medium", "high"];
 // Render settings parity with the desktop Render settings (v0.46.0): the same
@@ -150,7 +150,7 @@ const state = {
   bench: null,
   presets: [],
   project: null,
-  web: { version: 1, resolution: 32, quality: "auto", tonemap: "aces", gamma: null, aov: "beauty", domainView: 0 },
+  web: { version: 1, resolution: 32, quality: "auto", tonemap: "aces", gamma: null, aov: "beauty", domainView: 0, scene: true, bloom: true, temporal: true },
   camera: { yaw: 0.62, pitch: 0.36, zoom: 0.95 },
   selected: null,
   bindings: [],
@@ -193,6 +193,7 @@ const state = {
   presetId: null,
   ready: false,
   loading: false,
+  forcedRes: null,
   autoplay: true,
   mobilePanel: "details",
   toastTimer: 0,
@@ -328,6 +329,12 @@ function shapeKindRows(target, prefix, rerenderKind = true) {
   } else if (kind === "plane") {
     html += rangeRow(target, prefix + "size.0", "Size X", 0.05, 1.6, 0.01);
     html += rangeRow(target, prefix + "size.2", "Size Z", 0.05, 1.6, 0.01);
+  } else if (kind === "ring") {
+    html += rangeRow(target, prefix + "ring_inner", "Inner radius", 0, 0.8, 0.005);
+    html += rangeRow(target, prefix + "ring_width", "Band width", 0.01, 0.5, 0.005);
+    html += rangeRow(target, prefix + "ring_thickness", "Thickness", 0.005, 0.4, 0.005);
+    html += rangeRow(target, prefix + "ring_noise", "Ring noise", 0, 1, 0.01);
+    html += rangeRow(target, prefix + "ring_noise_scale", "Noise cells", 1, 40, 0.1);
   } else if (kind === "sphere") {
     html += rangeRow(target, prefix + "radius", "Radius", 0.02, 0.8, 0.005);
   } else if (kind === "torus") {
@@ -439,19 +446,55 @@ function detailsForRender(node) {
   h += colorRow(node, "background_bottom", "Bottom colour");
   h += `</div>`;
   h += `<div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Browser solver and render</div>`;
-  h += `<p class="oe-section-note spectrum-HelpText">Web-only settings. This page runs the CPU reference solver in WebAssembly, not the desktop GPU solver.</p>`;
+  h += `<p class="oe-section-note spectrum-HelpText">Web-only settings. This page runs the CPU reference solver in WebAssembly, not the desktop GPU solver. On software GL (no GPU) HDR bloom and temporal accumulation start off to keep the interactive frame budget; turn them on with the switches below.</p>`;
   const rid = addBinding({
     kind: "select", label: "Grid resolution", rerender: false,
     get: () => String(state.web.resolution),
-    set: (v) => { state.web.resolution = clamp(Number(v) || 32, 8, 64); syncWeb(); },
+    set: (v) => { state.web.resolution = normalizeResolution(v); syncWeb(); },
   });
-  h += selectHtml(rid, "Grid resolution", RESOLUTIONS.map((r) => ({ value: r, label: `${r}³ (${r === 24 ? "fastest" : r === 32 ? "default" : `${(r * r * r).toLocaleString("en-US")} cells${r >= 48 ? " · slow" : ""}`})` })), state.web.resolution, "Cells per axis of the 3D grid. Changing it restarts the run.");
+  h += selectHtml(rid, "Grid resolution", RESOLUTIONS.map((r) => ({ value: r, label: `${r}³ (${r === 24 ? "fastest" : r === 48 ? "default showcase" : r === 32 ? "fast" : `${(r * r * r).toLocaleString("en-US")} cells${r >= 56 ? " · slow" : ""}${r > 64 ? " · above 64³, memory-checked" : ""}`})` })), state.web.resolution, "Cells per axis of the 3D grid. Grids above 64³ are allowed up to the device ceiling: 192 bytes/cell, capped at 12.5% of the memory the browser reports, and the grid must fit the WebGL max 3D texture size. A grid over the ceiling is refused before allocation and the message shows the bytes it needs. Changing it restarts the run.");
   const qid = addBinding({
     kind: "select", label: "Render quality", rerender: false,
     get: () => state.web.quality,
     set: (v) => { state.web.quality = QUALITY_NAMES.includes(v) ? v : "auto"; syncWeb(); resizeCanvas(); },
   });
   h += selectHtml(qid, "Render quality", [{ value: "auto", label: "Auto" }, { value: "low", label: "Low" }, { value: "medium", label: "Medium" }, { value: "high", label: "High" }], state.web.quality, "Raymarch steps and render scale. Auto picks for the screen and the graphics device.");
+  const sceneId = addBinding({
+    kind: "toggle", label: "Scene", rerender: false,
+    get: () => state.web.scene !== false,
+    set: (v) => { state.web.scene = Boolean(v); syncWeb(); state.renderDirty = true; state.lastRenderAt = 0; },
+  });
+  h += `<div class="oe-row-toggle spectrum-Switch">
+    <label class="spectrum-Switch-label" for="${sceneId}" title="Checker ground, horizon sky, fog and shadows in the viewport">Scene (ground and sky)</label>
+    <span class="spectrum-Switch-control">
+      <input id="${sceneId}" class="spectrum-Switch-input" type="checkbox" role="switch" data-bind="${sceneId}"${state.web.scene !== false ? " checked" : ""}>
+      <span class="spectrum-Switch-track" aria-hidden="true"></span>
+    </span>
+  </div>`;
+  const bloomId = addBinding({
+    kind: "toggle", label: "HDR bloom", rerender: false,
+    get: () => state.web.bloom !== false,
+    set: (v) => { state.web.bloom = Boolean(v); syncWeb(); state.renderer?.resetHistory?.(); state.renderDirty = true; state.lastRenderAt = 0; },
+  });
+  h += `<div class="oe-row-toggle spectrum-Switch">
+    <label class="spectrum-Switch-label" for="${bloomId}" title="HDR bloom: bright-pass blur from the WebGL 2 HDR scene buffer added back over highlights">HDR bloom</label>
+    <span class="spectrum-Switch-control">
+      <input id="${bloomId}" class="spectrum-Switch-input" type="checkbox" role="switch" data-bind="${bloomId}"${state.web.bloom !== false ? " checked" : ""}>
+      <span class="spectrum-Switch-track" aria-hidden="true"></span>
+    </span>
+  </div>`;
+  const temporalId = addBinding({
+    kind: "toggle", label: "Temporal accumulation", rerender: false,
+    get: () => state.web.temporal !== false,
+    set: (v) => { state.web.temporal = Boolean(v); syncWeb(); state.renderer?.resetHistory?.(); state.renderDirty = true; state.lastRenderAt = 0; },
+  });
+  h += `<div class="oe-row-toggle spectrum-Switch">
+    <label class="spectrum-Switch-label" for="${temporalId}" title="Temporal accumulation: blend the current WebGL 2 frame with the previous frame (0.8 history weight) to steady raymarch noise">Temporal accumulation</label>
+    <span class="spectrum-Switch-control">
+      <input id="${temporalId}" class="spectrum-Switch-input" type="checkbox" role="switch" data-bind="${temporalId}"${state.web.temporal !== false ? " checked" : ""}>
+      <span class="spectrum-Switch-track" aria-hidden="true"></span>
+    </span>
+  </div>`;
   const tid = addBinding({
     kind: "select", label: "Tone map", rerender: false,
     get: () => state.web.tonemap,
@@ -484,7 +527,7 @@ function detailsForRender(node) {
     const dopts = [{ value: "0", label: "Composite" }, ...dnodes.map((d, i) => ({ value: String(i + 1), label: `${d.name || `Domain ${i + 1}`} (${d.resolution ?? "?"}³, ${d.blend ?? "replace"})` })), { value: "255", label: "Boxes" }];
     h += selectHtml(did, "Domain view", dopts, String(state.web.domainView), "Dynamic simulation domains: the blended composite, one domain alone, or the boxes.");
   }
-  h += `<div class="oe-btn-row"><button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" type="button" data-action="reset-camera"><span data-icon="screen-full"></span> Reset camera</button></div>`;
+  h += `<div class="oe-btn-row"><button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" type="button" data-action="reset-camera"><span data-icon="screen-full"></span> Reset camera</button></div>`;
   h += `</div>`;
   return h;
 }
@@ -554,7 +597,7 @@ function renderDetails() {
     applyDetailsHtml(details, link
       ? `<p class="oe-info">${esc(src?.name || "node")} → ${esc(dst?.name || "node")} (${esc(link.from?.pin?.kind || "link")}).</p>
          <div class="oe-info-box">Wires feed links into a node's input pins. Remove the selected wire with Delete. A Simulation node accepts emitter, force, collider and mask wires; an Emitter accepts a shape wire; the Render node accepts simulation and scene wires.</div>
-         <div class="oe-btn-row"><button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" type="button" data-action="delete-selection"><span data-icon="trash"></span> Delete wire</button></div>`
+         <div class="oe-btn-row"><button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" type="button" data-action="delete-selection"><span data-icon="trash"></span> Delete wire</button></div>`
       : `<p class="oe-info">This wire is no longer in the graph.</p>`);
     return;
   }
@@ -575,7 +618,7 @@ function renderDetails() {
 
 // ---------- state sync with the engine ----------
 function syncWeb() {
-  const web = { version: 1, resolution: state.web.resolution, quality: state.web.quality, tonemap: state.web.tonemap, aov: state.web.aov, domainView: state.web.domainView };
+  const web = { version: 1, resolution: state.web.resolution, quality: state.web.quality, tonemap: state.web.tonemap, aov: state.web.aov, domainView: state.web.domainView, scene: state.web.scene !== false, bloom: state.web.bloom !== false, temporal: state.web.temporal !== false };
   if (Number.isFinite(Number(state.web.gamma)) && state.web.gamma !== null) web.gamma = Number(state.web.gamma);
   state.project.web = web;
 }
@@ -630,6 +673,7 @@ function applyProject() {
     state.fieldsDirty = true;
     state.renderDirty = true;
     state.lastRenderAt = 0;
+    state.sceneNote = "";
     if (state.solver.enabled) {
       if (resChanged) {
         state.solver.stats = zeroStats();
@@ -651,8 +695,11 @@ function applyEdit(mutator, opts = {}) {
   if (error) {
     restoreSnapshot(before);
     applyProject();
+    state.sceneNote = "Grid refused: " + shortError(error);
     showToast("Edit rejected: " + shortError(error), "error");
-    if (opts.structural) { renderGraph(); renderDetails(); updateChrome(); }
+    if (opts.structural) renderGraph();
+    renderDetails();
+    updateChrome();
     return false;
   }
   const now = performance.now();
@@ -944,6 +991,12 @@ function lookFromRender() {
     lightElevation: num(r.light_elevation, 46),
     bgTop: arr3(r.background_top, [0.1, 0.13, 0.17]),
     bgBottom: arr3(r.background_bottom, [0.03, 0.04, 0.055]),
+    // Scene: checker floor, horizon sky, fog and shadows (Render node / web toggle).
+    scene: state.web.scene !== false && state.web.domainView !== 255,
+    detail: clamp(num(r.detail_warp, 1.0), 0, 2),
+    soot: clamp(num(r.soot_density, 1.0), 0, 4),
+    bloom: state.web.bloom !== false,
+    temporal: state.web.temporal !== false,
   };
 }
 function qualityFor() {
@@ -980,6 +1033,30 @@ function resizeCanvas() {
 function zeroStats() {
   return { cells: state.engine?.cells?.() || 0, densitySum: 0, densityMax: 0, temperatureSum: 0, temperatureMax: 0, fuelSum: 0, speedSum: 0, speedMax: 0 };
 }
+// ---------- solver device limits ----------
+function solverLimits() {
+  const dl = state.renderer?.deviceLimits?.() || { maxTexture: 2048, deviceMemoryGb: null };
+  const memGb = dl.deviceMemoryGb !== null && dl.deviceMemoryGb > 0 ? dl.deviceMemoryGb : 4;
+  const budgetGb = Math.min(memGb, 8) / 8;
+  const memoryBytes = Math.floor(budgetGb * 1024 * 1024 * 1024);
+  return {
+    maxTexture: dl.maxTexture,
+    memoryBytes,
+    deviceMemoryGb: dl.deviceMemoryGb,
+    memoryRule: "12.5% of navigator.deviceMemory (fallback 4 GB, cap 8 GB); 192 bytes/cell",
+    bytesPerCell: 192,
+  };
+}
+function applyDeviceLimits() {
+  const limits = solverLimits();
+  state.limits = limits;
+  try {
+    if (state.engine?.setLimits) state.engine.setLimits(limits.maxTexture, limits.memoryBytes);
+  } catch (err) {
+    state.limitsError = String((err && err.message) || err);
+  }
+}
+
 // ---------- solver Web Worker ----------
 function solverRaw() { return Boolean(state.renderer && state.renderer.api === "webgl1"); }
 function solverPost(cmd, args = {}) {
@@ -1716,7 +1793,7 @@ function renderCurveKeyList(tl, path) {
       <td><span class="spectrum-NumberField spectrum-NumberField--sizeS"><input class="spectrum-NumberField-input oe-kl-frame" data-field="frame" type="number" step="1" value="${Number(k.frame)}" aria-label="${esc(param.label)} key frame"></span></td>
       <td><span class="spectrum-NumberField spectrum-NumberField--sizeS"><input class="spectrum-NumberField-input oe-kl-value" data-field="value" type="number" step="${step}" value="${+Number(k.value).toFixed(3)}" aria-label="${esc(param.label)} key value"></span></td>
       <td><span class="spectrum-Picker spectrum-Picker--sizeS"><select class="spectrum-Picker-input oe-kl-interp" data-field="interp" aria-label="${esc(param.label)} key interpolation">${opts(kind)}</select></span></td>
-      <td class="oe-kl-actions"><button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" type="button" data-action="jump" title="Move the playhead to this key">Go</button><button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only" type="button" data-action="delete" title="Delete this key" aria-label="Delete key on frame ${Number(k.frame)}"><span data-icon="trash"></span></button></td></tr>`;
+      <td class="oe-kl-actions"><button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" type="button" data-action="jump" title="Move the playhead to this key">Go</button><button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only" type="button" data-action="delete" title="Delete this key" aria-label="Delete key on frame ${Number(k.frame)}"><span data-icon="trash"></span></button></td></tr>`;
   }).join("");
   body.querySelectorAll("[data-icon]").forEach((el) => { el.innerHTML = icon(el.dataset.icon, 12); });
 }
@@ -2349,12 +2426,24 @@ function openModal(name) {
 function closeModals() { $$(".oe-modal").forEach((m) => { m.hidden = true; }); }
 
 // ---------- presets and projects ----------
+// Showcase presets open on the highest grid that stays usable in a browser:
+// 48³ on desktop (110,592 cells, 3.4x the cells of 32³), 32³ on a phone. A
+// project that stores its own web.resolution keeps that value.
+const SHOWCASE_PRESETS = [
+  "campfire-night", "candle-flame", "candle-study", "dusk-smoke", "explosion-breakdown",
+  "fireball", "jet-afterburner", "rolling-smoke", "__new__",
+  "campfire_ring", "campfire", "candle", "bonfire", "explosion", "chimney", "plume",
+];
 function normalizeResolution(v) {
   const n = Number(v);
-  if (ACCEPTED_RES.includes(n)) return n;
+  if (Number.isInteger(n) && n >= 8 && n <= 256) return n;
   return window.innerWidth <= 760 ? 24 : 32;
 }
 function defaultResolution() { return window.innerWidth <= 760 ? 24 : 32; }
+function showcaseResolution() { return window.innerWidth <= 760 ? 24 : 48; }
+function defaultResolutionFor(presetId) {
+  return presetId && SHOWCASE_PRESETS.includes(presetId) ? showcaseResolution() : defaultResolution();
+}
 function populatePresets() {
   const sel = $("#preset-select");
   let html = `<option value="__new__">New plume (built-in)</option>`;
@@ -2363,7 +2452,7 @@ function populatePresets() {
 }
 async function adoptProject(project, { presetId = null, description = "", title = "" } = {}) {
   if (!project || typeof project !== "object" || !project.document) throw new Error("this is not an OpenEmber project (no document)");
-  const res = normalizeResolution(project.web?.resolution ?? defaultResolution());
+  const res = normalizeResolution(project.web?.resolution ?? state.forcedRes ?? defaultResolutionFor(presetId));
   const quality = QUALITY_NAMES.includes(project.web?.quality) ? project.web.quality : "auto";
   pause();
   state.loading = true;
@@ -2376,6 +2465,9 @@ async function adoptProject(project, { presetId = null, description = "", title 
     gamma: rawGamma !== null && Number.isFinite(Number(rawGamma)) ? clamp(Number(rawGamma), 1, 3) : null,
     aov: AOVS.includes(project.web?.aov) ? project.web.aov : "beauty",
     domainView: Number.isFinite(Number(project.web?.domainView)) ? clamp(Math.round(Number(project.web.domainView)), 0, 255) : 0,
+    scene: project.web?.scene !== false,
+    bloom: project.web?.bloom !== undefined ? project.web.bloom !== false : !state.renderer?.software,
+    temporal: project.web?.temporal !== undefined ? project.web.temporal !== false : !state.renderer?.software,
   };
   syncWeb();
   state.view = AOV_TABS[state.web.aov] ?? 0;
@@ -2491,6 +2583,7 @@ async function exportPngFrame(width, height) {
     state.renderer.resize(width, height);
     state.renderer.upload(fieldPayload());
     state.fieldsDirty = false;
+    state.renderer.resetHistory?.();
     state.renderer.render({ camera: state.camera, look: lookFromRender(), view: aovView(), steps: 120, shadowSteps: 4, time: 0, toneMap: toneMapIndex() });
     const blob = await canvasToBlob($("#viewport"), "image/png");
     const pass = state.web.aov && state.web.aov !== "beauty" ? `-${state.web.aov}` : "";
@@ -2520,6 +2613,7 @@ async function exportFlipbook(stride) {
     for (let i = 0; i < cols * rows; i++) {
       state.renderer.resize(tileW, tileH);
       state.renderer.upload(fieldPayload());
+      state.renderer.resetHistory?.();
       state.renderer.render({ camera: state.camera, look: lookFromRender(), view: aovView(), steps: 96, shadowSteps: 3, time: 0, toneMap: toneMapIndex() });
       ctx.drawImage(canvasEl, (i % cols) * tileW, Math.floor(i / cols) * tileH, tileW, tileH);
       if (i < cols * rows - 1) {
@@ -2586,7 +2680,13 @@ async function saveProject() {
   const p = clone(state.project);
   p.history = { undo: [], redo: [] };
   p.render = { ...(p.render || {}), yaw: +state.camera.yaw.toFixed(5), pitch: +state.camera.pitch.toFixed(5), zoom: +state.camera.zoom.toFixed(5) };
-  const web = { version: 1, resolution: state.web.resolution, quality: state.web.quality, app: "openember-web", appVersion: state.build.version };
+  const web = {
+    version: 1, resolution: state.web.resolution, quality: state.web.quality,
+    tonemap: state.web.tonemap, gamma: state.web.gamma, aov: state.web.aov,
+    domainView: state.web.domainView, scene: state.web.scene !== false,
+    bloom: state.web.bloom !== false, temporal: state.web.temporal !== false,
+    app: "openember-web", appVersion: state.build.version,
+  };
   const canonical = state.engine.normalizeProject(JSON.stringify({ ...p, web }));
   const out = JSON.parse(canonical);
   out.render = { ...(out.render || {}), yaw: p.render.yaw, pitch: p.render.pitch, zoom: p.render.zoom };
@@ -2612,8 +2712,9 @@ function renderStatus() {
     </div>
     <dl class="oe-status-kv">
       <dt>Solver</dt><dd>openember-core ${esc(state.build.coreVersion)} CPU reference solver + openember-graph ${esc(state.build.coreVersion)} compiler, Rust → WebAssembly (${Math.round((state.build.wasmBytes || 0) / 1024)} KB); ${st.solver.mode === "worker" ? "playback, scrubbing and field packing run in a Web Worker" : "stepping runs on the page's main thread"}${st.solver.error ? ` (worker fallback: ${esc(st.solver.error)})` : ""}</dd>
-      <dt>Renderer</dt><dd>${st.api === "webgl2" ? "WebGL 2, RGBA16F 3D textures, raymarch with smoke self-shadow" : "WebGL 1 fallback, 8-bit slice atlases, fixed 44 steps, two shadow taps"}${st.gpu ? ` · ${esc(st.gpu)}` : ""}</dd>
-      <dt>Grid now</dt><dd>${st.res}³ = ${(st.cells || 0).toLocaleString("en-US")} cells · quality ${esc(st.quality)}</dd>
+      <dt>Renderer</dt><dd>${st.api === "webgl2" ? "WebGL 2, RGBA16F 3D textures, raymarch with a real Planckian-locus blackbody curve, fuel-reaction-weighted emission, a blue base band, soot absorption, self-shadow, a curl-noise detail warp and a checker ground plane with horizon sky, fog and shadows" : "WebGL 1 fallback, 8-bit slice atlases, fixed 44 steps, two shadow taps"}${st.gpu ? ` · ${esc(st.gpu)}` : ""}</dd>
+      <dt>Grid now</dt><dd>${st.res}³ = ${(st.cells || 0).toLocaleString("en-US")} cells (${st.res} × ${st.res} × ${st.res}) · quality ${esc(st.quality)} · scene ${state.web.scene !== false ? "on" : "off"} · bloom ${state.web.bloom !== false ? "on" : "off"} · temporal ${state.web.temporal !== false ? "on" : "off"}</dd>
+      <dt>Grid ceiling</dt><dd>${st.limits ? `${st.limits.memoryBytes.toLocaleString("en-US")} bytes (${esc(st.limits.memoryRule)}), max 3D texture ${st.limits.maxTexture} cells/axis${st.limits.deviceMemoryGb ? `, navigator.deviceMemory ${st.limits.deviceMemoryGb} GB` : ", navigator.deviceMemory not reported"}` : "default 1 GiB until the renderer reports limits"}</dd>
       <dt>Page</dt><dd>https://opencodepers.github.io/openember/</dd>
     </dl>
     <div class="oe-status-grid">
@@ -2623,17 +2724,17 @@ function renderStatus() {
         <li>Force nodes on the Simulation node act on the smoke volume on the CPU fields: all nine kinds with the channel mask, box falloff, Shape/Mask region cut and mask-chain strength scale, applied in every substep after advection (the GPU force pass runs in the same place). Particle Sparks' wind Force also shapes its sprites. This CPU cost is measured in the check.</li>
         <li>Timeline: the scrub bar moves to any frame in the range. The Key menu groups Volume (Exposure, Emission, Buoyancy, Turbulence, Vorticity), every Emitter node (Fuel, Rate ×, Temperature, Blend weight) and every Shape node (x/y/z position, pitch/yaw/roll, scale, density, temperature, velocity); selecting an Emitter or Shape in the graph opens its parameters. Add key / Update key / Remove key, the Linear/Smooth/Bezier/Step menu, and the solver, injector and renderer read the keys every frame. Drag a key marker sideways to move its frame and up/down to change its value; click a key to select it, then Delete or Remove key deletes it, or type an exact frame in the Frame field. A tick rail above the lane shows one tick per key for every parameter in the selected group; click a tick to select that key. Emitter and Shape keys use the desktop's shared paths (one key drives that parameter on every Emitter or Shape node). Keys save and reopen with the project; playback stops at the range end and looping restarts at the loop-in frame when a loop area is set, or at frame 0 otherwise.</li>
         <li>Curve editor (button Curves or the backtick key): one curve panel under the timeline with one row per animated channel, the sampled curve from the real Rust timeline, frame grid, playhead and loop shading. Drag a key sideways for its frame and up or down for its value (snapped to the snap step), double-click a row to add a key there, and drag the round handles of Bezier keys on the selected parameter. Reset handles returns the selected Bezier key to automatic handles. The key list table edits the selected parameter's keys: frame, value, interpolation, Jump (Go) and Delete. Right-click a curve row (or a key) for Copy key, Paste at the playhead, Delete key and Linear, Smooth, Bezier or Step; the Copy and Paste buttons and Ctrl+C / Ctrl+V do the same, and Paste puts the copied key's value, interpolation and handles on the selected parameter at the playhead (replacing a key already there). Particle Emitter and Burst params are keyed too (Particle / Burst scope: particle.fuel, particle.rate, particle.heat, particle.weight; burst.fuel, burst.heat, burst.weight). Snap is on by default with an optional snap step in frames; Loop in, Loop out and Clear loop set the playback loop area. Every curve edit is one undo step and saves in .ember.</li>
-        <li>Solver in a Web Worker: playback steps, timeline scrubs and field packing run the WebAssembly solver in a Web Worker, so the page stays responsive while it solves; grids up to 64³ are offered (56³ and 64³ are slow). The page's WebGL upload and draw still run on the main thread. <code>?worker=0</code> forces the old main-thread stepping.</li>
+        <li>Solver in a Web Worker: playback steps, timeline scrubs and field packing run the WebAssembly solver in a Web Worker, so the page stays responsive while it solves; grids above 64³ are offered (72³ to 256³) within the device ceiling. The ceiling is 192 bytes/cell capped at 12.5% of the memory the browser reports, and the grid must fit the WebGL max 3D texture size; a grid over it is refused before allocation with the bytes it would need. The page's WebGL upload and draw still run on the main thread. <code>?worker=0</code> forces the old main-thread stepping.</li>
         <li>Particle sprites: the CPU puff flight of <code>openember-graph</code> (emission, forces, colliders, bounds) places sprites each frame, and the WebGL 2 renderer draws them as camera-facing radial cards over the volume (blend modes translucent, additive and translucent additive). The <em>Particle Sparks</em> preset shows it; WebGL 1 does not draw the sprite pass.</li>
         <li>Dynamic simulation domains: every domain of the Simulation node (name, resolution, substeps, projection preset, blend mode, bounds) runs in its own grid, cheapest first, and blends into the composite. The Domain view picker in the Simulation node shows Composite, one domain alone or the Boxes; the choice saves in the project under <code>web.domainView</code>. The Twin Domain preset is a 32³ Main domain plus a 16³ Add Embers domain.</li>
-        <li>Render settings and AOVs: tone map (ACES, Linear, Reinhard, Filmic) and Gamma in the Render tab; AOV passes Beauty, Emission, Density, Temperature, Velocity and Depth in the viewport and in PNG and flipbook exports. Fuel is not drawn: the page injects emitter fuel straight as temperature and density and has no separate fuel field. Normal, Motion Vector, Shadow and Scattering AOVs are not drawn in the browser either, and WebGL 1 falls back to Render for Emission and Depth. The settings save in the project under <code>web</code>.</li>
+        <li>Render look: the WebGL 2 viewport shades fire with a Planckian-locus blackbody colour from gas temperature, emission weighted by the fuel reaction rate (the flame front), a blue chemiluminescence band at the base, dark soot absorption that occludes flame and light, self-shadowing, and a render-time curl-noise detail pass driven by the velocity field. The Scene switch draws a lit checker floor with real volume shadows, a horizon sky gradient, fog and fire glow. Grid size, Scene and Render quality (Auto/Low/Medium/High) are in the Render node panel and save under <code>web</code>; showcase presets open at 48³ on desktop (24³ on a phone).</li>\n        <li>Render settings and AOVs: tone map (ACES, Linear, Reinhard, Filmic) and Gamma in the Render tab; AOV passes Beauty, Emission, Density, Temperature, Velocity and Depth in the viewport and in PNG and flipbook exports. Fuel is not drawn: the page injects emitter fuel straight as temperature and density and has no separate fuel field. Normal, Motion Vector, Shadow and Scattering AOVs are not drawn in the browser either, and WebGL 1 falls back to Render for Emission and Depth. The settings save in the project under <code>web</code>.</li>
         <li>Nine sample scenes, the Particle Sparks CPU particle scene, the Twin Domain scene and the built-in new plume. Node graph: drag nodes, add a linked Shape + Emitter, draw a wire, select and delete. Parameter editing with undo and redo.</li>
         <li>Views: Render, Density, Temperature and Velocity, plus the Emission, Fuel and Depth AOV passes. Orbit and zoom camera. WebGL 2 first, WebGL 1 fallback.</li>
         <li>No GPU (software GL): Auto lowers the raymarch to 24 steps, one shadow tap and a half-resolution buffer, and shows solver milliseconds, frame milliseconds and frames per second in the status line. The 3D view still runs on the CPU.</li>
         <li>PNG frame up to 1920 × 1080, 4 × 4 flipbook PNG, viewport clip (${mime ? esc(mime.split(";")[0]) : "not supported in this browser"}), and .ember project save and open checked by the repo's project reader.</li>
       </ul></div>
       <div class="oe-status-card"><h3>${icon("x-circle", 14)} Missing against the desktop app</h3><ul>
-        <li>The wgpu GPU solver: desktop grids run 128³ to 768³; this page runs the CPU reference solver at 24³ to 64³ (24³ to 48³ are practical; 56³ and 64³ are slow, and their upload + draw still happen on the page's main thread). No multi-grid. Particle sprites are computed on the page's main thread from the project, not in the worker.</li>
+        <li>The wgpu GPU solver: desktop grids run 128³ to 768³; this page runs the CPU reference solver at 24³ to 256³ where the device ceiling allows it (24³ to 48³ are practical; above 64³ is slow, and the upload + draw still happen on the page's main thread). No multi-grid. Particle sprites are computed on the page's main thread from the project, not in the worker.</li>
         <li>The CPU force pass runs once per substep with the substep dt, like the GPU solver. The desktop CPU fallback does not run graph forces on the volume at all; this is a web-side CPU port.</li>
         <li>The sprite card shader is simpler than the desktop render pass (radial falloff, approximate tone map, no depth occlusion against the volume), and WebGL 1 skips sprites.</li>
         <li>Curve copy and paste handle one key at a time and use an in-page clipboard (not the OS clipboard); Paste replaces a key already on the target frame. No drag handles on the loop marks (loop in/out come from the buttons), and the key list shows the selected parameter's keys only. Emitter, Shape, Particle Emitter and Burst keys are shared paths, so one key drives that parameter on every node of that kind; for Particle Emitters only fuel, rate, heat and weight are keyed, and for Bursts only fuel, heat and weight (count, lifetime and burst time are not keyed). No curve zoom or pan (each row fits the timeline range and its key values).</li>
@@ -2651,8 +2752,8 @@ function renderStatus() {
       </ul></div>
       <div class="oe-status-card" id="status-solver-facts"><h3>${icon("info", 14)} Solver facts and benchmark (0.48.0)</h3><ul>
         <li><strong>Desktop, measured ${esc(SOLVER_FACTS.measuredAt)} on ${esc(SOLVER_FACTS.host)}</strong> (${esc(SOLVER_FACTS.machine)}; source <code>${esc(SOLVER_FACTS.source)}</code>): GPU solver memory accounting <strong>${SOLVER_FACTS.gpuBytesPerCell.now.toFixed(1)} bytes a cell</strong> at ${SOLVER_FACTS.gpuBytesPerCell.grid}³ (was ${SOLVER_FACTS.gpuBytesPerCell.before.toFixed(1)} on v0.47.0); 512³ solver memory <strong>${SOLVER_FACTS.gpuSolverMemory["512"].deviceGb.toFixed(2)} GB</strong> device (${SOLVER_FACTS.gpuSolverMemory["512"].deviceBytes.toLocaleString("en-US")} bytes) plus ${SOLVER_FACTS.gpuSolverMemory["512"].hostGb.toFixed(2)} GB host volume = <strong>${SOLVER_FACTS.gpuSolverMemory["512"].totalGb.toFixed(2)} GB</strong>; 768³ <strong>${SOLVER_FACTS.gpuSolverMemory["768"].deviceGb.toFixed(2)} GB</strong> (${SOLVER_FACTS.gpuSolverMemory["768"].deviceBytes.toLocaleString("en-US")} bytes); CPU reference solver at 128³, ${SOLVER_FACTS.cpu128.steps} steps, ${SOLVER_FACTS.cpu128.substeps} substep, ${SOLVER_FACTS.cpu128.runs} runs: 1 thread <strong>${SOLVER_FACTS.cpu128.threads["1"].median.toFixed(2)} ms/step</strong> (${SOLVER_FACTS.cpu128.threads["1"].min.toFixed(2)}–${SOLVER_FACTS.cpu128.threads["1"].max.toFixed(2)}), 2 threads <strong>${SOLVER_FACTS.cpu128.threads["2"].median.toFixed(2)} ms</strong> (${SOLVER_FACTS.cpu128.threads["2"].min.toFixed(2)}–${SOLVER_FACTS.cpu128.threads["2"].max.toFixed(2)}), 4 threads <strong>${SOLVER_FACTS.cpu128.threads["4"].median.toFixed(2)} ms</strong> (${SOLVER_FACTS.cpu128.threads["4"].min.toFixed(2)}–${SOLVER_FACTS.cpu128.threads["4"].max.toFixed(2)}) = ${SOLVER_FACTS.cpu128.speedup["2"].toFixed(2)}× and ${SOLVER_FACTS.cpu128.speedup["4"].toFixed(2)}×. The 2- and 4-thread ranges overlap on that host, so only 4 vs 1 is a clean step there.</li>
-        <li><strong>This page:</strong> the WebAssembly CPU solver runs on one thread here (wasm32 without threads). <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" id="status-bench-run" type="button">Benchmark solver here</button> runs ${SOLVER_FACTS.cpu128.runs} runs × ${SOLVER_FACTS.cpu128.steps} steps at the current grid and reports median, min and max ms per step; the result stays in this page until reload and is included in the hardware report.</li>
-        <li><strong>Hardware GPU data needed:</strong> <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" id="status-hw-copy" type="button">Copy hardware report</button> copies this page's build, WebGL renderer string and last benchmark as JSON. On the desktop, <code>openember benchmark --backend gpu --grid 256 --runs 8 --steps 1 --substeps 1 --allow-large --json</code> prints machine, adapter, driver and range. The 30 fps at 256³, 60 fps viewport and real GPU items stay open until a real GPU run is sent.</li>
+        <li><strong>This page:</strong> the WebAssembly CPU solver runs on one thread here (wasm32 without threads). <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="status-bench-run" type="button">Benchmark solver here</button> runs ${SOLVER_FACTS.cpu128.runs} runs × ${SOLVER_FACTS.cpu128.steps} steps at the current grid and reports median, min and max ms per step; the result stays in this page until reload and is included in the hardware report.</li>
+        <li><strong>Hardware GPU data needed:</strong> <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="status-hw-copy" type="button">Copy hardware report</button> copies this page's build, WebGL renderer string and last benchmark as JSON. On the desktop, <code>openember benchmark --backend gpu --grid 256 --runs 8 --steps 1 --substeps 1 --allow-large --json</code> prints machine, adapter, driver and range. The 30 fps at 256³, 60 fps viewport and real GPU items stay open until a real GPU run is sent.</li>
         <li id="status-bench-result">${esc(benchLineText())}</li>
         <li id="status-hw-note"></li>
       </ul></div>
@@ -2839,6 +2940,7 @@ const api = {
     nodes: graph()?.nodes.length || 0, links: graph()?.links.length || 0, emitters: emitterNodes().length,
     substeps: state.substeps || 0, stepMs: +(state.stepMs || 0).toFixed(2), renderMs: +(state.renderMs || 0).toFixed(1), frameMs: +(state.frameMs || 0).toFixed(1), quality: state.web.quality,
     web: { ...state.web }, aov: state.web.aov, tonemap: state.web.tonemap,
+    limits: state.limits || null, renderPost: state.renderer?.lastPost || null, rendererHdr: state.renderer?.postFormat ? (state.renderer.postFormat === state.renderer.gl.RGBA16F ? "rgba16f" : "rgba8") : null,
     domains: (() => {
       const engine = state.engine;
       const worker = state.solver.enabled ? state.solver.domains : null;
@@ -2917,10 +3019,11 @@ const api = {
     return applyEdit(() => timelineSetInterpolation(path, f, kind), { rerender: true });
   },
   look: lookFromRender,
-  renderNow: () => {
+  renderNow: (opts = {}) => {
     state.busy = false;
     const t0 = performance.now();
-    drawNow(0);
+    if (!opts.keepHistory) state.renderer?.resetHistory?.();
+    drawNow(opts.time || 0);
     state.renderDirty = false;
     const p = probeCanvas();
     const total = performance.now() - t0;
@@ -3580,6 +3683,8 @@ async function init() {
   try { const t = localStorage.getItem("openember-web-theme"); if (THEMES.includes(t)) savedTheme = t; } catch (err) { /* ignore */ }
   applyTheme(savedTheme);
   const params = new URLSearchParams(location.search);
+  // ?res=32 forces a grid for every scene load (tests and slow machines).
+  state.forcedRes = window.innerWidth > 760 && ACCEPTED_RES.includes(Number(params.get("res"))) ? Number(params.get("res")) : null;
   const forceGL1 = params.get("gl") === "1";
   state.autoplay = params.get("autoplay") !== "0" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -3621,6 +3726,7 @@ async function init() {
       $("#banner-text").textContent = "WebGL is not available in this browser";
       $("#banner-dot")?.classList.add("is-error");
     }
+    applyDeviceLimits();
     bindEvents();
     bindCanvas();
     resizeCanvas();

@@ -63,6 +63,7 @@ fs.mkdirSync(DIST, { recursive: true });
 
 // Static files.
 fs.cpSync(path.join(WEB, "index.html"), path.join(DIST, "index.html"));
+fs.cpSync(path.join(WEB, "workbench.html"), path.join(DIST, "workbench.html"));
 fs.cpSync(path.join(WEB, "src"), path.join(DIST, "src"), { recursive: true });
 fs.cpSync(path.join(WEB, "vendor"), path.join(DIST, "vendor"), { recursive: true });
 if (fs.existsSync(path.join(WEB, "assets"))) fs.cpSync(path.join(WEB, "assets"), path.join(DIST, "assets"), { recursive: true });
@@ -78,6 +79,21 @@ for (const sample of SAMPLES) {
   fs.copyFileSync(src, dest);
   index.push({ ...sample, file: `presets/${sample.id}.ember`, bytes: fs.statSync(dest).size });
 }
+// The preset index count must match the .ember presets in the repo: every
+// assets/samples/*.ember, plus the two web-only presets copied from their
+// source tree (particle-sparks and twin-domain).
+const repoPresets = [
+  ...fs.readdirSync(path.join(ROOT, "assets/samples")).filter((f) => f.endsWith(".ember")).sort().map((f) => `assets/samples/${f}`),
+  "assets/examples/particle-sparks.ember",
+  "web/assets/samples/twin-domain.ember",
+].sort();
+const listed = SAMPLES.map((s) => s.src || `assets/samples/${s.id}.ember`).sort();
+const missing = repoPresets.filter((f) => !listed.includes(f));
+const extra = listed.filter((f) => !repoPresets.includes(f));
+if (missing.length || extra.length || index.length !== repoPresets.length) {
+  throw new Error(`preset count mismatch: web index has ${index.length} built (${SAMPLES.length} listed), repo has ${repoPresets.length} .ember presets; missing [${missing.join(", ")}], extra [${extra.join(", ")}]`);
+}
+console.log(`presets: ${index.length} .ember presets built, matches ${repoPresets.length} in the repo`);
 fs.writeFileSync(path.join(presetDir, "index.json"), JSON.stringify(index, null, 2) + "\n");
 
 // Solver module.

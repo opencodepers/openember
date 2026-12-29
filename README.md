@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.54.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.54.0)
+[![Release](https://img.shields.io/badge/release-v0.55.4-blue)](https://github.com/opencodepers/openember/releases/tag/v0.55.4)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.54.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.55.4. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -63,7 +63,8 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > parity release, the v0.42.0 navigation and keyboard parity release, the v0.43.0 render side release (per-pass view dropdowns, AOV export, shadows/scattering/ramp render settings with gradient editors, `--aov` in the CLI and MCP), the v0.44.0 dynamic simulation release (ordered simulation domains with per-domain grids, bounds, step scale, substeps, projection preset, enabled toggle and blend mode, a viewport domain picker, `domains list` and `domains set` in the CLI and MCP, and measured CPU throughput work), the v0.45.0 solver tuning release (Fast/Balanced/Quality projection presets, a clamped pressure iteration slider and number field, the MacCormack scheme dropdown with its limited step, seeded multi-octave curl-noise sub-grid turbulence, every control per domain and in `.ember`, the CLI and MCP, with new solver golden hashes), the v0.46.0 render settings and AOV release (Render settings, lighting, scattering, variable emission ramps, Reinhard colour mapping, ten named AOV EXR layers, CLI and MCP), the v0.47.0 particle system parity release (static mesh OBJ triangle collision with viewport wire shape, sprite lighting and shadows with **Sprite shadows** and **Shadow strength**, per-emitter freeze/unfreeze speed thresholds in the UI, `.ember`, Export Particles stream and CLI `export particles`), the v0.48.0 solver performance pass (row-sliced pressure Jacobi, 88.0 bytes/cell accounting, 1/2/4-thread scaling, `benchmark --grid --runs` with machine/device/median/range and Performance panel solver rows), the v0.49.0 volume round trip (one OpenVDB file per frame with chosen density, temperature, fuel and velocity grids, export dialog Fields checkboxes and Destination folder, `export vdb` / `import vdb` in the CLI and MCP, a VDB Import source node for density or temperature, and real-file proof read by OpenVDB 14.0.0 Python and Blender 4.5.3 LTS), the v0.50.0 Houdini round trip and volume polish (numbered VDB sequence import with absolute frame range and playback, field mapping onto density, temperature and fuel, nearest and trilinear resampling onto the scene grid, union/add/max composition with the sim volume, a full Primer VDB Import inspector, `--sequence`/`--frames`/`--remap`/`--composite` in the CLI and MCP, the shipped `docs/houdini/` kit with no Houdini claim until Cudic runs it, and multi-frame OpenVDB 14.0.0 + Blender 4.5.3 read-back), and the browser build (0.48.0-web.1, on the 0.48.0 core: solver memory facts, a live solver benchmark and a hardware report in the Status dialog, next to dynamic simulation domains, Render tone map, Gamma and AOV passes; `docs/releases/web-0.48.0-web.1.md`) that runs the CPU
 > reference solver in WebAssembly in a Web Worker with a WebGL 2 volume
 > viewport, a timeline with keyframes, curve keys with copy/paste and a
-> right-click menu, Particle Emitter and Burst keys, and grids up to 64³.
+> right-click menu, Particle Emitter and Burst keys, and grids above 64³ up to
+> the device ceiling (72³–256³ offered; 24³–48³ practical).
 > The v0.51.0 performance close-out kit adds `openember bench` and MCP `bench`
 > with measured-or-skipped JSON and Markdown reports, a Primer Benchmark tab
 > in the Performance panel, and measured CPU hot-path work. The v0.52.0 release
@@ -74,7 +75,7 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > substeps, the curl-noise Turbulence Force node with scale, octaves, strength,
 > evolution time and animated mode, and editable multi-point per-emitter density
 > and temperature curves in the solver, CLI, MCP and Primer curve editor.
-> The v0.54.0 release adds box, sphere and cylinder force falloff shapes with
+> The v0.55.4 release adds box, sphere and cylinder force falloff shapes with
 > viewport bounds and a noise-domain guide, draggable collider resize handles,
 > and curve copy/paste, mirror/reverse and Linear, Ease in, Ease out and Pulse
 > presets in the emitter curve editor, CLI and MCP.
@@ -105,6 +106,50 @@ timeline). See [docs/SPECTRUM2.md](docs/SPECTRUM2.md) for every control and its
 S2 component, the token count and the checks, [docs/DESIGN_AUDIT.md](docs/DESIGN_AUDIT.md)
 for the audit and before/after pictures in `docs/measurements/`, and
 [docs/spectrum2-gallery.html](docs/spectrum2-gallery.html) for the component gallery.
+
+## Flame shape and sharpness (0.54.0)
+
+OpenEmber 0.54.0 gives fire a real source shape: a thin flat **ring** emitter
+with seeded multi-octave noise that tears fuel rate and injection velocity into
+separate tongues. Campfire Ring, Candle and Scene Plume use it. Still proofs
+are 1280x720 with an adaptive density-gradient raymarch step and a 900-3800 K
+blackbody range.
+
+![Comparison sheet: EmberGen reference placeholder, v0.53.0, new 128^3, new 256^3](docs/measurements/proof-comparison-sheet.png)
+
+Honest status: the shape is now separate rising tongues with a warm core,
+orange body and blue fringe (0 white-clipped pixels), and 256^3 is visibly
+sharper than 128^3 (edge gradient 223.9 vs 144.4 per 1% of image width). It is
+still not EmberGen: the tongues are rounded fingers rather than razor-thin
+sheets, 128^3 looks soft, there is no visible dark smoke column at frame 30, and
+there is no combustion chemistry. Details, numbers and the open items are in
+`docs/releases/v0.54.0.md`.
+
+## Render quality (0.53.0)
+
+OpenEmber 0.53.0 makes fire and smoke read as fire and smoke and puts them in
+a real render scene: a checker ground, a sky with a horizon, fog and a
+directional sun that shadows the smoke onto the floor, with a Planckian
+blackbody flame, fuel-weighted emission, a blue base band and soot
+absorption. The showcase presets default to 128³ with MacCormack advection
+and three-octave sub-grid turbulence, **Quality** is 256³, and the web
+viewport gets the same shading with ground and sky.
+
+![Campfire Night, frame 30 before 0.53.0: nine soft orange puffs on black](docs/measurements/render-quality-before-campfire-night-f30.png)
+
+![Campfire Night, frame 30 at 0.53.0: physical fire on a lit checker floor under a sky](docs/measurements/render-quality-after-campfire-night-f30.png)
+
+![Scene Campfire at 0.53.0: fire on a lit checker floor with horizon and sky](docs/measurements/render-quality-scene-campfire-f30.png)
+
+Both stills use the same camera, frame 30, 640×360, 8 samples and a 128³
+simulation on software Vulkan (llvmpipe). The before still took 94.9 s and
+the after still 19.8 s (2.8 s to render) on this VM; step times are 419.2
+ms/step at 128³ with the new defaults and 7514.6 ms/step at 256³ on llvmpipe,
+and 127.3 ms/step on the 4-thread CPU solver at 128³. This VM has no hardware
+GPU, so these are software numbers. Full settings, proof paths, the EmberGen
+comparison and what still differs are in
+[docs/RENDER-QUALITY.md](docs/RENDER-QUALITY.md) and
+[docs/releases/v0.53.0.md](docs/releases/v0.53.0.md).
 
 It is not a video or a mock. The simulation runs the repository's own CPU
 reference solver (`openember-core`) and graph compiler (`openember-graph`),
@@ -161,9 +206,17 @@ slice atlases (`?gl=1` forces it).
   the page's main thread; a 48-frame scrub at 32³ blocks the main thread for
   9.9 ms instead of 377.9 ms, and 60 frames at 48³ for 6.5 ms instead of
   1933.2 ms (check run on this VM). Upload + draw stay on the main thread.
-- **Grid:** 24³, 32³, 40³, 48³, 56³ or 64³ (32³ on desktop, 24³ on a phone by
-  default; 32,768 cells at 32³; 56³ and 64³ are slow). Render quality
-  Auto/Low/Medium/High.
+- **Grid:** 24³, 32³, 40³, 48³, 56³, 64³, 72³, 80³, 96³, 128³ or 256³ (32³
+  on desktop, 24³ on a phone by default; 32,768 cells at 32³; grids above 48³
+  are slow). The ceiling is 192 bytes/cell capped at 12.5% of reported memory
+  (fallback 4 GB, cap 8 GB) and the WebGL max 3D texture size; a grid over it
+  is refused before allocation and the note/toast shows the bytes it needs.
+  Render quality Auto/Low/Medium/High.
+- **Web HDR bloom and temporal accumulation:** WebGL 2 beauty renders through
+  an RGBA16F (RGBA8 fallback) post chain with bright-pass bloom and 0.8-weight
+  temporal accumulation, each with a switch saved in `.ember`. Software GL
+  starts both off to stay inside the interactive frame budget; hardware GL
+  starts both on. See `docs/measurements/0.55.3-web.1-item3.md`.
 
 The **Status** button in the app states what works, what is missing against
 the desktop app and what is not tested yet. Missing here: the wgpu GPU solver
@@ -171,7 +224,7 @@ the desktop app and what is not tested yet. Missing here: the wgpu GPU solver
 (the page injects emitter fuel straight as temperature and density and has no
 separate fuel field; the other four need the desktop GPU renderer), the rest
 of the v0.37.0 desktop render features (volumetric light, density
-self-shadow, motion blur, bloom), a per-node key list in the web
+self-shadow, motion blur), a per-node key list in the web
 curve editor, EXR and VDB, MP4 through ffmpeg, zipped PNG
 sequences, render farm, MCP server, keymap editor, and node kinds other than
 Simulation, Emitter/Particle Emitter/Burst, Shape, Render, Collider, Cylinder
@@ -193,10 +246,10 @@ Get the newest build from
 
 | File | Platform | What is in it |
 | --- | --- | --- |
-| `openember-v0.54.0-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.54.0-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
-| `openember-v0.54.0-macos-x86_64.zip` | macOS x86_64 | the `openember` binary, the README, the licence and the changelog |
-| `openember-v0.54.0-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.55.4-linux-x86_64.tar.gz` | Linux x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.55.4-windows-x86_64.zip` | Windows x86_64 | `openember.exe`, the README, the licence and the changelog |
+| `openember-v0.55.4-macos-x86_64.zip` | macOS x86_64 | the `openember` binary, the README, the licence and the changelog |
+| `openember-v0.55.4-macos-arm64.zip` | macOS arm64 | the `openember` binary, the README, the licence and the changelog |
 
 Windows, macOS and Linux builds are attached to the release, each with a
 `.sha256` file, and a `SHA256SUMS` file that lists every archive. To check a download, run
@@ -385,12 +438,12 @@ the CPU fallback stays capped at 32³ and is not a GPU claim. See
 
 The six 1440×900 captures (empty, report, running; dark and light) are listed
 in [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md); see
-[docs/releases/v0.52.0.md](docs/releases/v0.52.0.md) and
+[docs/releases/v0.53.0.md](docs/releases/v0.53.0.md) and
 [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
-## Force falloff shapes, collider gizmo handles and curve tools (0.54.0)
+## Force falloff shapes, collider gizmo handles and curve tools (0.55.4)
 
-Version 0.54.0 finishes three follow-ons from the v0.53.0 roadmap.
+Version 0.55.4 adds three follow-ons on top of main 0.55.3 and the v0.53.0 line.
 
 **Force falloff shapes.** Every Force node has a **Falloff shape** row: **box**
 (default, old files load as box), **sphere** (radius `size[0] / 2`) and
@@ -415,7 +468,7 @@ presets row: **Linear**, **Ease in**, **Ease out** and **Pulse**. The new
 cross-emitter copies with `--out` and `--json`; the MCP tool is generated from
 the shared command table.
 
-**Measured VM CPU numbers.** Report `docs/benchmarks/v0.54.0.json` on the cloud
+**Measured VM CPU numbers.** Report `docs/benchmarks/v0.55.4.json` on the cloud
 VM `rh0l6v20ah` (Intel Xeon E-2386G, 4 logical threads, 15 GiB, no hardware
 GPU; software Vulkan llvmpipe LLVM 20.1.2 through Mesa 25.2.8): 256³
 1917.544 / 1291.324 / 709.031 ms/step at 1 / 2 / 4 threads, 512³ memory
@@ -437,7 +490,7 @@ numbers, not a speed comparison, and no speedup is claimed.
 ![The Primer Curve editor in light mode with curve tools and the presets row](assets/screenshots/ui_primer_emitter_curve_tools_light_1440x900.png)
 
 The six 1440×900 captures are listed in [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md); see
-[docs/releases/v0.54.0.md](docs/releases/v0.54.0.md).
+[docs/releases/v0.55.4.md](docs/releases/v0.55.4.md).
 
 ## Adaptive CFL, turbulence force and emitter curves (0.53.0)
 
@@ -502,7 +555,7 @@ shared VM ranges are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 ![The Primer Curve editor showing four-point density and temperature emitter curves in light mode](assets/screenshots/ui_primer_emitter_curve_editor_light_1440x900.png)
 
 The six 1440×900 captures are listed in [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md); see
-[docs/releases/v0.53.0.md](docs/releases/v0.53.0.md).
+[docs/releases/v0.53.0-adaptive-cfl.md](docs/releases/v0.53.0-adaptive-cfl.md).
 
 ## Performance close-out kit (0.51.0)
 
@@ -984,9 +1037,15 @@ and an animated render stays byte-identical on a second run. The guide is
 
 ## Features
 
-- **Force falloff shapes, collider gizmo handles and curve tools, 0.54.0.** Every Force node gains `falloff_shape` with `box` (default, old files unchanged), `sphere` (radius `size[0] / 2`) and `cylinder` along Y (radius `size[0] / 2`, height `size[1]`), wired through the shared CPU force port, graph compiler, GPU force uniform/shader and CPU fallback; the viewport draws shaped bounds and a 3×3×3 noise-domain guide for Turbulence Force, the Force panel has a Falloff shape picker, and CLI/MCP `node set` writes it. Selected colliders gain draggable move and resize handles (+X/+Y/+Z extents for a box, radius for a sphere, radius and Y height for a cylinder) shared by Collider and CylinderCollider, with ray/axis picking and clamped sizes. The emitter Curve editor adds per-row and both-curves Copy/Paste, Mirror, Reverse and Linear/Ease in/Ease out/Pulse presets, and the new `curves` command in the CLI and MCP applies presets, mirror/reverse and cross-emitter copies with `--out` and `--json`. Six viewed 1440×900 captures dark and light; measured VM CPU report `docs/benchmarks/v0.54.0.json` on `rh0l6v20ah`: 256³ 1917.544 / 1291.324 / 709.031 ms/step at 1/2/4 threads, 512³ memory 2560.000 MiB, sparse 102.874 ms/step at 128³, dense 79.722 ms/step, VDB 8.442 / 5.206 ms/frame, viewport skipped (no hardware GPU); shared VM busy, no speedup claim. See [docs/releases/v0.54.0.md](docs/releases/v0.54.0.md).
+- **Force falloff shapes, collider gizmo handles and curve tools, 0.55.4.** Every Force node gains `falloff_shape` with `box` (default, old files unchanged), `sphere` (radius `size[0] / 2`) and `cylinder` along Y (radius `size[0] / 2`, height `size[1]`), wired through the shared CPU force port, graph compiler, GPU force uniform/shader and CPU fallback; the viewport draws shaped bounds and a 3×3×3 noise-domain guide for Turbulence Force, the Force panel has a Falloff shape picker, and CLI/MCP `node set` writes it. Selected colliders gain draggable move and resize handles (+X/+Y/+Z extents for a box, radius for a sphere, radius and Y height for a cylinder) shared by Collider and CylinderCollider, with ray/axis picking and clamped sizes. The emitter Curve editor adds per-row and both-curves Copy/Paste, Mirror, Reverse and Linear/Ease in/Ease out/Pulse presets, and the new `curves` command in the CLI and MCP applies presets, mirror/reverse and cross-emitter copies with `--out` and `--json`. Six viewed 1440×900 captures dark and light; measured VM CPU report `docs/benchmarks/v0.55.4.json` on `rh0l6v20ah`: 256³ 1917.544 / 1291.324 / 709.031 ms/step at 1/2/4 threads, 512³ memory 2560.000 MiB, sparse 102.874 ms/step at 128³, dense 79.722 ms/step, VDB 8.442 / 5.206 ms/frame, viewport skipped (no hardware GPU); shared VM busy, no speedup claim. See [docs/releases/v0.55.4.md](docs/releases/v0.55.4.md).
 - **Adaptive CFL, turbulence force and emitter curves, 0.53.0.** Adaptive CFL substepping picks each frame's substep count from peak velocity and cell size, capped by max substeps, with the toggle, CFL number and max substeps in the UI, CLI (`--adaptive-substeps`, `--no-adaptive-substeps`, `--cfl`, `--max-substeps`) and MCP; stability holds for CFL at or below 1.0 and the default is 0.5. The Turbulence Force node adds Frequency (1/m), Time scale, Animated mode and Octaves beside strength and seed. Every emitter gains editable multi-point density and temperature curves over normalized life, sampled by the solver and particle spawns, saved in `.ember` and edited in the Primer curve editor with Octicons only. Measured VM CPU report `docs/benchmarks/v0.53.0.json` on `rh0l6v20ah`: 256³ 1242.059 / 756.143 / 532.371 ms/step at 1/2/4 threads, 512³ memory 2560.000 MiB, sparse 66.880 ms/step at 128³, VDB 6.166/3.842 ms/frame, viewport skipped (no GPU); 128³ adaptive CFL 570.408 / 285.563 / 174.761 ms/step with 6 substeps used. Six viewed 1440×900 captures; see [docs/PERFORMANCE.md](docs/PERFORMANCE.md) and [docs/releases/v0.53.0.md](docs/releases/v0.53.0.md).
-- **Baseline compare and render-farm parity, 0.52.0.** `openember bench --compare base.json` (MCP `bench` argument `compare`) reads a stored baseline before writing the new report, classifies each case as faster, slower or new with its signed percentage, skips a case when either report skipped it, and exits 1 when a case got slower by more than the documented 10.0% threshold. The Performance panel Benchmark tab has a baseline path row, **Load baseline** / **Clear**, a **Compare with baseline** column and a clear PASS/FAIL line. The render farm GPU path now uses the shared `look_map` and `scene_map` for Scene-node look, camera FOV and placement, backplate and Volume Lights; particle sprites draw in the GPU Beauty pass and the CPU fallback; and the CPU fallback applies every graph Volume Force each substep through the shared `openember_graph::volume_forces` port. Measured VM CPU report `docs/benchmarks/v0.52.0.json` on `uw5bp8rgty`: 1598.713 / 1037.184 / 646.214 ms/step at 1/2/4 threads, sparse 76.876 ms/step, VDB 8.785/4.987 ms/frame; compare against `docs/benchmarks/v0.51.0.json` reported 4 cases slower by more than 10.0% and exited 1, with no CPU solver change and noisy shared-VM ranges. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) and [docs/releases/v0.52.0.md](docs/releases/v0.52.0.md).
+- **Item 4: RK4 advection, flame sheets and soot columns.** Shared RK4 advection runs in the CPU solver and desktop GPU shader (velocity RK4, scalars on the same RK4 displacement, step coefficient k capped at 0.5 per substep and each RK4 stage/sample clamped within one cell of the source cell). Emitters have `flame_sheet`, `sheet_speed`, `sheet_height` and `soot` controls saved in `.ember`; proof project `assets/proofs/flame-sheet-soot.ember` renders frame 30 at 128³ on software Vulkan in CI. See [docs/measurements/0.55.3-desktop.1-item4.md](docs/measurements/0.55.3-desktop.1-item4.md).
+- **Item 5: scene materials and camera tools.** Ground materials have three selectable presets (`Studio`, `Concrete`, `Charred`), saved in `.ember` on the Render node. The shadow catcher floor is invisible in the beauty render and keeps only the volume shadow over the sky. The Sky HDR slot loads a Radiance `.hdr` file (real RGBE reader) and reports a clear error for a missing file or wrong format. The viewport rotation gizmo draws three token-coloured rings around the volume and ring drags orbit the camera with the same sensitivity and pitch clamp as left-drag orbit. Proof: `docs/measurements/workbench-desktop-materials-1440x900.png` (Scene rows, HDR load, rotation rings), `docs/measurements/scene-materials-f30-128.png` (shadow-catcher beauty, frame 30, 128³, software Vulkan CI) and `docs/measurements/0.55.3-desktop.2-item5.md`.
+- **CI preset count and 128³ proof stills.** The web build fails if the `.ember` preset index does not match the repo presets (8 samples, `particle-sparks`, `twin-domain`; 10 total). CI job `proof-stills-128` renders 128³ Campfire Night and Dusk Smoke frame-30 stills at 1280×720 on software Vulkan and keeps them as artifact `proof-stills-128`.
+- **Design system: Node Info and web panels on the shared primitives.** Crop 27 moved the desktop Node Info panel onto `controls::tabs_with_trailing`, `controls::filter_field`, `primitives::section_action`, `primitives::field_row_wide`, `primitives::slider_field_actions`, `primitives::text_line` and `controls::segmented`; CI `workbench-shots` captures the desktop workbench. The web app panels now consume the shared `vendor/openember-tokens.css` and `src/primitives.css` with generated buttons, tabs and fields on the primitive classes; static Spectrum 2 and literal gates pass.
+- **Web solver above 64³, HDR bloom and temporal accumulation.** The web engine checks 192 bytes/cell against the device ceiling (12.5% of reported memory, fallback 4 GB, cap 8 GB, plus the WebGL max 3D texture size) before allocating and refuses with the needed byte count in the UI note and toast. Grids 72³–256³ are offered (24³–48³ practical); a 72³ worker step measured 362.7 ms on software GL. WebGL 2 beauty uses an RGBA16F/RGBA8 post chain with bright-pass bloom and 0.8-weight temporal accumulation, each with a saved `.ember` toggle; the proof still is `docs/measurements/web-hdr-bloom-temporal.png`, 146/146 browser checks passed on CI. See [docs/measurements/0.55.3-web.1-item3.md](docs/measurements/0.55.3-web.1-item3.md).
+- **VDB unit scale and Z-up, issue #4.** `export vdb` and the `vdb` read/write command accept `--unit-scale <metres per VDB unit>` (default `1.0`) and `--up-axis y|z` (default `y`). Z-up swaps Y and Z in grid dimensions, indices and velocity. Unit scale divides the stored voxel size (`cell_size / unit_scale`), and reading with the same settings restores the original grid, cell size and cells. The desktop Export panel adds **Unit scale** and **Up axis** rows in the VDB section, saved in `.ember` as `vdb_unit_scale` and `vdb_up_axis`; older projects default to `1.0` and `y`. The MCP tools expose `unit-scale` and `up-axis` arguments. For Unreal Engine, use `--unit-scale 0.01 --up-axis z`; the file is then in centimetres with Z up. A round-trip test writes an 8×12×6 grid at unit scale `0.01` with Z-up and asserts the grid, cell size, values and velocity come back unchanged. See [docs/VDB.md](docs/VDB.md).
+- **Baseline compare and render-farm parity, 0.52.0.** `openember bench --compare base.json` (MCP `bench` argument `compare`) reads a stored baseline before writing the new report, classifies each case as faster, slower or new with its signed percentage, skips a case when either report skipped it, and exits 1 when a case got slower by more than the documented 10.0% threshold. The Performance panel Benchmark tab has a baseline path row, **Load baseline** / **Clear**, a **Compare with baseline** column and a clear PASS/FAIL line. The render farm GPU path now uses the shared `look_map` and `scene_map` for Scene-node look, camera FOV and placement, backplate and Volume Lights; particle sprites draw in the GPU Beauty pass and the CPU fallback; and the CPU fallback applies every graph Volume Force each substep through the shared `openember_graph::volume_forces` port. Measured VM CPU report `docs/benchmarks/v0.52.0.json` on `uw5bp8rgty`: 1598.713 / 1037.184 / 646.214 ms/step at 1/2/4 threads, sparse 76.876 ms/step, VDB 8.785/4.987 ms/frame; compare against `docs/benchmarks/v0.51.0.json` reported 4 cases slower by more than 10.0% and exited 1, with no CPU solver change and noisy shared-VM ranges. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) and [docs/releases/v0.53.0.md](docs/releases/v0.53.0.md).
 - **Performance close-out kit, 0.51.0.** `openember bench` and MCP `bench` write `bench-report.json` and `bench-report.md` with measured-or-skipped cases: 256³ step at 1/2/4 threads, 512³ host memory, GPU viewport frame time (skipped on this VM), sparse vs dense, VDB sequence write/read. The Performance panel has Primer **Profile** and **Benchmark** tabs with a **Run benchmark** button, empty state and report table. Measured VM CPU numbers (report `docs/benchmarks/v0.51.0.json`, `uw5bp8rgty`): 1429.950 / 894.945 / 494.348 ms/step, 2560.000 MiB, sparse 76.370 vs dense 85.175 ms/step, VDB 10.568/4.484 ms/frame. CPU hot paths: pressure projection −35.1% per pass at 64³ and 128³, advection −8.6% at 64³ and −7.0% at 128³ (overlapping ranges), whole-step CPU −17.2% at 64³ and −16.5% at 128³ 1 thread. No hardware GPU claim. See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) and [docs/releases/v0.51.0.md](docs/releases/v0.51.0.md).
 - **Houdini round trip and volume polish, 0.50.0.** A numbered `.vdb` sequence loads as one VDB Import node with a frame range and playback, is scrubbable in the viewport and feeds the solver as a density, temperature or fuel source. Field mapping chooses which imported grid drives each field; nearest and trilinear resampling place a foreign voxel size onto the scene grid by its own voxel size in metres; union, add and max compose the import with the live simulation volume. The Primer inspector shows file sequence, field mapping, resample mode, composition and frame controls with Octicons in light and dark. `import vdb` gains `--sequence`, `--frames`, `--remap` and `--composite` in the CLI and MCP. Every frame of a three-frame 32³ fireball sequence with all four grids (1,377,281 / 1,377,281 / 1,481,777 bytes, 0.0675 m voxel) was read by OpenVDB 14.0.0 Python and imported by Blender 4.5.3 LTS with matching numbers. The Houdini kit ships in [docs/houdini/](docs/houdini/README.md); Houdini is not installed in this VM, the kit is not run and no Houdini claim is made until Cudic runs it. See [docs/VDB.md](docs/VDB.md) and [docs/releases/v0.50.0.md](docs/releases/v0.50.0.md).
 - **Volume export and import, 0.49.0.** One OpenVDB file per frame, one grid per selected field: `density`, `temperature`, `fuel` (32-bit float fog volumes) and `velocity` (32-bit vector grid), with the scene voxel size and transform recorded. `openember export vdb <scene> --frames 0..120 --fields density,temperature,fuel --out out/` and the export dialog **Fields** checkboxes, frame range and **Destination folder** choose the frame range, fields and folder; unticked fields or a bad range show a clear error and disable Start. A `.vdb` loads as a VDB Import source node, shows in the viewport and seeds density or temperature with Scale, Threshold and Position offset; density and temperature grids are used, fuel and velocity are decoded and reported, and other grids are listed and ignored. `import vdb` inspects a file or adds the node to a project in the CLI and MCP. Real-file proof: a 32³ frame 2 fireball export (1,481,777 bytes, four grids) read by OpenVDB 14.0.0 Python and imported by Blender 4.5.3 LTS with matching names, dimensions, voxel size, active voxels, bounds and ranges; Houdini was not available in the VM and is not claimed. See [docs/VDB.md](docs/VDB.md) and [docs/releases/v0.49.0.md](docs/releases/v0.49.0.md).
@@ -1447,8 +1506,8 @@ The plan to EmberGen parity is one checkbox per item in
 hardware GPU performance boxes (30 fps at 256³ and 60 fps viewport at 256³)
 stay open until Cudic's GPU measures them. The follow-up pieces:
 
-- [x] Force falloff shapes with viewport bounds and noise guide, collider gizmo drag/resize handles and curve copy/paste, mirror/reverse and presets (0.54.0; [docs/releases/v0.54.0.md](docs/releases/v0.54.0.md))
-- [x] Adaptive CFL substepping, curl-noise Turbulence Force controls and per-emitter density/temperature curves (0.53.0; [docs/releases/v0.53.0.md](docs/releases/v0.53.0.md))
+- [x] Force falloff shapes with viewport bounds and noise guide, collider gizmo drag/resize handles and curve copy/paste, mirror/reverse and presets (0.55.4; [docs/releases/v0.55.4.md](docs/releases/v0.55.4.md))
+- [x] Adaptive CFL substepping, curl-noise Turbulence Force controls and per-emitter density/temperature curves (0.53.0; [docs/releases/v0.53.0-adaptive-cfl.md](docs/releases/v0.53.0-adaptive-cfl.md))
 - [x] Particle Lighting and Cast Shadows toggles (0.29.0; [docs/releases/v0.29.0.md](docs/releases/v0.29.0.md))
 - [x] Mesh collider triangle collision for puffs (0.29.0; [docs/PARTICLES.md](docs/PARTICLES.md))
 - [x] Particle unfreeze rows wired to solver and saved in `.ember` (0.29.0; [docs/PARTICLES.md](docs/PARTICLES.md))

@@ -126,10 +126,30 @@ fn the_mcp_tools_are_exactly_the_cli_verbs() {
         .iter()
         .find(|tool| tool["name"] == "export vdb")
         .expect("export vdb tool");
-    for key in ["scene", "frames", "fields", "out", "compression"] {
+    for key in [
+        "scene",
+        "frames",
+        "fields",
+        "out",
+        "compression",
+        "unit-scale",
+        "up-axis",
+    ] {
         assert!(
             export["inputSchema"]["properties"].get(key).is_some(),
             "export vdb lacks {key}"
+        );
+    }
+    let read_write = tools["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "vdb")
+        .expect("vdb tool");
+    for key in ["unit-scale", "up-axis"] {
+        assert!(
+            read_write["inputSchema"]["properties"].get(key).is_some(),
+            "vdb lacks {key}"
         );
     }
     let import = tools["result"]["tools"]

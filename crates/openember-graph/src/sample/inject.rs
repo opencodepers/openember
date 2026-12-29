@@ -103,6 +103,11 @@ pub fn emitter_fields_with_span(
                 high[axis] = high[axis].max(max[axis]);
             }
         }
+        if emitter.flame_sheet > 0.0 {
+            let sheet_y = emitter.shape.position[1] + emitter.sheet_height.max(0.0);
+            low[1] = low[1].min(sheet_y - 0.08);
+            high[1] = high[1].max(sheet_y + 0.08);
+        }
     }
     // The puffs of every particle emitter and burst, placed from their own
     // age, so the same frame always gives the same cloud.
@@ -160,6 +165,7 @@ pub fn emitter_fields_with_span(
                     point,
                     cell_index,
                     size,
+                    cell,
                     time,
                 ) {
                     out.density[index] = density;
@@ -315,6 +321,8 @@ fn splat(
 }
 
 /// Adds up every emitter that covers `point`. `None` when none does.
+/// The life-curve factors and the merged cell context are both required here.
+#[allow(clippy::too_many_arguments)]
 fn cell_source(
     emitters: &[&EmitterSource],
     factors: &[(f32, f32)],
@@ -322,6 +330,7 @@ fn cell_source(
     point: [f32; 3],
     cell: [u32; 3],
     grid: [u32; 3],
+    cell_size: f32,
     time: f32,
 ) -> Option<(f32, f32, [f32; 3], f32)> {
     let index = cell[0] + grid[0] * (cell[1] + grid[1] * cell[2]);
@@ -336,31 +345,48 @@ fn cell_source(
         if !emitter.mask.contains(point) {
             continue;
         }
-        let w = if cells.is_empty() {
+        let blend = emitter.weight.clamp(0.0, 1.0);
+        if blend <= 0.0 {
+            continue;
+        }
+        let own_mask = crate::masks::combined_mask_factor(&emitter.masks, point);
+        if own_mask <= 0.0 {
+            continue;
+        }
+        let cover = if cells.is_empty() {
             shape::weight(&emitter.shape, point)
         } else if cells.binary_search(&index).is_ok() {
             1.0
         } else {
             0.0
         };
-        if w <= 0.0 {
+        // The flame sheet is independent of the emitter shape at `point`: it is
+        // a thin horizontal reaction layer above the source, tested against the
+        // flat footprint so a cell above the shape can still carry the sheet.
+        let mut sheet_cover = 0.0_f32;
+        let mut sheet_wobble = 1.0_f32;
+        if emitter.flame_sheet > 0.0 && cells.is_empty() {
+            let sheet_y = emitter.shape.position[1] + emitter.sheet_height.max(0.0);
+            let thickness = (cell_size * 0.9).max(0.025);
+            let vertical = (1.0 - (point[1] - sheet_y).abs() / thickness).clamp(0.0, 1.0);
+            if vertical > 0.0 {
+                let flat = [point[0], emitter.shape.position[1], point[2]];
+                let flat_cover = shape::weight(&emitter.shape, flat);
+                if flat_cover > 0.0 {
+                    sheet_cover = flat_cover * vertical * emitter.flame_sheet.clamp(0.0, 1.0);
+                    sheet_wobble = 0.85
+                        + 0.15 * ((time * 13.0 + jitter(cell, 21) * std::f32::consts::TAU).sin());
+                }
+            }
+        }
+        if cover <= 0.0 && sheet_cover <= 0.0 {
             continue;
         }
-        // The blend weight is relative: every contribution and the sum it is
-        // divided by carry it, so the mix follows the chosen ratio. The shape
-        // coverage itself still sets how strongly the velocity target applies.
-        let blend = emitter.weight.clamp(0.0, 1.0);
-        if blend <= 0.0 {
-            continue;
-        }
-        let cover = w;
-        let w = w * blend;
-        // The emitter's own masks scale what it injects, before the
-        // simulation-wide masks run over the whole field.
-        let own_mask = crate::masks::combined_mask_factor(&emitter.masks, point);
-        if own_mask <= 0.0 {
-            continue;
-        }
+        // One emitter share in the mix denominator, even where the base shape
+        // and the sheet overlap. Contributions are scaled by the same share.
+        let share = cover.max(sheet_cover);
+        let w = cover * blend;
+        let sw = sheet_cover * blend;
         // The shape carries its own gain, so a keyed density or temperature
         // changes the injection without recompiling the graph.
         let density_gain = emitter.shape.density.max(0.0);
@@ -390,17 +416,27 @@ fn cell_source(
         let height = ((point[1] - emitter.shape.position[1] + span) / (2.0 * span)).clamp(0.0, 1.0);
         let life = 1.0 - 0.85 * smoothstep(0.7, 1.0, height);
         let gain = flicker * life;
-        density += fuel * w * own_mask * gain;
+        // A Ring shape tears its fuel rate and injection velocity with seeded
+        // multi-octave noise; every other shape returns the neutral gains.
+        let ring = shape::ring_modulation(&emitter.shape, point, cell_size, time);
+        density += fuel * w * own_mask * gain * ring.fuel;
         heat += temperature * w * own_mask * gain;
         let axis = unit(emitter.velocity);
+        let lean_speed = emitter.velocity_rate * speed_gain * ring.speed;
         for (channel, slot) in target.iter_mut().enumerate() {
-            let speed = emitter.velocity_rate * speed_gain * (1.0 + jitter(cell, channel as u32));
-            *slot += axis[channel] * speed * w * emitter.shape.mesh.velocity_mask[channel];
+            let speed = lean_speed * (1.0 + jitter(cell, channel as u32));
+            let lateral = if channel == 1 {
+                0.0
+            } else {
+                ring.lateral[channel] * emitter.velocity_rate
+            };
+            *slot +=
+                (axis[channel] * speed + lateral) * w * emitter.shape.mesh.velocity_mask[channel];
         }
         // Emitter pressure: a radial push away from the shape centre that fades
         // to zero at the shape edge plus the falloff distance. Zero is off, so
         // a default emitter injects exactly what it did before.
-        if emitter.pressure != 0.0 {
+        if emitter.pressure != 0.0 && w > 0.0 {
             let offset = [
                 point[0] - emitter.shape.position[0],
                 point[1] - emitter.shape.position[1],
@@ -425,8 +461,21 @@ fn cell_source(
                 }
             }
         }
-        sum += w;
-        weight = weight.max(cover);
+        // Soot: extra dark smoke mass carried with the same emitter controls.
+        if emitter.soot > 0.0 && w > 0.0 {
+            density += emitter.soot.clamp(0.0, 2.0) * fuel * w * own_mask * gain * 0.65;
+        }
+        // Flame sheet contribution: thin fast reaction layer above the source.
+        if sw > 0.0 {
+            let speed = emitter.sheet_speed.max(0.0);
+            density += fuel * sw * own_mask * 0.55;
+            heat += emitter.temperature.max(0.0) * heat_gain * sw * own_mask * 1.35;
+            target[1] += speed * sw * own_mask * sheet_wobble;
+            target[0] += jitter(cell, 22) * speed * 0.18 * sw;
+            target[2] += jitter(cell, 23) * speed * 0.18 * sw;
+        }
+        sum += share * blend;
+        weight = weight.max(share.min(1.0));
     }
     if sum <= 0.0 {
         return None;

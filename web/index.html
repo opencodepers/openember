@@ -15,6 +15,8 @@
      Do not edit spectrum2.css by hand: run `node design/gen-spectrum2.mjs`. -->
 <link rel="stylesheet" href="vendor/spectrum2.css">
 <link rel="stylesheet" href="vendor/fonts.css">
+<link rel="stylesheet" href="vendor/openember-tokens.css">
+<link rel="stylesheet" href="src/primitives.css">
 <link rel="stylesheet" href="src/app.css">
 <script>
   // Apply the saved colour mode before first paint. Stored locally only.
@@ -35,23 +37,23 @@
       <a class="oe-brand spectrum-Link spectrum-Link--quiet" href="https://github.com/opencodepers/openember" title="OpenEmber on GitHub">
         <span class="oe-mark" id="brand-icon"></span>
         <span class="oe-brand-name">OpenEmber</span>
-        <span class="spectrum-Badge spectrum-Badge--sizeS spectrum-Badge--accent">Web</span>
+        <span class="spectrum-Badge spectrum-Badge--sizeS spectrum-Badge--accent oe-badge oe-badge--accent">Web</span>
       </a>
       <nav class="oe-menubar" aria-label="Commands">
-        <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet" id="btn-open" type="button" title="Open a .ember project from this device">
+        <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-btn oe-btn--quiet" id="btn-open" type="button" title="Open a .ember project from this device">
           <span data-icon="upload"></span><span class="oe-btn-label">Open</span>
         </button>
-        <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet" id="btn-export" type="button" title="Export a frame, a flipbook, a clip or the project">
+        <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-btn oe-btn--quiet" id="btn-export" type="button" title="Export a frame, a flipbook, a clip or the project">
           <span data-icon="download"></span><span class="oe-btn-label">Export</span>
         </button>
-        <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet" id="btn-status" type="button" title="What works, what is missing, what is untested">
+        <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-btn oe-btn--quiet" id="btn-status" type="button" title="What works, what is missing, what is untested">
           <span data-icon="info"></span><span class="oe-btn-label">Status</span>
         </button>
       </nav>
     </div>
     <div class="oe-topbar-right">
-      <span class="oe-build spectrum-Badge spectrum-Badge--sizeS spectrum-Badge--neutral" id="build-id" title="Browser build identifier">web</span>
-      <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only" id="theme-toggle" type="button" aria-label="Switch colour mode" title="Colour mode: dark">
+      <span class="oe-build spectrum-Badge spectrum-Badge--sizeS spectrum-Badge--neutral oe-badge" id="build-id" title="Browser build identifier">web</span>
+      <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only oe-btn oe-btn--quiet oe-btn--icon" id="theme-toggle" type="button" aria-label="Switch colour mode" title="Colour mode: dark">
         <span id="theme-icon"></span>
       </button>
     </div>
@@ -62,8 +64,8 @@
   <div class="oe-contextrow">
     <div class="oe-lefthead">
       <div class="oe-mobile-tabs spectrum-Tabs spectrum-Tabs--horizontal spectrum-Tabs--sizeS" id="mobile-tabs" role="tablist" aria-label="Panels">
-        <button class="oe-mobile-tab spectrum-Tabs-item is-active" type="button" role="tab" aria-selected="true" data-mobile-panel="details">Parameters</button>
-        <button class="oe-mobile-tab spectrum-Tabs-item" type="button" role="tab" aria-selected="false" data-mobile-panel="graph">Node graph</button>
+        <button class="oe-mobile-tab spectrum-Tabs-item is-active oe-tab" type="button" role="tab" aria-selected="true" data-mobile-panel="details">Parameters</button>
+        <button class="oe-mobile-tab spectrum-Tabs-item oe-tab" type="button" role="tab" aria-selected="false" data-mobile-panel="graph">Node graph</button>
       </div>
       <label class="oe-scene-pick" for="preset-select">
         <span class="oe-scene-label spectrum-FieldLabel">Scene</span>
@@ -74,13 +76,13 @@
     </div>
     <div class="oe-viewhead">
       <div class="oe-view-tabs spectrum-Tabs spectrum-Tabs--horizontal spectrum-Tabs--sizeM" role="tablist" aria-label="View channel">
-        <button class="oe-view-tab spectrum-Tabs-item is-active" type="button" role="tab" aria-selected="true" data-view="0">Render</button>
-        <button class="oe-view-tab spectrum-Tabs-item" type="button" role="tab" aria-selected="false" data-view="1">Density</button>
-        <button class="oe-view-tab spectrum-Tabs-item" type="button" role="tab" aria-selected="false" data-view="2">Temperature</button>
-        <button class="oe-view-tab spectrum-Tabs-item" type="button" role="tab" aria-selected="false" data-view="3">Velocity</button>
+        <button class="oe-view-tab spectrum-Tabs-item is-active oe-tab" type="button" role="tab" aria-selected="true" data-view="0">Render</button>
+        <button class="oe-view-tab spectrum-Tabs-item oe-tab" type="button" role="tab" aria-selected="false" data-view="1">Density</button>
+        <button class="oe-view-tab spectrum-Tabs-item oe-tab" type="button" role="tab" aria-selected="false" data-view="2">Temperature</button>
+        <button class="oe-view-tab spectrum-Tabs-item oe-tab" type="button" role="tab" aria-selected="false" data-view="3">Velocity</button>
       </div>
       <div class="oe-viewhead-right">
-        <span class="oe-grid-chip spectrum-Badge spectrum-Badge--sizeS spectrum-Badge--neutral" id="stat-grid">32³</span>
+        <span class="oe-grid-chip spectrum-Badge spectrum-Badge--sizeS spectrum-Badge--neutral oe-badge" id="stat-grid">32³</span>
       </div>
     </div>
   </div>
@@ -89,17 +91,17 @@
   <main class="oe-main" id="main" data-mobile-panel="details" data-panel-focus="details">
 
     <div class="oe-side">
-      <section class="oe-panel oe-graph-col" id="panel-graph" aria-label="Node graph">
+      <section class="oe-panel oe-graph-col oe-card" id="panel-graph" aria-label="Node graph">
         <div class="oe-box-head">
-          <h2 class="oe-box-title"><span data-icon="graph"></span> Node graph <span class="oe-count spectrum-Badge spectrum-Badge--sizeS spectrum-Badge--neutral" id="graph-count">0</span></h2>
+          <h2 class="oe-box-title"><span data-icon="graph"></span> Node graph <span class="oe-count spectrum-Badge spectrum-Badge--sizeS spectrum-Badge--neutral oe-badge" id="graph-count">0</span></h2>
           <div class="oe-graph-tools">
-            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS" id="btn-add-emitter" type="button" title="Add a linked Shape and Emitter node">
+            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS oe-btn" id="btn-add-emitter" type="button" title="Add a linked Shape and Emitter node">
               <span data-icon="plus"></span><span class="oe-btn-label">Emitter</span>
             </button>
-            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only" id="btn-delete" type="button" title="Delete the selected node or wire (Delete)" aria-label="Delete selection" disabled>
+            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only oe-btn oe-btn--quiet oe-btn--icon" id="btn-delete" type="button" title="Delete the selected node or wire (Delete)" aria-label="Delete selection" disabled>
               <span data-icon="trash"></span>
             </button>
-            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only" id="btn-fit" type="button" title="Fit the graph to the panel" aria-label="Fit graph">
+            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only oe-btn oe-btn--quiet oe-btn--icon" id="btn-fit" type="button" title="Fit the graph to the panel" aria-label="Fit graph">
               <span data-icon="screen-full"></span>
             </button>
           </div>
@@ -110,10 +112,10 @@
         <p class="oe-graph-hint">Drag to pan, wheel to zoom. Drag a wire from an output dot to an input dot. Select a node or wire, then Delete removes it.</p>
       </section>
 
-      <section class="oe-panel oe-details-col" id="panel-details" aria-label="Properties">
+      <section class="oe-panel oe-details-col oe-card" id="panel-details" aria-label="Properties">
         <div class="oe-box-head">
           <h2 class="oe-box-title"><span data-icon="table"></span> <span id="details-title">Properties</span></h2>
-          <span class="oe-type spectrum-Badge spectrum-Badge--sizeS spectrum-Badge--neutral" id="details-type">—</span>
+          <span class="oe-type spectrum-Badge spectrum-Badge--sizeS spectrum-Badge--neutral oe-badge" id="details-type">—</span>
         </div>
         <div class="oe-details-scroll" id="details"></div>
       </section>
@@ -129,25 +131,25 @@
           <span class="oe-corner oe-corner--br" aria-hidden="true"></span>
           <div class="oe-canvas-hint spectrum-Tooltip" id="canvas-hint">Drag to orbit · wheel to zoom · double-click to reset camera</div>
           <div class="oe-zoom-btns" aria-label="Camera zoom">
-            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only oe-zoom-btn" id="btn-zoom-in" type="button" aria-label="Zoom in" title="Zoom in">+</button>
-            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only oe-zoom-btn" id="btn-zoom-out" type="button" aria-label="Zoom out" title="Zoom out">−</button>
+            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only oe-zoom-btn oe-btn oe-btn--quiet oe-btn--icon" id="btn-zoom-in" type="button" aria-label="Zoom in" title="Zoom in">+</button>
+            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only oe-zoom-btn oe-btn oe-btn--quiet oe-btn--icon" id="btn-zoom-out" type="button" aria-label="Zoom out" title="Zoom out">−</button>
           </div>
           <div class="oe-canvas-msg" id="canvas-msg" hidden></div>
         </div>
         <div class="oe-transport">
           <div class="oe-transport-buttons">
-            <button class="spectrum-Button spectrum-Button--fill spectrum-Button--accent spectrum-Button--sizeS oe-play-btn" id="btn-play" type="button" title="Play or pause (Space)">
+            <button class="spectrum-Button spectrum-Button--fill spectrum-Button--accent spectrum-Button--sizeS oe-play-btn oe-btn oe-btn--accent" id="btn-play" type="button" title="Play or pause (Space)">
               <span id="play-icon" data-icon="play"></span><span id="play-label">Play</span>
             </button>
-            <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" id="btn-step" type="button" title="Step one frame (Z)">Step</button>
-            <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" id="btn-reset" type="button" title="Clear the fields and restart at frame 0 (R)">
+            <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="btn-step" type="button" title="Step one frame (Z)">Step</button>
+            <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="btn-reset" type="button" title="Clear the fields and restart at frame 0 (R)">
               <span data-icon="sync"></span><span class="oe-btn-label">Reset</span>
             </button>
             <span class="oe-btn-sep" aria-hidden="true"></span>
-            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only" id="btn-undo" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>
+            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only oe-btn oe-btn--quiet oe-btn--icon" id="btn-undo" type="button" title="Undo (Ctrl+Z)" aria-label="Undo" disabled>
               <span data-icon="undo"></span>
             </button>
-            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only" id="btn-redo" type="button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>
+            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only oe-btn oe-btn--quiet oe-btn--icon" id="btn-redo" type="button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled>
               <span data-icon="redo"></span>
             </button>
           </div>
@@ -178,9 +180,9 @@
         <span class="oe-tl-read">frame <b id="tl-frame">0</b> / <span id="tl-end">119</span> · <span id="tl-keycount">0</span> keys</span>
       </div>
       <div class="oe-tl-buttons">
-        <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" id="tl-add" type="button" title="Add or update a key on the current frame">Add key</button>
-        <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" id="tl-remove" type="button" title="Remove the key on the current frame" disabled>Remove key</button>
-        <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet" id="tl-curves-toggle" type="button" aria-expanded="false" title="Show or hide the curve editor (backtick)">
+        <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="tl-add" type="button" title="Add or update a key on the current frame">Add key</button>
+        <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="tl-remove" type="button" title="Remove the key on the current frame" disabled>Remove key</button>
+        <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-btn oe-btn--quiet" id="tl-curves-toggle" type="button" aria-expanded="false" title="Show or hide the curve editor (backtick)">
           <span data-icon="graph"></span><span class="oe-btn-label">Curves</span>
         </button>
       </div>
@@ -214,8 +216,8 @@
         <span class="oe-tl-lane-label" id="tl-lane-label">Keys</span>
         <div id="tl-track" class="oe-tl-track" aria-label="Keyframes on the timeline; drag sideways for frame, up/down for value; click to select, Delete removes">
           <div id="tl-loop-band" class="oe-tl-loop unset">
-            <button type="button" class="oe-tl-loop-handle spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet in" id="tl-loop-in-handle" title="Drag to move the loop start (snaps to the snap step)" aria-label="Loop start handle"></button>
-            <button type="button" class="oe-tl-loop-handle spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet out" id="tl-loop-out-handle" title="Drag to move the loop end (snaps to the snap step)" aria-label="Loop end handle"></button>
+            <button type="button" class="oe-tl-loop-handle spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet in oe-btn oe-btn--quiet" id="tl-loop-in-handle" title="Drag to move the loop start (snaps to the snap step)" aria-label="Loop start handle"></button>
+            <button type="button" class="oe-tl-loop-handle spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet out oe-btn oe-btn--quiet" id="tl-loop-out-handle" title="Drag to move the loop end (snaps to the snap step)" aria-label="Loop end handle"></button>
           </div>
           <div id="tl-ticks" class="oe-tl-ticks" aria-label="Ticks for every keyed parameter in the selected group; click a tick to select that key"></div>
           <div id="tl-playhead" class="oe-tl-playhead"></div>
@@ -231,14 +233,14 @@
       <div class="oe-curves-tools">
         <label class="oe-tl-field spectrum-Checkbox" title="Snap key, handle and curve drags to the snap step"><input type="checkbox" id="tl-snap" class="spectrum-Checkbox-input" checked><span class="spectrum-Checkbox-box" aria-hidden="true"></span><span class="spectrum-Checkbox-label">Snap</span></label>
         <label class="oe-tl-field" title="Snap step in frames"><span class="oe-tl-field-label">Step</span><span class="spectrum-NumberField spectrum-NumberField--sizeS"><input id="tl-snap-step" class="spectrum-NumberField-input oe-tl-frame" type="number" min="1" step="1" value="1" aria-label="Snap step in frames"></span></label>
-        <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" id="tl-loop-in" type="button" title="Set the loop start to the playhead frame">Loop in</button>
-        <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" id="tl-loop-out" type="button" title="Set the loop end to the playhead frame">Loop out</button>
-        <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" id="tl-loop-clear" type="button" title="Clear the loop area" disabled>Clear loop</button>
+        <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="tl-loop-in" type="button" title="Set the loop start to the playhead frame">Loop in</button>
+        <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="tl-loop-out" type="button" title="Set the loop end to the playhead frame">Loop out</button>
+        <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="tl-loop-clear" type="button" title="Clear the loop area" disabled>Clear loop</button>
         <span class="oe-curves-loop-read" id="tl-loop-read"></span>
-        <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" id="tl-curve-reset-zoom" type="button" title="Reset the curve view to the whole timeline" disabled>Reset zoom</button>
-        <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" id="tl-reset-handles" type="button" title="Reset the selected Bezier key's handles to automatic" disabled>Reset handles</button>
-        <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" id="tl-copy-key" type="button" title="Copy the selected key (Ctrl+C)" disabled>Copy</button>
-        <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" id="tl-paste-key" type="button" title="Paste the copied key at the playhead on the selected parameter (Ctrl+V)" disabled>Paste</button>
+        <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="tl-curve-reset-zoom" type="button" title="Reset the curve view to the whole timeline" disabled>Reset zoom</button>
+        <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="tl-reset-handles" type="button" title="Reset the selected Bezier key's handles to automatic" disabled>Reset handles</button>
+        <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="tl-copy-key" type="button" title="Copy the selected key (Ctrl+C)" disabled>Copy</button>
+        <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="tl-paste-key" type="button" title="Paste the copied key at the playhead on the selected parameter (Ctrl+V)" disabled>Paste</button>
       </div>
     </div>
     <div class="oe-curves-body">
@@ -277,7 +279,7 @@
   <div class="oe-modal-box spectrum-Dialog spectrum-Dialog--sizeM" role="dialog" aria-modal="true" aria-labelledby="export-title">
     <div class="oe-box-head">
       <h2 class="oe-box-title" id="export-title"><span data-icon="download"></span> Export</h2>
-      <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only" type="button" data-close="export" aria-label="Close export dialog"><span data-icon="x"></span></button>
+      <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only oe-btn oe-btn--quiet oe-btn--icon" type="button" data-close="export" aria-label="Close export dialog"><span data-icon="x"></span></button>
     </div>
     <div class="oe-modal-body">
       <div class="oe-export-item">
@@ -293,7 +295,7 @@
             <option value="960x540">960 × 540</option>
             <option value="640x360">640 × 360</option>
           </select></span>
-          <button class="spectrum-Button spectrum-Button--fill spectrum-Button--accent spectrum-Button--sizeS" id="btn-export-png" type="button"><span data-icon="image"></span> Download PNG</button>
+          <button class="spectrum-Button spectrum-Button--fill spectrum-Button--accent spectrum-Button--sizeS oe-btn oe-btn--accent" id="btn-export-png" type="button"><span data-icon="image"></span> Download PNG</button>
         </div>
       </div>
       <div class="oe-export-item">
@@ -308,7 +310,7 @@
             <option value="4" selected>Every 4 frames</option>
             <option value="8">Every 8 frames</option>
           </select></span>
-          <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" id="btn-export-flipbook" type="button"><span data-icon="rows"></span> Download flipbook</button>
+          <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="btn-export-flipbook" type="button"><span data-icon="rows"></span> Download flipbook</button>
         </div>
       </div>
       <div class="oe-export-item">
@@ -323,7 +325,7 @@
             <option value="4" selected>4 s</option>
             <option value="6">6 s</option>
           </select></span>
-          <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" id="btn-export-clip" type="button"><span data-icon="play"></span> Record clip</button>
+          <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="btn-export-clip" type="button"><span data-icon="play"></span> Record clip</button>
         </div>
       </div>
       <div class="oe-export-item">
@@ -332,14 +334,14 @@
           <p>A real <code>.ember</code> project (format version 5) checked by the repo's project reader. Opens here and in the desktop app.</p>
         </div>
         <div class="oe-export-controls">
-          <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS" id="btn-save-project" type="button"><span data-icon="file-binary"></span> Save .ember</button>
+          <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="btn-save-project" type="button"><span data-icon="file-binary"></span> Save .ember</button>
         </div>
       </div>
       <div class="oe-flash spectrum-InLineAlert" id="export-flash" hidden></div>
       <p class="oe-export-foot">Missing here, desktop only: EXR, VDB, MP4 through ffmpeg, particle sprite sheets and multi-layer compositing.</p>
     </div>
     <div class="oe-dialog-footer">
-      <button class="spectrum-Button spectrum-Button--fill spectrum-Button--accent spectrum-Button--sizeM" type="button" data-close="export">Close</button>
+      <button class="spectrum-Button spectrum-Button--fill spectrum-Button--accent spectrum-Button--sizeM oe-btn oe-btn--accent" type="button" data-close="export">Close</button>
     </div>
   </div>
 </div>
@@ -349,11 +351,11 @@
   <div class="oe-modal-box spectrum-Dialog spectrum-Dialog--sizeL" role="dialog" aria-modal="true" aria-labelledby="status-title">
     <div class="oe-box-head">
       <h2 class="oe-box-title" id="status-title"><span data-icon="info"></span> About this web build</h2>
-      <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only" type="button" data-close="status" aria-label="Close status dialog"><span data-icon="x"></span></button>
+      <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only oe-btn oe-btn--quiet oe-btn--icon" type="button" data-close="status" aria-label="Close status dialog"><span data-icon="x"></span></button>
     </div>
     <div class="oe-modal-body" id="status-body"></div>
     <div class="oe-dialog-footer">
-      <button class="spectrum-Button spectrum-Button--fill spectrum-Button--accent spectrum-Button--sizeM" type="button" data-close="status">Close</button>
+      <button class="spectrum-Button spectrum-Button--fill spectrum-Button--accent spectrum-Button--sizeM oe-btn oe-btn--accent" type="button" data-close="status">Close</button>
     </div>
   </div>
 </div>

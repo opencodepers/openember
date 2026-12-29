@@ -793,3 +793,108 @@ fn import_vdb_sequence_remap_and_composite_flags_work() {
     let message = json(&bad_frames)["error"]["message"].to_string();
     assert!(message.contains("--frames needs --sequence"), "{message}");
 }
+
+#[test]
+fn vdb_unit_scale_and_z_up_round_trip_through_the_cli() {
+    let root = temp_root("zup");
+    let source = volume([4, 3, 5], 0.125);
+    let input = root.join("volume.json");
+    std::fs::write(&input, serde_json::to_string(&source).unwrap()).expect("write input");
+    let out = root.join("zup.vdb");
+    let written = run(
+        &root,
+        &[
+            "vdb",
+            "write",
+            input.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--unit-scale",
+            "0.01",
+            "--up-axis",
+            "z",
+            "--json",
+        ],
+    );
+    assert!(written.status.success(), "write failed: {written:?}");
+    let value = json(&written);
+    assert_eq!(value["ok"], true);
+    assert!((value["unit_scale"].as_f64().unwrap() - 0.01).abs() < 1.0e-6);
+    assert_eq!(value["up_axis"], "z");
+    assert_eq!(value["grid"]["size"], json!([4, 3, 5]));
+    assert!((value["grid"]["cell_size"].as_f64().unwrap() - 0.125).abs() < 1.0e-6);
+
+    // Without the transform the raw file has swapped axes and a 100x voxel.
+    let raw_read = run(&root, &["vdb", "read", out.to_str().unwrap(), "--json"]);
+    assert!(raw_read.status.success(), "raw read failed: {raw_read:?}");
+    let raw = json(&raw_read);
+    assert_eq!(raw["grid"]["size"], json!([4, 5, 3]));
+    assert!((raw["grid"]["cell_size"].as_f64().unwrap() - 12.5).abs() < 1.0e-3);
+
+    let decoded_path = root.join("decoded.json");
+    let read = run(
+        &root,
+        &[
+            "vdb",
+            "read",
+            out.to_str().unwrap(),
+            "--out",
+            decoded_path.to_str().unwrap(),
+            "--unit-scale",
+            "0.01",
+            "--up-axis",
+            "z",
+            "--json",
+        ],
+    );
+    assert!(read.status.success(), "read failed: {read:?}");
+    let value = json(&read);
+    assert_eq!(value["ok"], true);
+    assert!((value["unit_scale"].as_f64().unwrap() - 0.01).abs() < 1.0e-6);
+    assert_eq!(value["up_axis"], "z");
+    assert_eq!(value["grid"]["size"], json!([4, 3, 5]));
+    assert!((value["grid"]["cell_size"].as_f64().unwrap() - 0.125).abs() < 1.0e-6);
+    let decoded: Value =
+        serde_json::from_str(&std::fs::read_to_string(&decoded_path).unwrap()).unwrap();
+    assert_eq!(decoded["size"], json!([4, 3, 5]));
+    assert!((decoded["cell_size"].as_f64().unwrap() - 0.125).abs() < 1.0e-6);
+    assert_eq!(decoded["density"], source["density"]);
+    assert_eq!(decoded["temperature"], source["temperature"]);
+
+    // A bad unit scale and a bad up axis are plain usage errors.
+    let bad_scale = run(
+        &root,
+        &[
+            "vdb",
+            "read",
+            out.to_str().unwrap(),
+            "--unit-scale",
+            "0",
+            "--json",
+        ],
+    );
+    assert!(!bad_scale.status.success());
+    assert!(
+        json(&bad_scale)["error"]["message"]
+            .to_string()
+            .contains("--unit-scale")
+    );
+    let bad_axis = run(
+        &root,
+        &[
+            "vdb",
+            "read",
+            out.to_str().unwrap(),
+            "--up-axis",
+            "x",
+            "--json",
+        ],
+    );
+    assert!(!bad_axis.status.success());
+    assert!(
+        json(&bad_axis)["error"]["message"]
+            .to_string()
+            .contains("--up-axis")
+    );
+    let _ = std::fs::remove_dir_all(root);
+}

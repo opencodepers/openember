@@ -48,6 +48,9 @@ pub enum AppError {
 
 /// Starts the event loop. Returns an error that the caller prints once.
 pub(crate) struct State {
+    /// True only for the dev workbench capture: the whole window is the
+    /// primitive specimen page, no product panel is drawn.
+    pub(crate) workbench: bool,
     /// The window, when the app runs normally. A capture has none.
     pub(crate) window: Option<Arc<Window>>,
     /// The window surface, when there is a window.
@@ -325,6 +328,9 @@ pub(crate) enum ShotView {
     Menu,
     /// The Scene tab with the bounds, the shapes and the camera gizmo on.
     Overlays,
+    /// Scene materials and camera tools: Concrete ground, shadow catcher,
+    /// loaded sky HDR and the rotation gizmo.
+    Materials,
     /// The node graph with the node tree and the minimap.
     Tree,
     /// The node details with a filter typed and two override states set.
@@ -369,6 +375,8 @@ pub(crate) enum ShotView {
     KeyList,
     /// The timeline panel alone, with camera, simulation and render tracks.
     Timeline,
+    /// The dev-only design system workbench: every primitive in every state.
+    Workbench,
     /// The grid list of the Simulation node, with a half and a quarter grid.
     Grids,
     /// The grid size list, with the large sizes and the memory each needs.

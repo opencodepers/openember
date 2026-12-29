@@ -78,6 +78,7 @@ mod ramp_editor;
 mod render_settings_panel;
 mod render_sync;
 mod render_tab;
+mod rotation_gizmo;
 mod save_preset;
 mod scene;
 mod scene_map {
@@ -107,6 +108,7 @@ mod timing;
 mod ui_shot;
 mod variations_panel;
 mod viewport_bar;
+mod workbench;
 
 mod window;
 

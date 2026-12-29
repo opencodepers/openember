@@ -3,14 +3,18 @@
 use egui::{Pos2, Rect, Vec2, pos2, vec2};
 use openember_graph::{Node, NodeId, NodeKind, Pin, PinKind, PinRef};
 
-/// Card width in graph units.
-pub const CARD_W: f32 = 200.0;
+/// Card width in graph units (Tier 3 `node-card.width`).
+pub const CARD_W: f32 = openember_ui::design_tokens::tier3::node_card::WIDTH;
 /// Height of the title bar.
-pub const HEADER_H: f32 = 24.0;
+pub const HEADER_H: f32 = openember_ui::design_tokens::tier3::node_card::HEADER_H;
 /// Height of one port row.
-pub const PORT_H: f32 = 18.0;
-/// Height of the summary body.
-pub const BODY_H: f32 = 40.0;
+pub const PORT_H: f32 = openember_ui::design_tokens::tier3::node_card::ROW_H;
+/// Height of the summary body: two text lines plus the body padding.
+pub const BODY_H: f32 = 37.0;
+/// Gap between the port rows and the summary body.
+const ROWS_GAP: f32 = openember_ui::design_tokens::tier3::node_card::GAP;
+/// Bottom padding of the card.
+const PAD_Y: f32 = openember_ui::design_tokens::tier3::node_card::PAD_Y;
 /// Radius of a port dot.
 pub const PORT_R: f32 = openember_ui::theme::PORT_R;
 /// Extra room around a port that still counts as a hit.
@@ -96,7 +100,10 @@ pub fn card_size(node: &Node) -> Vec2 {
         .len()
         .max(node.kind.outputs().len())
         .max(1);
-    vec2(CARD_W, HEADER_H + rows as f32 * PORT_H + BODY_H + 10.0)
+    vec2(
+        CARD_W,
+        HEADER_H + rows as f32 * PORT_H + ROWS_GAP + BODY_H + PAD_Y,
+    )
 }
 
 /// Card geometry for a node.
@@ -108,11 +115,12 @@ pub fn card(node: &Node) -> Card {
     let size = card_size(node);
     let rect = Rect::from_min_size(origin, size);
     let header = Rect::from_min_size(origin, vec2(CARD_W, HEADER_H));
+    let pad_x = openember_ui::design_tokens::tier3::node_card::PAD_X;
     let body = Rect::from_min_max(
-        pos2(origin.x + 8.0, rect.max.y - BODY_H + 2.0),
-        pos2(rect.max.x - 8.0, rect.max.y - 6.0),
+        pos2(origin.x + pad_x, rect.max.y - BODY_H - PAD_Y),
+        pos2(rect.max.x - pad_x, rect.max.y - PAD_Y),
     );
-    let top = origin.y + HEADER_H + PORT_H * 0.5 + 4.0;
+    let top = origin.y + HEADER_H + PORT_H * 0.5;
     let inputs = node
         .kind
         .inputs()

@@ -770,6 +770,9 @@ pub(crate) fn solver_tab(ui: &mut Ui, params: &mut openember_graph::SimulationPa
                                 openember_graph::DomainAdvection::MacCormack => {
                                     "second-order correction, limited to the local stencil"
                                 }
+                                openember_graph::DomainAdvection::Rk4 => {
+                                    "four-stage Runge-Kutta, velocity and scalars, clamped step"
+                                }
                             })
                             .clicked()
                             && params.advection_scheme() != scheme

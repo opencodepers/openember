@@ -51,6 +51,9 @@ pub struct SimulationParams {
     pub ignition_temperature: f32,
     /// Enables the second-order MacCormack advection correction.
     pub mac_cormack: bool,
+    /// Enables the four-stage Runge-Kutta advection scheme.
+    #[serde(default)]
+    pub rk4: bool,
     /// Pick the substep count from the CFL limit; `substeps` is the ceiling.
     pub adaptive_substeps: bool,
     /// Number of burner holes, from 1 to 12.
@@ -127,6 +130,7 @@ impl SimulationParams {
             ambient_temperature: params.ambient_temperature,
             ignition_temperature: params.ignition_temperature,
             mac_cormack: params.mac_cormack,
+            rk4: params.rk4,
             adaptive_substeps: params.adaptive_substeps,
             burner_holes: params.burner_holes,
             burner_spacing: params.burner_spacing,
@@ -192,7 +196,7 @@ impl SimulationParams {
     fn copy_solver_to(&self, domain: &mut SimDomain) {
         domain.pressure_iterations = self.pressure_iterations;
         domain.projection_relax = self.projection_relax;
-        domain.advection = DomainAdvection::from_mac_cormack(self.mac_cormack);
+        domain.advection = self.advection_scheme();
         domain.subgrid_strength = self.subgrid_strength;
         domain.subgrid_scale = self.subgrid_scale;
         domain.subgrid_octaves = self.subgrid_octaves;
@@ -200,12 +204,17 @@ impl SimulationParams {
 
     /// The advection scheme the node's MacCormack switch names.
     pub fn advection_scheme(&self) -> DomainAdvection {
-        DomainAdvection::from_mac_cormack(self.mac_cormack)
+        if self.rk4 {
+            DomainAdvection::Rk4
+        } else {
+            DomainAdvection::from_mac_cormack(self.mac_cormack)
+        }
     }
 
     /// Sets the advection scheme of the node.
     pub fn set_advection_scheme(&mut self, scheme: DomainAdvection) {
         self.mac_cormack = scheme.mac_cormack();
+        self.rk4 = scheme.key() == "rk4";
     }
 
     /// Sets the pressure iteration count, clamped to 1 through 128. The
@@ -289,6 +298,7 @@ impl SimulationParams {
             velocity_damping: self.velocity_damping,
             pressure_iterations: self.pressure_iterations,
             mac_cormack: self.mac_cormack,
+            rk4: self.rk4,
             turbulence_seed: self.turbulence_seed,
             adaptive_substeps: self.adaptive_substeps,
             burner_holes: self.burner_holes,

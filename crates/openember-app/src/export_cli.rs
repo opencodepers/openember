@@ -104,6 +104,21 @@ pub(crate) fn apply_flags(request: &mut Request, args: &[String]) -> Result<(), 
     if let Some(text) = value("--fields") {
         settings.vdb_fields = openember_io::parse_vdb_fields(&text)?;
     }
+    if let Some(text) = value("--unit-scale") {
+        let scale = text
+            .parse::<f32>()
+            .map_err(|_| format!("--unit-scale needs a number, not {text:?}"))?;
+        if !scale.is_finite() || scale <= 0.0 {
+            return Err(
+                "--unit-scale must be a positive number of metres per VDB unit".to_string(),
+            );
+        }
+        settings.vdb_unit_scale = scale;
+    }
+    if let Some(text) = value("--up-axis") {
+        settings.vdb_up_axis = openember_io::VdbUpAxis::from_name(&text)
+            .ok_or_else(|| format!("--up-axis needs y or z, not {text:?}"))?;
+    }
     if let Some(fps) = number("--fps")?.or(number("--frames-per-second")?) {
         settings.fps = fps.max(1);
     }

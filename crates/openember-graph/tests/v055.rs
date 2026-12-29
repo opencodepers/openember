@@ -1,4 +1,4 @@
-//! v0.54.0 additions: falloff shapes, collision handles and emission curve
+//! v0.55.4 additions: falloff shapes, collision handles and emission curve
 //! presets, mirror/reverse; the v0.53.0 controls stay covered here too.
 
 use openember_core::Grid;

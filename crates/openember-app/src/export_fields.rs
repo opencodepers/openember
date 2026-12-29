@@ -247,6 +247,26 @@ fn format_options(ui: &mut Ui, s: &mut ExportSettings, extras: &[(String, Grid)]
                     }
                 });
             ui.end_row();
+            ui.label("Unit scale");
+            ui.add(
+                egui::DragValue::new(&mut s.vdb_unit_scale)
+                    .speed(0.01)
+                    .range(0.0001..=1000.0),
+            )
+            .on_hover_text("metres per VDB unit; 1.0 is metres, use 0.01 for Unreal centimetres");
+            ui.end_row();
+            ui.label("Up axis");
+            ui.horizontal(|ui| {
+                for axis in openember_io::VdbUpAxis::ALL {
+                    ui.selectable_value(&mut s.vdb_up_axis, axis, axis.label())
+                        .on_hover_text(if axis == openember_io::VdbUpAxis::Z {
+                            "swaps Y and Z in grid indices and velocity for Z-up programs"
+                        } else {
+                            "keeps the grid in OpenEmber's Y-up axes"
+                        });
+                }
+            });
+            ui.end_row();
             ui.label("Background");
             ui.horizontal(|ui| {
                 ui.add(
@@ -308,7 +328,19 @@ mod tests {
             ..ExportSettings::default()
         };
         assert_eq!(settings.vdb_fields, openember_io::VdbField::ALL);
+        assert_eq!(settings.vdb_unit_scale, 1.0);
+        assert_eq!(settings.vdb_up_axis, openember_io::VdbUpAxis::Y);
         assert!(settings.validate().is_ok());
+        // A zero or negative unit scale is refused before the run starts.
+        let mut bad = settings.clone();
+        bad.vdb_unit_scale = 0.0;
+        let error = bad.validate().expect_err("zero unit scale");
+        assert!(error.to_string().contains("unit scale 0"), "{error}");
+        bad.vdb_unit_scale = -1.0;
+        assert!(bad.validate().is_err(), "negative unit scale is refused");
+        bad.vdb_unit_scale = 0.01;
+        bad.vdb_up_axis = openember_io::VdbUpAxis::Z;
+        assert!(bad.validate().is_ok());
         // Destination folder: VDB files land directly in the chosen folder.
         assert_eq!(settings.run_folder(), PathBuf::from("out"));
         // Unticking every field is refused with a clear message.

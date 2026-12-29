@@ -50,7 +50,7 @@ pub use library_colour::colour_fade_document;
 pub use library_emitters::{ember_puffs_document, split_jet_document};
 pub use library_fire::{
     campfire_ring_document, candle_document, explosion_box_document, fire_tornado_document,
-    jet_engine_document, muzzle_flash_document,
+    jet_engine_document, muzzle_flash_document, scene_campfire_document, scene_plume_document,
 };
 pub use library_forces::{
     line_and_swirl_document, line_and_swirl_off_document, pulse_rate_document,
@@ -84,7 +84,7 @@ pub use samples::{SAMPLE_SCENES, SampleScene, sample, sample_document};
 pub use shapes::{box_jet_document, hollow_torus_document, two_emitters_document};
 
 /// The graph presets, in menu order.
-pub const GRAPH_PRESET_NAMES: [&str; 66] = [
+pub const GRAPH_PRESET_NAMES: [&str; 68] = [
     "box_jet",
     "hollow_torus",
     "two_emitters",
@@ -151,6 +151,8 @@ pub const GRAPH_PRESET_NAMES: [&str; 66] = [
     "rolling_smoke",
     "fireball",
     "candle_flame",
+    "scene_campfire",
+    "scene_plume",
 ];
 
 /// The document for one graph preset name, or `None` when the name is unknown.
@@ -176,6 +178,8 @@ pub fn graph_preset(name: &str) -> Option<Document> {
         "smoke_ball_hard" => Some(smoke_ball_hard_document()),
         "candle" => Some(candle_document()),
         "campfire_ring" => Some(campfire_ring_document()),
+        "scene_campfire" => Some(scene_campfire_document()),
+        "scene_plume" => Some(scene_plume_document()),
         "steam_vent" => Some(steam_vent_document()),
         "dust_devil" => Some(dust_devil_document()),
         "waterfall_mist" => Some(waterfall_mist_document()),

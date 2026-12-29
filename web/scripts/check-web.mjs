@@ -142,7 +142,9 @@ async function s2Scan(page) {
 const PRESETS = ["campfire-night", "candle-flame", "candle-study", "dusk-smoke", "explosion-breakdown", "fireball", "jet-afterburner", "rolling-smoke"];
 
 const { server, port } = await startServer(0);
-const base = `http://127.0.0.1:${port}/`;
+// ?res=32 pins the grid for the timing checks; the default showcase grid (48³)
+// is checked on its own fresh page below.
+const base = `http://127.0.0.1:${port}/?res=32`;
 const browser = await chromium.launch({
   args: [
     "--no-sandbox",
@@ -166,7 +168,7 @@ try {
   };
   ok("boots with the Rust/WASM solver and WebGL 2", st0.ready && st0.api === "webgl2" && st0.res === 32 && st0.cells === 32768,
     `api=${st0.api} res=${st0.res} cells=${st0.cells} format=${st0.floatFormat} ${st0.software ? "software GL" : "hardware GL"}`);
-  ok("WASM is the repo's solver, not a mock", st0.build.wasmBytes > 1000000 && st0.build.coreVersion === "0.54.0",
+  ok("WASM is the repo's solver, not a mock", st0.build.wasmBytes > 1000000 && st0.build.coreVersion === "0.55.4",
     `${Math.round(st0.build.wasmBytes / 1024)} KB, openember-core ${st0.build.coreVersion}, sha256 ${String(st0.build.wasmSha256).slice(0, 16)}…, ${st0.build.version}+${st0.build.commit}`);
   ok("default scene is Campfire Night (18 nodes, 8 emitters, 17 wires)", st0.preset === "campfire-night" && st0.nodes === 18 && st0.links === 17 && st0.emitters === 8,
     `nodes=${st0.nodes} links=${st0.links} emitters=${st0.emitters}`);
@@ -461,7 +463,7 @@ try {
   const statusText = await page.locator("#status-body").innerText();
   const statusVisible = await page.locator("#modal-status").isVisible();
   await page.click('#modal-status .oe-modal-box [data-close="status"]');
-  ok("status dialog states what works, what is missing and what is untested", statusVisible && statusText.includes("What works here") && statusText.includes("Missing against the desktop app") && statusText.includes("Not tested yet") && statusText.includes("openember-core 0.54.0") && statusText.includes("Force-cost guard, last check run"),
+  ok("status dialog states what works, what is missing and what is untested", statusVisible && statusText.includes("What works here") && statusText.includes("Missing against the desktop app") && statusText.includes("Not tested yet") && statusText.includes("openember-core 0.55.4") && statusText.includes("Force-cost guard, last check run"),
     `${statusText.split("\n").length} lines`);
 
   // ---- CPU particle emitter (openember-graph puff flight) drawn as WebGL 2 sprites
@@ -579,7 +581,7 @@ try {
     `line before click: “${benchRuns.slice(0, 60)}”; after click: “${benchText.slice(0, 140)}”`);
   const hwReport = await page.evaluate(() => window.__openember.hardwareReport());
   const hwSha = String(hwReport.build?.wasmSha256 || "");
-  ok("hardware report carries build, WebGL adapter, grid, last benchmark and the desktop facts", hwReport.name === "openember-web-hardware-report" && hwReport.build.version === buildInfo.version && /^\d+\.\d+\.\d+-web\.\d+$/.test(hwReport.build.version) && hwReport.build.coreVersion === "0.54.0" && /^[0-9a-f]{64}$/.test(hwSha) && hwReport.build.wasmBytes > 1000000 && hwReport.renderer.api === "webgl2" && typeof hwReport.renderer.gpu === "string" && hwReport.renderer.gpu.length > 0 && hwReport.solver.mode === "worker" && hwReport.solver.threads === 1 && hwReport.grid.res === 32 && hwReport.benchmark && hwReport.benchmark.runs === 8 && hwReport.desktop.host === "ca68ikfvwm" && hwReport.desktop.gpuBytesPerCell.now === 88,
+  ok("hardware report carries build, WebGL adapter, grid, last benchmark and the desktop facts", hwReport.name === "openember-web-hardware-report" && hwReport.build.version === buildInfo.version && /^\d+\.\d+\.\d+-web\.\d+$/.test(hwReport.build.version) && hwReport.build.coreVersion === "0.55.4" && /^[0-9a-f]{64}$/.test(hwSha) && hwReport.build.wasmBytes > 1000000 && hwReport.renderer.api === "webgl2" && typeof hwReport.renderer.gpu === "string" && hwReport.renderer.gpu.length > 0 && hwReport.solver.mode === "worker" && hwReport.solver.threads === 1 && hwReport.grid.res === 32 && hwReport.benchmark && hwReport.benchmark.runs === 8 && hwReport.desktop.host === "ca68ikfvwm" && hwReport.desktop.gpuBytesPerCell.now === 88,
     `version ${hwReport.build.version} core ${hwReport.build.coreVersion}, wasm ${hwReport.build.wasmBytes} bytes sha256 ${hwSha.slice(0, 16)}…, adapter ${hwReport.renderer.gpu}, mode ${hwReport.solver.mode}, benchmark ${hwReport.benchmark?.median_ms_per_step} ms/step`);
   await page.click('#modal-status .oe-modal-box [data-close="status"]');
   numbers.solver = { factsHost: factsState.host, gpuBytesPerCell: factsState.gpuBytesPerCell.now, gpuBytesPerCellBefore: factsState.gpuBytesPerCell.before, gpu512DeviceBytes: factsState.gpuSolverMemory["512"].deviceBytes, gpu512DeviceGb: factsState.gpuSolverMemory["512"].deviceGb, gpu512HostGb: factsState.gpuSolverMemory["512"].hostGb, gpu512TotalGb: factsState.gpuSolverMemory["512"].totalGb, gpu768DeviceBytes: factsState.gpuSolverMemory["768"].deviceBytes, gpu768DeviceGb: factsState.gpuSolverMemory["768"].deviceGb, cpu128: factsState.cpu128, bench4x2: bench, bench8x3: benchBtnState, hardwareReport: { version: hwReport.build.version, coreVersion: hwReport.build.coreVersion, wasmBytes: hwReport.build.wasmBytes, wasmSha256: hwSha, renderer: hwReport.renderer } };
@@ -2090,8 +2092,8 @@ try {
     await wCtx.close();
     return { label, mode: steps32.mode, grids, seek32, steps32, seek48, step64, st64, errors: wErrors };
   };
-  const workerBefore = await workerRun(`${base}?worker=0&autoplay=0`, "main thread");
-  const workerAfter = await workerRun(`${base}?autoplay=0`, "worker");
+  const workerBefore = await workerRun(`${base}&worker=0&autoplay=0`, "main thread");
+  const workerAfter = await workerRun(`${base}&autoplay=0`, "worker");
   const mainPageMode = await page.evaluate(() => window.__openember.status().solver.mode);
   numbers.worker = { before: workerBefore, after: workerAfter };
   ok("the page runs the solver in a Web Worker by default, and ?worker=0 keeps the main-thread path",
@@ -2107,8 +2109,100 @@ try {
     workerAfter.steps32.maxGapMs < 15 && workerBefore.steps32.maxGapMs >= 3 && workerAfter.steps32.solveMs > 0.2 && workerBefore.steps32.solveMs > 0.2 && workerAfter.steps32.solveMs < workerBefore.steps32.solveMs * 3,
     `32³ one step: solver ${workerBefore.steps32.solveMs} ms (main thread) vs ${workerAfter.steps32.solveMs} ms (worker); longest main-thread gap ${workerBefore.steps32.maxGapMs} ms vs ${workerAfter.steps32.maxGapMs} ms`);
   ok("the grid picker offers 56³ and 64³, and a 64³ frame steps in the worker without blocking the main thread",
-    workerBefore.grids.join(",") === "24,32,40,48,56,64" && workerAfter.grids.join(",") === "24,32,40,48,56,64" && workerAfter.st64.res === 64 && workerAfter.st64.cells === 262144 && workerAfter.st64.frame === 1 && workerAfter.step64.solveMs > 0.2 && workerAfter.step64.maxGapMs < 60 && workerBefore.step64.maxGapMs >= Math.max(20, workerBefore.step64.solveMs * 0.5),
+    workerBefore.grids.join(",") === "24,32,40,48,56,64,72,80,96,128,256" && workerAfter.grids.join(",") === "24,32,40,48,56,64,72,80,96,128,256" && workerAfter.st64.res === 64 && workerAfter.st64.cells === 262144 && workerAfter.st64.frame === 1 && workerAfter.step64.solveMs > 0.2 && workerAfter.step64.maxGapMs < 60 && workerBefore.step64.maxGapMs >= Math.max(20, workerBefore.step64.solveMs * 0.5),
     `grid options ${workerBefore.grids.join("/")} (main thread page) and ${workerAfter.grids.join("/")} (worker page); 64³ one step: solver ${workerBefore.step64.solveMs} ms (main thread) with longest main-thread gap ${workerBefore.step64.maxGapMs} ms vs solver ${workerAfter.step64.solveMs} ms (worker) with longest main-thread gap ${workerAfter.step64.maxGapMs} ms; worker 64³ fields density ${workerAfter.step64.densitySum}`);
+
+  // ------------------------------------------------------------------ grids above 64³, device ceiling, HDR bloom and temporal accumulation
+  section("Solver above 64³, device ceiling, HDR bloom and temporal accumulation");
+  await pause(page);
+  await page.evaluate(() => window.__openember.selectNode(18));
+  const gridMain = page.locator('.oe-row:has(label:text-is("Grid resolution")) select');
+  const waitGrid = (res) => page.waitForFunction((r) => { const s = window.__openember.status(); return s.res === r && !s.loading && !s.solver.busy; }, res, { timeout: 180000 });
+  await gridMain.selectOption("72");
+  await waitGrid(72);
+  const above64a = await page.evaluate(() => { const s = window.__openember.status(); return { res: s.res, cells: s.cells, frame: s.frame, limits: s.limits, mode: s.solver.mode }; });
+  const above64Step = await page.evaluate(() => window.__openember.stepTimed(1));
+  const above64b = await page.evaluate(() => { const s = window.__openember.status(); return { res: s.res, cells: s.cells, frame: s.frame, mode: s.solver.mode }; });
+  numbers.above64 = { before: above64a, step: above64Step, after: above64b };
+  ok("the web solver loads and steps a 72³ grid above 64³ within the device ceiling",
+    above64a.res === 72 && above64a.cells === 373248 && above64b.res === 72 && above64b.frame === 1 && above64Step.solveMs > 0.2 && above64a.limits && above64a.limits.memoryBytes >= above64a.limits.bytesPerCell * 373248,
+    `72³ = ${above64a.cells} cells loaded in ${above64a.mode} mode; one step ${above64Step.solveMs} ms, frame ${above64a.frame} → ${above64b.frame}; limits: ${above64a.limits ? `${above64a.limits.memoryBytes} bytes ceiling, max texture ${above64a.limits.maxTexture}, ${above64a.limits.memoryRule}` : "none"}`);
+
+  await gridMain.selectOption("256");
+  await page.waitForTimeout(500);
+  const refusal = await page.evaluate(() => ({
+    status: window.__openember.status(),
+    note: document.querySelector("#scene-note")?.textContent || "",
+    toast: document.querySelector("#toast")?.textContent || "",
+    gridOptions: Array.from(document.querySelectorAll('.oe-row:has(label) select')).length,
+  }));
+  const neededBytes = 256 * 256 * 256 * 192;
+  numbers.refusal = { res: refusal.status.res, limits: refusal.status.limits, note: refusal.note, toast: refusal.toast, neededBytes };
+  ok("a grid over the device ceiling is refused before allocation and the UI shows the bytes it needs",
+    refusal.status.res === 72 && refusal.note.includes(`grid 256³ needs ${neededBytes} bytes`) && refusal.note.includes("device limit is ") && refusal.note.includes("192 bytes/cell") && refusal.status.limits && neededBytes > refusal.status.limits.memoryBytes,
+    `256³ needs ${neededBytes} bytes, limited to ${refusal.status.limits?.memoryBytes} bytes; grid stays ${refusal.status.res}³; note "${refusal.note}"`);
+
+  await gridMain.selectOption("48");
+  await waitGrid(48);
+  await pause(page);
+  if ((await page.evaluate(() => window.__openember.status().quality)) !== "high") {
+    await page.locator('.oe-row:has(label:text-is("Render quality")) select').selectOption("high");
+    await page.waitForTimeout(250);
+  }
+  await page.evaluate(() => window.__openember.stepFrames(50));
+  await page.waitForTimeout(300);
+  const switchBox = (label) => page.locator(`.oe-row-toggle:has(label:text-is("${label}")) input`);
+  const setSwitch = async (label, key, want) => {
+    const box = switchBox(label);
+    const cur = await page.evaluate((k) => window.__openember.status().web[k], key);
+    if (cur === want) return;
+    await box.scrollIntoViewIfNeeded();
+    await box.click({ force: true });
+    await page.waitForFunction(({ k, w }) => window.__openember.status().web[k] === w, { k: key, w: want }, { timeout: 5000 });
+    await page.waitForTimeout(150);
+  };
+  await setSwitch("HDR bloom", "bloom", true);
+  const bloomOn = await page.evaluate(() => { const p = window.__openember.renderNow(); return { p, post: window.__openember.status().renderPost, hdr: window.__openember.status().rendererHdr }; });
+  await setSwitch("HDR bloom", "bloom", false);
+  const bloomOff = await page.evaluate(() => { const p = window.__openember.renderNow(); return { p, post: window.__openember.status().renderPost }; });
+  numbers.bloom = { on: bloomOn.p, postOn: bloomOn.post, hdr: bloomOn.hdr, off: bloomOff.p, postOff: bloomOff.post };
+  ok("HDR bloom toggles on/off and the canvas gets brighter with it on",
+    bloomOn.post && bloomOn.post.bloom === true && bloomOff.post && bloomOff.post.bloom === false && (bloomOn.hdr === "rgba16f" || bloomOn.hdr === "rgba8") && ((bloomOn.p.mean - bloomOff.p.mean) > 0.1 || (bloomOn.p.max - bloomOff.p.max) > 5),
+    `mean ${bloomOff.p.mean} without bloom → ${bloomOn.p.mean} with bloom (max ${bloomOff.p.max} → ${bloomOn.p.max}); post buffer ${bloomOn.hdr}; bloom on/off reported ${bloomOn.post?.bloom}/${bloomOff.post?.bloom}`);
+
+  // Turn bloom and temporal back on and prove temporal accumulation blends a new simulation frame with history.
+  await setSwitch("HDR bloom", "bloom", true);
+  await setSwitch("Temporal accumulation", "temporal", true);
+  const frameBefore = await page.evaluate(() => window.__openember.renderNow());
+  const frameAfter = await page.evaluate(async () => {
+    await window.__openember.stepFrames(40);
+    const blend = window.__openember.renderNow({ keepHistory: true });
+    const post = window.__openember.status().renderPost;
+    const direct = window.__openember.renderNow();
+    const frame = window.__openember.status().frame;
+    return { blend, post, direct, frame };
+  });
+  await setSwitch("Temporal accumulation", "temporal", false);
+  const temporalOff = await page.evaluate(() => { const p = window.__openember.renderNow(); return { p, post: window.__openember.status().renderPost }; });
+  numbers.temporal = { before: frameBefore, after: frameAfter, off: temporalOff };
+  const spread = Math.abs(frameAfter.direct.mean - frameBefore.mean);
+  const lo = Math.min(frameBefore.mean, frameAfter.direct.mean);
+  const hi = Math.max(frameBefore.mean, frameAfter.direct.mean);
+  const expectedBlend = 0.8 * frameBefore.mean + 0.2 * frameAfter.direct.mean;
+  ok("temporal accumulation blends the previous frame (0.8 history) and its toggle turns it off",
+    frameAfter.post && frameAfter.post.temporal === true && frameAfter.post.historyWeight === 0.8 && temporalOff.post && temporalOff.post.temporal === false && spread > 0.5 && frameAfter.blend.mean > lo + 0.05 && frameAfter.blend.mean < hi - 0.05 && Math.abs(frameAfter.blend.mean - expectedBlend) < 0.5 && Math.abs(temporalOff.p.mean - frameAfter.direct.mean) < 0.5,
+    `frame ${frameAfter.frame}: history mean ${frameBefore.mean}, direct new mean ${frameAfter.direct.mean}, blended (0.8 history) mean ${frameAfter.blend.mean} (expected ${expectedBlend.toFixed(2)}); temporal off mean ${temporalOff.p.mean} (weight ${frameAfter.post?.historyWeight}, reported ${frameAfter.post?.temporal}/${temporalOff.post?.temporal})`);
+
+  // Restore temporal on, both toggles on, and save the proof still with both switches visible.
+  await setSwitch("Temporal accumulation", "temporal", true);
+  await page.evaluate(() => window.__openember.renderNow());
+  await page.locator('.oe-row-toggle:has(label:text-is("Temporal accumulation"))').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(150);
+  const bothPost = await page.evaluate(() => window.__openember.status());
+  await page.screenshot({ path: path.join(CHECKS, "web-hdr-bloom-temporal.png"), fullPage: true });
+  ok("the proof still is saved with HDR bloom and temporal accumulation both on",
+    bothPost.web.bloom === true && bothPost.web.temporal === true && bothPost.renderPost && bothPost.renderPost.bloom === true && bothPost.renderPost.temporal === true,
+    `saved web-hdr-bloom-temporal.png with bloom=${bothPost.web.bloom}, temporal=${bothPost.web.temporal}, post=${JSON.stringify(bothPost.renderPost)}`);
 
   // ------------------------------------------------------------------ presets-free screenshots: desktop
   if (WANT_SHOTS) {
@@ -2225,7 +2319,7 @@ try {
     // ------------------------------------------------------------------ WebGL 1 fallback
     section("WebGL 1 fallback");
     const gErrors = [];
-    const { context: gCtx, page: gl1 } = await boot(browser, `${base}?gl=1`, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, gErrors);
+    const { context: gCtx, page: gl1 } = await boot(browser, `${base}&gl=1`, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, gErrors);
     await pause(gl1);
     await gl1.click("#btn-reset");
     await gl1.evaluate(() => window.__openember.stepFrames(60));
@@ -2241,6 +2335,53 @@ try {
     await gCtx.close();
     shots.push("desktop-webgl1-1440.png");
     numbers.screenshots = shots;
+  }
+
+  // ------------------------------------------------------------------ render quality (0.52.0)
+  section("Render quality: blackbody fire, soot, detail warp, scene and showcase grid");
+  {
+    const qErrors = [];
+    const { context: qCtx, page: qPage } = await boot(browser, `http://127.0.0.1:${port}/`, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, qErrors);
+    await pause(qPage);
+    await qPage.evaluate(() => window.__openember.selectNode(18));
+    await qPage.click("#btn-reset");
+    await qPage.evaluate(() => window.__openember.stepFrames(30));
+    await qPage.waitForTimeout(200);
+    const qs = await qPage.evaluate(() => window.__openember.status());
+    const withScene = await qPage.evaluate(() => window.__openember.renderNow());
+    if (WANT_SHOTS) await qPage.screenshot({ path: path.join(CHECKS, "web-quality-1440-dark.png"), fullPage: true });
+    // Turn the S2 Scene switch off: the sky and floor must go and the image must change.
+    const sceneOff = await qPage.evaluate(() => {
+      const lab = Array.from(document.querySelectorAll("#details label")).find((l) => l.textContent.trim().startsWith("Scene"));
+      const el = lab ? document.getElementById(lab.getAttribute("for")) : null;
+      if (!el) return false;
+      el.checked = false;
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    });
+    await qPage.waitForTimeout(180);
+    const noScene = await qPage.evaluate(() => window.__openember.renderNow());
+    const qOff = await qPage.evaluate(() => window.__openember.status());
+    // Turn it back on for the light screenshot.
+    await qPage.evaluate(() => {
+      const lab = Array.from(document.querySelectorAll("#details label")).find((l) => l.textContent.trim().startsWith("Scene"));
+      const el = lab ? document.getElementById(lab.getAttribute("for")) : null;
+      if (el) { el.checked = true; el.dispatchEvent(new Event("change", { bubbles: true })); }
+    });
+    await qPage.waitForTimeout(180);
+    ok("showcase presets open at 48³ on desktop with the Scene on, and the Scene switch adds the ground and sky",
+      qs.res === 48 && qs.cells === 110592 && qs.web.scene === true && sceneOff && qOff.web.scene === false && withScene.mean !== noScene.mean,
+      `default grid ${qs.res}³ = ${qs.cells} cells; Scene on mean ${withScene.mean} vs off ${noScene.mean}; saved ${qOff.web.scene}`);
+    ok("the blackbody fire shows a warm flame and dark smoke at the showcase grid, with the detail pass on",
+      withScene.warmPixels > 20 && withScene.brightPixels > 30 && withScene.mean > 4 && qErrors.length === 0,
+      `mean ${withScene.mean}, bright ${withScene.brightPixels} px, warm ${withScene.warmPixels} px, console errors ${qErrors.length}`);
+    if (WANT_SHOTS) {
+      if (WANT_SHOTS) await setTheme(qPage, "light");
+      await qPage.waitForTimeout(160);
+      await qPage.screenshot({ path: path.join(CHECKS, "web-quality-1440-light.png"), fullPage: true });
+    }
+    numbers.renderQuality = { grid: { res: qs.res, cells: qs.cells }, scene: { on: withScene, off: noScene }, errors: qErrors };
+    await qCtx.close();
   }
 } finally {
   await browser.close();

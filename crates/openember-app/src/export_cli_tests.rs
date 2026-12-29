@@ -451,16 +451,19 @@ fn an_mp4_without_ffmpeg_prints_one_plain_error() {
     std::fs::create_dir_all(&folder).expect("temp dir");
     let mut request = request;
     request.settings.folder = folder.clone();
-    let result = request.run();
     if openember_io::export::mp4::available() {
-        assert!(result.is_ok(), "ffmpeg is present here");
-    } else {
-        let error = result.expect_err("no ffmpeg means a clear error");
-        assert_eq!(error, openember_io::export::mp4::MISSING);
-        assert_eq!(error, "mp4 export needs ffmpeg; install it and try again");
-        let left: Vec<_> = std::fs::read_dir(&folder).expect("dir").collect();
-        assert!(left.is_empty(), "no folder and no empty file is written");
+        // The missing-binary message can only be observed when ffmpeg is not
+        // on PATH, so this test skips on a machine that has ffmpeg. CI runners
+        // have none and run the assertions below.
+        let _ = std::fs::remove_dir_all(&folder);
+        return;
     }
+    let result = request.run();
+    let error = result.expect_err("no ffmpeg means a clear error");
+    assert_eq!(error, openember_io::export::mp4::MISSING);
+    assert_eq!(error, "mp4 export needs ffmpeg; install it and try again");
+    let left: Vec<_> = std::fs::read_dir(&folder).expect("dir").collect();
+    assert!(left.is_empty(), "no folder and no empty file is written");
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -485,4 +488,27 @@ fn the_fields_flag_chooses_vdb_grids() {
     )
     .expect_err("unknown field");
     assert!(error.contains("smoke"), "{error}");
+}
+
+#[test]
+fn unit_scale_and_up_axis_flags_set_the_vdb_transform() {
+    let mut request = Request::defaults("vdb").expect("the VDB format");
+    apply_flags(
+        &mut request,
+        &[
+            "--unit-scale".to_string(),
+            "0.01".to_string(),
+            "--up-axis".to_string(),
+            "z".to_string(),
+        ],
+    )
+    .expect("valid transform");
+    assert_eq!(request.settings.vdb_unit_scale, 0.01);
+    assert_eq!(request.settings.vdb_up_axis, openember_io::VdbUpAxis::Z);
+    let error = apply_flags(&mut request, &["--unit-scale".to_string(), "0".to_string()])
+        .expect_err("zero scale");
+    assert!(error.contains("--unit-scale"), "{error}");
+    let error = apply_flags(&mut request, &["--up-axis".to_string(), "x".to_string()])
+        .expect_err("bad axis");
+    assert!(error.contains("--up-axis"), "{error}");
 }

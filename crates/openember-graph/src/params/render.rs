@@ -41,6 +41,87 @@ impl LightParams {
 /// How many lights the look uses.
 pub const MAX_LIGHTS: usize = 8;
 
+/// A ground material preset. Each one sets the floor colours, roughness and
+/// checker contrast used by the scene floor and the CLI renderer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GroundMaterial {
+    /// Neutral studio grey, the default for existing projects.
+    #[default]
+    Studio,
+    /// Cool cast concrete.
+    Concrete,
+    /// Dark charred ash with a faint ember tint.
+    Charred,
+}
+
+impl GroundMaterial {
+    /// Every preset, in menu order.
+    pub const ALL: [Self; 3] = [Self::Studio, Self::Concrete, Self::Charred];
+
+    /// The name shown in the UI.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Studio => "Studio",
+            Self::Concrete => "Concrete",
+            Self::Charred => "Charred",
+        }
+    }
+
+    /// The lowercase name saved in `.ember`.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Studio => "studio",
+            Self::Concrete => "concrete",
+            Self::Charred => "charred",
+        }
+    }
+
+    /// Parses a preset key or label.
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.trim().to_ascii_lowercase();
+        Self::ALL
+            .into_iter()
+            .find(|item| item.key() == text || item.label().eq_ignore_ascii_case(&text))
+    }
+
+    /// Checker colour A for the scene floor.
+    pub fn color_a(self) -> [f32; 3] {
+        match self {
+            Self::Studio => [0.20, 0.20, 0.22],
+            Self::Concrete => [0.34, 0.33, 0.31],
+            Self::Charred => [0.10, 0.085, 0.075],
+        }
+    }
+
+    /// Checker colour B for the scene floor.
+    pub fn color_b(self) -> [f32; 3] {
+        match self {
+            Self::Studio => [0.07, 0.07, 0.08],
+            Self::Concrete => [0.20, 0.20, 0.19],
+            Self::Charred => [0.035, 0.030, 0.028],
+        }
+    }
+
+    /// Roughness of the floor, 0 mirror to 1 matte.
+    pub fn roughness(self) -> f32 {
+        match self {
+            Self::Studio => 0.85,
+            Self::Concrete => 0.68,
+            Self::Charred => 0.94,
+        }
+    }
+
+    /// Checker contrast, 0 plain to 1 full checker.
+    pub fn checker(self) -> f32 {
+        match self {
+            Self::Studio => 0.85,
+            Self::Concrete => 0.55,
+            Self::Charred => 0.95,
+        }
+    }
+}
+
 /// Look settings that belong to the Render node.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -290,6 +371,53 @@ pub struct RenderParams {
     pub camera_fov: f32,
     /// Focus point of the saved camera, in metres from the box centre.
     pub camera_target: [f32; 3],
+    // ---- 0.52.0 render quality: physical fire and the scene ----
+    /// True shades fire through the physical blackbody curve with fuel-weighted
+    /// emission, the blue base band and soot absorption.
+    pub physical_fire: bool,
+    /// Fuel burn rate in inverse seconds used to read the reaction front.
+    pub fuel_burn_rate: f32,
+    /// Extinction added per unit of hot soot density, 0 to 8.
+    pub soot_density: f32,
+    /// How much soot absorbs its own emission, 0 to 1.
+    pub soot_emission: f32,
+    /// Blue chemiluminescence strength at the flame base.
+    pub blue_emission: f32,
+    /// Temperature in simulation units where the blue band peaks.
+    pub blue_temperature: f32,
+    /// Kelvin at temperature 0 of the physical blackbody.
+    pub temperature_min_k: f32,
+    /// Kelvin at temperature 4 of the physical blackbody.
+    pub temperature_max_k: f32,
+    /// Render-time curl-noise warp of density and temperature, in grid cells.
+    pub detail_warp: f32,
+    /// True draws the scene floor and sky with the key light shadow.
+    pub scene_on: bool,
+    /// Checker contrast of the scene floor, 0 plain to 1 full checker.
+    pub scene_checker: f32,
+    /// Checker cell size in metres.
+    pub scene_ground_size: f32,
+    /// First checker colour of the scene floor.
+    pub scene_ground_a: [f32; 3],
+    /// Second checker colour of the scene floor.
+    pub scene_ground_b: [f32; 3],
+    /// Horizon band softness of the scene sky, in direction.y units.
+    pub scene_horizon: f32,
+    /// Distance fog density of the scene, 0 turns the fog off.
+    pub scene_fog: f32,
+    /// Sun shadow strength the floor receives from the volume, 0 to 1.
+    pub scene_sun: f32,
+    /// Ground material preset, saved as its lowercase key.
+    pub ground_material: GroundMaterial,
+    /// True draws the floor only as a shadow catcher: the volume shadow is
+    /// composited over an invisible floor.
+    pub shadow_catcher: bool,
+    /// Optional path to a Radiance `.hdr` sky file. Empty uses the gradient.
+    pub sky_hdr: String,
+    /// True draws the viewport rotation gizmo and allows ring drag orbiting.
+    pub rotation_gizmo: bool,
+    /// Supersampling factor for stills, 1 to 4.
+    pub supersample: u32,
 }
 
 impl Default for RenderParams {
@@ -456,6 +584,28 @@ impl Default for RenderParams {
             camera_radius: 4.6,
             camera_fov: 26.0,
             camera_target: [0.0, -0.12, 0.0],
+            physical_fire: true,
+            fuel_burn_rate: 3.0,
+            soot_density: 1.6,
+            soot_emission: 0.65,
+            blue_emission: 0.9,
+            blue_temperature: 1.2,
+            temperature_min_k: 900.0,
+            temperature_max_k: 3800.0,
+            detail_warp: 1.0,
+            scene_on: true,
+            scene_checker: 0.80,
+            scene_ground_size: 0.25,
+            scene_ground_a: [0.21, 0.21, 0.23],
+            scene_ground_b: [0.07, 0.07, 0.08],
+            scene_horizon: 0.14,
+            scene_fog: 0.35,
+            scene_sun: 1.0,
+            ground_material: GroundMaterial::Studio,
+            shadow_catcher: false,
+            sky_hdr: String::new(),
+            rotation_gizmo: true,
+            supersample: 2,
         }
     }
 }
@@ -518,5 +668,45 @@ impl RenderParams {
             self.bloom_strength,
             self.used_lights().len()
         )
+    }
+}
+
+#[cfg(test)]
+mod ground_material_tests {
+    use super::GroundMaterial;
+
+    #[test]
+    fn ground_materials_round_trip_and_have_distinct_looks() {
+        for material in GroundMaterial::ALL {
+            assert_eq!(GroundMaterial::parse(material.key()), Some(material));
+            assert_eq!(GroundMaterial::parse(material.label()), Some(material));
+        }
+        assert_eq!(GroundMaterial::default(), GroundMaterial::Studio);
+        assert_eq!(GroundMaterial::parse("nope"), None);
+        assert_ne!(
+            GroundMaterial::Studio.color_a(),
+            GroundMaterial::Concrete.color_a()
+        );
+        assert_ne!(
+            GroundMaterial::Concrete.roughness(),
+            GroundMaterial::Charred.roughness()
+        );
+    }
+
+    #[test]
+    fn scene_material_rows_save_and_load_in_a_document() {
+        let params = super::RenderParams {
+            ground_material: GroundMaterial::Charred,
+            shadow_catcher: true,
+            sky_hdr: "assets/samples/sky_dusk.hdr".to_string(),
+            rotation_gizmo: true,
+            ..super::RenderParams::default()
+        };
+        let text = serde_json::to_string(&params).expect("serialize");
+        let back: super::RenderParams = serde_json::from_str(&text).expect("deserialize");
+        assert_eq!(back.ground_material, GroundMaterial::Charred);
+        assert!(back.shadow_catcher);
+        assert_eq!(back.sky_hdr, "assets/samples/sky_dusk.hdr");
+        assert!(back.rotation_gizmo);
     }
 }

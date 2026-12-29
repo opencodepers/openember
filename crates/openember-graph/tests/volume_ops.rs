@@ -134,7 +134,7 @@ fn the_preset_runs_the_blur_then_the_remap() {
             .map(|link| link.from.node);
     }
     assert_eq!(order, ["Remap", "Blur", "Simulation"], "back to front");
-    assert_eq!(GRAPH_PRESET_NAMES.len(), 66);
+    assert_eq!(GRAPH_PRESET_NAMES.len(), 68);
 }
 
 #[test]

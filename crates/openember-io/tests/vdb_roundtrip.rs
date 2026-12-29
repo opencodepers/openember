@@ -9,8 +9,9 @@ use OpenVDB_rs::math::{Coord, Transform, Vec3i};
 use OpenVDB_rs::metadata::{MetaMap, MetaValue};
 use openember_core::{Grid, Volume};
 use openember_io::{
-    VdbCompression, VdbSlabWriter, decode_vdb, encode_vdb, encode_vdb_with_options, read_vdb,
-    write_vdb, write_vdb_with_background, write_vdb_with_options,
+    VdbCompression, VdbField, VdbFieldData, VdbSlabWriter, VdbTransform, VdbUpAxis, decode_vdb,
+    encode_vdb, encode_vdb_with_options, read_vdb, read_vdb_with_transform, write_vdb,
+    write_vdb_with_background, write_vdb_with_fields_transform, write_vdb_with_options,
 };
 
 fn temp_path(name: &str) -> PathBuf {
@@ -570,6 +571,91 @@ fn a_level_set_beside_density_is_decoded_separately() {
     assert_eq!(extra.info.name, "surface");
     assert_eq!(extra.info.grid_class, "level set");
     assert_eq!(extra.values, vec![-0.25]);
+}
+
+/// A non-cubic grid at a unit scale other than 1.0 with Z-up must come back
+/// unchanged when read with the same transform. Today's code ignores both
+/// settings, so this fails before the feature exists.
+#[test]
+fn a_z_up_grid_at_a_unit_scale_round_trips_unchanged() {
+    let grid = Grid {
+        size: [8, 12, 6],
+        cell_size: 0.125,
+    };
+    let [nx, ny, nz] = grid.size;
+    let cells = grid.cell_count();
+    let mut density = vec![0.0; cells];
+    let mut temperature = vec![0.0; cells];
+    let mut fuel = vec![0.0; cells];
+    let mut velocity = vec![[0.0; 3]; cells];
+    for z in 0..nz {
+        for y in 0..ny {
+            for x in 0..nx {
+                let index = (x + nx * (y + ny * z)) as usize;
+                density[index] = (x + 10 * y + 100 * z) as f32;
+                temperature[index] = 1000.0 + x as f32 + 10.0 * y as f32 + 100.0 * z as f32;
+                fuel[index] = 0.25 * (x + 10 * y + 100 * z) as f32;
+                velocity[index] = [0.25 * x as f32, 0.5 * y as f32, 0.75 * z as f32];
+            }
+        }
+    }
+    let transform = VdbTransform {
+        unit_scale: 0.01,
+        up_axis: VdbUpAxis::Z,
+    };
+    let path = temp_path("vdb-roundtrip-z-up-unit-scale.vdb");
+    let fields = [
+        VdbField::Density,
+        VdbField::Temperature,
+        VdbField::Fuel,
+        VdbField::Velocity,
+    ];
+    write_vdb_with_fields_transform(
+        &path,
+        &grid,
+        &VdbFieldData {
+            fields: &fields,
+            density: &density,
+            temperature: &temperature,
+            fuel: &fuel,
+            velocity: &velocity,
+        },
+        0.0,
+        VdbCompression::None,
+        transform,
+    )
+    .expect("write Z-up file at unit scale 0.01");
+    let decoded =
+        read_vdb_with_transform(&path, transform).expect("read back with the same transform");
+    assert_eq!(decoded.grid.size, grid.size, "grid shape is unchanged");
+    assert!(
+        (decoded.grid.cell_size - grid.cell_size).abs() < 1.0e-6,
+        "cell size is back in metres: {}",
+        decoded.grid.cell_size
+    );
+    assert_eq!(
+        decoded.volume.density, density,
+        "density cells are unchanged"
+    );
+    assert_eq!(
+        decoded.volume.temperature, temperature,
+        "temperature cells are unchanged"
+    );
+    assert_eq!(
+        decoded.fuel_values.as_deref(),
+        Some(fuel.as_slice()),
+        "fuel cells are unchanged"
+    );
+    assert_eq!(
+        decoded.volume.velocity, velocity,
+        "velocity cells are unchanged"
+    );
+
+    // A plain read sees the raw file: the Y and Z axes are swapped and the
+    // stored voxel size is 0.125 / 0.01 = 12.5 units.
+    let raw = read_vdb(&path).expect("raw read");
+    assert_eq!(raw.grid.size, [8, 6, 12]);
+    assert!((raw.grid.cell_size - 12.5).abs() < 1.0e-4);
 }
 
 /// Writes the two sample files in `examples/`. Run once after changing a sample:

@@ -123,7 +123,7 @@ fn the_look_presets_are_reachable_by_name() {
         assert!(render.bloom_strength > 0.0);
     }
     assert!(look_preset("nope").is_none());
-    assert_eq!(GRAPH_PRESET_NAMES.len(), 66);
+    assert_eq!(GRAPH_PRESET_NAMES.len(), 68);
     assert_eq!(GRAPH_PRESET_NAMES[11], "look_fire");
     assert_eq!(GRAPH_PRESET_NAMES[12], "look_fire_legacy");
 }

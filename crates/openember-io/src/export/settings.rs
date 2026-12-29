@@ -306,6 +306,11 @@ pub struct ExportSettings {
     /// field: density, temperature, fuel and velocity. Every field is written
     /// by default; a VDB run refuses an empty list.
     pub vdb_fields: Vec<crate::VdbField>,
+    /// Metres per VDB unit stored in the grid transform. Default 1.0 (metres);
+    /// use 0.01 when a program reads VDB units as centimetres.
+    pub vdb_unit_scale: f32,
+    /// Up axis of written VDB files. Default Y up; Z up swaps Y and Z.
+    pub vdb_up_axis: crate::VdbUpAxis,
 }
 
 impl Default for ExportSettings {
@@ -333,6 +338,8 @@ impl Default for ExportSettings {
             vdb_compression: crate::VdbCompression::None,
             vdb_background: 0.0,
             vdb_fields: crate::VdbField::ALL.to_vec(),
+            vdb_unit_scale: 1.0,
+            vdb_up_axis: crate::VdbUpAxis::Y,
         }
     }
 }
@@ -435,6 +442,12 @@ impl ExportSettings {
                         field.name()
                     )));
                 }
+            }
+            if !self.vdb_unit_scale.is_finite() || self.vdb_unit_scale <= 0.0 {
+                return Err(ExportFailure::Settings(format!(
+                    "the VDB unit scale {} must be a positive number of metres per VDB unit",
+                    self.vdb_unit_scale
+                )));
             }
         }
         Ok(())

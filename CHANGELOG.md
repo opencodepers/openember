@@ -2,9 +2,29 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
-## [0.54.0] — 2026-12-29
+## [Unreleased] - design system foundation
 
-OpenEmber 0.54.0 adds shaped force falloff with a visible noise domain,
+Item 5: scene materials and camera tools. Render node gains `ground_material` presets (`Studio`, `Concrete`, `Charred`) saved in `.ember`, `shadow_catcher` (floor invisible in beauty, shows only volume shadow over the sky), `sky_hdr` (Radiance `.hdr`/`.rgbe` loader with clear missing and wrong-format errors; fixture `assets/samples/sky_dusk.hdr`), and `rotation_gizmo` (three token-coloured rings on the shared viewport overlay; ring drags orbit with the existing camera sensitivity and pitch clamp). Proof project `assets/proofs/scene-materials.ember` and CI view `materials`; proof stills and measurements in `docs/measurements/`.
+
+Item 4: shared RK4 advection (`AdvectionScheme::Rk4`, `SimParams.rk4`, CLI `--advection rk4`) used by the CPU solver and the desktop GPU shader. Velocity uses a four-stage Runge-Kutta backtrace; density, temperature, fuel and smoke age sample along the same RK4 displacement, with the step coefficient k capped at 0.5 per substep and RK4 stages/samples clamped within one cell of the source cell so a large dt stays stable and split-slab samples stay inside the halo. Emitters gain `flame_sheet`, `sheet_speed`, `sheet_height` and `soot` controls (persisted in `.ember`, shown in the Emitter panel, carried through `EmitterSource` into the shared injection path): the flame sheet is a thin fast upward reaction layer above the source shape, and soot is extra smoke mass carried by the same emitter. Proof project `assets/proofs/flame-sheet-soot.ember` renders frame 30 at 128³ through CI job `proof-stills-128`; proof still and timings are in `docs/measurements/`.
+
+Smaller items: `web/scripts/build-web.mjs` now fails when the built `.ember` preset index does not match the repo presets (all 8 `assets/samples/*.ember` plus `assets/examples/particle-sparks.ember` and `web/assets/samples/twin-domain.ember`, 10 total), and CI job `proof-stills-128` builds the `openember` app binary, renders 128³ Campfire Night and Dusk Smoke frame-30 stills on software Vulkan and uploads them as artifact `proof-stills-128`.
+
+Item 3 web solver above 64³, HDR bloom and temporal accumulation: the Rust web engine checks grids against a device ceiling of 192 bytes/cell capped at 12.5% of reported memory (fallback 4 GB, cap 8 GB) and the WebGL max 3D texture size before allocating, returning the needed bytes for refusals; the UI shows the refusal in the scene note and toast and rolls the grid picker back. Grid choices now run 24³–256³ (72³–256³ above the old cap). WebGL 2 beauty renders through an RGBA16F (RGBA8 fallback) post chain with bright-pass bloom and 0.8-weight temporal accumulation, each with a saved `.ember` switch; camera, resize, look, reset and export changes invalidate history, incomplete targets fall back to direct drawing, and software GL starts both off to keep the 250 ms frame gate. CI browser check: 146/146, including a 72³ worker step (362.7 ms), a 256³ refusal showing 3,221,225,472 bytes vs 1,073,741,824 bytes, bloom/temporal probes and the still `docs/measurements/web-hdr-bloom-temporal.png`; measurement in `docs/measurements/0.55.3-web.1-item3.md`. Items 1 and 2 already landed in PR #50 (crop 27 on primitives) and PR #51 (web panels on primitives); README and `docs/PERFORMANCE.md` record both and item 3.
+
+Crop 27 (Node Info) on the primitives: `controls::tabs_with_trailing` and `controls::filter_field` reserve the filter/icon cluster so tabs elide instead of colliding; Node Info uses `primitives::section_action`, `primitives::field_row_wide`, `primitives::slider_field_actions`, `primitives::text_line` and `controls::segmented` for Quality; node tabs use `controls::tabs`; long node names and values elide with tooltips. Desktop workbench now shows a Node Info specimen, and CI job `workbench-shots` builds the app, captures dark/light comfortable/compact 1440x900 workbench shots (software Vulkan on the runner) and uploads `workbench-desktop-shots`.
+
+Web panels: shared `web/src/primitives.css` extracted from the workbench; `index.html` and `workbench.html` both load `vendor/openember-tokens.css` and `src/primitives.css`; index panel markup and generated buttons/tabs/fields use the primitive classes beside the Spectrum 2 classes (static `check-spectrum.mjs` and `design/check-literals.mjs` pass locally). Web workbench shots stay in `docs/measurements/workbench-web-*.png` from CI `workbench-web-shots`.
+
+Third pass: timeline toolbar on `controls::toolbar` (number field in an item, priority overflow, loop range in a reserved cell; overflow test at 1100/1200/1440/1600 px); compact density switch in `openember_ui::primitives` with compact workbench shots; CI job `workbench-shots` captures the web workbench with Playwright (`web/scripts/workbench-shots.mjs`).
+
+Second pass: the remaining primitives (`controls.rs`: tabs, segmented, picker, combobox, checkbox, tooltip, disclosure, split pane, table, toast, dialog, scroll list, status bar, toolbar with priority overflow), the desktop workbench view (`--view workbench`, dark and light, 1600x1200 and 1440x900), before/after crop images and the re-audit in `docs/DESIGN_AUDIT.md`. The mp4 no-ffmpeg test now skips when ffmpeg is on PATH instead of asserting success.
+
+Three-tier design tokens generated from @adobe/spectrum-tokens 15.9.1 (`design/gen-tokens.mjs` -> `crates/openember-ui/src/design_tokens.rs`, `web/vendor/openember-tokens.css`), literal gate in CI, base primitives (`crates/openember-ui/src/primitives.rs`), node card and viewport overlay rows rebuilt on them, web workbench at `workbench.html`. Audit in `docs/DESIGN_AUDIT.md` (order 2). Crops 27 and 28 still open.
+
+## [0.55.4] — 2026-12-29
+
+OpenEmber 0.55.4 adds shaped force falloff with a visible noise domain,
 draggable collider resize handles and curve tools in the curve editor.
 
 - **Force falloff shapes.** Every Force node gains `falloff_shape` with `box`
@@ -27,7 +47,7 @@ draggable collider resize handles and curve tools in the curve editor.
   and Pulse. Curves can move between emitters and swap density/temperature.
   The new `curves` command in the CLI and MCP applies presets, mirror/reverse
   and cross-emitter copies, with `--out` and `--json`.
-- **Measured VM CPU report.** `docs/benchmarks/v0.54.0.json` on `rh0l6v20ah`
+- **Measured VM CPU report.** `docs/benchmarks/v0.55.4.json` on `rh0l6v20ah`
   (Intel Xeon E-2386G, 4 threads, no hardware GPU; software Vulkan llvmpipe):
   256³ 1917.544 / 1291.324 / 709.031 ms/step at 1/2/4 threads, 512³ memory
   2560.000 MiB, sparse 102.874 ms/step at 128³, dense 79.722 ms/step, VDB
@@ -36,9 +56,9 @@ draggable collider resize handles and curve tools in the curve editor.
 - **Captures and docs.** Six viewed 1440×900 captures in dark and light;
   updates to README, ROADMAP, `docs/TURBULENCE.md`, `docs/PARTICLES.md`,
   `docs/EMITTERS.md`, `docs/SOLVERS.md`, `docs/MCP.md`, `docs/SCREENSHOTS.md`,
-  `docs/PERFORMANCE.md` and `docs/releases/v0.54.0.md`.
+  `docs/PERFORMANCE.md` and `docs/releases/v0.55.4.md`.
 
-## [0.53.0] — 2026-12-29
+## [0.53.0] — 2026-12-29 adaptive CFL, turbulence force and emitter curves
 
 OpenEmber 0.53.0 makes the time step adaptive, adds the curl-noise Turbulence
 Force controls and gives every emitter editable density and temperature curves
@@ -98,10 +118,126 @@ over its life.
   speedup is made.
 - **Screenshots.** Six viewed 1440×900 captures in dark and light in
   `assets/screenshots/`: adaptive substeps, Turbulence Force and the emitter
-  curve editor. See [docs/releases/v0.53.0.md](docs/releases/v0.53.0.md).
+  curve editor. See [docs/releases/v0.53.0-adaptive-cfl.md](docs/releases/v0.53.0-adaptive-cfl.md).
 
-## [0.52.0] — 2026-12-28
+## [0.55.3] - 2026-12-28
 
+Two-term temperature-to-display curve (body ramp with emission_strength 3.4 campfire / 5.9 plume plus a white gate over T 2.0..2.6, gain 2.5) and soot out of hot cells (cooling 1 - smoothstep(1.8, 2.4, T)). Still: core p99 243/242/241, clipped 0, bright 118,081 (was 141,866), sharpness 5.4 global / 4.7 flame mask (0.55.2: 5.2 / 5.1); five-panel sheet. See `docs/releases/v0.55.3.md`.
+
+## [0.55.2] - 2026-12-28
+
+Reference screenshot on disk and comparison sheet rebuilt with four real panels; new 256^3 campfire proof (236 s). See `docs/releases/v0.55.2.md`.
+
+## [0.55.1] - 2026-12-28
+
+Filmic highlight rolloff in `tonemap.wgsl` (soft knee at 0.92, max 253/255): 0 clipped pixels at 256^3, campfire core p99 251/250/249; soot density 6.0; plume emission 11.0 and stronger source. See `docs/releases/v0.55.1.md`.
+
+## [0.55.0] - 2026-12-28
+
+Flame-front burn term and near-white core retune. Release notes:
+`docs/releases/v0.55.0.md`; web notes: `docs/releases/web-v0.55.0-web.1.md`.
+
+- **Flame-front burn (physics, CPU and GPU).** Fuel above ignition burns at
+  the base rate times `clamp((T - ignition)/0.5, 0, 4)^2`, clamped to
+  0.25..4x (span 0.5). Base rate 3.0, heat 4.0, smoke 0.5 unchanged.
+- **Look retune** in `scene_campfire` and `scene_plume`: blackbody top
+  5600 K, emission 6.3 (campfire) and 6.8 (plume), soot density 4.0.
+  Plume source fuel 3.0, temperature 1.8, velocity [0, 3.8, 0] at rate 2.2.
+- **New 1280x720 proofs, frame 30**: campfire 128^3 53 s and 256^3 132 s;
+  plume 128^3 79 s and 256^3 208 s (software Vulkan, 4 vCPU).
+  p99 all RGB: campfire 198/140/82 -> 234/230/229 (128^3) and 243/241/237
+  (256^3); plume 102/55/37 -> 229/228/213 (128^3) and 152/120/90 (256^3).
+  Core p99 at 128^3 245/238/233 with 13 clipped pixels at 256^3 252/250/249
+  with 1,162 clipped pixels: the zero-clip white-core target is not met.
+- **Open**: vorticity/curl octave changes, anti-diffusion, ground shadow,
+  reference panel, S2 leftovers, web shader carry-over.
+
+## [0.54.0] - 2026-12-28
+
+Flame shape, sharpness and three-tone proof. Release notes:
+`docs/releases/v0.54.0.md`; web notes: `docs/releases/web-v0.54.0-web.1.md`.
+
+- **Ring emitter shape.** `ShapeKind::Ring` (label "ring", serde `ring`) with
+  `ring_inner`, `ring_width`, `ring_thickness`, `ring_noise`,
+  `ring_noise_scale`, `ring_noise_octaves`, `ring_noise_seed`; seeded
+  multi-octave hash noise tears fuel rate and injection velocity (speed and a
+  lateral lean). First-class in `.ember`, the app Shape panel, the CLI/MCP
+  `node set` path and `docs/EMITTERS.md`.
+- **Presets.** Campfire Ring now emits from one thin annulus (0.34 / 0.07 /
+  0.045 m at y -1.02, noise 0.85, 8 cells, 3 octaves, seed 17); Candle is a
+  disc ring plus a wick column; Scene Plume is a ring disc with strong upward
+  velocity and a low-frequency sway force. All values in `docs/releases/v0.54.0.md`.
+- **Adaptive raymarch.** Primary steps follow the density gradient along the
+  ray: empty-space step up to 4x base (documented maximum), steep sheets down
+  to 0.30x, sample budget 3x base, one probe read. Still proofs at 1280x720,
+  8 samples (128^3) and 6 samples (256^3). Sharpness metric: top-1% edge
+  gradient per 1% of image width 134.1 (old ray settings, same preset) ->
+  144.4 (128^3 new) -> 223.9 (256^3 new); max gradient 379.6 -> 409.8 -> 833.9.
+- **Three-tone rendering.** Blackbody 900-3800 K over temperature 0..4,
+  brightness normalised at `temperature_max_k`, glow gate, soot 0..1 with
+  cooling, blue band at 1.2 +/- 0.6. Scene values: exposure 1.15, emission 2.8,
+  soot 2.0, blue 2.6, detail warp 1.6. 0 white-clipped pixels; 3,124
+  blue-dominant pixels at 256^3. No visible smoke column above the flame yet.
+- **Real 256^3 stills.** Campfire 168 s wall, Scene Plume 154 s wall (154.0 s renderer time) on llvmpipe
+  (software Vulkan, no hardware GPU), frame 30, 1280x720. Four-panel sheet
+  `docs/measurements/proof-comparison-sheet.png` (EmberGen reference is a
+  labelled placeholder: the screenshot is not in the repo).
+- **Web.** Ring shape rows in the Shape panel; 900-3800 K range, cooling soot
+  and blue band in the GL2/GL1 shaders; 1440 dark/light captures refreshed.
+- **Not landed:** the four Spectrum 2 leftovers in `docs/DESIGN_AUDIT.md`
+  (second header row, Source Sans 3 font, viewport strip overflow, S2 icons).
+
+## [0.53.0] — 2026-12-28
+
+OpenEmber 0.53.0 is the render quality release. Fire and smoke now use a
+physical shading model and stand in a real render scene, the showcase presets
+default to 128³ with MacCormack advection and curl-noise sub-grid turbulence,
+the web viewport gets the same shading, and proof images before/after are in
+`docs/measurements/`. Full page: `docs/RENDER-QUALITY.md`; release notes:
+`docs/releases/v0.52.0.md`.
+
+- **Resolution and defaults.** Showcase presets and shipped samples default to
+  128³ (Draft stays 32³); `Resolution::Double` is labelled **Quality** (256³);
+  the grid list shows `128 x 128 x 128 = 2,097,152 voxels · 96.0 MB`; new
+  presets `scene_campfire` (128³) and `scene_plume` (256³), 68 graph presets
+  and 66 catalogue entries. Measured on VM `ca68ikfvwm` (llvmpipe software
+  Vulkan, no hardware GPU): 128³ old defaults 319.5 ms/step; 128³ MacCormack
+  + sub-grid 419.2 ms/step; 256³ device-only 7514.6 ms/step; CPU 4 threads
+  128³ 127.3 ms/step.
+- **Finer flame.** MacCormack advection, vorticity confinement and seeded
+  three-octave curl-noise sub-grid turbulence (0.65 strength, 3.0 cells,
+  3 octaves) on by default; render-time curl detail warp driven by the
+  velocity field (`detail_warp`, default 1.0).
+- **Shading.** Planckian-locus blackbody colour (Krystek fit, XYZ to linear
+  sRGB), fuel-weighted emission, blue reaction band, soot extinction and
+  absorption, luminance-preserving shoulder, volume self-shadowing. New
+  settings: `physical_fire`, `fuel_burn_rate`, `soot_density`, `soot_emission`,
+  `blue_emission`, `blue_temperature`, `temperature_min_k`, `temperature_max_k`,
+  `detail_warp` in `.ember`, Render Settings panel, CLI and MCP.
+- **Render scene.** Checker ground, sky and horizon gradient, fog, directional
+  sun with ground shadow catcher and volume shadows, camera field of view;
+  `scene_on`, `scene_checker`, `scene_ground_size`, `scene_ground_a/b`,
+  `scene_horizon`, `scene_fog`, `scene_sun` in `.ember`, Render Settings
+  panel, CLI and MCP; new "Fire model" and "Scene" panel groups; web viewport
+  draws ground and sky.
+- **Image quality.** Jittered accumulated samples, `--ssaa 1..4` (Render node
+  `supersample`, default 2), `--detail 0.25..4.0`, ACES Filmic default for the
+  Scene presets, HDR bloom and non-clipping exposure/gamma. Proof stills
+  (640×360, frame 30, 8 samples, 128³ sim, llvmpipe): before 94.9 s total /
+  15.2 s render; after 19.8 s warm / 2.8 s render (first run after rebuild
+  136.5 s / 121.8 s); Scene Campfire 15.6 s / 1.3 s; Candle Flame 17.1 s /
+  1.5 s; Dusk Smoke 15.7 s / 1.3 s.
+- **Web viewport (0.52.0-web.1).** Blackbody, fuel-weighted emission, blue
+  band, soot absorption and curl detail warp in the WebGL 2 raymarcher (64³
+  cap), ground plane and sky with shadow, Scene toggle in the Render panel,
+  default 48³ desktop / 24³ phone; `check-web.mjs` 141/141 and
+  `check-spectrum.mjs` pass; 1440 captures in `docs/measurements/`.
+- **Proof and honesty.** `docs/measurements/render-quality-{before,after}-campfire-night-f30.png`,
+  `render-quality-scene-campfire-f30.png`,
+  `render-quality-after-{candle-flame,dusk-smoke}-f30.png`; what still
+  differs from EmberGen (sharp 288³ Kutta-order flame tongues, hardware GPU
+  speed) is listed in `docs/RENDER-QUALITY.md`. Not tested: hardware GPU,
+  macOS, Windows, real phones.
 OpenEmber 0.52.0 is the baseline compare and render-farm parity release. It
 makes `openember bench` comparable against a stored report in the CLI, MCP and
 the Performance panel, and closes the open render-farm parity row for Scene

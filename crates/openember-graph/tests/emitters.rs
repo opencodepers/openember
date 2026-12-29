@@ -38,6 +38,10 @@ fn source(shape: ShapeParams) -> EmitterSource {
         pressure_falloff: 0.0,
         density_curve: openember_graph::EmissionCurve::default(),
         temperature_curve: openember_graph::EmissionCurve::default(),
+        flame_sheet: 0.0,
+        sheet_speed: 1.0,
+        sheet_height: 0.25,
+        soot: 0.0,
     }
 }
 
@@ -98,7 +102,11 @@ fn every_graph_preset_compiles() {
         let document = graph_preset(name).expect("the preset exists");
         let compiled = document.compile().expect("the preset compiles");
         assert!(!compiled.emitters.is_empty(), "{name} has an emitter");
-        assert_eq!(compiled.resolution, 128, "{name}");
+        assert!(
+            matches!(compiled.resolution, 128 | 256),
+            "{name}: grid {}",
+            compiled.resolution
+        );
         assert_eq!(compiled.params.ignition_temperature, 0.0, "{name} burns");
         let field = sample::emitter_field(grid(), &compiled.emitters, 0.0);
         assert!(field.iter().any(|&value| value > 0.0), "{name} writes fuel");

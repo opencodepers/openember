@@ -39,6 +39,49 @@ No speedup is claimed: this is a measurement pass of the new web code paths.
 The browser check (131/131) measures playback at 32³ auto quality at
 9 fps, frame 95 ms, step 10 ms (software GL) in its own run.
 
+## Item 4 RK4, flame sheet and soot column (CI software Vulkan, 2026-12-29)
+
+The shared RK4 advection adds four velocity samples per cell per substep plus one
+final field sample; the step coefficient `k` is capped at 0.5 per substep and each RK4
+stage and the final sample are clamped within one cell of the source cell for
+stability and to stay inside the split-slab halo. The CI job `proof-stills-128` renders
+`assets/proofs/flame-sheet-soot.ember` at frame 30, 128³ grid, 1280×720 on the
+runner's software Vulkan adapter and asserts `backend == "gpu"` and
+`fallback == false`. Timings and the committed still are recorded in
+`docs/measurements/0.55.3-desktop.1-item4.md`; no hardware GPU or Unreal result
+was run or claimed.
+
+## 128³ proof stills job (CI software Vulkan, 2026-12-29)
+
+CI job `proof-stills-128` builds the `openember` app binary in release and renders
+`assets/samples/campfire-night.ember` and `assets/samples/dusk-smoke.ember` at
+frame 30, 128³ grid, 1280×720, on the runner's software Vulkan adapter
+(llvmpipe, no hardware GPU), then uploads `proof-128/*.png` as artifact
+`proof-stills-128`. In CI run 52454885957 the job rendered
+`campfire-night_0030.png` (1,331,370 bytes) in 237,474 ms and
+`dusk-smoke_0030.png` (603,049 bytes) in 59,850 ms on a software Vulkan
+adapter (no hardware GPU claim); the job now also requires `backend == "gpu"`
+and `fallback == false` from `--json` before upload. The web build also asserts
+that the built `.ember` preset index count matches the repo presets (10: 8
+samples + particle-sparks + twin-domain).
+
+## Web solver above 64³ and WebGL 2 post pass (CI headless SwiftShader, 2026-12-29)
+
+Run: PR #52 browser check on a GitHub runner, headless Chromium with software
+WebGL (ANGLE Vulkan SwiftShader, no hardware GPU), navigator.deviceMemory 16 GB,
+146/146 checks passed. Full record: `docs/measurements/0.55.3-web.1-item3.md`.
+No hardware-GPU claim and no speedup claim.
+
+| Measurement | Result |
+| --- | ---: |
+| Device ceiling | 1,073,741,824 bytes (12.5% of 8 GB cap), max 3D texture 2048 cells/axis, 192 bytes/cell |
+| 72³ (373,248 cells) worker load + one step | 362.7 ms/step |
+| 256³ refusal | needs 3,221,225,472 bytes > 1,073,741,824 bytes; refused before allocation |
+| 32³ worker 64³ one step (worker path) | 254.9 ms solver, 4.2 ms longest main-thread gap |
+| 48³ bloom off / on canvas probe | mean 44.33 / 44.63, max 169.67 / 198.33 (RGBA16F) |
+| 48³ temporal blend frame 50 → 90 | history 44.63, direct 45.76, blended (0.8 history) 44.85, expected 44.86 |
+| Software GL beauty defaults | bloom and temporal off to keep the unchanged 250 ms frame gate; both switches available |
+
 ## Solver performance pass, v0.48.0 (host `uw5bp8rgty`)
 
 Machine: cloud VM host `uw5bp8rgty`, AMD Ryzen 7 3800X (4 vCPU), 15 GiB RAM,
@@ -1661,7 +1704,22 @@ before release:
 
 ![The Performance panel Benchmark tab running a fresh benchmark in light mode](../assets/screenshots/ui_primer_bench_running_light_1440x900.png)
 
-## Force falloff shapes, collider handles and curve tools, v0.54.0 (host `rh0l6v20ah`)
+## Scene materials and camera tools proof (CI software Vulkan, 2026-12-29)
+
+CI job `proof-stills-128` also renders `assets/proofs/scene-materials.ember` at
+frame 30, 128³, 1280×720 with `backend == "gpu"` and `fallback == false`
+asserted, and CI `workbench-shots` captures
+`workbench-desktop-materials-1440x900.png` with the `materials` view: Concrete
+ground preset selected, shadow catcher on, sky HDR `assets/samples/sky_dusk.hdr`
+loaded and the rotation gizmo rings shown over the volume. The measurements and
+timings are in `docs/measurements/0.55.3-desktop.2-item5.md`; proof stills are
+`docs/measurements/workbench-desktop-materials-1440x900.png` and
+`docs/measurements/scene-materials-f30-128.png` (539,922 bytes, backend gpu,
+fallback false; the four 128³ stills rendered in 479 s wall time on software
+Vulkan). No hardware GPU, display or Unreal result is claimed (this VM has
+none).
+
+## Force falloff shapes, collider handles and curve tools, v0.55.4 (host `rh0l6v20ah`)
 
 Machine: cloud VM host `rh0l6v20ah`, Ubuntu 24.04.5 LTS, x86_64, Intel Xeon
 E-2386G CPU at 3.50 GHz with 4 logical threads visible, 15 GiB RAM, **no
@@ -1676,8 +1734,8 @@ Command:
 openember bench --out-dir /tmp/bench054final --runs 2 --steps 1
 ```
 
-The report is committed as `docs/benchmarks/v0.54.0.json` and
-`docs/benchmarks/v0.54.0.md`, generated 2026-12-29T12:20:53Z.
+The report is committed as `docs/benchmarks/v0.55.4.json` and
+`docs/benchmarks/v0.55.4.md`, generated 2026-12-29T12:20:53Z.
 
 | Case | Status | Median | Min | Max | Machine |
 | --- | --- | ---: | ---: | ---: | --- |
@@ -1696,5 +1754,5 @@ was busy during this run (load average about 2.2 on 4 vCPUs), so these values
 are higher than the v0.53.0 report on the same machine; use the min–max range
 with the median, and do not read the difference as a speed change. No speedup
 is claimed. The viewport row is skipped because no hardware GPU adapter is
-present. The v0.54.0 changes add force falloff shapes, collider gizmo handles
+present. The v0.55.4 changes add force falloff shapes, collider gizmo handles
 and curve tools; the solver hot path is unchanged.

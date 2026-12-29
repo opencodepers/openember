@@ -28,11 +28,15 @@ pub fn bar(
 ) -> CameraAsk {
     use crate::shortcuts::{Command, tip};
     let mut ask = CameraAsk::default();
+    // Row 1 of the viewport overlay stack (its own reserved rect; the
+    // Library button shares the row at its right end).
+    let slot = crate::viewport_bar::slot(viewport, 1);
     let area = Area::new(egui::Id::unique("openember_camera_bar"))
         .order(Order::Middle)
-        .fixed_pos(viewport.min + egui::vec2(8.0, 34.0))
-        .constrain_to(viewport);
+        .fixed_pos(slot.min)
+        .constrain_to(slot);
     area.show(ui.ctx(), |ui| {
+        ui.set_max_size(egui::vec2(slot.width() - 72.0, slot.height()));
         egui::Frame::new()
             .fill(theme::overlay())
             .stroke(Stroke::new(1.0, theme::line()))
@@ -40,7 +44,7 @@ pub fn bar(
             .inner_margin(egui::Margin::same(4))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
+                    ui.spacing_mut().item_spacing.x = openember_ui::primitives::density_gap();
                     for button in ViewButton::ALL {
                         let label = RichText::new(button.label())
                             .size(theme::FONT_SMALL)

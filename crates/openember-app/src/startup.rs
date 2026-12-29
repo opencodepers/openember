@@ -27,6 +27,11 @@ impl State {
         let mut app = Self::assemble(parts)?;
         match view {
             ShotView::Viewport => {}
+            ShotView::Workbench => {
+                app.workbench = true;
+                let compact = std::env::var("OPENEMBER_WORKBENCH").is_ok_and(|v| v == "compact");
+                openember_ui::primitives::set_compact(compact);
+            }
             ShotView::Graph => {
                 app.mode = ViewMode::Graph;
                 // A preset named by the capture hook wins over the showcase.
@@ -169,6 +174,11 @@ impl State {
                 view.bounds = true;
                 view.shapes = true;
                 view.camera_gizmo = true;
+            }
+            ShotView::Materials => {
+                app.shot_materials();
+                let compact = std::env::var("OPENEMBER_WORKBENCH").is_ok_and(|v| v == "compact");
+                openember_ui::primitives::set_compact(compact);
             }
             ShotView::Import => {
                 app.shot_node("import_fire", "volume", |kind| {
@@ -1878,6 +1888,49 @@ impl State {
     /// Opens a preset and picks the first node of a kind, for a headless shot.
     /// A filter is typed into the node details, so its rows sit at the top of
     /// the panel instead of under the scene groups.
+    /// Scene materials and camera tools: the Concrete ground preset, shadow
+    /// catcher on, a loaded Radiance sky HDR path and the rotation gizmo.
+    fn shot_materials(&mut self) {
+        self.shot_node("dusk_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Render(_))
+        });
+        if let Some(render_id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(render_id)
+            && let openember_graph::NodeKind::Render(params) = &mut node.kind
+        {
+            params.scene_on = true;
+            params.ground_material = openember_graph::GroundMaterial::Concrete;
+            params.scene_ground_a = params.ground_material.color_a();
+            params.scene_ground_b = params.ground_material.color_b();
+            params.scene_checker = params.ground_material.checker();
+            params.shadow_catcher = true;
+            params.sky_hdr = match std::env::var("OPENEMBER_MATERIALS_STATE").as_deref() {
+                Ok("empty") => String::new(),
+                Ok("error") => "assets/samples/missing-sky.hdr".to_string(),
+                _ => "assets/samples/sky_dusk.hdr".to_string(),
+            };
+            params.rotation_gizmo = true;
+            params.stage_ground = false;
+            params.exposure = 1.4;
+            params.bloom_strength = 0.2;
+        }
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.viewport_tab = crate::app::ViewportTab::Scene;
+        self.library.settings.view.bounds = true;
+        self.library.settings.view.shapes = true;
+        self.library.settings.view.camera_gizmo = true;
+        self.library.settings.view.manipulators = true;
+        self.library.settings.view.tool = 1; // Rotate
+        self.render_settings_open = true;
+        self.render_settings_scroll = Some(970.0);
+        self.library.settings.splits.graph = 0.28;
+        self.library.settings.splits.top = 0.24;
+        self.library.settings.splits.timeline = 150.0;
+        self.layout = crate::layout::Layout::from_settings(&self.library.settings.splits);
+    }
+
     /// The 0.37.0 render quality shot: a smoke preset with a Volumetric
     /// Light wired in, and the Render Settings panel open or closed.
     /// The v0.46.0 render shots: the Render node's Render tab with the new
@@ -2361,6 +2414,7 @@ impl State {
             domains: openember_core::DomainRuntime::new(),
             domain_volume: None,
             document_path: None,
+            workbench: false,
             timeline_ui: crate::timeline_bar::TimelineUi::default(),
             turntable_requested: false,
             timing: crate::timing::Timing::default(),

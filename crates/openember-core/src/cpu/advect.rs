@@ -19,10 +19,15 @@ pub(crate) fn advect(
     out_density: &mut [f32],
     out_temperature: &mut [f32],
     out_fuel: &mut [f32],
-    k: f32,
+    mut k: f32,
     mac_cormack: bool,
+    rk4: bool,
     pool: &Pool,
 ) {
+    // RK4 has a four-stage explicit backtrace; a stable clamp keeps a large
+    // user dt from stepping more than half a cell per stage.
+    let rk4_k = if rk4 { k.min(0.5) } else { k };
+    let _ = &mut k;
     let work = |z_start: usize,
                 out_velocity: &mut [[f32; 3]],
                 out_density: &mut [f32],
@@ -36,11 +41,52 @@ pub(crate) fn advect(
                     let i = d.index(x, y, z);
                     let o = local * d.sz + y * d.sy + x;
                     let v = velocity[i];
-                    let back = [
+                    let mut back = [
                         x as f32 - v[0] * k,
                         y as f32 - v[1] * k,
                         z as f32 - v[2] * k,
                     ];
+                    if rk4 {
+                        let p = [x as f32, y as f32, z as f32];
+                        let stage = |q: [f32; 3]| {
+                            [
+                                q[0].clamp(p[0] - 1.0, p[0] + 1.0),
+                                q[1].clamp(p[1] - 1.0, p[1] + 1.0),
+                                q[2].clamp(p[2] - 1.0, p[2] + 1.0),
+                            ]
+                        };
+                        let v1 = sample_vector(velocity, d, p);
+                        let p2 = stage([
+                            p[0] - 0.5 * rk4_k * v1[0],
+                            p[1] - 0.5 * rk4_k * v1[1],
+                            p[2] - 0.5 * rk4_k * v1[2],
+                        ]);
+                        let v2 = sample_vector(velocity, d, p2);
+                        let p3 = stage([
+                            p[0] - 0.5 * rk4_k * v2[0],
+                            p[1] - 0.5 * rk4_k * v2[1],
+                            p[2] - 0.5 * rk4_k * v2[2],
+                        ]);
+                        let v3 = sample_vector(velocity, d, p3);
+                        let p4 = stage([
+                            p[0] - rk4_k * v3[0],
+                            p[1] - rk4_k * v3[1],
+                            p[2] - rk4_k * v3[2],
+                        ]);
+                        let v4 = sample_vector(velocity, d, p4);
+                        back = stage([
+                            p[0] - rk4_k / 6.0 * (v1[0] + 2.0 * v2[0] + 2.0 * v3[0] + v4[0]),
+                            p[1] - rk4_k / 6.0 * (v1[1] + 2.0 * v2[1] + 2.0 * v3[1] + v4[1]),
+                            p[2] - rk4_k / 6.0 * (v1[2] + 2.0 * v2[2] + 2.0 * v3[2] + v4[2]),
+                        ]);
+                        out_velocity[o] = sample_vector(velocity, d, back);
+                        out_density[o] = sample_scalar(density, d, back);
+                        out_temperature[o] = sample_scalar(temperature, d, back);
+                        if fuel_active {
+                            out_fuel[o] = sample_scalar(fuel, d, back);
+                        }
+                        continue;
+                    }
 
                     if mac_cormack {
                         let (first, low, high) = sample_vector_limited(velocity, d, back);

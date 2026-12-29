@@ -19,7 +19,7 @@ fn save_load_compile_gives_the_same_forces() {
 #[test]
 fn the_three_force_presets_compile() {
     // Twenty eight after the twelve library presets and the three collider presets.
-    assert_eq!(presets::GRAPH_PRESET_NAMES.len(), 66);
+    assert_eq!(presets::GRAPH_PRESET_NAMES.len(), 68);
     for name in ["vortex_plume", "wind_gust", "noise_burst"] {
         let document = presets::graph_preset(name).expect("the preset is known");
         assert_eq!(document.name, name);

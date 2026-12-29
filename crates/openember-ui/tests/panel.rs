@@ -219,6 +219,7 @@ fn buoyancy_change_alters_density_within_one_step() {
         velocity_damping: 0.0,
         pressure_iterations: 10,
         mac_cormack: false,
+        rk4: false,
         turbulence_seed: 1,
         adaptive_substeps: false,
         burner_holes: 1,

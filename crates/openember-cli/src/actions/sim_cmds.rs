@@ -80,7 +80,7 @@ pub fn run(parsed: &Parsed) -> Result<Output, CliError> {
             "projection": openember_core::ProjectionPreset::from_settings(scene.sim.pressure_iterations, scene.sim.projection_relax).map(|preset| preset.key()),
             "pressure_iterations": scene.sim.pressure_iterations,
             "projection_relax": scene.sim.projection_relax,
-            "advection": openember_core::AdvectionScheme::from_mac_cormack(scene.sim.mac_cormack).key(),
+            "advection": openember_core::AdvectionScheme::from_flags(scene.sim.mac_cormack, scene.sim.rk4).key(),
             "mac_cormack": scene.sim.mac_cormack,
             "subgrid_strength": scene.sim.subgrid_strength,
             "subgrid_scale": scene.sim.subgrid_scale,
@@ -218,13 +218,15 @@ fn apply(scene: &mut Scene, key: &str, value: &str) -> Result<(), CliError> {
                 openember_core::clamp_pressure_iterations(parse_u32(key, value)?);
         }
         "mac_cormack" => scene.sim.mac_cormack = parse_bool(key, value)?,
+        "rk4" => scene.sim.rk4 = parse_bool(key, value)?,
         "advection" => {
             let scheme = openember_core::AdvectionScheme::parse(value).ok_or_else(|| {
                 CliError::usage(format!(
-                    "{key} needs semi-lagrangian or mac-cormack, got {value:?}"
+                    "{key} needs semi-lagrangian, mac-cormack or rk4, got {value:?}"
                 ))
             })?;
             scene.sim.mac_cormack = scheme.mac_cormack();
+            scene.sim.rk4 = scheme.rk4();
         }
         "subgrid_octaves" => {
             scene.sim.subgrid_octaves = parse_u32(key, value)?.clamp(1, 4);

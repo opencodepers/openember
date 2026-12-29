@@ -62,6 +62,42 @@ impl State {
         // ramp edit shows without reloading the scene.
         let mut look = self.ui.look;
         crate::scene_map::apply(&self.document.graph, &mut look);
+        if let Some(id) = crate::render_sync::render_node(&self.document)
+            && let Some(openember_graph::NodeKind::Render(params)) =
+                self.document.graph.node(id).map(|node| &node.kind)
+        {
+            let root = crate::mesh_root::root_for(self.document_path.as_deref());
+            let hdr_slot = egui::Id::unique("sky_hdr_error_message");
+            match crate::look_map::apply_sky_hdr(params, Some(&root), &mut look) {
+                Ok(_) => {
+                    // A fixed or cleared HDR path retires only its own error.
+                    let previous = self.egui_ctx.data(|data| data.get_temp::<String>(hdr_slot));
+                    if let Some(previous) = previous {
+                        if self.menu.message.as_deref() == Some(previous.as_str()) {
+                            self.menu.message = None;
+                        }
+                        self.egui_ctx
+                            .data_mut(|data| data.remove_temp::<String>(hdr_slot));
+                    }
+                }
+                Err(error) => {
+                    // A missing or wrong-format HDR must not leave an old sky
+                    // on or let old bands paint when the Scene ground is off.
+                    look.sky_hdr_on = 0;
+                    look.sky_top = [0.05, 0.09, 0.20];
+                    look.sky_horizon = [0.42, 0.30, 0.32];
+                    look.sky_bottom = [0.03, 0.03, 0.05];
+                    look.sky_strength = 0.0;
+                    let message = error.to_string();
+                    let previous = self.egui_ctx.data(|data| data.get_temp::<String>(hdr_slot));
+                    if previous.as_deref() != Some(message.as_str()) {
+                        self.menu.message = Some(message.clone());
+                        self.egui_ctx
+                            .data_mut(|data| data.insert_temp(hdr_slot, message));
+                    }
+                }
+            }
+        }
         crate::colour_map::apply_document(&self.document.graph, &mut look);
         // Timeline camera keys win over the static Camera-node lens/placement.
         let timeline = self.document.timeline.clone();
@@ -184,6 +220,19 @@ impl State {
                 points,
                 &scene,
             ));
+            if self.ui.look.rotation_gizmo > 0
+                && self.viewport_tab == crate::app::ViewportTab::Scene
+            {
+                jobs.extend(crate::rotation_gizmo::jobs(
+                    &self.egui_ctx,
+                    self.grid,
+                    self.ui.yaw,
+                    self.ui.pitch,
+                    self.ui.zoom,
+                    points,
+                    self.document.camera.target,
+                ));
+            }
             jobs.extend(crate::force_gizmo::jobs(
                 &self.egui_ctx,
                 &self.document.graph,

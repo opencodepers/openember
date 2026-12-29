@@ -86,6 +86,98 @@ impl std::fmt::Display for VdbCompression {
     }
 }
 
+/// Up axis of an OpenVDB file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum VdbUpAxis {
+    /// Y up: grid axes are `(x, y, z)` with Y as the up axis. The default.
+    #[default]
+    Y,
+    /// Z up: Y and Z are swapped. The file stores grid axes `(x, z, y)` and
+    /// velocity components `(x, z, y)`. Use this for Z-up programs such as
+    /// Unreal Engine.
+    Z,
+}
+
+impl VdbUpAxis {
+    /// Every axis, in menu order.
+    pub const ALL: [Self; 2] = [Self::Y, Self::Z];
+
+    /// Stable name used on the command line and in JSON.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Y => "y",
+            Self::Z => "z",
+        }
+    }
+
+    /// Name shown in the interface.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Y => "Y up",
+            Self::Z => "Z up",
+        }
+    }
+
+    /// Parses [`VdbUpAxis::name`], ignoring case. `y-up` and `z-up` are also
+    /// accepted.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "y" | "y-up" | "yup" => Some(Self::Y),
+            "z" | "z-up" | "zup" => Some(Self::Z),
+            _ => None,
+        }
+    }
+}
+
+/// How an OpenVDB file maps to world metres and axes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VdbTransform {
+    /// Metres per VDB unit. Default `1.0` (the file is in metres). Use `0.01`
+    /// when a program reads VDB units as centimetres, for example Unreal
+    /// Engine: the stored voxel size becomes `cell_size / 0.01`.
+    pub unit_scale: f32,
+    /// Up axis stored in the file. `Y` leaves the axes unchanged; `Z` swaps
+    /// Y and Z in grid indices and velocity.
+    pub up_axis: VdbUpAxis,
+}
+
+impl Default for VdbTransform {
+    fn default() -> Self {
+        Self {
+            unit_scale: 1.0,
+            up_axis: VdbUpAxis::Y,
+        }
+    }
+}
+
+impl VdbTransform {
+    /// True when the transform keeps the default metres and Y-up axes.
+    pub fn is_default(&self) -> bool {
+        self.unit_scale == 1.0 && self.up_axis == VdbUpAxis::Y
+    }
+
+    /// Checks the unit scale before a write or read.
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.unit_scale.is_finite() || self.unit_scale <= 0.0 {
+            return Err(format!(
+                "unit scale {} must be a positive number of metres per VDB unit",
+                self.unit_scale
+            ));
+        }
+        Ok(())
+    }
+
+    /// Voxel size stored in the file for a world cell size in metres.
+    pub fn file_voxel_size(&self, cell_size: f32) -> f32 {
+        cell_size / self.unit_scale
+    }
+
+    /// World cell size in metres from the voxel size stored in the file.
+    pub fn world_cell_size(&self, file_voxel: f32) -> f32 {
+        file_voxel * self.unit_scale
+    }
+}
+
 /// One simulation field that a VDB export can write as a grid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum VdbField {
@@ -182,11 +274,39 @@ pub fn write_vdb_with_fields(
     background: f32,
     compression: VdbCompression,
 ) -> Result<(), ExportError> {
+    write_vdb_with_fields_transform(
+        path,
+        grid,
+        data,
+        background,
+        compression,
+        VdbTransform::default(),
+    )
+}
+
+/// Writes selected fields into one OpenVDB file with a unit scale and up axis.
+///
+/// `transform.unit_scale` is metres per VDB unit: the stored voxel size is
+/// `grid.cell_size / unit_scale`. A Z-up transform swaps Y and Z in the grid
+/// size, index order and velocity components. The default transform keeps the
+/// bytes unchanged, including the compact layout for density and temperature.
+pub fn write_vdb_with_fields_transform(
+    path: &Path,
+    grid: &Grid,
+    data: &VdbFieldData<'_>,
+    background: f32,
+    compression: VdbCompression,
+    transform: VdbTransform,
+) -> Result<(), ExportError> {
     validate_fields(grid, data, background)?;
+    transform
+        .validate()
+        .map_err(|message| ExportError::VdbEncode { message })?;
     check_limits(grid.size)?;
     let fields = canonical_fields(data.fields);
     create_parent(path)?;
-    if fields == [VdbField::Density, VdbField::Temperature]
+    if transform.is_default()
+        && fields == [VdbField::Density, VdbField::Temperature]
         && compression == VdbCompression::None
         && grid.size.iter().all(|&n| n <= MAX_SIZE)
     {
@@ -196,7 +316,7 @@ pub fn write_vdb_with_fields(
             source,
         });
     }
-    let grids = build_grids(grid, &fields, data, background, compression);
+    let grids = build_grids(grid, &fields, data, background, compression, transform);
     write_grids_file(path, &grids, compression)
 }
 
@@ -242,32 +362,54 @@ fn validate_fields(
     Ok(())
 }
 
+/// The file-side grid shape for an up axis. Z-up stores `(x, z, y)`.
+fn transform_file_grid(grid: &Grid, up_axis: VdbUpAxis) -> Grid {
+    let size = match up_axis {
+        VdbUpAxis::Y => grid.size,
+        VdbUpAxis::Z => [grid.size[0], grid.size[2], grid.size[1]],
+    };
+    Grid {
+        size,
+        cell_size: grid.cell_size,
+    }
+}
+
 fn build_grids(
     grid: &Grid,
     fields: &[VdbField],
     data: &VdbFieldData<'_>,
     background: f32,
     compression: VdbCompression,
+    transform: VdbTransform,
 ) -> Vec<AnyGrid> {
     let [nx, ny, nz] = grid.size;
+    let file_grid = transform_file_grid(grid, transform.up_axis);
+    let z_up = transform.up_axis == VdbUpAxis::Z;
     let scalar_class = scalar_class(compression);
     let mut grids: Vec<AnyGrid> = Vec::new();
     for field in fields {
-        let coord =
-            |x: u32, y: u32, z: u32| OpenVDB_rs::math::Coord::new(x as i32, y as i32, z as i32);
+        let file_coord = |x: u32, y: u32, z: u32| {
+            if z_up {
+                OpenVDB_rs::math::Coord::new(x as i32, z as i32, y as i32)
+            } else {
+                OpenVDB_rs::math::Coord::new(x as i32, y as i32, z as i32)
+            }
+        };
         match field {
             VdbField::Velocity => {
-                let mut velocity = new_velocity_grid(grid);
+                let mut velocity = new_velocity_grid(&file_grid, transform);
                 for z in 0..nz {
                     for y in 0..ny {
                         for x in 0..nx {
                             let index = (x + nx * (y + ny * z)) as usize;
                             let value = data.velocity[index];
                             if value != [0.0; 3] {
-                                velocity.set_value(
-                                    &coord(x, y, z),
-                                    Vec3::new(value[0], value[1], value[2]),
-                                );
+                                let vector = if z_up {
+                                    Vec3::new(value[0], value[2], value[1])
+                                } else {
+                                    Vec3::new(value[0], value[1], value[2])
+                                };
+                                velocity.set_value(&file_coord(x, y, z), vector);
                             }
                         }
                     }
@@ -281,14 +423,21 @@ fn build_grids(
                     VdbField::Fuel => ("fuel", data.fuel),
                     VdbField::Velocity => unreachable!("handled above"),
                 };
-                let mut out = new_scalar_grid(name, grid, background, compression, scalar_class);
+                let mut out = new_scalar_grid(
+                    name,
+                    &file_grid,
+                    background,
+                    compression,
+                    scalar_class,
+                    transform,
+                );
                 for z in 0..nz {
                     for y in 0..ny {
                         for x in 0..nx {
                             let index = (x + nx * (y + ny * z)) as usize;
                             let value = values[index];
                             if value != background {
-                                out.set_value(&coord(x, y, z), value);
+                                out.set_value(&file_coord(x, y, z), value);
                             }
                         }
                     }
@@ -327,13 +476,36 @@ pub fn write_vdb_with_options(
     background: f32,
     compression: VdbCompression,
 ) -> Result<(), ExportError> {
+    write_vdb_with_options_transform(
+        path,
+        grid,
+        volume,
+        background,
+        compression,
+        VdbTransform::default(),
+    )
+}
+
+/// Like [`write_vdb_with_options`], with a unit scale and up axis.
+pub fn write_vdb_with_options_transform(
+    path: &Path,
+    grid: &Grid,
+    volume: &Volume,
+    background: f32,
+    compression: VdbCompression,
+    transform: VdbTransform,
+) -> Result<(), ExportError> {
     validate(grid, volume)?;
+    transform
+        .validate()
+        .map_err(|message| ExportError::VdbEncode { message })?;
     check_limits(grid.size)?;
     let has_velocity = volume
         .velocity
         .iter()
         .any(|value| value.iter().any(|axis| *axis != 0.0));
-    let compact = compression == VdbCompression::None
+    let compact = transform.is_default()
+        && compression == VdbCompression::None
         && !has_velocity
         && grid.size.iter().all(|&n| n <= MAX_SIZE);
     create_parent(path)?;
@@ -344,7 +516,14 @@ pub fn write_vdb_with_options(
             source,
         });
     }
-    let grids = dense_grids(grid, volume, background, compression, has_velocity);
+    let grids = dense_grids(
+        grid,
+        volume,
+        background,
+        compression,
+        has_velocity,
+        transform,
+    );
     write_grids_file(path, &grids, compression)
 }
 
@@ -440,7 +619,14 @@ pub fn encode_vdb_with_options(
     if compact {
         return encode_compact(grid, &volume.density, &volume.temperature, background);
     }
-    let grids = dense_grids(grid, volume, background, compression, has_velocity);
+    let grids = dense_grids(
+        grid,
+        volume,
+        background,
+        compression,
+        has_velocity,
+        VdbTransform::default(),
+    );
     let options = WriteOptions {
         compression: compression.openvdb(),
         write_grid_stats: false,
@@ -462,6 +648,7 @@ fn dense_grids(
     background: f32,
     compression: VdbCompression,
     has_velocity: bool,
+    transform: VdbTransform,
 ) -> Vec<AnyGrid> {
     let mut fields = vec![VdbField::Density, VdbField::Temperature];
     if has_velocity {
@@ -474,7 +661,7 @@ fn dense_grids(
         fuel: &[],
         velocity: &volume.velocity,
     };
-    build_grids(grid, &fields, &data, background, compression)
+    build_grids(grid, &fields, &data, background, compression, transform)
 }
 
 /// OpenVDB never applies Zip to fog-volume grids. Keep the fog-volume class
@@ -494,17 +681,22 @@ fn new_scalar_grid(
     background: f32,
     compression: VdbCompression,
     class: OpenVDB_rs::grid::GridClass,
+    transform: VdbTransform,
 ) -> FloatGrid {
     let mut out = FloatGrid::new(background).with_name(name);
-    out.set_transform(Transform::linear(f64::from(grid.cell_size)));
+    out.set_transform(Transform::linear(f64::from(
+        transform.file_voxel_size(grid.cell_size),
+    )));
     out.set_grid_class(class);
     add_full_bbox(out.metadata_mut(), grid, compression);
     out
 }
 
-fn new_velocity_grid(grid: &Grid) -> Vec3SGrid {
+fn new_velocity_grid(grid: &Grid, transform: VdbTransform) -> Vec3SGrid {
     let mut velocity = Vec3SGrid::new(Vec3::new(0.0, 0.0, 0.0)).with_name("velocity");
-    velocity.set_transform(Transform::linear(f64::from(grid.cell_size)));
+    velocity.set_transform(Transform::linear(f64::from(
+        transform.file_voxel_size(grid.cell_size),
+    )));
     velocity.set_grid_class(OpenVDB_rs::grid::GridClass::Unknown);
     velocity.set_vector_type(OpenVDB_rs::grid::VecType::ContravariantRelative);
     add_full_bbox(velocity.metadata_mut(), grid, VdbCompression::None);
@@ -554,9 +746,23 @@ impl VdbSlabWriter {
             background,
             compression,
             next_z: 0,
-            density: new_scalar_grid("density", &grid, background, compression, class),
-            temperature: new_scalar_grid("temperature", &grid, background, compression, class),
-            velocity: has_velocity.then(|| new_velocity_grid(&grid)),
+            density: new_scalar_grid(
+                "density",
+                &grid,
+                background,
+                compression,
+                class,
+                VdbTransform::default(),
+            ),
+            temperature: new_scalar_grid(
+                "temperature",
+                &grid,
+                background,
+                compression,
+                class,
+                VdbTransform::default(),
+            ),
+            velocity: has_velocity.then(|| new_velocity_grid(&grid, VdbTransform::default())),
         })
     }
 

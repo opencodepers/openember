@@ -1,8 +1,9 @@
 //! The Node Info panel: the rows of the selected node and of the scene.
 
-use egui::{RichText, Ui};
+use egui::Ui;
 use openember_graph::{Document, NodeId};
 use openember_ui::theme::{self, Theme};
+use openember_ui::{controls, primitives};
 
 /// Draws the rows of the selected node, in a scroll area. True when a value of
 /// the selected node changed.
@@ -503,22 +504,8 @@ fn node_tab_bar(
         return 0;
     }
     let mut active = current.min(tabs.len() - 1);
-    ui.horizontal_wrapped(|ui| {
-        for (index, label) in tabs.iter().enumerate() {
-            let picked = active == index;
-            let text = RichText::new(*label)
-                .size(theme::FONT_SMALL)
-                .color(if picked {
-                    theme::text()
-                } else {
-                    theme::muted()
-                });
-            if ui.selectable_label(picked, text).clicked() {
-                active = index;
-            }
-            let _ = &active;
-        }
-    });
+    let labels: Vec<&str> = tabs.to_vec();
+    let _ = controls::tabs(ui, &labels, &mut active, true);
     ui.separator();
     active
 }
@@ -534,25 +521,19 @@ fn node_header(ui: &mut Ui, document: &mut Document, selected: Option<NodeId>) {
     let kind = node.kind.label();
     let summary = node.kind.summary();
     let mut name = node.name.clone();
-    ui.label(
-        RichText::new(format!("Inspector · {id}"))
-            .size(theme::FONT_LABEL)
-            .strong()
-            .color(theme::muted()),
-    );
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Name").color(theme::muted()));
-        ui.add_space(theme::SPACE_8);
-        if ui.text_edit_singleline(&mut name).changed() {
+    let inspector = format!("Inspector · {id}");
+    primitives::text_line(ui, &inspector, theme::FONT_LABEL, theme::muted());
+    primitives::field_row_wide(ui, "Name", |ui, rect| {
+        let response = ui.add_sized(
+            [rect.width(), primitives::field_h().min(rect.height())],
+            egui::TextEdit::singleline(&mut name),
+        );
+        if response.changed() {
             document.graph.set_name(id, &name);
         }
     });
-    ui.label(RichText::new(kind).color(theme::muted()));
-    ui.label(
-        RichText::new(summary)
-            .size(theme::FONT_SMALL)
-            .color(theme::text()),
-    );
+    primitives::text_line(ui, kind, theme::FONT_SMALL, theme::muted());
+    primitives::text_line(ui, &summary, theme::FONT_SMALL, theme::text());
     ui.separator();
 }
 

@@ -148,6 +148,32 @@ fn sample_temperature(position: vec3<f32>) -> f32 {
     return value * vp_slice(position);
 }
 
+// 0.52.0 render-time detail: the curl of a rotating sine vector potential.
+// Two octaves add fine tendrils above the grid resolution; the flow moves the
+// phase so the wisps follow the velocity field.
+fn curl_triad(p: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(
+        cos(p.z) - cos(p.y),
+        cos(p.x) - cos(p.z),
+        cos(p.y) - cos(p.x),
+    );
+}
+
+fn curl_warp(position: vec3<f32>, flow: vec3<f32>, time: f32, extent: f32) -> vec3<f32> {
+    let frequency = 6.2831853 / max(extent * 0.11, 1.0e-4);
+    let p = position + flow * (time * 0.08);
+    let a = curl_triad(p * frequency + vec3<f32>(0.0, 0.0, time * 0.9));
+    let b = curl_triad(p.yzx * (frequency * 2.3) + vec3<f32>(time * 1.3, 0.0, 0.0));
+    return (a * 0.65 + b * 0.35) * extent * 0.045;
+}
+
+// The raw solver fuel at a point, before the Fuel tab rows.
+fn sample_fuel_raw(position: vec3<f32>) -> f32 {
+    let point = look_volume_point(position);
+    let cell = aux_cell(point, textureDimensions(fuel_volume));
+    return max(textureLoad(fuel_volume, cell, 0).r, 0.0);
+}
+
 // One pass of a star blur over six neighbours, widened by each pass.
 fn density_at(point: vec3<f32>) -> f32 {
     if (!look_blur_on()) {
@@ -558,7 +584,10 @@ fn sample_offset(seed: f32) -> vec2<f32> {
 fn shadow_transmittance(position: vec3<f32>, jitter: f32) -> f32 {
     let light = normalize(camera.light_direction.xyz);
     let extent = length(camera.bounds_max.xyz - camera.bounds_min.xyz);
-    let short_steps = i32(look_light_steps(camera.quality.y));
+    // 0.52.0: with the physical fire model the shadow march uses a shorter,
+    // fixed budget so soft smoke shadows stay affordable in the viewport.
+    let physical = look.fire_a.x > 0.5;
+    let short_steps = i32(select(look_light_steps(camera.quality.y), 4.0, physical));
     let short_length = extent / f32(short_steps);
     var short_point = position
         + light * short_length * (0.2 + 0.6 * jitter + 0.5 * look.scatter_a.w);
@@ -575,7 +604,7 @@ fn shadow_transmittance(position: vec3<f32>, jitter: f32) -> f32 {
 
     // A second, coarser march reaches farther into the plume. It gives a
     // broad lit side and a dark side instead of one thin contact shadow.
-    let long_steps = i32(camera.quality.w);
+    let long_steps = i32(select(camera.quality.w, 2.0, physical));
     let long_length = extent / f32(long_steps) * 1.8;
     var long_point = position + light * long_length * (0.5 + 0.5 * jitter);
     var long_optical = 0.0;
@@ -607,7 +636,8 @@ fn shadow_transmittance(position: vec3<f32>, jitter: f32) -> f32 {
 // Thick smoke darkens its own interior much more than thin smoke, so the lit
 // side stays bright while the core goes deep and the shape reads as a volume.
 fn density_self_shadow(position: vec3<f32>, jitter: f32) -> f32 {
-    if (!look_self_shadow_on() || !look_shadows_on() || look_self_shadow_steps() <= 0) {
+    if (!look_self_shadow_on() || !look_shadows_on() || look_self_shadow_steps() <= 0
+        || look.fire_a.x > 0.5) {
         return 1.0;
     }
     let light = normalize(camera.light_direction.xyz);
@@ -1000,6 +1030,40 @@ fn iso_surface(origin: vec3<f32>, direction: vec3<f32>, start: f32, end: f32) ->
     return -1.0;
 }
 
+// 0.52.0 scene floor: a checker material lit by the key light and the flame,
+// with the volume's shadow on it and distance fog into the sky.
+fn scene_floor_colour(
+    point: vec3<f32>,
+    direction: vec3<f32>,
+    plane_t: f32,
+    sky: vec3<f32>,
+    view_uv: vec2<f32>,
+    bounds_min: vec3<f32>,
+    bounds_max: vec3<f32>,
+) -> vec3<f32> {
+    let extent = length(bounds_max - bounds_min);
+    let center = (bounds_min + bounds_max) * 0.5;
+    let cell = max(look.scene_a.z, 0.01);
+    let tile = vec2<i32>(floor(point.xz / cell));
+    let checker = f32((tile.x + tile.y) & 1);
+    let mix_amount = mix(0.5, checker, clamp(look.scene_a.y, 0.0, 1.0));
+    let albedo = mix(look.scene_b.rgb, look.scene_c.rgb, mix_amount);
+    let sampled = textureSampleLevel(shadow_map, volume_sampler, view_uv, 0.0).r;
+    let solid = solid_shadow(point);
+    let sun = clamp(1.0 - look.scene_c.w * (1.0 - sampled) * 0.85, 0.0, 1.0) * (0.7 + 0.3 * solid);
+    let key_lambert = max(normalize(camera.light_direction.xyz).y, 0.0);
+    let light = look_ambient()
+        + look_environment(vec3<f32>(0.0, 1.0, 0.0)) * 0.6
+        + look_key() * (key_lambert * sun)
+        + look_light_at(point, center, extent) * (0.35 + 0.65 * sun * sampled);
+    let grain = 0.94 + 0.06 * sky_hash(vec3<f32>(point.xz * 7.0, 0.0));
+    let colour = albedo * grain * light;
+    let fog = 1.0 - exp(-plane_t * look.scene_a.w * 0.35);
+    let grazing = 1.0 - smoothstep(0.0, 0.22, abs(direction.y));
+    let far = smoothstep(extent * 1.4, extent * 4.0, plane_t);
+    return mix(mix(colour, sky, clamp(fog, 0.0, 1.0)), sky, max(grazing, far));
+}
+
 // The dark, rough studio floor: key light, cool rim, environment gradient and
 // the soft contact shadow of the volume. It fades into the backdrop before the
 // horizon, so neither the plane edge nor the shadow edge is visible.
@@ -1077,8 +1141,20 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let facing = pow(max(dot(flat_direction, to_plume), 0.0), 6.0);
         let horizon = exp(-abs(direction.y - 0.02) * 20.0) * facing;
         sky = sky + vec3<f32>(0.45, 0.18, 0.07) * horizon * 0.16;
-        if (look_on()) {
+                        if (look_on()) {
             sky = look_background(direction);
+        }
+    }
+    // 0.52.0 scene: a sky gradient with a warm horizon band behind the fire.
+    if ((mode < 5u || mode == 8u) && look_scene_on()) {
+        let up = clamp(direction.y * 0.5 + 0.5, 0.0, 1.0);
+        var scene_sky = mix(look.bottom.xyz, look.top.xyz, up);
+        let band = exp(-abs(direction.y) / max(look.scene_a.y, 0.001));
+        let horizon_colour = mix(look.scene_c.rgb, vec3<f32>(0.62, 0.34, 0.18), 0.62);
+        scene_sky = mix(scene_sky, horizon_colour, band * 0.70);
+        sky = scene_sky;
+        if (look_sky_hdr_on()) {
+            sky = look_sky(direction, input.position.y / max(camera.sky.y, 1.0), camera.sky.x);
         }
     }
 
@@ -1110,6 +1186,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             // of the plane melts into the sky, so the eye never finds an edge.
             let reach = clamp(plane_t / max(extent * 6.0, 1.0e-3), 0.0, 1.0);
             floor_color = mix(floor_color, sky, smoothstep(0.45, 1.0, reach));
+            if (look_ground_shadow_catcher()) {
+                // Shadow catcher: the floor material is invisible; only the
+                // volume's shadow darkens the sky behind the plane.
+                floor_color = sky * contact;
+            }
             ground_color = floor_color;
         }
     } else if ((mode < 5u || mode == 8u)
@@ -1154,6 +1235,28 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 let contact = look_ground_shadow((0.65 + 0.35 * shadow) * solid_shadow(plane_point));
                 ground_color = base * (ambient + vec3<f32>(1.0) * diffuse * contact);
                 ground_color = ground_color + base * vec3<f32>(0.18, 0.10, 0.05) * (1.0 - far);
+            }
+        }
+    }
+
+    // 0.52.0 scene: a checker floor with the volume's real shadow and fog.
+    if ((mode < 5u || mode == 8u) && look_scene_on() && abs(direction.y) > 1.0e-4) {
+        let plane_t = (bounds_min.y - origin.y) / direction.y;
+        if (plane_t > NEAR_PLANE) {
+            let plane_point = origin + direction * plane_t;
+            ground_color = scene_floor_colour(
+                plane_point,
+                direction,
+                plane_t,
+                sky,
+                input.uv,
+                bounds_min,
+                bounds_max,
+            );
+            if (look.ground.x > 0.5 && look_ground_shadow_catcher()) {
+                let shadow = textureSampleLevel(shadow_map, volume_sampler, input.uv, 0.0).r;
+                let contact = look_ground_shadow(0.22 + 0.78 * shadow);
+                ground_color = sky * contact;
             }
         }
     }
@@ -1289,7 +1392,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
         let primary_steps = i32(camera.quality.x);
         let step_length = (march_end - start) / f32(primary_steps);
         var t = start + jitter * step_length;
-        for (var i = 0; i < primary_steps; i = i + 1) {
+        // 0.54.0: the adaptive step may take up to three times the base
+        // sample count (ADAPTIVE_BUDGET = 3) so every ray has a ceiling.
+        for (var i = 0; i < primary_steps * 3; i = i + 1) {
             if (t > march_end) {
                 break;
             }
@@ -1297,8 +1402,17 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 break;
             }
             var point = origin + direction * t;
+            if (look.fire_c.x > 0.0 && mode != 0u) {
+                point = point + curl_warp(
+                    point,
+                    sample_velocity(point),
+                    camera.jitter.w,
+                    length(camera.bounds_max.xyz - camera.bounds_min.xyz),
+                ) * look.fire_c.x;
+            }
             let blur = look_motion_blur();
             var density = 0.0;
+            var raw_density = 0.0;
             if (blur > 0.0) {
                 // 0.37.0: shutter angle scales the smear and the sample count
                 // sets how many fixed, evenly spaced taps cover it. No random
@@ -1311,10 +1425,37 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     let place = (f32(tap) + 0.5) / f32(taps) - 0.5;
                     gathered = gathered + sample_density(point + spread * 2.0 * place);
                 }
-                density = look_smoke_density(gathered / f32(taps));
+                raw_density = gathered / f32(taps);
+                density = look_smoke_density(raw_density);
                 point = point + spread * 0.25;
             } else {
-                density = look_smoke_density(sample_density(point));
+                raw_density = sample_density(point);
+                density = look_smoke_density(raw_density);
+            }
+            // 0.54.0 adaptive primary step: the step follows the density
+            // gradient along the ray. Empty space takes steps up to four times
+            // the base step (ADAPTIVE_MAX_STEP = 4), a rising or falling sheet
+            // takes steps down to 0.30 times the base step, and smooth dense
+            // gas relaxes to at most 1.5 times. One extra density read is the
+            // probe. Off when the physical fire model is off.
+            var step = step_length;
+            if (look.fire_a.x > 0.5 && mode != 0u) {
+                var probe = origin + direction * (t + step_length);
+                if (look.fire_c.x > 0.0) {
+                    probe = probe + curl_warp(
+                        probe,
+                        sample_velocity(probe),
+                        camera.jitter.w,
+                        length(camera.bounds_max.xyz - camera.bounds_min.xyz),
+                    ) * look.fire_c.x;
+                }
+                let ahead = sample_density(probe);
+                if (raw_density + ahead < 0.0015) {
+                    step = step_length * 4.0;
+                } else {
+                    let slope = abs(ahead - raw_density);
+                    step = step_length * clamp(1.0 / (0.35 + slope * 3.0), 0.30, 1.5);
+                }
             }
             if (look_on() && look.detail.x > 0.0 && density > 0.0) {
                 let detail = detail_erosion(point, camera.jitter.w);
@@ -1331,7 +1472,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             if (mode == 0u && look_render_fuel()) {
                 let fuel = look_fuel_density(sample_fuel_field(point));
                 if (fuel > 0.0) {
-                    let weight = transmittance * (1.0 - exp(-fuel * camera.settings.y * step_length));
+                    let weight = transmittance * (1.0 - exp(-fuel * camera.settings.y * step));
                     let glow = vec3<f32>(look.fuel_c.r, look.fuel_c.g, look.fuel_c.b)
                         * (0.55 + 0.9 * clamp(fuel, 0.0, 1.0));
                     scattered = scattered + weight * glow;
@@ -1340,7 +1481,32 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
             }
             if (density > 0.002) {
                 let temperature = sample_temperature(point);
-                let segment = exp(-density * camera.settings.y * step_length);
+                let fuel_here = select(0.0, sample_fuel_raw(point), look.fire_a.x > 0.5);
+                // 0.52.0: soot is the hot dense part of the plume. It adds
+                // extinction, darkens the smoke and absorbs emission, so a
+                // dark sooty core and smoke occlude the flame behind them.
+                // 0.54.0: soot forms where burned gas cools. It is strongest in
+                // the dense smoke column above the flame (temperature 0.18 to
+                // 0.75) and drops off again inside the hot core, so the smoke
+                // occludes the sky while the core stays bright.
+                // 0.55.3: soot forms only in fuel-rich cool gas. Production
+                // ramps in over T 0.22..0.9 and the cooling cut-off removes it
+                // over T 1.8..2.4, so hot flame cells hold no soot (was
+                // 1 - 0.80*smoothstep(2.4, 5.0, T), which reached soot 1.0 in
+                // every hot cell at soot_density 6.0).
+                let cooling = 1.0 - smoothstep(1.8, 2.4, temperature);
+                let soot = select(
+                    0.0,
+                    clamp(
+                        look.fire_a.z * 0.45 * smoothstep(0.22, 0.9, temperature)
+                            * cooling
+                            * clamp(density * 1.2, 0.0, 1.0),
+                        0.0,
+                        1.0,
+                    ),
+                    look.fire_a.x > 0.5,
+                );
+                let segment = exp(-density * (1.0 + soot) * camera.settings.y * step);
                 let alpha = 1.0 - segment;
                 // Unlit mode draws without the shadow taps, which is the
                 // expensive part of the march.
@@ -1488,6 +1654,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         // Smoke colour overrides the grey albedo.
                         albedo = vec3<f32>(look.smoke_b.z, look.smoke_b.w, look.smoke_colour.x);
                     }
+                    if (look.fire_a.x > 0.5 && soot > 0.0) {
+                        // Soot is almost black, so the hot plume reads dark
+                        // against the lit smoke around it.
+                        albedo = albedo * (1.0 - 0.88 * clamp(soot, 0.0, 1.0));
+                    }
                     var smoke = albedo
                         * lit
                         * phase
@@ -1517,29 +1688,75 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     }
                     let heat = select(FIRE_GAIN, BLACKBODY_GAIN, look.look_extra.x > 0.5);
                     var emission = ramp;
-                    if (look_emission_ramp_on()) {
-                        emission = look_emission_variable(temperature, density);
-                    }
-                    emission = look_flame_colour(temperature, density, emission)
-                        * (heat * camera.settings.z * look_emission_scale());
-                    if (look.ao_a.x > 0.5) {
-                        let occ = look_occlusion(point, density, extent);
-                        let cap = look.ao_b.z;
-                        let scaled = 1.0 - clamp((1.0 - occ) * look.ao_b.y, 0.0, 1.0);
-                        var factor = scaled;
-                        if (cap > 0.0) {
-                            factor = max(scaled, 1.0 - cap);
+                    if (look.fire_a.x > 0.5) {
+                        // 0.52.0 physical fire: a real blackbody colour from the
+                        // temperature, weighted by the fuel reaction front, with
+                        // a blue chemiluminescence band at the base and soot
+                        // cutting the light it emits.
+                        // 0.54.0: the blackbody range covers temperature 0 to
+                        // 4.0 (fresh fuel enters near 1.2, burning gas reaches
+                        // 3.5 and above). The Planck brightness is normalised
+                        // to 1 at temperature_max_k, so the core is bright
+                        // without clipping and the cooling body keeps its
+                        // orange.
+                        let tnorm = clamp(temperature / 4.0, 0.0, 1.0);
+                        let kelvin = mix(look.fire_b.z, look.fire_b.w, tnorm);
+                        let peak = pow(clamp(look.fire_b.w / 1200.0, 1.0, 6.0), 3.2);
+                        let black = look_planck(kelvin) / peak;
+                        let reaction = clamp(fuel_here * look.fire_a.y, 0.0, 1.0);
+                        // Hot gas glows: dim and dark below about 1200 K,
+                        // orange in the cooling body, yellow-white in the core.
+                        let glow = smoothstep(0.12, 0.50, tnorm);
+                        let burn = glow * (1.0 - 0.45 * clamp(soot, 0.0, 1.0));
+                        let soot_absorb = exp(-soot * look.fire_a.w * 0.9);
+                        // 0.55.3: two-term mapping. The body keeps the blackbody
+                        // ramp (preset emission_strength) and fades out over the
+                        // hot gate; a separate white term gated on high
+                        // temperature (T 2.0..2.6, gain 2.5) adds the thin
+                        // white edge only in the hottest cells.
+                        let gate = smoothstep(2.0, 2.6, temperature);
+                        emission = black * burn * mix(1.0, soot_absorb, look.fire_a.w)
+                            * (3.0 * (1.0 - gate));
+                        emission = emission + vec3<f32>(2.5) * gate;
+                        // A blue chemiluminescence band where fresh fuel burns
+                        // at the base, before the gas reaches full heat.
+                        let band = exp(-pow((temperature - look.fire_b.y) / 0.6, 2.0));
+                        let blue = vec3<f32>(0.10, 0.36, 1.0) * (look.fire_b.x * band * reaction * 0.9);
+                        emission = emission + blue;
+                        // A luminance-preserving shoulder: the hot core rolls off
+                        // in brightness while it keeps its colour instead of
+                        // pushing every channel to white.
+                        let emission_peak = max(emission.r, max(emission.g, emission.b));
+                        if (emission_peak > 1.0) {
+                            let rolled = 1.0 + (emission_peak - 1.0) / (1.0 + (emission_peak - 1.0) * 0.45);
+                            emission = emission * (rolled / emission_peak);
                         }
-                        emission = emission * factor;
-                    }
-                    emission = look_flame_emission(temperature, density, emission);
-                    // A luminance-preserving shoulder: the hot core rolls off
-                    // in brightness while it keeps its golden hue, instead of
-                    // pushing every channel to white.
-                    let emission_peak = max(emission.r, max(emission.g, emission.b));
-                    if (emission_peak > 1.2) {
-                        let rolled = 1.2 + (emission_peak - 1.2) / (1.0 + (emission_peak - 1.2) * 0.25);
-                        emission = emission * (rolled / emission_peak);
+                        emission = emission * (camera.settings.z * look_emission_scale());
+                    } else {
+                        if (look_emission_ramp_on()) {
+                            emission = look_emission_variable(temperature, density);
+                        }
+                        emission = look_flame_colour(temperature, density, emission)
+                            * (heat * camera.settings.z * look_emission_scale());
+                        if (look.ao_a.x > 0.5) {
+                            let occ = look_occlusion(point, density, extent);
+                            let cap = look.ao_b.z;
+                            let scaled = 1.0 - clamp((1.0 - occ) * look.ao_b.y, 0.0, 1.0);
+                            var factor = scaled;
+                            if (cap > 0.0) {
+                                factor = max(scaled, 1.0 - cap);
+                            }
+                            emission = emission * factor;
+                        }
+                        emission = look_flame_emission(temperature, density, emission);
+                        // A luminance-preserving shoulder: the hot core rolls off
+                        // in brightness while it keeps its golden hue, instead of
+                        // pushing every channel to white.
+                        let emission_peak = max(emission.r, max(emission.g, emission.b));
+                        if (emission_peak > 1.2) {
+                            let rolled = 1.2 + (emission_peak - 1.2) / (1.0 + (emission_peak - 1.2) * 0.25);
+                            emission = emission * (rolled / emission_peak);
+                        }
                     }
                     // Flames contribution: the fire also feeds the smoke term.
                     if (look.scatter_a.x > 0.0) {
@@ -1577,7 +1794,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                     break;
                 }
             }
-            t = t + step_length;
+            t = t + step;
         }
     }
 

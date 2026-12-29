@@ -111,6 +111,11 @@ uniform int uShadowSteps;
 uniform int uMode;
 uniform int uToneMap;
 uniform float uTime;
+// 0.52.0 render scene: checker ground, horizon sky, fog and volume shadows.
+uniform float uScene;
+// Render-time curl-noise detail pass strength (0 turns it off).
+uniform float uDetail;
+uniform float uSoot;
 out vec4 outColor;
 
 float hash12(vec2 p) {
@@ -135,16 +140,85 @@ vec3 background(vec2 uv) {
   return max(col, vec3(0.0));
 }
 
-vec3 blackbody(float t) {
-  vec3 c0 = vec3(0.18, 0.008, 0.0);
-  vec3 c1 = vec3(1.0, 0.15, 0.012);
-  vec3 c2 = vec3(1.0, 0.50, 0.10);
-  vec3 c3 = vec3(1.0, 0.86, 0.55);
-  vec3 c4 = vec3(1.0, 0.97, 0.88);
-  if (t < 0.25) return mix(c0, c1, t / 0.25);
-  if (t < 0.55) return mix(c1, c2, (t - 0.25) / 0.30);
-  if (t < 0.82) return mix(c2, c3, (t - 0.55) / 0.27);
-  return mix(c3, c4, (t - 0.82) / 0.18);
+// Planckian-locus blackbody colour in linear sRGB: CIE xy from the Krystek
+// (1985) fit, xyY to XYZ, XYZ to linear sRGB, negatives clipped and the
+// result normalised by its brightest channel. No hand-picked colour stops.
+vec3 planck(float kelvin) {
+  float t = clamp(kelvin, 800.0, 4000.0);
+  float x = -0.2661239e9 / (t * t * t) - 0.2343589e6 / (t * t) + 0.8776956e3 / t + 0.179910;
+  float y;
+  if (t <= 2222.0) y = -1.1063814 * x * x * x - 1.34811020 * x * x + 2.18555832 * x - 0.20219683;
+  else y = -0.9549476 * x * x * x - 1.37418593 * x * x + 2.09137015 * x - 0.16748867;
+  float inv = 1.0 / max(y, 1.0e-4);
+  float X = x * inv;
+  float Z = (1.0 - x - y) * inv;
+  vec3 c = vec3(
+    3.2406 * X - 1.5372 - 0.4986 * Z,
+    -0.9689 * X + 1.8758 + 0.0415 * Z,
+    0.0557 * X - 0.2040 + 1.0570 * Z);
+  c = max(c, vec3(0.0));
+  return c / max(max(c.r, max(c.g, c.b)), 1.0e-3);
+}
+
+// The blackbody colour of a gas temperature, in simulation units, with the
+// radiance scaling of the Planck law folded in: cooler gas is dim deep red,
+// hotter gas bright yellow-white.
+vec3 flameSpectrum(float temperature) {
+  // 0.54.0 three-tone range: 0 to 4 temperature units maps to 900 K to 3800 K,
+  // so cool gas is deep red, the body orange and the core yellow-white.
+  float kelvin = 900.0 + clamp(temperature / 4.0, 0.0, 1.0) * 2900.0;
+  float radiance = pow(clamp(kelvin / 1500.0, 0.20, 2.2), 3.0);
+  return planck(kelvin) * radiance;
+}
+
+// Divergence-free curl of a sine vector potential: cheap, smooth, analytic.
+vec3 curlField(vec3 p) {
+  float c1 = cos(2.1 * p.y + 1.3 * p.z + 0.3);
+  float c2 = cos(2.9 * p.z + 1.1 * p.x + 2.3);
+  float c3 = cos(3.1 * p.x + 2.3 * p.y + 0.9);
+  return vec3(2.3 * c3 - 2.9 * c2, 1.3 * c1 - 3.1 * c3, 1.1 * c2 - 2.1 * c1);
+}
+
+// A ray's sky: gradient with a dusty horizon band and a warm glow on the line.
+vec3 skyColor(vec3 rd) {
+  float h = clamp(rd.y, -0.2, 1.0);
+  vec3 top = uBgTop * 1.25;
+  vec3 hor = mix(uBgBottom, vec3(0.30, 0.26, 0.28), 0.45);
+  vec3 sky = mix(hor, top, smoothstep(0.0, 0.22, h));
+  sky += vec3(0.80, 0.46, 0.26) * exp(-abs(rd.y) * 24.0) * 0.16;
+  return max(sky, vec3(0.0));
+}
+
+// How much smoke stands between a ground point and the key light.
+float floorShadow(vec3 p, vec3 ld) {
+  float tau = 0.0;
+  vec3 q = p;
+  for (int i = 0; i < 4; i++) {
+    q += ld * 0.24;
+    vec3 uvw = q / WORLD + 0.5;
+    if (uvw.x < 0.0 || uvw.y < 0.0 || uvw.z < 0.0 || uvw.x > 1.0 || uvw.y > 1.0 || uvw.z > 1.0) break;
+    tau += max(texture(uFields, uvw).r, 0.0);
+  }
+  return exp(-tau * 1.6);
+}
+
+// The lit checker floor: key light with the real volume shadow, cool ambient,
+// fire glow bouncing off the ground, and distance fog into the sky.
+vec3 floorColor(vec3 p, vec3 rd, float tFloor, vec3 sky) {
+  float cell = 0.22;
+  float ch = mod(floor(p.x / cell) + floor(p.z / cell), 2.0);
+  vec3 albedo = mix(vec3(0.205, 0.215, 0.240), vec3(0.098, 0.105, 0.125), ch);
+  float lam = max(uLightDir.y, 0.0);
+  float shadow = floorShadow(p + vec3(0.0, 0.012, 0.0), uLightDir);
+  vec3 keyCol = vec3(1.0, 0.84, 0.66);
+  vec3 ambCol = vec3(0.36, 0.48, 0.72);
+  vec3 lit = ambCol * (0.06 + uAmbient * 1.8) + keyCol * uScatter * lam * (0.07 + 0.93 * shadow) * 0.82 + (uBgTop + uBgBottom) * 0.55;
+  float glow = exp(-dot(p.xz, p.xz) * 1.9) * smoothstep(-HALF_BOX, 0.0, p.y);
+  lit += vec3(1.0, 0.36, 0.10) * uEmission * 9.0 * glow * (0.22 + 0.78 * (1.0 - shadow));
+  // Sky light bounce: the background colours light the ground like an environment.
+  vec3 litFloor = albedo * lit + (uBgTop + uBgBottom) * 0.42;
+  float fog = clamp(1.0 - exp(-tFloor * 0.075), 0.0, 1.0);
+  return mix(litFloor, sky, fog);
 }
 
 float shadowAt(vec3 p, vec3 ld) {
@@ -205,25 +279,44 @@ void main() {
         if (i >= uSteps) break;
         float t = tS + (float(i) + jitter) * dt;
         vec3 p = ro + rd * t;
-        vec3 uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
+        vec3 uv = p / WORLD + 0.5;
+        if (uDetail > 0.0) {
+          // Render-time detail pass: warp the sample with curl noise driven by
+          // the velocity field, so fine wisps appear above the grid resolution.
+          vec3 vel0 = texture(uVel, clamp(uv, 0.001, 0.999)).xyz;
+          vec3 wp = p * 6.0 + vel0 * 0.55 + vec3(0.0, -uTime * 1.1, 0.0);
+          p += curlField(wp) * (uDetail * 0.010);
+          uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
+        }
         vec4 f = texture(uFields, uv);
         float dens = max(f.r, 0.0);
-        float temp = max(f.g, 0.0);
-        float fuel = max(f.b, 0.0);
-        float tn = clamp(temp * (1.0 + fuel * 0.10) / 4.5, 0.0, 1.0);
-        float heat = pow(tn, 1.35) * smoothstep(0.02, 0.20, temp);
-        vec3 fire = blackbody(clamp(tn * uRampPos, 0.0, 1.0));
-        acc += T * fire * heat * uEmission * 24.0 * dt;
         if (dens > 0.0004) {
-          float a = 1.0 - exp(-dens * uAbsorb * dt * 2.2);
+          float temp = max(f.g, 0.0);
+          float fuel = max(f.b, 0.0);
+          // Reaction-weighted emission: the flame front is where fuel burns.
+          float reaction = clamp(fuel * 3.0, 0.0, 1.0);
+          float tnorm = clamp(temp / 4.0, 0.0, 1.0);
+          // Hot dense gas glows; the glow rises from dark red to yellow-white.
+          float heatGate = smoothstep(0.12, 0.50, tnorm) * smoothstep(0.0004, 0.012, dens);
+          // Soot condenses where burned gas cools: dense smoke above the flame
+          // is dark and occludes the sky, the hot core stays bright.
+          float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
+          float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
+          vec3 fire = flameSpectrum(temp) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
+          // Blue chemiluminescence at the base: fresh fuel, cooler gas.
+          float blueBand = exp(-pow((temp - 1.2) / 0.6, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
+          fire += vec3(0.10, 0.36, 1.0) * (blueBand * 1.6 * heatGate);
+          fire *= 1.0 - 0.45 * soot;
+          float ext = dens * (1.0 + soot * 0.9);
+          float a = 1.0 - exp(-ext * uAbsorb * dt * 2.2);
           float lit = shadowAt(p, uLightDir);
-          vec3 smoke = vec3(0.82, 0.83, 0.86) * (ambCol + keyCol * uScatter * (0.02 + 0.98 * lit) * 0.36);
-          smoke += fire * heat * 0.45;
-          smoke += vec3(1.0, 0.42, 0.16) * clamp(temp * 0.16, 0.0, 1.0) * (0.15 + 0.85 * lit) * 0.20 * uScatter;
-          acc += T * smoke * a;
+          vec3 smoke = vec3(0.82, 0.83, 0.86) * (1.0 - 0.85 * clamp(soot, 0.0, 1.0))
+            * (ambCol + keyCol * uScatter * (0.02 + 0.98 * lit) * 0.28);
+          smoke += fire * 0.07;
+          acc += T * (fire * uEmission * 13.0 * dt + smoke * a);
           T *= 1.0 - a;
+          if (T < 0.012) break;
         }
-        if (T < 0.012) break;
       }
     } else if (uMode == 1) {
       for (int i = 0; i < 160; i++) {
@@ -247,7 +340,7 @@ void main() {
         float dens = max(f.r, 0.0);
         float temp = max(f.g, 0.0);
         float tn = clamp(temp / 4.5, 0.0, 1.0);
-        acc += T * blackbody(clamp(tn * uRampPos, 0.0, 1.0)) * pow(tn, 1.25) * 2.4 * dt;
+        acc += T * planck(850.0 + 2150.0 * clamp(tn * uRampPos, 0.0, 1.0)) * pow(tn, 1.25) * 2.4 * dt;
         T *= exp(-dens * 0.30 * dt * 2.0);
       }
     } else if (uMode == 3) {
@@ -269,16 +362,30 @@ void main() {
         if (i >= uSteps) break;
         float t = tS + (float(i) + jitter) * dt;
         vec3 p = ro + rd * t;
-        vec3 uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
+        vec3 uv = p / WORLD + 0.5;
+        if (uDetail > 0.0) {
+          vec3 vel0 = texture(uVel, clamp(uv, 0.001, 0.999)).xyz;
+          vec3 wp = p * 6.0 + vel0 * 0.55 + vec3(0.0, -uTime * 1.1, 0.0);
+          p += curlField(wp) * (uDetail * 0.010);
+          uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
+        }
         vec4 f = texture(uFields, uv);
         float dens = max(f.r, 0.0);
-        float temp = max(f.g, 0.0);
-        float fuel = max(f.b, 0.0);
-        float tn = clamp(temp * (1.0 + fuel * 0.10) / 4.5, 0.0, 1.0);
-        float heat = pow(tn, 1.35) * smoothstep(0.02, 0.20, temp);
-        vec3 fire = blackbody(clamp(tn * uRampPos, 0.0, 1.0));
-        acc += T * fire * heat * uEmission * 24.0 * dt;
-        T *= exp(-dens * 0.35 * dt);
+        if (dens > 0.0004) {
+          float temp = max(f.g, 0.0);
+          float fuel = max(f.b, 0.0);
+          float reaction = clamp(fuel * 3.0, 0.0, 1.0);
+          float tnorm = clamp(temp / 4.0, 0.0, 1.0);
+          float heatGate = smoothstep(0.12, 0.50, tnorm) * smoothstep(0.0004, 0.012, dens);
+          float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
+          float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
+          vec3 fire = flameSpectrum(temp) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
+          float blueBand = exp(-pow((temp - 1.2) / 0.6, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
+          fire += vec3(0.10, 0.36, 1.0) * (blueBand * 1.6 * heatGate);
+          fire *= 1.0 - 0.45 * soot;
+          acc += T * fire * uEmission * 13.0 * dt;
+          T *= exp(-dens * (1.0 + soot * 0.9) * 0.35 * dt);
+        }
       }
     } else {
       // Depth AOV: distance to the first dense voxel, white near and black far.
@@ -301,12 +408,75 @@ void main() {
   vec3 col;
   if (uMode == 0) {
     vec3 lit = pow(tonemap(acc * uExposure, uToneMap), vec3(1.0 / uGamma));
-    col = clamp(bg, 0.0, 1.0) * T + lit;
+    vec3 backdrop = bg;
+    if (uScene > 0.5) {
+      // A real 3D scene: sky gradient with a horizon, and a lit checker floor
+      // that the plume casts its shadow and fire glow onto.
+      backdrop = skyColor(rd);
+      if (rd.y < -0.0001) {
+        float tFloor = (-HALF_BOX - ro.y) / rd.y;
+        if (tFloor > 0.0) backdrop = floorColor(ro + rd * tFloor, rd, tFloor, backdrop);
+      }
+    }
+    col = clamp(backdrop, 0.0, 1.0) * T + lit;
   } else {
     col = clamp(bg * 0.20 + pow(clamp(acc, 0.0, 1.0), vec3(1.0 / 2.2)), 0.0, 1.0);
   }
   col += (hash12(gl_FragCoord.xy + 7.0) - 0.5) / 255.0;
   outColor = vec4(col, 1.0);
+}`;
+
+
+// HDR bloom and temporal accumulation passes (WebGL 2).
+const POST_BRIGHT_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uTex;
+uniform float uThreshold;
+out vec4 outColor;
+void main() {
+  vec3 c = texture(uTex, vUv).rgb;
+  float l = max(c.r, max(c.g, c.b));
+  float k = max(l - uThreshold, 0.0) / max(l, 0.0001);
+  outColor = vec4(c * k, 1.0);
+}`;
+const POST_BLUR_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uTex;
+uniform vec2 uDir;
+out vec4 outColor;
+void main() {
+  vec3 c = texture(uTex, vUv).rgb * 0.227027;
+  c += texture(uTex, vUv + uDir * 1.3846).rgb * 0.316216;
+  c += texture(uTex, vUv - uDir * 1.3846).rgb * 0.316216;
+  c += texture(uTex, vUv + uDir * 3.2308).rgb * 0.070270;
+  c += texture(uTex, vUv - uDir * 3.2308).rgb * 0.070270;
+  outColor = vec4(c, 1.0);
+}`;
+const POST_ACCUM_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uScene;
+uniform sampler2D uHistory;
+uniform float uHistoryWeight;
+out vec4 outColor;
+void main() {
+  vec3 current = texture(uScene, vUv).rgb;
+  vec3 history = texture(uHistory, vUv).rgb;
+  outColor = vec4(mix(current, history, uHistoryWeight), 1.0);
+}`;
+const POST_FINAL_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uScene;
+uniform sampler2D uBloom;
+uniform float uBloomOn;
+uniform float uBloomStrength;
+out vec4 outColor;
+void main() {
+  vec3 c = texture(uScene, vUv).rgb + texture(uBloom, vUv).rgb * uBloomOn * uBloomStrength;
+  outColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }`;
 
 const VERT_GL1 = `
@@ -378,16 +548,29 @@ vec3 background(vec2 uv) {
   return max(col, vec3(0.0));
 }
 
-vec3 blackbody(float t) {
-  vec3 c0 = vec3(0.18, 0.008, 0.0);
-  vec3 c1 = vec3(1.0, 0.15, 0.012);
-  vec3 c2 = vec3(1.0, 0.50, 0.10);
-  vec3 c3 = vec3(1.0, 0.86, 0.55);
-  vec3 c4 = vec3(1.0, 0.97, 0.88);
-  if (t < 0.25) return mix(c0, c1, t / 0.25);
-  if (t < 0.55) return mix(c1, c2, (t - 0.25) / 0.30);
-  if (t < 0.82) return mix(c2, c3, (t - 0.55) / 0.27);
-  return mix(c3, c4, (t - 0.82) / 0.18);
+vec3 planck(float kelvin) {
+  float t = clamp(kelvin, 800.0, 4000.0);
+  float x = -0.2661239e9 / (t * t * t) - 0.2343589e6 / (t * t) + 0.8776956e3 / t + 0.179910;
+  float y;
+  if (t <= 2222.0) y = -1.1063814 * x * x * x - 1.34811020 * x * x + 2.18555832 * x - 0.20219683;
+  else y = -0.9549476 * x * x * x - 1.37418593 * x * x + 2.09137015 * x - 0.16748867;
+  float inv = 1.0 / max(y, 1.0e-4);
+  float X = x * inv;
+  float Z = (1.0 - x - y) * inv;
+  vec3 c = vec3(
+    3.2406 * X - 1.5372 - 0.4986 * Z,
+    -0.9689 * X + 1.8758 + 0.0415 * Z,
+    0.0557 * X - 0.2040 + 1.0570 * Z);
+  c = max(c, vec3(0.0));
+  return c / max(max(c.r, max(c.g, c.b)), 1.0e-3);
+}
+
+vec3 flameSpectrum(float temperature) {
+  // 0.54.0 three-tone range: 0 to 4 temperature units maps to 900 K to 3800 K,
+  // so cool gas is deep red, the body orange and the core yellow-white.
+  float kelvin = 900.0 + clamp(temperature / 4.0, 0.0, 1.0) * 2900.0;
+  float radiance = pow(clamp(kelvin / 1500.0, 0.20, 2.2), 3.0);
+  return planck(kelvin) * radiance;
 }
 
 float shadowAt(vec3 p, vec3 ld) {
@@ -438,16 +621,21 @@ void main() {
         float dens = max(f.r, 0.0) * 4.0;
         float temp = max(f.g, 0.0) * 8.0;
         float fuel = max(f.b, 0.0) * 4.0;
-        float tn = clamp(temp * (1.0 + fuel * 0.10) / 4.5, 0.0, 1.0);
-        float heat = pow(tn, 1.35) * smoothstep(0.02, 0.20, temp);
-        vec3 fire = blackbody(clamp(tn * uRampPos, 0.0, 1.0));
-        acc += T * fire * heat * uEmission * 24.0 * dt;
+        float reaction = clamp(fuel * 3.0, 0.0, 1.0);
+        float tnorm = clamp(temp / 4.0, 0.0, 1.0);
+        float heatGate = smoothstep(0.12, 0.50, tnorm) * smoothstep(0.0004, 0.012, dens);
+        float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
+        float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0), 0.0, 1.0);
+        vec3 fire = flameSpectrum(temp) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
+        float blueBand = exp(-pow((temp - 1.2) / 0.6, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
+        fire += vec3(0.10, 0.36, 1.0) * (blueBand * 1.6 * heatGate);
+        fire *= 1.0 - 0.45 * soot;
+        acc += T * fire * uEmission * 13.0 * dt;
         if (dens > 0.0004) {
-          float a = 1.0 - exp(-dens * uAbsorb * dt * 2.2);
+          float a = 1.0 - exp(-dens * (1.0 + soot * 0.9) * uAbsorb * dt * 2.2);
           float lit = shadowAt(p, uLightDir);
-          vec3 smoke = vec3(0.82, 0.83, 0.86) * (ambCol + keyCol * uScatter * (0.02 + 0.98 * lit) * 0.36);
-          smoke += fire * heat * 0.45;
-          smoke += vec3(1.0, 0.42, 0.16) * clamp(temp * 0.16, 0.0, 1.0) * (0.15 + 0.85 * lit) * 0.20 * uScatter;
+          vec3 smoke = vec3(0.82, 0.83, 0.86) * (1.0 - 0.85 * clamp(soot, 0.0, 1.0)) * (ambCol + keyCol * uScatter * (0.02 + 0.98 * lit) * 0.40);
+          smoke += fire * 0.07;
           acc += T * smoke * a;
           T *= 1.0 - a;
         }
@@ -473,7 +661,7 @@ void main() {
         float dens = max(f.r, 0.0) * 4.0;
         float temp = max(f.g, 0.0) * 8.0;
         float tn = clamp(temp / 4.5, 0.0, 1.0);
-        acc += T * blackbody(clamp(tn * uRampPos, 0.0, 1.0)) * pow(tn, 1.25) * 2.4 * dt;
+        acc += T * planck(850.0 + 2150.0 * clamp(tn * uRampPos, 0.0, 1.0)) * pow(tn, 1.25) * 2.4 * dt;
         T *= exp(-dens * 0.30 * dt * 2.0);
       }
     } else {
@@ -595,6 +783,7 @@ export class VolumeRenderer {
       gl.vertexAttribDivisor(2, 1);
       gl.bindVertexArray(null);
       gl.bindVertexArray(this.vao);
+      this._setupPost();
       this.fields3d = null;
       this.vel3d = null;
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -633,6 +822,186 @@ export class VolumeRenderer {
     this.aPos = gl.getAttribLocation(this.program, "aPos");
   }
 
+  _setupPost() {
+    const gl = this.gl;
+    this.postVao = gl.createVertexArray();
+    const hdr = gl.getExtension("EXT_color_buffer_float");
+    this.postFormat = hdr ? gl.RGBA16F : gl.RGBA8;
+    this.postType = hdr ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
+    this.postPrograms = {
+      bright: buildProgram(gl, VERT_GL2, POST_BRIGHT_FS),
+      blur: buildProgram(gl, VERT_GL2, POST_BLUR_FS),
+      accum: buildProgram(gl, VERT_GL2, POST_ACCUM_FS),
+      final: buildProgram(gl, VERT_GL2, POST_FINAL_FS),
+    };
+    this.postUniforms = {};
+    for (const [name, program] of Object.entries(this.postPrograms)) {
+      const map = {};
+      const count = gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS);
+      for (let i = 0; i < count; i++) {
+        const info = gl.getActiveUniform(program, i);
+        map[info.name] = gl.getUniformLocation(program, info.name);
+      }
+      this.postUniforms[name] = map;
+    }
+    this.postTargets = null;
+    this.historyReset = true;
+    this.historyValid = false;
+    this.lastPost = { bloom: false, temporal: false, hdrFormat: hdr ? "rgba16f" : "rgba8", historyWeight: 0 };
+  }
+
+  _createPostTarget(w, h, format, type) {
+    const gl = this.gl;
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, format, w, h, 0, gl.RGBA, type, null);
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return { tex, fbo, w, h, ok };
+  }
+
+  _deletePostTargets() {
+    const gl = this.gl;
+    const T = this.postTargets;
+    if (!T) return;
+    for (const target of [T.scene, T.hist[0], T.hist[1], T.bloom[0], T.bloom[1]]) {
+      if (target) { gl.deleteTexture(target.tex); gl.deleteFramebuffer(target.fbo); }
+    }
+    this.postTargets = null;
+  }
+
+  _ensurePostTargets(w, h) {
+    if (this.postTargets && this.postTargets.w === w && this.postTargets.h === h) return;
+    this._deletePostTargets();
+    const bw = Math.max(2, Math.floor(w / 2));
+    const bh = Math.max(2, Math.floor(h / 2));
+    const build = (format, type) => {
+      const scene = this._createPostTarget(w, h, format, type);
+      const hist = [this._createPostTarget(w, h, format, type), this._createPostTarget(w, h, format, type)];
+      const bloom = [this._createPostTarget(bw, bh, format, type), this._createPostTarget(bw, bh, format, type)];
+      return { w, h, bw, bh, scene, hist, bloom, bloomIndex: 0, histIndex: 0, ok: scene.ok && hist.every((t) => t.ok) && bloom.every((t) => t.ok) };
+    };
+    let T = build(this.postFormat, this.postType);
+    if (!T.ok && this.postFormat !== this.gl.RGBA8) {
+      for (const target of [T.scene, T.hist[0], T.hist[1], T.bloom[0], T.bloom[1]]) { this.gl.deleteTexture(target.tex); this.gl.deleteFramebuffer(target.fbo); }
+      this.postFormat = this.gl.RGBA8;
+      this.postType = this.gl.UNSIGNED_BYTE;
+      T = build(this.postFormat, this.postType);
+    }
+    this.postTargets = T;
+    this.historyReset = true;
+    this.historyValid = false;
+  }
+
+  resetHistory() {
+    this.historyReset = true;
+  }
+
+  _finishPost(width, height, look, bloom, temporal, cameraKey) {
+    const gl = this.gl;
+    const T = this.postTargets;
+    const U = this.postUniforms;
+    const key = `${cameraKey},${width},${height}`;
+    if (this._postCamKey !== key) { this.historyReset = true; this._postCamKey = key; }
+    gl.disable(gl.BLEND);
+    gl.bindVertexArray(this.postVao);
+    let finalTex = T.scene.tex;
+    let historyWeight = 0;
+    if (temporal) {
+      const cur = T.histIndex;
+      const next = 1 - cur;
+      const target = T.hist[next];
+      const weight = (this.historyReset || !this.historyValid) ? 0 : 0.8;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo);
+      gl.viewport(0, 0, width, height);
+      gl.useProgram(this.postPrograms.accum);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, T.scene.tex);
+      gl.uniform1i(U.accum.uScene, 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, T.hist[cur].tex);
+      gl.uniform1i(U.accum.uHistory, 1);
+      gl.uniform1f(U.accum.uHistoryWeight, weight);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      T.histIndex = next;
+      this.historyValid = true;
+      this.historyReset = false;
+      finalTex = target.tex;
+      historyWeight = weight;
+    } else {
+      this.historyValid = false;
+    }
+    let bloomTex = T.scene.tex;
+    if (bloom) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, T.bloom[0].fbo);
+      gl.viewport(0, 0, T.bw, T.bh);
+      gl.useProgram(this.postPrograms.bright);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, finalTex);
+      gl.uniform1i(U.bright.uTex, 0);
+      gl.uniform1f(U.bright.uThreshold, 0.55);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      // Horizontal blur: bloom[0] -> bloom[1].
+      gl.bindFramebuffer(gl.FRAMEBUFFER, T.bloom[1].fbo);
+      gl.viewport(0, 0, T.bw, T.bh);
+      gl.useProgram(this.postPrograms.blur);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, T.bloom[0].tex);
+      gl.uniform1i(U.blur.uTex, 0);
+      gl.uniform2f(U.blur.uDir, 1 / T.bw, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      // Vertical blur: bloom[1] -> bloom[0].
+      gl.bindFramebuffer(gl.FRAMEBUFFER, T.bloom[0].fbo);
+      gl.useProgram(this.postPrograms.blur);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, T.bloom[1].tex);
+      gl.uniform2f(U.blur.uDir, 0, 1 / T.bh);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      bloomTex = T.bloom[0].tex;
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, width, height);
+    gl.useProgram(this.postPrograms.final);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, finalTex);
+    gl.uniform1i(U.final.uScene, 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, bloomTex);
+    gl.uniform1i(U.final.uBloom, 1);
+    gl.uniform1f(U.final.uBloomOn, bloom ? 1 : 0);
+    gl.uniform1f(U.final.uBloomStrength, Math.max(0, Math.min(2, Number(look.bloomStrength ?? 0.65))));
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindVertexArray(null);
+    this.lastPost = { bloom, temporal, hdrFormat: this.postFormat === gl.RGBA16F ? "rgba16f" : "rgba8", historyWeight, width, height };
+  }
+
+  /** Device limits reported by the WebGL context and the browser. */
+  deviceLimits() {
+    const gl = this.gl;
+    let maxTexture = 2048;
+    try {
+      if (this.isGL2) maxTexture = Number(gl.getParameter(gl.MAX_3D_TEXTURE_SIZE)) || maxTexture;
+      else {
+        const max2d = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 2048;
+        let best = 8;
+        for (let r = 8; r <= 256; r++) {
+          const cols = Math.ceil(Math.sqrt(r));
+          if (cols * r <= max2d) best = r;
+        }
+        maxTexture = best;
+      }
+    } catch (err) { /* keep fallback */ }
+    const mem = Number(navigator.deviceMemory);
+    return { maxTexture, deviceMemoryGb: Number.isFinite(mem) && mem > 0 ? mem : null };
+  }
+
   /** Sets the drawing buffer size in pixels. */
   resize(width, height) {
     const w = Math.max(2, Math.round(width));
@@ -642,6 +1011,7 @@ export class VolumeRenderer {
       this.canvas.height = h;
     }
     this.gl.viewport(0, 0, w, h);
+    this.historyReset = true;
   }
 
   _make3DTexture(internalFormat) {
@@ -779,6 +1149,7 @@ export class VolumeRenderer {
   clearVolume() {
     this.res = 0;
     this.cells = 0;
+    this.resetHistory();
   }
 
   /**
@@ -809,6 +1180,24 @@ export class VolumeRenderer {
     const right = normalize(cross(fwd, [0, 1, 0]));
     const up = cross(right, fwd);
     const aspect = this.canvas.width / Math.max(1, this.canvas.height);
+    const beauty = view === 0;
+    const wantPost = this.isGL2 && beauty;
+    if (wantPost) this._ensurePostTargets(this.canvas.width, this.canvas.height);
+    const postOn = wantPost && Boolean(this.postTargets && this.postTargets.ok);
+    const useBloom = postOn && look.bloom !== false;
+    const useTemporal = postOn && look.temporal !== false;
+    const lookKey = [
+      look.exposure, look.emissionStrength, look.smokeAbsorption, look.scatter, look.ambient,
+      look.vignette, look.gamma, look.rampPos, look.lightAzimuth, look.lightElevation,
+      ...(look.bgTop || []), ...(look.bgBottom || []), look.scene, look.detail, look.soot, toneMap,
+    ].join(",");
+    if (postOn) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.postTargets.scene.fbo);
+      gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    } else {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    }
 
     const az = ((look.lightAzimuth ?? -38) * Math.PI) / 180;
     const el = ((look.lightElevation ?? 46) * Math.PI) / 180;
@@ -828,6 +1217,9 @@ export class VolumeRenderer {
     gl.uniform1f(u.uVignette, look.vignette ?? 0.35);
     gl.uniform1f(u.uGamma, look.gamma ?? 2.2);
     gl.uniform1f(u.uRampPos, look.rampPos ?? 1.0);
+    if (u.uScene) gl.uniform1f(u.uScene, look.scene === false ? 0.0 : 1.0);
+    if (u.uDetail) gl.uniform1f(u.uDetail, Math.max(0, Math.min(2, Number(look.detail ?? 1.0))));
+    if (u.uSoot) gl.uniform1f(u.uSoot, Math.max(0, Math.min(4, Number(look.soot ?? 1.0))));
     gl.uniform3fv(u.uLightDir, light);
     gl.uniform3fv(u.uBgTop, look.bgTop ?? [0.1, 0.13, 0.17]);
     gl.uniform3fv(u.uBgBottom, look.bgBottom ?? [0.03, 0.04, 0.055]);
@@ -874,6 +1266,7 @@ export class VolumeRenderer {
         gl.bindVertexArray(null);
         gl.useProgram(this.program);
       }
+      if (postOn) this._finishPost(this.canvas.width, this.canvas.height, look, useBloom, useTemporal, `${yaw},${pitch},${zoom},${lookKey}`);
     } else {
       gl.uniform1f(u.uRes, this.res || 1);
       gl.uniform1f(u.uCols, this.cols || 1);

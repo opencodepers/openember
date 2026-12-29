@@ -176,7 +176,7 @@ fn the_three_new_presets_compile() {
             }
         }
     }
-    assert_eq!(GRAPH_PRESET_NAMES.len(), 66);
+    assert_eq!(GRAPH_PRESET_NAMES.len(), 68);
     assert!(GRAPH_PRESET_NAMES.contains(&"smoke_wall"));
     assert!(GRAPH_PRESET_NAMES.contains(&"smoke_block"));
     assert!(GRAPH_PRESET_NAMES.contains(&"floor_mask"));

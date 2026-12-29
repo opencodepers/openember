@@ -34,6 +34,9 @@ pub struct SimParams {
     pub pressure_iterations: u32,
     /// Enables the second-order MacCormack advection correction.
     pub mac_cormack: bool,
+    /// Enables the four-stage Runge-Kutta advection scheme. Velocity and every
+    /// scalar use the same RK4 displacement; k is clamped to 0.5 for stability.
+    pub rk4: bool,
     /// Seed for the turbulence force field.
     pub turbulence_seed: u32,
     /// Pick the substep count from the CFL limit. `substeps` is the ceiling.
@@ -90,6 +93,7 @@ impl Default for SimParams {
             velocity_damping: 0.0,
             pressure_iterations: 20,
             mac_cormack: false,
+            rk4: false,
             turbulence_seed: 0x9E37_79B9,
             adaptive_substeps: true,
             burner_holes: 1,

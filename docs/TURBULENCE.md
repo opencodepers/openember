@@ -92,7 +92,7 @@ The profiles are covered by `cargo test -p openember-graph --lib turbulence`
 (unique ids and names, safe ranges, apply stability, force box and mask kept,
 graph apply touches only Simulation and Turbulence forces).
 
-## Falloff shapes and the noise domain guide (v0.54.0)
+## Falloff shapes and the noise domain guide (v0.55.4)
 
 The Turbulence Force (and every other Force kind) adds **Falloff shape** under
 Falloff in the General tab. The saved field is `falloff_shape` with values

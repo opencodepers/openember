@@ -67,6 +67,14 @@ export async function loadEngine(url) {
       call(ex.oe_set_resolution(resolution));
     },
 
+    /** Device limits reported by the page: WebGL max 3D texture and memory ceiling. */
+    setLimits(maxTexture, memoryBytes) {
+      call(ex.oe_set_limits(maxTexture >>> 0, memoryBytes >>> 0));
+    },
+    memoryLimit: () => ex.oe_memory_limit() >>> 0,
+    maxTextureLimit: () => ex.oe_max_texture_limit() >>> 0,
+    gridBytes: (resolution) => ex.oe_grid_bytes(resolution >>> 0) >>> 0,
+
     reset() {
       call(ex.oe_reset());
     },

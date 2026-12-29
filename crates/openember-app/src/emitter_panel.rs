@@ -116,6 +116,27 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
                     .size(theme::FONT_SMALL)
                     .color(theme::faint()),
             );
+            section(
+                ui,
+                "Flame sheet and soot",
+                "thin reaction sheet and carried soot",
+            );
+            changed |= row(ui, "Flame sheet", &mut params.flame_sheet, 0.02, 0.0..=1.0);
+            changed |= row(
+                ui,
+                "Sheet speed (m/s)",
+                &mut params.sheet_speed,
+                0.05,
+                0.0..=10.0,
+            );
+            changed |= row(
+                ui,
+                "Sheet height (m)",
+                &mut params.sheet_height,
+                0.02,
+                0.0..=4.0,
+            );
+            changed |= row(ui, "Soot", &mut params.soot, 0.02, 0.0..=2.0);
         }
         4 => {
             section(ui, "Forces", "the push on each new cell");

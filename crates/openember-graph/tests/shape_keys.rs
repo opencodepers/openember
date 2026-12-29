@@ -42,6 +42,10 @@ fn source(shape: ShapeParams) -> EmitterSource {
         pressure_falloff: 0.0,
         density_curve: openember_graph::EmissionCurve::default(),
         temperature_curve: openember_graph::EmissionCurve::default(),
+        flame_sheet: 0.0,
+        sheet_speed: 1.0,
+        sheet_height: 0.25,
+        soot: 0.0,
     }
 }
 

@@ -174,7 +174,7 @@ or `csv`, and `--stream` is `points` or `full`. With `--frame` or a single-frame
 range and no per-frame node setting, `--out` is the exact output file; without
 `--out` the node filename and format extension are used.
 
-## Collider viewport gizmo handles (v0.54.0)
+## Collider viewport gizmo handles (v0.55.4)
 
 Selected colliders now have draggable viewport handles on top of the existing
 outline and ground-plane move drag:

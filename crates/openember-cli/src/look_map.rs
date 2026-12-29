@@ -63,6 +63,92 @@ pub fn apply_render_settings(look: &mut LookSettings, params: &RenderParams) {
     look.motion_blur = params.motion_blur;
     look.motion_shutter = params.motion_shutter;
     look.motion_samples = params.motion_samples;
+    look.fire_model = u32::from(params.physical_fire);
+    look.fuel_burn_rate = params.fuel_burn_rate;
+    look.soot_density = params.soot_density;
+    look.soot_emission = params.soot_emission;
+    look.blue_emission = params.blue_emission;
+    look.blue_temperature = params.blue_temperature;
+    look.temperature_min_k = params.temperature_min_k;
+    look.temperature_max_k = params.temperature_max_k;
+    look.detail_warp = params.detail_warp;
+    look.scene_on = u32::from(params.scene_on);
+    look.scene_checker = params.scene_checker;
+    look.scene_ground_size = params.scene_ground_size;
+    look.scene_fog = params.scene_fog;
+    look.scene_ground_a = params.scene_ground_a;
+    look.scene_ground_b = params.scene_ground_b;
+    look.scene_horizon = params.scene_horizon;
+    look.scene_sun = params.scene_sun;
+    apply_scene_material(look, params);
+}
+
+/// Applies the ground material preset, shadow catcher and rotation gizmo rows
+/// from the Render node to the renderer look.
+fn apply_scene_material(look: &mut LookSettings, params: &RenderParams) {
+    let material = params.ground_material;
+    // Studio is the default preset. Concrete and Charred set their own
+    // roughness, but colours and checker contrast stay as saved: the panel
+    // writes the preset defaults when the selection changes, so explicit
+    // edits after that are not replaced on every look mapping.
+    if material != openember_graph::params::GroundMaterial::Studio {
+        look.ground_roughness = material.roughness();
+    }
+    look.ground_shadow_catcher = u32::from(params.shadow_catcher);
+    if params.shadow_catcher {
+        look.ground_on = 1;
+        look.ground_shadows = 1;
+    }
+    look.rotation_gizmo = u32::from(params.rotation_gizmo);
+}
+
+/// Loads the Render node's sky HDR slot into the look. An empty path does
+/// nothing. A missing or wrong-format file is returned as a clear error.
+pub fn load_sky_hdr_for(
+    params: &RenderParams,
+    root: Option<&std::path::Path>,
+) -> Result<Option<openember_render::SkyRadiance>, openember_render::SkyHdrError> {
+    let text = params.sky_hdr.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    let path = std::path::PathBuf::from(text);
+    let path = if path.is_absolute() {
+        path
+    } else {
+        root.unwrap_or_else(|| std::path::Path::new(".")).join(path)
+    };
+    Ok(Some(openember_render::load_sky_hdr_cached(&path)?))
+}
+
+/// Applies a loaded sky snapshot to the look.
+pub fn set_sky_hdr(look: &mut LookSettings, sky: Option<openember_render::SkyRadiance>) {
+    match sky {
+        Some(sky) => {
+            look.sky_top = sky.top;
+            look.sky_horizon = sky.horizon;
+            look.sky_bottom = sky.bottom;
+            look.sky_strength = 1.0;
+            look.sky_hdr_on = 1;
+        }
+        None => look.sky_hdr_on = 0,
+    }
+}
+
+/// Loads the Render node's sky HDR slot into the look. An empty path does
+/// nothing. A missing or wrong-format file is returned as a clear error.
+pub fn apply_sky_hdr(
+    params: &RenderParams,
+    root: Option<&std::path::Path>,
+    look: &mut LookSettings,
+) -> Result<bool, openember_render::SkyHdrError> {
+    if params.sky_hdr.trim().is_empty() {
+        look.sky_hdr_on = 0;
+        return Ok(false);
+    }
+    let sky = load_sky_hdr_for(params, root)?;
+    set_sky_hdr(look, sky);
+    Ok(true)
 }
 
 /// The look the viewport draws for one Render node.
@@ -231,6 +317,24 @@ pub fn look_from(params: &RenderParams) -> LookSettings {
     look.motion_blur = params.motion_blur;
     look.motion_shutter = params.motion_shutter;
     look.motion_samples = params.motion_samples;
+    look.fire_model = u32::from(params.physical_fire);
+    look.fuel_burn_rate = params.fuel_burn_rate;
+    look.soot_density = params.soot_density;
+    look.soot_emission = params.soot_emission;
+    look.blue_emission = params.blue_emission;
+    look.blue_temperature = params.blue_temperature;
+    look.temperature_min_k = params.temperature_min_k;
+    look.temperature_max_k = params.temperature_max_k;
+    look.detail_warp = params.detail_warp;
+    look.scene_on = u32::from(params.scene_on);
+    look.scene_checker = params.scene_checker;
+    look.scene_ground_size = params.scene_ground_size;
+    look.scene_fog = params.scene_fog;
+    look.scene_ground_a = params.scene_ground_a;
+    look.scene_ground_b = params.scene_ground_b;
+    look.scene_horizon = params.scene_horizon;
+    look.scene_sun = params.scene_sun;
+    apply_scene_material(&mut look, params);
     look.self_shadow_steps = params.self_shadow_steps;
     // Shading node, Lighting advanced. The defaults are the values the look already had, so a
     // default Render node draws the same frame.
