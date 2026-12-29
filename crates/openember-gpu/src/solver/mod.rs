@@ -223,6 +223,8 @@ pub struct GpuSolver {
     emit_phase: u32,
     time: f32,
     last_substeps: u32,
+    last_peak_velocity: f32,
+    last_cfl: f32,
     /// True when the last write to the live fields ended with a sanitize pass
     /// or only zeroed buffers were written. A step then skips the leading
     /// sanitize, because the trailing one already guaranteed finite fields.
@@ -280,7 +282,7 @@ pub struct GpuSolver {
     collider: collider::ColliderPass,
     mask: mask::MaskPass,
     /// `false` selects buffer set A, `true` selects set B.
-    noise_seed: Option<u32>,
+    noise_seed: Option<(u32, f32, u32)>,
     noise_potential: Vec<[f32; 3]>,
     noise_field: Vec<[f32; 3]>,
     host_x: Vec<f32>,
@@ -1070,6 +1072,8 @@ impl GpuSolver {
             emit_phase: 0,
             time: 0.0,
             last_substeps: 1,
+            last_peak_velocity: 0.0,
+            last_cfl: 0.0,
             sanitized: true,
             sweeps: 2,
             pipelines,
@@ -1251,6 +1255,11 @@ impl GpuSolver {
         } else {
             p.substeps.max(1)
         };
+        self.last_cfl = p.reached_cfl(
+            self.last_peak_velocity,
+            self.last_substeps,
+            self.grid.cell_size,
+        );
         self.time += p.dt;
         self.prepare(p, self.last_substeps);
         let mut encoder = self
@@ -1308,11 +1317,15 @@ impl GpuSolver {
         drop(view);
         self.max_speed_readback.unmap();
         let max_speed = f32::from_bits(bits);
-        if !max_speed.is_finite() || max_speed <= 1.0e-6 {
-            return Ok(1);
-        }
-        let limit = 0.5 * self.grid.cell_size / max_speed;
-        Ok(((p.dt / limit).ceil() as u32).clamp(1, p.substeps.max(1)))
+        let peak = if max_speed.is_finite() && max_speed > 1.0e-6 {
+            max_speed
+        } else {
+            0.0
+        };
+        self.last_peak_velocity = peak;
+        let (steps, _) = p.substeps_for_speed(peak, self.grid.cell_size);
+        self.last_cfl = p.reached_cfl(peak, steps, self.grid.cell_size);
+        Ok(steps)
     }
 
     /// Records the CFL reduction once for each slab.
@@ -2448,7 +2461,7 @@ impl GpuSolver {
             subgrid_strength: p.subgrid_strength,
             subgrid_scale: p.subgrid_scale,
             subgrid_octaves: p.subgrid_octaves.clamp(1, 4),
-            time: self.time,
+            time: self.time * p.turbulence_time_scale.max(0.0),
             wind_x: p.wind[0],
             wind_y: p.wind[1],
             wind_z: p.wind[2],
@@ -2486,16 +2499,23 @@ impl GpuSolver {
             }
         }
 
-        if p.turbulence != 0.0 && self.noise_seed != Some(p.turbulence_seed) {
+        let noise_key = (
+            p.turbulence_seed,
+            p.turbulence_frequency,
+            p.turbulence_octaves,
+        );
+        if p.turbulence != 0.0 && self.noise_seed != Some(noise_key) {
             let cells = self.cells as usize;
             self.noise_potential.resize(cells, [0.0; 3]);
             self.noise_field.resize(cells, [0.0; 3]);
             for host in &mut self.host_noise {
                 host.resize(cells, 0.0);
             }
-            noise::build(
+            noise::build_tuned(
                 self.grid.size,
                 p.turbulence_seed,
+                p.turbulence_frequency,
+                p.turbulence_octaves,
                 &mut self.noise_potential,
                 &mut self.noise_field,
             );
@@ -2511,7 +2531,7 @@ impl GpuSolver {
                 // not the whole noise into the first.
                 write_field(&self.queue, &self.buffers.noise[binding], cells, host);
             }
-            self.noise_seed = Some(p.turbulence_seed);
+            self.noise_seed = Some(noise_key);
         }
     }
 
@@ -2964,10 +2984,7 @@ fn level_planes(dims: &[[u32; 3]], limit: u64, plane: u64) -> Vec<u32> {
     planes
 }
 
-fn cfl_substeps(vol: &Volume, p: &SimParams, cell_size: f32) -> u32 {
-    if !p.adaptive_substeps {
-        return p.substeps.max(1);
-    }
+fn cfl_substeps(vol: &Volume, p: &SimParams, cell_size: f32) -> (u32, f32) {
     let max_speed = vol
         .velocity
         .iter()
@@ -2976,11 +2993,12 @@ fn cfl_substeps(vol: &Volume, p: &SimParams, cell_size: f32) -> u32 {
                 .sqrt()
         })
         .fold(0.0f32, f32::max);
-    if max_speed <= 1.0e-6 {
-        return 1;
-    }
-    let limit = 0.5 * cell_size / max_speed;
-    ((p.dt / limit).ceil() as u32).clamp(1, p.substeps.max(1))
+    let peak = if max_speed.is_finite() && max_speed > 1.0e-6 {
+        max_speed
+    } else {
+        0.0
+    };
+    (p.substeps_for_speed(peak, cell_size).0, peak)
 }
 
 impl Solver for GpuSolver {
@@ -2988,10 +3006,21 @@ impl Solver for GpuSolver {
         self.last_substeps
     }
 
+    fn last_peak_velocity(&self) -> f32 {
+        self.last_peak_velocity
+    }
+
+    fn last_cfl(&self) -> f32 {
+        self.last_cfl
+    }
+
     fn step(&mut self, vol: &mut Volume, p: &SimParams) -> Result<(), SimError> {
         self.validate(vol, p)?;
         self.pass_ms.reset();
-        self.last_substeps = cfl_substeps(vol, p, self.grid.cell_size);
+        let (steps, peak) = cfl_substeps(vol, p, self.grid.cell_size);
+        self.last_substeps = steps;
+        self.last_peak_velocity = peak;
+        self.last_cfl = p.reached_cfl(peak, steps, self.grid.cell_size);
         self.time += p.dt;
         self.prepare(p, self.last_substeps);
         self.upload_volume(vol);

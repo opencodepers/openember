@@ -43,6 +43,14 @@ pub struct TimelineUi {
     pub curve_selected: Option<(String, u32)>,
     /// A key copied with Ctrl+C in the curve editor: (path, key).
     pub curve_clip: Option<(String, openember_graph::Key)>,
+    /// Emitter node whose emission curves the curve editor is showing.
+    pub curve_emitter: Option<u64>,
+    /// True while the curve editor shows an emitter's emission curves instead
+    /// of the timeline's keyed channels.
+    pub curve_emitter_mode: bool,
+    /// The emission curve point the editor has selected: (kind, index). Kind 0
+    /// is density and kind 1 is temperature.
+    pub curve_emitter_selected: Option<(u8, usize)>,
 }
 
 impl Default for TimelineUi {
@@ -59,6 +67,9 @@ impl Default for TimelineUi {
             pan: 0.0,
             curve_selected: None,
             curve_clip: None,
+            curve_emitter: None,
+            curve_emitter_mode: false,
+            curve_emitter_selected: None,
         }
     }
 }

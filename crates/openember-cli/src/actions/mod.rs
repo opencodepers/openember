@@ -234,6 +234,77 @@ pub(crate) fn apply_solver_flags(
         }
         sim.subgrid_octaves = value;
     }
+    if parsed.switch("--adaptive-substeps") && parsed.switch("--no-adaptive-substeps") {
+        return Err(CliError::usage(
+            "--adaptive-substeps and --no-adaptive-substeps cannot be used together",
+        ));
+    }
+    if parsed.switch("--adaptive-substeps") {
+        sim.adaptive_substeps = true;
+    }
+    if parsed.switch("--no-adaptive-substeps") {
+        sim.adaptive_substeps = false;
+    }
+    if let Some(text) = parsed.flag("--cfl") {
+        let value = parse_tuning_f32("--cfl", text)?;
+        if !(0.01..=2.0).contains(&value) {
+            return Err(CliError::usage("--cfl must be from 0.01 to 2.0"));
+        }
+        sim.cfl = value;
+    }
+    if let Some(text) = parsed.flag("--max-substeps") {
+        let value: u32 = text
+            .parse()
+            .map_err(|_| CliError::usage("--max-substeps needs a whole number from 1 to 64"))?;
+        if !(1..=64).contains(&value) {
+            return Err(CliError::usage("--max-substeps must be from 1 to 64"));
+        }
+        sim.max_substeps = value;
+    }
+    if let Some(text) = parsed.flag("--turbulence-field-strength") {
+        let value = parse_tuning_f32("--turbulence-field-strength", text)?;
+        if !(0.0..=100.0).contains(&value) {
+            return Err(CliError::usage(
+                "--turbulence-field-strength must be from 0 to 100",
+            ));
+        }
+        sim.turbulence = value;
+    }
+    if let Some(text) = parsed.flag("--turbulence-field-frequency") {
+        let value = parse_tuning_f32("--turbulence-field-frequency", text)?;
+        if !(0.01..=4.0).contains(&value) {
+            return Err(CliError::usage(
+                "--turbulence-field-frequency must be from 0.01 to 4",
+            ));
+        }
+        sim.turbulence_frequency = value;
+    }
+    if let Some(text) = parsed.flag("--turbulence-field-octaves") {
+        let value: u32 = text.parse().map_err(|_| {
+            CliError::usage("--turbulence-field-octaves needs a whole number from 1 to 4")
+        })?;
+        if !(1..=4).contains(&value) {
+            return Err(CliError::usage(
+                "--turbulence-field-octaves must be from 1 to 4",
+            ));
+        }
+        sim.turbulence_octaves = value;
+    }
+    if let Some(text) = parsed.flag("--turbulence-field-seed") {
+        let value: u32 = text
+            .parse()
+            .map_err(|_| CliError::usage("--turbulence-field-seed needs a whole number"))?;
+        sim.turbulence_seed = value;
+    }
+    if let Some(text) = parsed.flag("--turbulence-field-time-scale") {
+        let value = parse_tuning_f32("--turbulence-field-time-scale", text)?;
+        if !(0.0..=100.0).contains(&value) {
+            return Err(CliError::usage(
+                "--turbulence-field-time-scale must be from 0 to 100",
+            ));
+        }
+        sim.turbulence_time_scale = value;
+    }
     Ok(())
 }
 

@@ -766,7 +766,7 @@ mod tests {
             ("Shape: Blend", &[]),
             ("Shape: Modifier", &[]),
             ("Shape: Noise", &[]),
-            ("Force", &["General", "Transform"]),
+            ("Turbulence Force", &["General", "Transform"]),
             ("Collider", &["General", "Transform", "Physics", "Visuals"]),
             ("Cylinder Collider", &["General", "Physics", "Visuals"]),
             ("Mask", &["Visual", "Particles"]),

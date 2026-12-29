@@ -120,8 +120,10 @@ pub struct CpuSolver {
     cells: usize,
     fuel: Vec<f32>,
     noise: Vec<[f32; 3]>,
-    noise_seed: Option<u32>,
+    noise_seed: Option<(u32, f32, u32)>,
     last_substeps: u32,
+    last_peak_velocity: f32,
+    last_cfl: f32,
     time: f32,
     scratch: Scratch,
     /// Solids the flow cannot enter. Empty until the app sets them.
@@ -194,6 +196,8 @@ impl CpuSolver {
                 potential: vec![[0.0; 3]; cells],
             },
             last_substeps: 1,
+            last_peak_velocity: 0.0,
+            last_cfl: 0.0,
             time: 0.0,
             pool: Pool::new(threads),
             pass_ms: PassTimes::default(),
@@ -469,7 +473,7 @@ impl CpuSolver {
                 p.turbulence,
                 dt,
                 &dims,
-                self.time,
+                self.time * p.turbulence_time_scale.max(0.0),
                 &self.pool,
             );
         }
@@ -536,13 +540,12 @@ impl CpuSolver {
     }
 }
 
-/// Picks a substep count from the CFL limit. `substeps` is the ceiling.
-fn cfl_substeps(vol: &Volume, p: &SimParams, cell_size: f32) -> u32 {
-    if !p.adaptive_substeps {
-        return p.substeps.max(1);
-    }
-    // Compare squared speeds against the squared CFL limit: one square root
-    // per frame instead of one per cell. `need = dt * speed / limit_speed`.
+/// Picks a substep count from the CFL limit and returns it with the peak
+/// speed the frame started with. `p.max_substeps` is the ceiling when adaptive
+/// substepping is on; `p.substeps` is the fixed count when it is off.
+fn cfl_substeps(vol: &Volume, p: &SimParams, cell_size: f32) -> (u32, f32) {
+    // Compare squared speeds: one square root per frame instead of one per
+    // cell. Peak speed is the largest magnitude of any cell's velocity.
     let max_speed_sq = vol
         .velocity
         .iter()
@@ -550,12 +553,12 @@ fn cfl_substeps(vol: &Volume, p: &SimParams, cell_size: f32) -> u32 {
             velocity[0] * velocity[0] + velocity[1] * velocity[1] + velocity[2] * velocity[2]
         })
         .fold(0.0f32, f32::max);
-    if max_speed_sq.is_nan() || max_speed_sq <= 1.0e-12 {
-        return 1;
-    }
-    let limit_speed = 0.5 * cell_size / p.dt;
-    let ratio = max_speed_sq.sqrt() / limit_speed;
-    (ratio.ceil() as u32).clamp(1, p.substeps.max(1))
+    let peak = if max_speed_sq.is_nan() || max_speed_sq <= 1.0e-12 {
+        0.0
+    } else {
+        max_speed_sq.sqrt()
+    };
+    (p.substeps_for_speed(peak, cell_size).0, peak)
 }
 
 impl CpuSolver {
@@ -604,22 +607,35 @@ impl CpuSolver {
             && vol.temperature.iter().all(|&value| value == 0.0)
             && vol.velocity.iter().all(|value| *value == [0.0; 3]);
         if zero_volume {
-            self.last_substeps = cfl_substeps(vol, p, self.grid.cell_size);
+            let (steps, peak) = cfl_substeps(vol, p, self.grid.cell_size);
+            self.last_substeps = steps;
+            self.last_peak_velocity = peak;
+            self.last_cfl = p.reached_cfl(peak, steps, self.grid.cell_size);
             self.time += p.dt;
             return Ok(());
         }
 
-        if p.turbulence != 0.0 && self.noise_seed != Some(p.turbulence_seed) {
-            noise::build(
+        let noise_key = (
+            p.turbulence_seed,
+            p.turbulence_frequency,
+            p.turbulence_octaves,
+        );
+        if p.turbulence != 0.0 && self.noise_seed != Some(noise_key) {
+            noise::build_tuned(
                 &self.dims,
                 p.turbulence_seed,
+                p.turbulence_frequency,
+                p.turbulence_octaves,
                 &mut self.scratch.potential,
                 &mut self.noise,
             );
-            self.noise_seed = Some(p.turbulence_seed);
+            self.noise_seed = Some(noise_key);
         }
 
-        self.last_substeps = cfl_substeps(vol, p, self.grid.cell_size);
+        let (steps, peak) = cfl_substeps(vol, p, self.grid.cell_size);
+        self.last_substeps = steps;
+        self.last_peak_velocity = peak;
+        self.last_cfl = p.reached_cfl(peak, steps, self.grid.cell_size);
         self.time += p.dt;
         let dt = p.dt / self.last_substeps as f32;
         for _ in 0..self.last_substeps {
@@ -633,6 +649,14 @@ impl CpuSolver {
 impl Solver for CpuSolver {
     fn last_substeps(&self) -> u32 {
         self.last_substeps
+    }
+
+    fn last_peak_velocity(&self) -> f32 {
+        self.last_peak_velocity
+    }
+
+    fn last_cfl(&self) -> f32 {
+        self.last_cfl
     }
 
     fn step(&mut self, vol: &mut Volume, p: &SimParams) -> Result<(), SimError> {

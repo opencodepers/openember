@@ -56,6 +56,21 @@ pub struct SimParams {
     /// octave halves the wavelength and its amplitude. One is the field every
     /// release before the octave control used.
     pub subgrid_octaves: u32,
+    /// Courant number the adaptive substep count holds: peak speed times the
+    /// substep length divided by the cell size. 0.5 is the rule every release
+    /// before this control used.
+    pub cfl: f32,
+    /// Most substeps one frame may take when adaptive substepping is on.
+    /// The fixed `substeps` value is used when adaptive substepping is off.
+    pub max_substeps: u32,
+    /// Spatial frequency of the built-in turbulence force, in cycles per
+    /// cell. 0.25 is one lattice feature every four cells.
+    pub turbulence_frequency: f32,
+    /// Octaves of the built-in turbulence force, from 1 to 4.
+    pub turbulence_octaves: u32,
+    /// Time scale of the built-in turbulence force's slow twist and shear.
+    /// One is the speed every release before this control used.
+    pub turbulence_time_scale: f32,
 }
 
 impl Default for SimParams {
@@ -84,6 +99,68 @@ impl Default for SimParams {
             subgrid_strength: 0.0,
             subgrid_scale: 4.0,
             subgrid_octaves: 1,
+            cfl: 0.5,
+            max_substeps: 8,
+            turbulence_frequency: 0.25,
+            turbulence_octaves: 2,
+            turbulence_time_scale: 1.0,
         }
+    }
+}
+
+impl SimParams {
+    /// Largest substep count allowed for this frame: the fixed count when
+    /// adaptive substepping is off, otherwise the maximum substeps control.
+    pub fn substep_cap(&self) -> u32 {
+        if self.adaptive_substeps {
+            self.max_substeps.max(1)
+        } else {
+            self.substeps.max(1)
+        }
+    }
+
+    /// Substep count and peak speed for one frame from the CFL rule.
+    ///
+    /// With adaptive substepping off the fixed `substeps` count is returned.
+    /// Otherwise the count is `ceil(peak * dt / (cfl * cell))`, clamped to
+    /// one and to `max_substeps`. A CFL number at or below zero falls back to
+    /// 0.5 so a bad value can never divide by zero.
+    pub fn substeps_for_speed(&self, peak_speed: f32, cell_size: f32) -> (u32, f32) {
+        let peak = if peak_speed.is_finite() && peak_speed > 0.0 {
+            peak_speed
+        } else {
+            0.0
+        };
+        if !self.adaptive_substeps {
+            return (self.substeps.max(1), peak);
+        }
+        let cfl = if self.cfl.is_finite() && self.cfl > 0.0 {
+            self.cfl
+        } else {
+            0.5
+        };
+        if peak <= 1.0e-12
+            || !(self.dt.is_finite() && self.dt > 0.0)
+            || !(cell_size.is_finite() && cell_size > 0.0)
+        {
+            return (1, peak);
+        }
+        let ratio = peak * self.dt / (cfl * cell_size);
+        let count = (ratio.ceil() as u32).clamp(1, self.max_substeps.max(1));
+        (count, peak)
+    }
+
+    /// CFL number actually reached by a substep count, for reporting.
+    pub fn reached_cfl(&self, peak_speed: f32, substeps: u32, cell_size: f32) -> f32 {
+        let peak = if peak_speed.is_finite() && peak_speed > 0.0 {
+            peak_speed
+        } else {
+            0.0
+        };
+        let steps = substeps.max(1) as f32;
+        if !(cell_size.is_finite() && cell_size > 0.0) || !(self.dt.is_finite() && self.dt > 0.0) {
+            return 0.0;
+        }
+        peak * (self.dt / steps) / cell_size
     }
 }

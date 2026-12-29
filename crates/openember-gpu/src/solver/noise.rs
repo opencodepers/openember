@@ -46,6 +46,30 @@ fn potential(x: f32, y: f32, z: f32, seed: u32, component: u32) -> f32 {
 }
 
 #[inline(always)]
+fn tuned_potential(
+    x: f32,
+    y: f32,
+    z: f32,
+    seed: u32,
+    component: u32,
+    frequency: f32,
+    octaves: u32,
+) -> f32 {
+    let mut sum = 0.0;
+    let mut total = 0.0;
+    let mut amplitude = 1.0;
+    let mut spacing = 1.0 / frequency;
+    for octave in 0..octaves {
+        let octave_seed = seed ^ 0x9E37_79B9u32.wrapping_mul(octave);
+        sum += potential_octave(x, y, z, octave_seed, component, spacing) * amplitude;
+        total += amplitude;
+        amplitude *= 0.5;
+        spacing *= 0.5;
+    }
+    if total > 0.0 { sum / total } else { 0.0 }
+}
+
+#[inline(always)]
 fn potential_octave(x: f32, y: f32, z: f32, seed: u32, component: u32, spacing: f32) -> f32 {
     let gx = x / spacing;
     let gy = y / spacing;
@@ -75,13 +99,36 @@ fn potential_octave(x: f32, y: f32, z: f32, seed: u32, component: u32, spacing: 
     c0 + (c1 - c0) * fz
 }
 
-/// Fills `force` with the normalised curl of a seeded potential.
+/// Fills `force` with the normalised curl of a seeded potential at the
+/// default frequency (0.25 cycles per cell) and two octaves.
+#[allow(dead_code)]
 pub(crate) fn build(
     size: [u32; 3],
     seed: u32,
     potential_field: &mut [[f32; 3]],
     force: &mut [[f32; 3]],
 ) {
+    build_tuned(size, seed, 0.25, 2, potential_field, force);
+}
+
+/// Fills `force` with the normalised curl of a seeded potential at a chosen
+/// spatial frequency in cycles per cell and 1 to 4 octaves. The default
+/// (0.25, 2) keeps the exact lattice every older scene used.
+pub(crate) fn build_tuned(
+    size: [u32; 3],
+    seed: u32,
+    frequency: f32,
+    octaves: u32,
+    potential_field: &mut [[f32; 3]],
+    force: &mut [[f32; 3]],
+) {
+    let frequency = if frequency.is_finite() && frequency > 0.0 {
+        frequency
+    } else {
+        0.25
+    };
+    let octaves = octaves.clamp(1, 4);
+    let legacy = (frequency - 0.25).abs() < 1.0e-6 && octaves == 2;
     let nx = size[0] as usize;
     let ny = size[1] as usize;
     let nz = size[2] as usize;
@@ -94,13 +141,25 @@ pub(crate) fn build(
                 let i = x + sy * y + sz * z;
                 let position = [x as f32, y as f32, z as f32];
                 for (component, value) in potential_field[i].iter_mut().enumerate() {
-                    *value = potential(
-                        position[0],
-                        position[1],
-                        position[2],
-                        seed,
-                        component as u32,
-                    );
+                    *value = if legacy {
+                        potential(
+                            position[0],
+                            position[1],
+                            position[2],
+                            seed,
+                            component as u32,
+                        )
+                    } else {
+                        tuned_potential(
+                            position[0],
+                            position[1],
+                            position[2],
+                            seed,
+                            component as u32,
+                            frequency,
+                            octaves,
+                        )
+                    };
                 }
             }
         }

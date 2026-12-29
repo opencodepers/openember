@@ -4,10 +4,15 @@
 //! under the rows name the Force and Mask nodes linked into this emitter alone,
 //! so a user can see which ones push it and which ones cut it.
 
-use egui::{RichText, Ui};
-use openember_graph::params::{EmitterParams, MaskKind};
+use egui::{RichText, Sense, Stroke, Ui, pos2, vec2};
+use openember_graph::params::{EmissionCurve, EmitterParams, MaskKind};
 use openember_graph::{Graph, NodeId, NodeKind, PinKind};
-use openember_ui::theme;
+use openember_ui::{icons, theme};
+
+/// Egui temp-memory key: the emitter panel stores the node id here when the
+/// user presses an Edit curves button, and the panel host opens the curve
+/// editor on that emitter.
+pub(crate) const CURVE_REQUEST_KEY: &str = "openember_emitter_curve_request";
 
 /// Draws the emitter rows. True when something changed.
 pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
@@ -66,6 +71,34 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
                 )
                 .size(theme::FONT_SMALL)
                 .color(theme::faint()),
+            );
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new("Emission curves")
+                    .size(theme::FONT_LABEL)
+                    .strong()
+                    .color(theme::muted()),
+            );
+            ui.label(
+                RichText::new(
+                    "Multipliers over the emitter's normalized age. Off keeps constant emission.",
+                )
+                .size(theme::FONT_SMALL)
+                .color(theme::faint()),
+            );
+            changed |= curve_block(
+                ui,
+                "Density curve",
+                "density",
+                &mut params.density_curve,
+                id,
+            );
+            changed |= curve_block(
+                ui,
+                "Temperature curve",
+                "temperature",
+                &mut params.temperature_curve,
+                id,
             );
         }
         3 => {
@@ -156,6 +189,116 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
             .color(theme::faint()),
     );
     changed
+}
+
+/// One curve's enable row, ramp preview and edit button.
+fn curve_block(ui: &mut Ui, label: &str, key: &str, curve: &mut EmissionCurve, id: NodeId) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        let mut on = curve.enabled;
+        let label_id = ui.make_persistent_id(("emitter_curve_toggle", key));
+        if ui.checkbox(&mut on, "").changed() {
+            if on && curve.points.is_empty() {
+                *curve = EmissionCurve::flat();
+            } else {
+                curve.enabled = on;
+            }
+            changed = true;
+        }
+        ui.label(
+            RichText::new(label)
+                .size(theme::FONT_LABEL)
+                .color(theme::muted()),
+        )
+        .labelled_by(label_id);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if icons::icon_text_button(
+                ui,
+                "graph",
+                13.0,
+                "Edit",
+                theme::FONT_SMALL,
+                theme::accent(),
+                "edit in the curve editor",
+            )
+            .clicked()
+            {
+                ui.ctx().data_mut(|data| {
+                    data.insert_temp(egui::Id::unique(CURVE_REQUEST_KEY), id.0);
+                });
+            }
+        });
+    });
+    changed |= ramp_preview(ui, curve, curve.enabled);
+    ui.add_space(2.0);
+    changed
+}
+
+/// A compact ramp preview of one emission curve in the current theme.
+fn ramp_preview(ui: &mut Ui, curve: &EmissionCurve, enabled: bool) -> bool {
+    let width = ui.available_width().max(140.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 46.0), Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 4.0, theme::surface_2());
+    painter.rect_stroke(
+        rect,
+        4.0,
+        Stroke::new(1.0, theme::line_muted()),
+        egui::StrokeKind::Inside,
+    );
+    let track = rect.shrink2(vec2(8.0, 6.0));
+    if track.width() <= 1.0 || track.height() <= 1.0 {
+        return false;
+    }
+    let y_of = |value: f32| track.max.y - (value.clamp(0.0, 2.0) / 2.0) * track.height();
+    let x_of = |age: f32| track.min.x + age.clamp(0.0, 1.0) * track.width();
+    // White baseline at multiplier 1 and bottom line at 0.
+    painter.hline(
+        track.x_range(),
+        y_of(1.0),
+        Stroke::new(1.0, theme::line_muted()),
+    );
+    painter.hline(
+        track.x_range(),
+        y_of(0.0),
+        Stroke::new(1.0, theme::line_muted()),
+    );
+    let steps = (track.width() / 2.0).clamp(16.0, 240.0) as usize;
+    let mut line = Vec::with_capacity(steps + 1);
+    for index in 0..=steps {
+        let age = index as f32 / steps as f32;
+        let value = if curve.is_empty() {
+            1.0
+        } else {
+            curve.sample(age)
+        };
+        line.push(pos2(x_of(age), y_of(value)));
+    }
+    let colour = if enabled {
+        theme::accent()
+    } else {
+        theme::muted().gamma_multiply(0.75)
+    };
+    if line.len() > 1 {
+        painter.add(egui::Shape::line(line.clone(), Stroke::new(1.6, colour)));
+    }
+    for point in &curve.points {
+        let at = pos2(x_of(point.age), y_of(point.value));
+        painter.circle_filled(at, 3.0, colour);
+        painter.circle_stroke(at, 3.0, Stroke::new(1.0, theme::bg()));
+    }
+    painter.text(
+        pos2(track.max.x, rect.min.y + 7.0),
+        egui::Align2::RIGHT_TOP,
+        if curve.is_empty() || !enabled {
+            "constant 1.0".to_owned()
+        } else {
+            format!("{} points", curve.points.len())
+        },
+        egui::FontId::proportional(theme::FONT_SMALL - 1.0),
+        theme::faint(),
+    );
+    false
 }
 
 /// The region that limits where this emitter may inject.
@@ -269,4 +412,49 @@ fn row(
         changed
     })
     .inner
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn emission_tab_draws_both_curve_rows_without_editing() {
+        let mut graph = Graph::default();
+        let emitter = graph
+            .add_node(NodeKind::Emitter(EmitterParams {
+                density_curve: EmissionCurve {
+                    enabled: true,
+                    points: vec![
+                        openember_graph::EmissionPoint::new(0.0, 0.2),
+                        openember_graph::EmissionPoint::new(1.0, 1.0),
+                    ],
+                },
+                ..EmitterParams::default()
+            }))
+            .expect("emitter");
+        let context = egui::Context::default();
+        for _ in 0..2 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    pos2(0.0, 0.0),
+                    vec2(420.0, 900.0),
+                )),
+                ..egui::RawInput::default()
+            };
+            let mut result = context.run_ui(input, |ui| {
+                assert!(
+                    !panel(ui, &mut graph, emitter, 2),
+                    "an idle frame edits nothing"
+                );
+            });
+            result.textures_delta.clear();
+        }
+        let NodeKind::Emitter(params) = &graph.node(emitter).expect("node").kind else {
+            panic!("emitter kind");
+        };
+        assert!(params.density_curve.enabled);
+        assert_eq!(params.density_curve.points.len(), 2);
+        assert!(!params.temperature_curve.enabled);
+    }
 }

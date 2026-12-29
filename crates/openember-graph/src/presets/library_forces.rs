@@ -62,6 +62,12 @@ pub fn wind_bent_flame_document() -> Document {
         subgrid_strength: 0.0,
         subgrid_scale: 4.0,
         subgrid_octaves: 1,
+
+        cfl: 0.5,
+        max_substeps: 2,
+        turbulence_frequency: 0.25,
+        turbulence_octaves: 2,
+        turbulence_time_scale: 1.0,
     };
     let look = RenderParams {
         blackbody_ramp_position: 1.4,
@@ -127,6 +133,12 @@ pub fn vortex_spin_document() -> Document {
         subgrid_strength: 0.0,
         subgrid_scale: 4.0,
         subgrid_octaves: 1,
+
+        cfl: 0.5,
+        max_substeps: 2,
+        turbulence_frequency: 0.25,
+        turbulence_octaves: 2,
+        turbulence_time_scale: 1.0,
     };
     let look = RenderParams {
         blackbody_ramp_position: 0.5,

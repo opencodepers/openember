@@ -25,11 +25,17 @@ impl State {
         // The status figures are read before the fields are borrowed one by one.
         let cells = self.grid.cell_count() as u64;
         let grid = self.grid;
+        let substeps = openember_core::Solver::last_substeps(&self.solver);
+        let peak_velocity = openember_core::Solver::last_peak_velocity(&self.solver);
+        let cfl_reached = openember_core::Solver::last_cfl(&self.solver);
         let profiler_solver = crate::profiler_panel::SolverInfo {
             grid: self.grid.size,
             threads: openember_core::Solver::threads(&self.solver),
             gpu: true,
             bytes_per_cell: self.solver.bytes_per_cell(),
+            substeps,
+            peak_velocity,
+            cfl: cfl_reached,
         };
         let statistics_live = crate::statistics::Live {
             step_ms: self.ui.step_ms,
@@ -38,7 +44,9 @@ impl State {
             cells_per_s: self.ui.cells_per_s,
             grid: self.grid.size,
             threads: openember_core::Solver::threads(&self.solver),
-            substeps: openember_core::Solver::last_substeps(&self.solver),
+            substeps,
+            peak_velocity,
+            cfl: cfl_reached,
             adapter: adapter_name.clone(),
             gpu: true,
         };
@@ -692,13 +700,21 @@ impl State {
         }
 
         // The floating windows.
+        if let Some(request) = ui.ctx().data_mut(|data| {
+            data.remove_temp::<u64>(egui::Id::unique(crate::emitter_panel::CURVE_REQUEST_KEY))
+        }) {
+            timeline_ui.curve_emitter = Some(request);
+            timeline_ui.curve_emitter_mode = true;
+            timeline_ui.curve_open = true;
+        }
         let mut curve_open = timeline_ui.curve_open;
         let curve_changed = crate::curve_editor::window(
             ui,
             &mut curve_open,
-            &mut document.timeline,
+            document,
             ui_state.frame as u32,
             timeline_ui,
+            *selected_node,
         );
         timeline_ui.curve_open = curve_open;
         export.sync_pass_kinds(&library.settings.view);

@@ -28,6 +28,12 @@ pub(crate) struct SolverInfo {
     pub gpu: bool,
     /// Measured device bytes per cell from the solver accounting.
     pub bytes_per_cell: f64,
+    /// Substeps the solver chose on the last step.
+    pub substeps: u32,
+    /// Peak cell velocity the solver measured on the last step, in m/s.
+    pub peak_velocity: f32,
+    /// CFL number reached on the last step.
+    pub cfl: f32,
 }
 
 /// One label and value in the Performance panel's solver summary.
@@ -94,6 +100,35 @@ pub(crate) fn solver_rows(info: &SolverInfo) -> Vec<SummaryRow> {
             icon: "rocket",
             label: "512³ solver memory",
             value: huge,
+        },
+        SummaryRow {
+            icon: "list-unordered",
+            label: "Substeps",
+            value: if info.substeps > 0 {
+                format!("{}", info.substeps)
+            } else {
+                "—".to_owned()
+            },
+        },
+        SummaryRow {
+            icon: "rocket",
+            label: "Peak velocity",
+            value: if info.peak_velocity.is_finite() && info.peak_velocity > 0.0 {
+                format!("{:.3} m/s", info.peak_velocity)
+            } else if info.peak_velocity == 0.0 {
+                "0.000 m/s".to_owned()
+            } else {
+                "—".to_owned()
+            },
+        },
+        SummaryRow {
+            icon: "graph",
+            label: "CFL reached",
+            value: if info.cfl.is_finite() {
+                format!("{:.3}", info.cfl)
+            } else {
+                "—".to_owned()
+            },
         },
     ]
 }
@@ -1390,13 +1425,19 @@ mod tests {
             threads: 1,
             gpu: true,
             bytes_per_cell: 85.7,
+            substeps: 4,
+            peak_velocity: 12.5,
+            cfl: 0.4,
         };
         let rows = solver_rows(&info);
-        assert_eq!(rows.len(), 4);
+        assert_eq!(rows.len(), 7);
         assert_eq!(rows[0].value, "128 × 128 × 128");
         assert_eq!(rows[1].value, "1 (GPU queue)");
         assert_eq!(rows[2].value, "85.7 B/cell");
         assert_eq!(rows[3].value, "10.7 GB");
+        assert_eq!(rows[4].value, "4");
+        assert_eq!(rows[5].value, "12.500 m/s");
+        assert_eq!(rows[6].value, "0.400");
         for row in &rows {
             assert!(icons::has(row.icon), "{} is not an Octicon", row.icon);
         }
@@ -1406,6 +1447,9 @@ mod tests {
             threads: 4,
             gpu: false,
             bytes_per_cell: 0.0,
+            substeps: 0,
+            peak_velocity: 0.0,
+            cfl: 0.0,
         };
         let rows = solver_rows(&cpu);
         assert_eq!(rows[2].value, "—");

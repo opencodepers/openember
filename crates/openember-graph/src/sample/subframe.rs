@@ -7,7 +7,7 @@
 
 use openember_core::Grid;
 
-use crate::sample::{EmitterFields, emitter_fields};
+use crate::sample::{EmitterFields, emitter_fields_with_span};
 use crate::{EmitterSource, Timeline};
 
 /// Highest number of moments one frame is sampled at.
@@ -26,6 +26,7 @@ pub fn emitter_fields_over(
     time: f32,
 ) -> EmitterFields {
     let steps = substeps.clamp(1, MAX_STEPS);
+    let span = timeline.frame_count() as f32 / timeline.fps.max(1) as f32;
     let mut merged = EmitterFields::default();
     for step in 0..steps {
         let at = frame + step as f32 / steps as f32;
@@ -33,7 +34,7 @@ pub fn emitter_fields_over(
             .iter()
             .map(|emitter| at_frame(emitter, timeline, at))
             .collect();
-        let fields = emitter_fields(grid, &moved, time);
+        let fields = emitter_fields_with_span(grid, &moved, time, span);
         merge(&mut merged, &fields);
     }
     merged

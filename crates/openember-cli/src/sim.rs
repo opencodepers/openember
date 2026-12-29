@@ -70,6 +70,22 @@ impl Engine {
         }
     }
 
+    /// Peak cell velocity the solver measured on the last step, in m/s.
+    pub fn last_peak_velocity(&self) -> f32 {
+        match self {
+            Self::Gpu(solver) => solver.last_peak_velocity(),
+            Self::Cpu(solver) => solver.last_peak_velocity(),
+        }
+    }
+
+    /// CFL number reached on the last step.
+    pub fn last_cfl(&self) -> f32 {
+        match self {
+            Self::Gpu(solver) => solver.last_cfl(),
+            Self::Cpu(solver) => solver.last_cfl(),
+        }
+    }
+
     /// Advances the volume while it stays on the device, when possible.
     pub fn step_device(&mut self, params: &SimParams) -> Result<(), CliError> {
         match self {

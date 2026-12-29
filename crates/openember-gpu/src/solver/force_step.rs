@@ -26,6 +26,7 @@ impl GpuSolver {
             p.substeps.max(1)
         };
         self.last_substeps = last_substeps;
+        self.last_cfl = p.reached_cfl(self.last_peak_velocity, last_substeps, self.grid.cell_size);
         self.prepare(p, last_substeps);
         let mut encoder = self
             .device

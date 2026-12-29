@@ -40,6 +40,8 @@ fn source(shape: ShapeParams) -> EmitterSource {
         weight: 1.0,
         pressure: 0.0,
         pressure_falloff: 0.0,
+        density_curve: openember_graph::EmissionCurve::default(),
+        temperature_curve: openember_graph::EmissionCurve::default(),
     }
 }
 

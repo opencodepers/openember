@@ -58,6 +58,10 @@ pub struct EmitterSource {
     pub pressure: f32,
     /// Distance in metres beyond the shape where the pressure fades to zero.
     pub pressure_falloff: f32,
+    /// Density multiplier over the emitter's normalized life.
+    pub density_curve: crate::params::EmissionCurve,
+    /// Temperature multiplier over the emitter's normalized life.
+    pub temperature_curve: crate::params::EmissionCurve,
 }
 
 impl EmitterSource {
@@ -315,6 +319,8 @@ fn collect_emitters(graph: &Graph, sim: NodeId, root: Option<&Path>) -> Vec<Emit
                 } else {
                     0.0
                 },
+                density_curve: params.density_curve.clone(),
+                temperature_curve: params.temperature_curve.clone(),
             })
         })
         .collect()

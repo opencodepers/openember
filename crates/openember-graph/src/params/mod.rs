@@ -36,7 +36,7 @@ pub use colour::{
     RampChannel, RampStop, turn_hue,
 };
 pub use domains::{DomainAdvection, DomainBlend, DomainProjection, SimDomain};
-pub use emitter::{EmitterParams, Mask, MaskKind};
+pub use emitter::{EmissionCurve, EmissionPoint, EmitterParams, Mask, MaskKind, normalized_age};
 pub use export_particles::{ExportParticlesParams, ParticleFileFormat, ParticleStreamType};
 pub use falloff::{Falloff, FalloffMode};
 pub use force::{ForceFalloff, ForceKind, ForceMode, ForceParams};

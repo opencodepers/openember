@@ -47,8 +47,22 @@ pub fn panel(
                 }
                 1 => {
                     section(ui, "Simulation", "substeps and time step control");
-                    changed |= int_row(ui, "Substeps", &mut params.substeps, 1..=16);
                     changed |= bool_row(ui, "Adaptive substeps", &mut params.adaptive_substeps);
+                    if params.adaptive_substeps {
+                        changed |= num_row(ui, "CFL number", &mut params.cfl, 0.01, 0.01..=2.0);
+                        let mut max_substeps = if params.max_substeps == 0 {
+                            params.substeps
+                        } else {
+                            params.max_substeps
+                        };
+                        if int_row(ui, "Max substeps", &mut max_substeps, 1..=64) {
+                            params.max_substeps = max_substeps;
+                            changed = true;
+                        }
+                        changed |= int_row(ui, "Fixed substeps", &mut params.substeps, 1..=16);
+                    } else {
+                        changed |= int_row(ui, "Substeps", &mut params.substeps, 1..=16);
+                    }
                 }
                 2 => {
                     section(ui, "Time Control", "timestep");
@@ -134,7 +148,27 @@ pub fn panel(
                 10 => {
                     // The Shredding header and the turbulence library dropdown
                     // already drew above the node borrow.
-                    changed |= num_row(ui, "Turbulence", &mut params.turbulence, 0.01, 0.0..=10.0);
+                    changed |= num_row(ui, "Turbulence", &mut params.turbulence, 0.01, 0.0..=50.0);
+                    changed |= num_row(
+                        ui,
+                        "Turbulence frequency (1/cell)",
+                        &mut params.turbulence_frequency,
+                        0.01,
+                        0.01..=4.0,
+                    );
+                    changed |= num_row(
+                        ui,
+                        "Turbulence time scale",
+                        &mut params.turbulence_time_scale,
+                        0.01,
+                        0.0..=100.0,
+                    );
+                    changed |= int_row(
+                        ui,
+                        "Turbulence octaves",
+                        &mut params.turbulence_octaves,
+                        1..=4,
+                    );
                     changed |= int_row(
                         ui,
                         "Turbulence seed",
@@ -1012,4 +1046,44 @@ fn pass_row(ui: &mut Ui, value: &mut String) -> bool {
         }
     });
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn simulation_tab_draws_adaptive_cfl_and_max_substeps() {
+        let mut graph = Graph::default();
+        let sim = graph
+            .add_node(NodeKind::Simulation(openember_graph::SimulationParams {
+                adaptive_substeps: true,
+                cfl: 0.35,
+                max_substeps: 6,
+                substeps: 2,
+                ..openember_graph::SimulationParams::default()
+            }))
+            .expect("sim");
+        let mut look = openember_render::LookSettings::default();
+        let context = egui::Context::default();
+        for _ in 0..2 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::pos2(0.0, 0.0),
+                    egui::vec2(420.0, 900.0),
+                )),
+                ..egui::RawInput::default()
+            };
+            let mut result = context.run_ui(input, |ui| {
+                assert!(!panel(ui, &mut graph, sim, 1, &mut look));
+            });
+            result.textures_delta.clear();
+        }
+        let NodeKind::Simulation(params) = &graph.node(sim).expect("node").kind else {
+            panic!("simulation kind");
+        };
+        assert!(params.adaptive_substeps);
+        assert!((params.cfl - 0.35).abs() < 1e-6);
+        assert_eq!(params.max_substeps, 6);
+    }
 }

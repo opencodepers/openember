@@ -5,7 +5,10 @@
 //! light and dark tokens, and the timeline's horizontal zoom and pan.
 
 use egui::{Align2, FontId, Key, RichText, Sense, Stroke, Ui, Window, pos2, vec2};
-use openember_graph::{Interpolation, Key as TimelineKey, Timeline};
+use openember_graph::{
+    Document, EmissionCurve, EmissionPoint, Interpolation, Key as TimelineKey, NodeId, NodeKind,
+    Timeline,
+};
 use openember_ui::{icons, theme};
 
 use crate::timeline_bar::TimelineUi;
@@ -49,15 +52,38 @@ enum Edit {
 pub fn window(
     ui: &Ui,
     open: &mut bool,
-    timeline: &mut Timeline,
+    document: &mut Document,
     frame: u32,
     view: &mut TimelineUi,
+    selected: Option<NodeId>,
 ) -> bool {
     if !*open {
         return false;
     }
     let mut changed = false;
     let mut still_open = *open;
+    let selected_emitter = selected.filter(|id| {
+        matches!(
+            document.graph.node(*id).map(|node| &node.kind),
+            Some(NodeKind::Emitter(_))
+        )
+    });
+    let emitter_id = view
+        .curve_emitter
+        .map(NodeId)
+        .or(selected_emitter)
+        .filter(|id| {
+            matches!(
+                document.graph.node(*id).map(|node| &node.kind),
+                Some(NodeKind::Emitter(_))
+            )
+        });
+    if emitter_id.is_none() {
+        view.curve_emitter_mode = false;
+    }
+    let emitter_name = emitter_id
+        .and_then(|id| document.graph.node(id))
+        .map(|node| node.name.clone());
     Window::new("Curve editor")
         .open(&mut still_open)
         .fade_in(false)
@@ -68,26 +94,368 @@ pub fn window(
         .default_size([1020.0, 520.0])
         .min_width(760.0)
         .show(ui.ctx(), |ui| {
-            ui.horizontal_top(|ui| {
-                ui.allocate_ui_with_layout(
-                    vec2(crate::key_list::WIDTH, HEIGHT),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        changed |= crate::key_list::panel(ui, timeline, frame);
-                    },
-                );
-                ui.separator();
-                let width = ui.available_width().max(360.0);
-                ui.allocate_ui_with_layout(
-                    vec2(width, HEIGHT),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        changed |= curves(ui, timeline, frame, view);
-                    },
-                );
+            ui.horizontal(|ui| {
+                let timeline_active = !view.curve_emitter_mode;
+                if editor_tab(
+                    ui,
+                    "Timeline keys",
+                    timeline_active,
+                    "keyed timeline channels",
+                )
+                .clicked()
+                {
+                    view.curve_emitter_mode = false;
+                }
+                if let (Some(id), Some(name)) = (emitter_id, emitter_name.as_deref()) {
+                    let label = format!("Emitter curves: {name}");
+                    if editor_tab(
+                        ui,
+                        &label,
+                        view.curve_emitter_mode,
+                        "density and temperature curves over normalized age",
+                    )
+                    .clicked()
+                    {
+                        view.curve_emitter = Some(id.0);
+                        view.curve_emitter_mode = true;
+                    }
+                }
             });
+            ui.separator();
+            if view.curve_emitter_mode
+                && let Some(id) = emitter_id
+            {
+                let mut curve_changed = false;
+                if let Some(node) = document.graph.node_mut(id)
+                    && let NodeKind::Emitter(params) = &mut node.kind
+                {
+                    curve_changed = emitter_curves(ui, params, view);
+                }
+                changed |= curve_changed;
+            } else {
+                let timeline = &mut document.timeline;
+                ui.horizontal_top(|ui| {
+                    ui.allocate_ui_with_layout(
+                        vec2(crate::key_list::WIDTH, HEIGHT),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            changed |= crate::key_list::panel(ui, timeline, frame);
+                        },
+                    );
+                    ui.separator();
+                    let width = ui.available_width().max(360.0);
+                    ui.allocate_ui_with_layout(
+                        vec2(width, HEIGHT),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            changed |= curves(ui, timeline, frame, view);
+                        },
+                    );
+                });
+            }
         });
     *open = still_open;
+    changed
+}
+
+/// One of the curve editor's mode tabs.
+fn editor_tab(ui: &mut Ui, text: &str, active: bool, tip: &str) -> egui::Response {
+    let colour = if active {
+        theme::accent()
+    } else {
+        theme::text()
+    };
+    let response = icons::icon_text_button(ui, "graph", 13.0, text, theme::FONT_LABEL, colour, tip);
+    if active {
+        icons::icon(ui, "check", 11.0, theme::accent());
+    }
+    response
+}
+
+/// Extra height of one emission curve row.
+const EMITTER_ROW: f32 = 156.0;
+
+/// Both emission curves of the selected emitter.
+fn emitter_curves(
+    ui: &mut Ui,
+    params: &mut openember_graph::params::EmitterParams,
+    view: &mut TimelineUi,
+) -> bool {
+    let mut changed = false;
+    ui.label(
+        RichText::new(
+            "Drag a point to change age and multiplier · double-click the graph to add a point · right-click a point to delete it · 0 to 2 multiplier over age 0 to 1",
+        )
+        .size(theme::FONT_SMALL - 1.0)
+        .color(theme::muted()),
+    );
+    ui.add_space(2.0);
+    egui::ScrollArea::vertical()
+        .id_salt("openember_emitter_curve_rows")
+        .auto_shrink([false, true])
+        .max_height(HEIGHT - 12.0)
+        .show(ui, |ui| {
+            changed |= emitter_curve_row(ui, "Density curve", 0, &mut params.density_curve, view);
+            ui.add_space(8.0);
+            changed |= emitter_curve_row(
+                ui,
+                "Temperature curve",
+                1,
+                &mut params.temperature_curve,
+                view,
+            );
+        });
+    changed
+}
+
+/// Sorts control points by age after an add or reset.
+fn sort_curve_points(curve: &mut EmissionCurve) {
+    curve
+        .points
+        .sort_by(|a, b| a.age.total_cmp(&b.age).then(b.value.total_cmp(&a.value)));
+}
+
+/// One editable emission curve row: header controls and a draggable graph.
+fn emitter_curve_row(
+    ui: &mut Ui,
+    title: &str,
+    kind: u8,
+    curve: &mut EmissionCurve,
+    view: &mut TimelineUi,
+) -> bool {
+    let mut changed = false;
+    ui.horizontal_wrapped(|ui| {
+        ui.label(
+            RichText::new(title)
+                .size(theme::FONT_LABEL)
+                .strong()
+                .color(theme::text()),
+        );
+        let mut enabled = curve.enabled;
+        if ui.checkbox(&mut enabled, "Enabled").changed() {
+            if enabled && curve.points.is_empty() {
+                *curve = EmissionCurve::flat();
+            } else {
+                curve.enabled = enabled;
+            }
+            changed = true;
+        }
+        if ui.button("Reset to 1").clicked() {
+            *curve = EmissionCurve::flat();
+            view.curve_emitter_selected = None;
+            changed = true;
+        }
+        if ui.button("Add point").clicked() {
+            let age = 0.5;
+            let value = if curve.is_empty() {
+                1.0
+            } else {
+                curve.sample(age)
+            };
+            curve.enabled = true;
+            curve.points.push(EmissionPoint::new(age, value));
+            sort_curve_points(curve);
+            view.curve_emitter_selected = curve
+                .points
+                .iter()
+                .position(|point| (point.age - age).abs() < 1.0e-4)
+                .map(|index| (kind, index));
+            changed = true;
+        }
+        let count = curve.points.len();
+        ui.label(
+            RichText::new(format!(
+                "{count} point{} · {}",
+                if count == 1 { "" } else { "s" },
+                if curve.enabled && count > 0 {
+                    "curve active"
+                } else {
+                    "constant 1.0"
+                }
+            ))
+            .size(theme::FONT_SMALL)
+            .color(theme::faint()),
+        );
+    });
+    let width = ui.available_width().max(300.0);
+    let (rect, _) = ui.allocate_exact_size(vec2(width, EMITTER_ROW), Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 4.0, theme::surface_2());
+    painter.rect_stroke(
+        rect,
+        4.0,
+        Stroke::new(1.0, theme::line_muted()),
+        egui::StrokeKind::Inside,
+    );
+    let track = egui::Rect::from_min_max(
+        pos2(rect.min.x + 24.0, rect.min.y + 24.0),
+        pos2(rect.max.x - 12.0, rect.max.y - 18.0),
+    );
+    if track.width() <= 1.0 || track.height() <= 1.0 {
+        return changed;
+    }
+    let x_of = |age: f32| track.min.x + age.clamp(0.0, 1.0) * track.width();
+    let y_of = |value: f32| track.max.y - value.clamp(0.0, 2.0) / 2.0 * track.height();
+    let age_of = |x: f32| ((x - track.min.x) / track.width()).clamp(0.0, 1.0);
+    let value_of = |y: f32| (((track.max.y - y) / track.height()) * 2.0).clamp(0.0, 2.0);
+
+    painter.text(
+        pos2(rect.min.x + 10.0, rect.min.y + 12.0),
+        Align2::LEFT_CENTER,
+        title,
+        FontId::proportional(theme::FONT_SMALL),
+        theme::text(),
+    );
+    painter.text(
+        pos2(rect.max.x - 12.0, rect.min.y + 12.0),
+        Align2::RIGHT_CENTER,
+        "age 0 to 1 · multiplier 0 to 2",
+        FontId::monospace(theme::FONT_SMALL - 1.0),
+        theme::faint(),
+    );
+
+    // Age grid and labels.
+    for step in 0..=4 {
+        let age = step as f32 / 4.0;
+        let x = x_of(age);
+        painter.vline(x, track.y_range(), Stroke::new(1.0, theme::line_muted()));
+        painter.text(
+            pos2(x, track.max.y + 8.0),
+            Align2::CENTER_CENTER,
+            format!("{age:.2}"),
+            FontId::monospace(theme::FONT_SMALL - 1.0),
+            theme::faint(),
+        );
+    }
+    // Multiplier grid and labels.
+    for value in [0.0_f32, 0.5, 1.0, 1.5, 2.0] {
+        let y = y_of(value);
+        let stroke = if (value - 1.0).abs() < 1.0e-4 {
+            Stroke::new(1.0, theme::line_strong())
+        } else {
+            Stroke::new(1.0, theme::line_muted().gamma_multiply(0.6))
+        };
+        painter.hline(track.x_range(), y, stroke);
+        painter.text(
+            pos2(track.min.x - 5.0, y),
+            Align2::RIGHT_CENTER,
+            format!("{value:.1}"),
+            FontId::monospace(theme::FONT_SMALL - 1.0),
+            theme::faint(),
+        );
+    }
+
+    // Curve sampled over age, and the ramp shading below it.
+    let steps = (track.width() / 2.0).clamp(24.0, 480.0) as usize;
+    let mut line = Vec::with_capacity(steps + 1);
+    for index in 0..=steps {
+        let age = index as f32 / steps as f32;
+        let value = if curve.is_empty() {
+            1.0
+        } else {
+            curve.sample(age)
+        };
+        line.push(pos2(x_of(age), y_of(value)));
+    }
+    let colour = if curve.enabled && !curve.is_empty() {
+        theme::accent()
+    } else {
+        theme::muted().gamma_multiply(0.8)
+    };
+    if line.len() > 1 {
+        painter.add(egui::Shape::line(line, Stroke::new(1.8, colour)));
+    }
+
+    // Double-click anywhere on the graph adds a point there.
+    let track_response = ui.interact(
+        track,
+        ui.scope_id().with(("emitter_curve_track", kind)),
+        Sense::click(),
+    );
+    if track_response.double_clicked()
+        && let Some(pointer) = ui.ctx().pointer_latest_pos()
+        && track.contains(pointer)
+    {
+        let age = age_of(pointer.x);
+        let value = if curve.is_empty() {
+            value_of(pointer.y)
+        } else {
+            curve.sample(age)
+        };
+        curve.enabled = true;
+        curve.points.push(EmissionPoint::new(age, value));
+        sort_curve_points(curve);
+        changed = true;
+    }
+
+    // Points on top, draggable and removable with right-click.
+    let count = curve.points.len();
+    let mut remove: Option<usize> = None;
+    for index in 0..count {
+        let point = curve.points[index];
+        let at = pos2(x_of(point.age), y_of(point.value));
+        let selected = view.curve_emitter_selected == Some((kind, index));
+        let radius = if selected { 5.5 } else { 4.5 };
+        painter.circle_filled(at, radius, colour);
+        painter.circle_stroke(at, radius, Stroke::new(1.0, theme::bg()));
+        if selected {
+            painter.circle_stroke(at, radius + 2.5, Stroke::new(1.2, theme::accent_deep()));
+        }
+        let (label_at, label_align) = if at.x > track.max.x - 78.0 {
+            (pos2(at.x - 8.0, at.y - 7.0), Align2::RIGHT_BOTTOM)
+        } else {
+            (pos2(at.x + 8.0, at.y - 7.0), Align2::LEFT_BOTTOM)
+        };
+        painter.text(
+            label_at,
+            label_align,
+            format!("{:.2}, {:.2}", point.age, point.value),
+            FontId::monospace(10.0),
+            if selected {
+                theme::accent()
+            } else {
+                theme::muted()
+            },
+        );
+        let hit = egui::Rect::from_center_size(at, vec2(16.0, 16.0));
+        let response = ui.interact(
+            hit,
+            ui.scope_id().with(("emitter_curve_point", kind, index)),
+            Sense::click_and_drag(),
+        );
+        if response.clicked() {
+            view.curve_emitter_selected = Some((kind, index));
+        }
+        if response.dragged()
+            && let Some(pointer) = response.interact_pointer_pos()
+        {
+            let age = age_of(pointer.x);
+            let value = value_of(pointer.y);
+            curve.points[index].age = age;
+            curve.points[index].value = value;
+            curve.enabled = true;
+            view.curve_emitter_selected = Some((kind, index));
+            changed = true;
+        }
+        response.context_menu(|ui| {
+            ui.label(
+                RichText::new(format!("Point {:.2}, {:.2}", point.age, point.value))
+                    .size(theme::FONT_SMALL)
+                    .color(theme::muted()),
+            );
+            ui.separator();
+            if ui.button("Delete point").clicked() {
+                remove = Some(index);
+            }
+        });
+    }
+    if let Some(index) = remove
+        && index < curve.points.len()
+    {
+        curve.points.remove(index);
+        view.curve_emitter_selected = None;
+        changed = true;
+    }
     changed
 }
 
@@ -606,6 +974,82 @@ pub fn editor_keys(ui: &Ui) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn emitter_curve_editor_draws_both_curves_and_sorts_points() {
+        use openember_graph::{
+            EmitterParams, Graph, NodeKind, Pin, PinKind, PinRef, SimulationParams,
+        };
+        let mut graph = Graph::default();
+        let sim = graph
+            .add_node(NodeKind::Simulation(SimulationParams::default()))
+            .expect("sim");
+        let emitter = graph
+            .add_node(NodeKind::Emitter(EmitterParams {
+                density_curve: EmissionCurve {
+                    enabled: true,
+                    points: vec![EmissionPoint::new(0.0, 0.2), EmissionPoint::new(1.0, 1.0)],
+                },
+                temperature_curve: EmissionCurve {
+                    enabled: true,
+                    points: vec![
+                        EmissionPoint::new(0.0, 0.3),
+                        EmissionPoint::new(0.5, 1.0),
+                        EmissionPoint::new(1.0, 0.1),
+                    ],
+                },
+                ..EmitterParams::default()
+            }))
+            .expect("emitter");
+        graph
+            .add_link(
+                PinRef::new(emitter, Pin::output(PinKind::Emitter)),
+                PinRef::new(sim, Pin::input(PinKind::Emitter)),
+            )
+            .expect("link");
+        let mut document = Document::new("curves", graph);
+        let mut view = TimelineUi {
+            curve_emitter: Some(emitter.0),
+            curve_emitter_mode: true,
+            curve_emitter_selected: Some((0, 1)),
+            ..TimelineUi::default()
+        };
+        let mut open = true;
+        let context = egui::Context::default();
+        for _ in 0..2 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    pos2(0.0, 0.0),
+                    vec2(1440.0, 900.0),
+                )),
+                ..egui::RawInput::default()
+            };
+            let mut result = context.run_ui(input, |ui| {
+                assert!(
+                    !window(ui, &mut open, &mut document, 0, &mut view, Some(emitter)),
+                    "an idle frame edits nothing"
+                );
+            });
+            result.textures_delta.clear();
+        }
+        assert!(open);
+        let NodeKind::Emitter(params) = &document.graph.node(emitter).expect("node").kind else {
+            panic!("emitter kind");
+        };
+        assert_eq!(params.density_curve.points.len(), 2);
+        assert_eq!(params.temperature_curve.points.len(), 3);
+        let mut curve = EmissionCurve {
+            enabled: true,
+            points: vec![
+                EmissionPoint::new(0.8, 0.4),
+                EmissionPoint::new(0.2, 0.9),
+                EmissionPoint::new(0.5, 0.6),
+            ],
+        };
+        sort_curve_points(&mut curve);
+        let ages: Vec<f32> = curve.points.iter().map(|point| point.age).collect();
+        assert_eq!(ages, vec![0.2, 0.5, 0.8]);
+    }
 
     #[test]
     fn a_channel_line_lists_its_keys_and_interpolation() {

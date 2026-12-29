@@ -77,10 +77,11 @@ pub use params::{
     MidiTarget, VdbComposite, VdbFieldMap, VdbImportParams, VdbResample, VdbSource,
 };
 pub use params::{
-    ChannelMask, ColliderKind, ColliderParams, EmitterParams, Falloff, FalloffMode, ForceFalloff,
-    ForceKind, ForceMode, ForceParams, GridRow, GridSettings, Hole, HoleKind, LightParams,
-    MAX_LIGHTS, Mask, MaskChannel, MaskKind, MaskShape, Quality, RenderParams, ShapeKind,
-    ShapeParams, SimulationParams, VolumeMaskParams, role_index,
+    ChannelMask, ColliderKind, ColliderParams, EmissionCurve, EmissionPoint, EmitterParams,
+    Falloff, FalloffMode, ForceFalloff, ForceKind, ForceMode, ForceParams, GridRow, GridSettings,
+    Hole, HoleKind, LightParams, MAX_LIGHTS, Mask, MaskChannel, MaskKind, MaskShape, Quality,
+    RenderParams, ShapeKind, ShapeParams, SimulationParams, VolumeMaskParams, normalized_age,
+    role_index,
 };
 pub use params::{
     ChannelStyle, CurveInterp, ModOperator, ModSource, ModTarget, PostProcessMode, SliceAxis,

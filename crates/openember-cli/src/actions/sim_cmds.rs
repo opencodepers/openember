@@ -1,6 +1,6 @@
 //! `run`, `step` and `set`.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Instant;
 
 use openember_core::SimParams;
@@ -51,10 +51,12 @@ pub fn run(parsed: &Parsed) -> Result<Output, CliError> {
         .map(|meta| meta.len())
         .unwrap_or(0);
     let substeps = engine.last_substeps();
+    let peak_velocity = engine.last_peak_velocity();
+    let cfl = engine.last_cfl();
     let elapsed = start.elapsed().as_secs_f64() * 1.0e3;
 
     let text = format!(
-        "ran {frames} frames from {} at {} in {elapsed:.0} ms; {substeps} substeps; {bytes} bytes of PNGs and {} bytes of sheet in {}",
+        "ran {frames} frames from {} at {} in {elapsed:.0} ms; {substeps} substeps; peak velocity {peak_velocity:.3} m/s; cfl {cfl:.3}; {bytes} bytes of PNGs and {} bytes of sheet in {}",
         scene_path.display(),
         backend_text(&backend, res),
         sheet_bytes,
@@ -65,6 +67,8 @@ pub fn run(parsed: &Parsed) -> Result<Output, CliError> {
     fields.insert("scene".to_owned(), json!(scene_path));
     fields.insert("frames".to_owned(), json!(frames));
     fields.insert("substeps".to_owned(), json!(substeps));
+    fields.insert("peak_velocity".to_owned(), json!(peak_velocity));
+    fields.insert("cfl".to_owned(), json!(cfl));
     fields.insert("out".to_owned(), json!(out));
     fields.insert("frame_bytes".to_owned(), json!(bytes));
     fields.insert("sheet".to_owned(), json!(sheet));
@@ -81,6 +85,16 @@ pub fn run(parsed: &Parsed) -> Result<Output, CliError> {
             "subgrid_strength": scene.sim.subgrid_strength,
             "subgrid_scale": scene.sim.subgrid_scale,
             "subgrid_octaves": scene.sim.subgrid_octaves,
+            "adaptive_substeps": scene.sim.adaptive_substeps,
+            "substeps": substeps,
+            "peak_velocity": peak_velocity,
+            "cfl": scene.sim.cfl,
+            "max_substeps": scene.sim.max_substeps,
+            "substeps_used": substeps,
+            "reached_cfl": cfl,
+            "turbulence_frequency": scene.sim.turbulence_frequency,
+            "turbulence_octaves": scene.sim.turbulence_octaves,
+            "turbulence_time_scale": scene.sim.turbulence_time_scale,
         }),
     );
     Ok(Output { text, value })
@@ -88,10 +102,16 @@ pub fn run(parsed: &Parsed) -> Result<Output, CliError> {
 
 /// Steps the solver and reports the volume summary.
 pub fn step(parsed: &Parsed) -> Result<Output, CliError> {
-    let scene = match parsed.arg(0) {
-        Some(path) => openember_io::load_scene(Path::new(path)).map_err(export_error)?,
-        None => Scene::new("plume", &SimParams::default(), SceneRender::default()),
+    let (mut scene, _) = match parsed.arg(0) {
+        Some(path) => read_scene(Some(path))?,
+        None => (
+            Scene::new("plume", &SimParams::default(), SceneRender::default()),
+            PathBuf::new(),
+        ),
     };
+    let mut sim = scene.sim.to_params();
+    super::apply_solver_flags(parsed, &mut sim)?;
+    scene.sim = openember_io::SceneSim::from(&sim);
     let steps = parsed.number("--steps");
     let (mut backend, res) = sim::select(parsed.number("--res"), parsed.switch("--allow-large"))?;
     let grid = sim::grid(res);
@@ -105,9 +125,11 @@ pub fn step(parsed: &Parsed) -> Result<Output, CliError> {
     let volume = last.unwrap_or_else(|| sim::empty(grid));
     let summary = sim::summary(&volume);
     let substeps = engine.last_substeps();
+    let peak_velocity = engine.last_peak_velocity();
+    let cfl = engine.last_cfl();
     let elapsed = start.elapsed().as_secs_f64() * 1.0e3;
     let text = format!(
-        "stepped {steps} times at {} in {elapsed:.0} ms; {substeps} substeps; density max {:.3}, mean {:.3}, nonzero {}, temperature max {:.3}",
+        "stepped {steps} times at {} in {elapsed:.0} ms; {substeps} substeps; peak velocity {peak_velocity:.3} m/s; cfl {cfl:.3}; density max {:.3}, mean {:.3}, nonzero {}, temperature max {:.3}",
         backend_text(&backend, res),
         summary.density_max,
         summary.density_mean,
@@ -118,6 +140,8 @@ pub fn step(parsed: &Parsed) -> Result<Output, CliError> {
     let fields = value.as_object_mut().expect("object");
     fields.insert("steps".to_owned(), json!(steps));
     fields.insert("substeps".to_owned(), json!(substeps));
+    fields.insert("peak_velocity".to_owned(), json!(peak_velocity));
+    fields.insert("cfl".to_owned(), json!(cfl));
     fields.insert("elapsed_ms".to_owned(), json!(elapsed));
     fields.insert(
         "volume".to_owned(),
@@ -167,6 +191,18 @@ fn apply(scene: &mut Scene, key: &str, value: &str) -> Result<(), CliError> {
     match key {
         "dt" => scene.sim.dt = parse_f32(key, value)?,
         "substeps" => scene.sim.substeps = parse_u32(key, value)?,
+        "adaptive_substeps" => scene.sim.adaptive_substeps = parse_bool(key, value)?,
+        "cfl" => scene.sim.cfl = parse_f32(key, value)?.clamp(0.01, 2.0),
+        "max_substeps" => scene.sim.max_substeps = parse_u32(key, value)?.clamp(1, 64),
+        "turbulence_frequency" => {
+            scene.sim.turbulence_frequency = parse_f32(key, value)?.clamp(0.01, 4.0);
+        }
+        "turbulence_octaves" => {
+            scene.sim.turbulence_octaves = parse_u32(key, value)?.clamp(1, 4);
+        }
+        "turbulence_time_scale" => {
+            scene.sim.turbulence_time_scale = parse_f32(key, value)?.clamp(0.0, 100.0);
+        }
         "buoyancy" => scene.sim.buoyancy = parse_f32(key, value)?,
         "vorticity" => scene.sim.vorticity = parse_f32(key, value)?,
         "cooling" => scene.sim.cooling = parse_f32(key, value)?,
@@ -268,6 +304,12 @@ fn validate(scene: &Scene) -> Result<(), CliError> {
     }
     if scene.sim.substeps == 0 {
         return Err(CliError::usage("substeps must be at least 1"));
+    }
+    if !(scene.sim.cfl.is_finite() && (0.01..=2.0).contains(&scene.sim.cfl)) {
+        return Err(CliError::usage("cfl must be 0.01 to 2"));
+    }
+    if scene.sim.max_substeps > 64 {
+        return Err(CliError::usage("max_substeps must be 1 to 64"));
     }
     if scene.sim.pressure_iterations == 0 {
         return Err(CliError::usage("pressure_iterations must be at least 1"));

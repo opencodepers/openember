@@ -162,7 +162,10 @@ impl NodeKind {
             Self::ShapeBlend(_) => "Shape: Blend",
             Self::ShapeModifier(_) => "Shape: Modifier",
             Self::ShapeNoise(_) => "Shape: Noise",
-            Self::Force(_) => "Force",
+            Self::Force(params) => match params.kind {
+                crate::params::ForceKind::Turbulence => "Turbulence Force",
+                _ => "Force",
+            },
             Self::Collider(_) => "Collider",
             Self::CylinderCollider(_) => "Cylinder Collider",
             Self::VolumeMask(_) => "Mask",

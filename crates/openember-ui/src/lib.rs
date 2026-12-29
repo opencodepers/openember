@@ -305,6 +305,7 @@ impl ScenePreset {
                 // Two substeps apply the buoyancy force and move the density
                 // inside one solver step, so a panel drag shows in one frame.
                 substeps: 2,
+                max_substeps: 2,
                 buoyancy: 1.6,
                 vorticity: 1.5,
                 cooling: 0.7,
@@ -318,6 +319,7 @@ impl ScenePreset {
             },
             Self::Explosion => SimParams {
                 substeps: 2,
+                max_substeps: 2,
                 buoyancy: 0.4,
                 vorticity: 3.5,
                 cooling: 0.2,
@@ -332,6 +334,7 @@ impl ScenePreset {
             },
             Self::Candle => SimParams {
                 substeps: 2,
+                max_substeps: 2,
                 buoyancy: 0.015,
                 vorticity: 1.2,
                 cooling: 1.0,
@@ -347,6 +350,7 @@ impl ScenePreset {
             },
             Self::Chimney => SimParams {
                 substeps: 2,
+                max_substeps: 2,
                 buoyancy: 2.0,
                 vorticity: 1.5,
                 cooling: 0.10,

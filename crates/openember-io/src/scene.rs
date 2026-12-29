@@ -81,10 +81,49 @@ pub struct SceneSim {
     /// Sub-grid turbulence octaves.
     #[serde(default = "default_subgrid_octaves")]
     pub subgrid_octaves: u32,
+    /// Adaptive substep count from the CFL rule.
+    #[serde(default = "default_adaptive_substeps")]
+    pub adaptive_substeps: bool,
+    /// Courant number the adaptive substep count holds.
+    #[serde(default = "default_cfl")]
+    pub cfl: f32,
+    /// Most substeps one frame may take when adaptive substepping is on.
+    /// Zero in an older scene means the fixed `substeps` value is the cap.
+    #[serde(default)]
+    pub max_substeps: u32,
+    /// Spatial frequency of the built-in turbulence force, cycles per cell.
+    #[serde(default = "default_turbulence_frequency")]
+    pub turbulence_frequency: f32,
+    /// Octaves of the built-in turbulence force.
+    #[serde(default = "default_turbulence_octaves")]
+    pub turbulence_octaves: u32,
+    /// Time scale of the built-in turbulence force's slow twist and shear.
+    #[serde(default = "default_turbulence_time_scale")]
+    pub turbulence_time_scale: f32,
 }
 
 fn default_subgrid_octaves() -> u32 {
     1
+}
+
+fn default_adaptive_substeps() -> bool {
+    true
+}
+
+fn default_cfl() -> f32 {
+    0.5
+}
+
+fn default_turbulence_frequency() -> f32 {
+    0.25
+}
+
+fn default_turbulence_octaves() -> u32 {
+    2
+}
+
+fn default_turbulence_time_scale() -> f32 {
+    1.0
 }
 
 fn default_relax() -> f32 {
@@ -128,6 +167,12 @@ impl From<&SimParams> for SceneSim {
             subgrid_strength: params.subgrid_strength,
             subgrid_scale: params.subgrid_scale,
             subgrid_octaves: params.subgrid_octaves,
+            adaptive_substeps: params.adaptive_substeps,
+            cfl: params.cfl,
+            max_substeps: params.max_substeps,
+            turbulence_frequency: params.turbulence_frequency,
+            turbulence_octaves: params.turbulence_octaves,
+            turbulence_time_scale: params.turbulence_time_scale,
         }
     }
 }
@@ -151,7 +196,7 @@ impl SceneSim {
             pressure_iterations: self.pressure_iterations,
             mac_cormack: self.mac_cormack,
             turbulence_seed: self.turbulence_seed,
-            adaptive_substeps: true,
+            adaptive_substeps: self.adaptive_substeps,
             burner_holes: self.burner_holes,
             burner_spacing: self.burner_spacing,
             confinement: self.confinement,
@@ -159,6 +204,29 @@ impl SceneSim {
             subgrid_strength: self.subgrid_strength,
             subgrid_scale: self.subgrid_scale,
             subgrid_octaves: self.subgrid_octaves,
+            cfl: if self.cfl.is_finite() && self.cfl > 0.0 {
+                self.cfl
+            } else {
+                0.5
+            },
+            max_substeps: if self.max_substeps == 0 {
+                self.substeps.max(1)
+            } else {
+                self.max_substeps.max(1)
+            },
+            turbulence_frequency: if self.turbulence_frequency.is_finite()
+                && self.turbulence_frequency > 0.0
+            {
+                self.turbulence_frequency
+            } else {
+                0.25
+            },
+            turbulence_octaves: self.turbulence_octaves.clamp(1, 4),
+            turbulence_time_scale: if self.turbulence_time_scale.is_finite() {
+                self.turbulence_time_scale.max(0.0)
+            } else {
+                1.0
+            },
         }
     }
 }

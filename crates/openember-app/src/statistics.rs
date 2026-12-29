@@ -24,6 +24,10 @@ pub struct Live {
     pub threads: u32,
     /// Substeps the solver chose on the last step.
     pub substeps: u32,
+    /// Peak cell velocity the solver measured on the last step, in m/s.
+    pub peak_velocity: f32,
+    /// CFL number reached on the last step.
+    pub cfl: f32,
     /// Adapter or solver name.
     pub adapter: String,
     /// True when the running solver is the GPU queue.
@@ -98,6 +102,24 @@ pub fn rows(live: &Live) -> Vec<Row> {
             icon: "list-unordered",
             label: "Substeps",
             value: format!("{}", live.substeps.max(1)),
+        },
+        Row {
+            icon: "rocket",
+            label: "Peak velocity",
+            value: if live.peak_velocity.is_finite() {
+                format!("{:.3} m/s", live.peak_velocity)
+            } else {
+                "—".to_owned()
+            },
+        },
+        Row {
+            icon: "graph",
+            label: "CFL reached",
+            value: if live.cfl.is_finite() {
+                format!("{:.3}", live.cfl)
+            } else {
+                "—".to_owned()
+            },
         },
         Row {
             icon: "rocket",
@@ -206,6 +228,8 @@ mod tests {
             grid: [64, 64, 64],
             threads: 4,
             substeps: 8,
+            peak_velocity: 12.5,
+            cfl: 0.4,
             adapter: "CPU reference solver".to_owned(),
             gpu: false,
         };
@@ -213,7 +237,10 @@ mod tests {
         assert_eq!(rows[0].value, "12.34 ms");
         assert_eq!(rows[2].value, "64 × 64 × 64");
         assert_eq!(rows[3].value, "4 CPU workers");
-        assert_eq!(rows[5].value, "2.62 Mcell/s");
+        assert_eq!(rows[4].value, "8");
+        assert_eq!(rows[5].value, "12.500 m/s");
+        assert_eq!(rows[6].value, "0.400");
+        assert_eq!(rows[7].value, "2.62 Mcell/s");
         for row in &rows {
             assert!(icons::has(row.icon), "{} is not an Octicon", row.icon);
         }

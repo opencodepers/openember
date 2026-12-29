@@ -40,6 +40,8 @@ fn source(id: u64, fuel: f32, temperature: f32, weight: f32, shape: ShapeParams)
         weight,
         pressure: 0.0,
         pressure_falloff: 0.0,
+        density_curve: openember_graph::EmissionCurve::default(),
+        temperature_curve: openember_graph::EmissionCurve::default(),
     }
 }
 

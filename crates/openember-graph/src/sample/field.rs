@@ -18,6 +18,17 @@ const MAX_FUEL: f32 = 4.0;
 /// `time` is seconds since the run start; emitters outside their start and
 /// duration window add nothing.
 pub fn emitter_field(grid: Grid, emitters: &[EmitterSource], time: f32) -> Vec<f32> {
+    emitter_field_with_span(grid, emitters, time, 1.0)
+}
+
+/// Fuel for every cell of `grid`, using `span` seconds for an emitter without
+/// a duration when it evaluates its density curve.
+pub fn emitter_field_with_span(
+    grid: Grid,
+    emitters: &[EmitterSource],
+    time: f32,
+    span: f32,
+) -> Vec<f32> {
     let cells = grid.cell_count();
     let mut field = vec![0.0f32; cells];
     if cells == 0 {
@@ -35,7 +46,15 @@ pub fn emitter_field(grid: Grid, emitters: &[EmitterSource], time: f32) -> Vec<f
         if !emitter.is_active(time) {
             continue;
         }
-        let load = emitter.load() * emitter.shape.density.max(0.0) * emitter.weight.clamp(0.0, 1.0);
+        let load = emitter.load()
+            * emitter.shape.density.max(0.0)
+            * emitter.weight.clamp(0.0, 1.0)
+            * emitter.density_curve.factor(crate::params::normalized_age(
+                time,
+                emitter.start_time,
+                emitter.duration,
+                span,
+            ));
         if !emitter.samples.is_empty() {
             // A mesh shape fires from its surface points: every cell that
             // holds a sample gets the shape's own density.

@@ -687,3 +687,103 @@ fn a_zero_volume_step_is_an_exact_identity_and_keeps_the_clock() {
         }
     }
 }
+
+#[test]
+fn cfl_uses_its_own_cap_and_reports_peak_velocity_and_reached_cfl() {
+    let grid = make_grid(16, 0.05);
+    let mut volume = make_volume(&grid);
+    for velocity in &mut volume.velocity {
+        velocity[1] = 20.0;
+    }
+    let params = SimParams {
+        substeps: 2,
+        adaptive_substeps: true,
+        cfl: 0.25,
+        max_substeps: 5,
+        ..SimParams::default()
+    };
+    let mut solver = CpuSolver::new(grid).unwrap();
+    solver.step(&mut volume, &params).unwrap();
+    assert_eq!(solver.last_substeps(), 5, "clamped to max_substeps");
+    assert!((solver.last_peak_velocity() - 20.0).abs() < 1.0e-3);
+    let expected = 20.0 * (params.dt / 5.0) / 0.05;
+    assert!((solver.last_cfl() - expected).abs() < 1.0e-4);
+
+    let mut slow = make_volume(&grid);
+    for velocity in &mut slow.velocity {
+        velocity[1] = 0.05;
+    }
+    let mut solver = CpuSolver::new(grid).unwrap();
+    solver.step(&mut slow, &params).unwrap();
+    assert_eq!(solver.last_substeps(), 1, "a slow scene keeps one substep");
+    assert!((solver.last_peak_velocity() - 0.05).abs() < 1.0e-4);
+
+    let fixed = SimParams {
+        adaptive_substeps: false,
+        substeps: 3,
+        ..params
+    };
+    let mut volume = make_volume(&grid);
+    for velocity in &mut volume.velocity {
+        velocity[1] = 20.0;
+    }
+    let mut solver = CpuSolver::new(grid).unwrap();
+    solver.step(&mut volume, &fixed).unwrap();
+    assert_eq!(
+        solver.last_substeps(),
+        3,
+        "fixed substeps wins when adaptive is off"
+    );
+}
+
+#[test]
+fn turbulence_frequency_octaves_and_time_scale_change_the_flow() {
+    let grid = make_grid(12, 0.1);
+    let base = SimParams {
+        substeps: 1,
+        adaptive_substeps: false,
+        turbulence: 1.0,
+        pressure_iterations: 4,
+        ..SimParams::default()
+    };
+    let step = |params: SimParams| {
+        let mut volume = make_volume(&grid);
+        seed_block(&mut volume, &grid, 4..8, 4..8, 4..8, 1.0, 1.0);
+        let mut solver = CpuSolver::new(grid).unwrap();
+        solver.step(&mut volume, &params).unwrap();
+        assert!(all_finite(&volume));
+        volume.velocity
+    };
+    let legacy = step(base);
+    let default_tuned = step(SimParams {
+        turbulence_frequency: 0.25,
+        turbulence_octaves: 2,
+        turbulence_time_scale: 1.0,
+        ..base
+    });
+    assert_eq!(
+        legacy, default_tuned,
+        "default tuning matches the old field"
+    );
+    let finer = step(SimParams {
+        turbulence_frequency: 0.6,
+        ..base
+    });
+    assert_ne!(
+        legacy, finer,
+        "a different frequency rebuilds the force field"
+    );
+    let fewer = step(SimParams {
+        turbulence_octaves: 1,
+        ..base
+    });
+    assert_ne!(
+        legacy, fewer,
+        "a different octave count rebuilds the force field"
+    );
+    let still = step(SimParams {
+        turbulence_time_scale: 0.0,
+        ..base
+    });
+    assert_ne!(legacy, still, "the time scale changes the animation clock");
+}

@@ -244,6 +244,12 @@ pub fn benchmark(parsed: &Parsed) -> Result<Output, CliError> {
     fields.insert("steps_per_second".to_owned(), json!(rate));
     fields.insert("grid".to_owned(), json!(res));
     fields.insert("substeps".to_owned(), json!(params.substeps));
+    fields.insert("substeps_used".to_owned(), json!(engine.last_substeps()));
+    fields.insert(
+        "peak_velocity".to_owned(),
+        json!(engine.last_peak_velocity()),
+    );
+    fields.insert("cfl".to_owned(), json!(engine.last_cfl()));
     fields.insert(
         "adaptive_substeps".to_owned(),
         json!(params.adaptive_substeps),
@@ -259,6 +265,12 @@ pub fn benchmark(parsed: &Parsed) -> Result<Output, CliError> {
             "subgrid_strength": params.subgrid_strength,
             "subgrid_scale": params.subgrid_scale,
             "subgrid_octaves": params.subgrid_octaves,
+            "adaptive_substeps": params.adaptive_substeps,
+            "cfl": params.cfl,
+            "max_substeps": params.max_substeps,
+            "turbulence_frequency": params.turbulence_frequency,
+            "turbulence_octaves": params.turbulence_octaves,
+            "turbulence_time_scale": params.turbulence_time_scale,
         }),
     );
     fields.insert("device_only".to_owned(), json!(device_only));

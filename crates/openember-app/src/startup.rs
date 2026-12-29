@@ -401,6 +401,10 @@ impl State {
             ShotView::DomainList => app.shot_domains(2),
             ShotView::DomainOrder => app.shot_domains(3),
             ShotView::DomainBoxes => app.shot_domains(4),
+            ShotView::AdaptiveSubsteps => app.shot_adaptive_substeps(),
+            ShotView::TurbulenceForce => app.shot_turbulence_force(),
+            ShotView::EmitterCurves => app.shot_emitter_curves(),
+            ShotView::EmitterCurveEditor => app.shot_emitter_curve_editor(),
             ShotView::Variations => {
                 if std::env::var("OPENEMBER_PRESET").is_err() {
                     let _ = app.open_library_preset("vortex_plume");
@@ -1178,6 +1182,116 @@ impl State {
         }
         self.ui.node_tab = 0;
         self.ui.details_scroll = 0.0;
+    }
+
+    /// The v0.53 Simulation tab with CFL and max substeps in view.
+    fn shot_adaptive_substeps(&mut self) {
+        self.shot_node("vortex_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Simulation(_))
+        });
+        let Some(id) = self.selected_node else {
+            return;
+        };
+        if let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Simulation(params) = &mut node.kind
+        {
+            params.adaptive_substeps = true;
+            params.cfl = 0.35;
+            params.max_substeps = 6;
+            params.substeps = 2;
+            let sim = params.to_sim_params();
+            self.ui.sim = sim;
+        }
+        self.ui.node_tab = 1;
+        self.details_search.clear();
+        self.details_key_filter = openember_ui::details::KeyFilter::All;
+        self.mode = ViewMode::Graph;
+        self.graph_tree_open = false;
+        self.layout = crate::layout::Layout::default();
+        self.layout.maximized = Some(crate::layout::Pane::NodeInfo);
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+    }
+
+    /// The v0.53 Turbulence Force node with its curl-noise controls.
+    fn shot_turbulence_force(&mut self) {
+        self.shot_example("assets/examples/nodes/force.ember", |node| {
+            matches!(node, openember_graph::NodeKind::Force(_))
+        });
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Force(params) = &mut node.kind
+        {
+            params.kind = openember_graph::ForceKind::Turbulence;
+            params.mode = openember_graph::ForceMode::Both;
+            params.strength = 3.2;
+            params.frequency = 0.5;
+            params.time_scale = 1.5;
+            params.animated = true;
+            params.octaves = 3;
+            params.seed = 42;
+            params.size = [2.2, 2.2, 2.2];
+            params.falloff = 0.65;
+            params.position = [0.0, 0.1, 0.0];
+            params.mask = openember_graph::ChannelMask::velocity_only();
+        }
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.ui.node_tab = 0;
+        self.ui.details_scroll = 0.0;
+    }
+
+    /// The v0.53 Emitter Emission tab with both ramps enabled.
+    fn shot_emitter_curves(&mut self) {
+        self.shot_node("dusk_plume", "", |kind| {
+            matches!(kind, openember_graph::NodeKind::Emitter(_))
+        });
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Emitter(params) = &mut node.kind
+        {
+            params.density_curve = openember_graph::EmissionCurve {
+                enabled: true,
+                points: vec![
+                    openember_graph::EmissionPoint::new(0.0, 0.2),
+                    openember_graph::EmissionPoint::new(0.35, 0.9),
+                    openember_graph::EmissionPoint::new(0.7, 0.6),
+                    openember_graph::EmissionPoint::new(1.0, 0.0),
+                ],
+            };
+            params.temperature_curve = openember_graph::EmissionCurve {
+                enabled: true,
+                points: vec![
+                    openember_graph::EmissionPoint::new(0.0, 0.3),
+                    openember_graph::EmissionPoint::new(0.2, 1.0),
+                    openember_graph::EmissionPoint::new(0.6, 0.8),
+                    openember_graph::EmissionPoint::new(1.0, 0.1),
+                ],
+            };
+            params.show_shape = true;
+        }
+        self.ui.node_tab = 2;
+        self.ui.details_scroll = 0.0;
+        self.mode = ViewMode::Graph;
+        self.layout = crate::layout::Layout::default();
+        self.layout.maximized = Some(crate::layout::Pane::NodeInfo);
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+    }
+
+    /// The v0.53 curve editor on the selected emitter's emission curves.
+    fn shot_emitter_curve_editor(&mut self) {
+        self.shot_emitter_curves();
+        let Some(id) = self.selected_node else {
+            return;
+        };
+        self.timeline_ui.curve_emitter = Some(id.0);
+        self.timeline_ui.curve_emitter_mode = true;
+        self.timeline_ui.curve_emitter_selected = Some((0, 1));
+        self.timeline_ui.curve_open = true;
     }
 
     /// Opens the Collider example on its Physics tab with the remaining rows.
