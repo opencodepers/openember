@@ -3298,10 +3298,15 @@ function resetSim() {
       if (r) {
         state.frame = r.frame; state.substeps = 0; state.forceCalls = 0;
         // A playback step reply can arrive between the click and the reset
-        // reply; drop its fields so the first frame after Reset is empty.
-        state.solver.payload = null;
+        // reply, and an older render can still be in flight. Upload the empty
+        // fields from the reset page engine and invalidate older draws so the
+        // first frame after Reset is always empty.
+        const p = state.engine.packed();
+        state.solver.payload = state.renderer?.api === "webgl1"
+          ? (() => { const f = state.engine.fields(); return { kind: "webgl1", res: f.res, cells: f.cells, density: f.density, temperature: f.temperature, velocity: f.velocity, fuel: f.fuel }; })()
+          : { kind: "webgl2", res: p.res, cells: p.cells, fields: p.fields, velocity: p.velocity };
         state.renderer?.clearVolume();
-        state.fieldsDirty = false; state.renderDirty = true; state.lastRenderAt = 0;
+        state.fieldsDirty = true; state.renderDirty = true; state.lastRenderAt = 0;
       }
       updateReadout();
     }).catch((err) => workerFailed(err)).finally(() => { if (state.resetPending === resetting) state.resetPending = null; });
