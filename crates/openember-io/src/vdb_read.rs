@@ -121,9 +121,9 @@ pub fn decode_vdb_with_transform(
     bytes: &[u8],
     transform: VdbTransform,
 ) -> Result<VdbVolume, ExportError> {
-    transform.validate().map_err(|message| ExportError::VdbUnsupported {
-        message,
-    })?;
+    transform
+        .validate()
+        .map_err(|message| ExportError::VdbUnsupported { message })?;
     let (_, grids) = OpenVDB_rs::io::read_stream(Cursor::new(bytes)).map_err(|error| {
         ExportError::VdbDecode {
             message: error.to_string(),

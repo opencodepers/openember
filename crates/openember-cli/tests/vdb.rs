@@ -825,10 +825,7 @@ fn vdb_unit_scale_and_z_up_round_trip_through_the_cli() {
     assert_eq!(value["grid"]["cell_size"], 0.125);
 
     // Without the transform the raw file has swapped axes and a 100x voxel.
-    let raw_read = run(
-        &root,
-        &["vdb", "read", out.to_str().unwrap(), "--json"],
-    );
+    let raw_read = run(&root, &["vdb", "read", out.to_str().unwrap(), "--json"]);
     assert!(raw_read.status.success(), "raw read failed: {raw_read:?}");
     let raw = json(&raw_read);
     assert_eq!(raw["grid"]["size"], json!([4, 5, 3]));
@@ -877,9 +874,11 @@ fn vdb_unit_scale_and_z_up_round_trip_through_the_cli() {
         ],
     );
     assert!(!bad_scale.status.success());
-    assert!(json(&bad_scale)["error"]["message"]
-        .to_string()
-        .contains("--unit-scale"));
+    assert!(
+        json(&bad_scale)["error"]["message"]
+            .to_string()
+            .contains("--unit-scale")
+    );
     let bad_axis = run(
         &root,
         &[
@@ -892,8 +891,10 @@ fn vdb_unit_scale_and_z_up_round_trip_through_the_cli() {
         ],
     );
     assert!(!bad_axis.status.success());
-    assert!(json(&bad_axis)["error"]["message"]
-        .to_string()
-        .contains("--up-axis"));
+    assert!(
+        json(&bad_axis)["error"]["message"]
+            .to_string()
+            .contains("--up-axis")
+    );
     let _ = std::fs::remove_dir_all(root);
 }

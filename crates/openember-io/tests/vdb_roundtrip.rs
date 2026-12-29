@@ -625,14 +625,18 @@ fn a_z_up_grid_at_a_unit_scale_round_trips_unchanged() {
         transform,
     )
     .expect("write Z-up file at unit scale 0.01");
-    let decoded = read_vdb_with_transform(&path, transform).expect("read back with the same transform");
+    let decoded =
+        read_vdb_with_transform(&path, transform).expect("read back with the same transform");
     assert_eq!(decoded.grid.size, grid.size, "grid shape is unchanged");
     assert!(
         (decoded.grid.cell_size - grid.cell_size).abs() < 1.0e-6,
         "cell size is back in metres: {}",
         decoded.grid.cell_size
     );
-    assert_eq!(decoded.volume.density, density, "density cells are unchanged");
+    assert_eq!(
+        decoded.volume.density, density,
+        "density cells are unchanged"
+    );
     assert_eq!(
         decoded.volume.temperature, temperature,
         "temperature cells are unchanged"

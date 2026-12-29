@@ -516,7 +516,14 @@ pub fn write_vdb_with_options_transform(
             source,
         });
     }
-    let grids = dense_grids(grid, volume, background, compression, has_velocity, transform);
+    let grids = dense_grids(
+        grid,
+        volume,
+        background,
+        compression,
+        has_velocity,
+        transform,
+    );
     write_grids_file(path, &grids, compression)
 }
 

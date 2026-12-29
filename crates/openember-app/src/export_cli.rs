@@ -109,7 +109,9 @@ pub(crate) fn apply_flags(request: &mut Request, args: &[String]) -> Result<(), 
             .parse::<f32>()
             .map_err(|_| format!("--unit-scale needs a number, not {text:?}"))?;
         if !scale.is_finite() || scale <= 0.0 {
-            return Err("--unit-scale must be a positive number of metres per VDB unit".to_string());
+            return Err(
+                "--unit-scale must be a positive number of metres per VDB unit".to_string(),
+            );
         }
         settings.vdb_unit_scale = scale;
     }

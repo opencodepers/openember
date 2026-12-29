@@ -505,16 +505,10 @@ fn unit_scale_and_up_axis_flags_set_the_vdb_transform() {
     .expect("valid transform");
     assert_eq!(request.settings.vdb_unit_scale, 0.01);
     assert_eq!(request.settings.vdb_up_axis, openember_io::VdbUpAxis::Z);
-    let error = apply_flags(
-        &mut request,
-        &["--unit-scale".to_string(), "0".to_string()],
-    )
-    .expect_err("zero scale");
+    let error = apply_flags(&mut request, &["--unit-scale".to_string(), "0".to_string()])
+        .expect_err("zero scale");
     assert!(error.contains("--unit-scale"), "{error}");
-    let error = apply_flags(
-        &mut request,
-        &["--up-axis".to_string(), "x".to_string()],
-    )
-    .expect_err("bad axis");
+    let error = apply_flags(&mut request, &["--up-axis".to_string(), "x".to_string()])
+        .expect_err("bad axis");
     assert!(error.contains("--up-axis"), "{error}");
 }

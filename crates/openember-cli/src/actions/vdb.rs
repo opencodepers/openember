@@ -589,9 +589,7 @@ fn parse_vdb_transform(parsed: &Parsed) -> Result<VdbTransform, CliError> {
     let up_axis = match parsed.flag("--up-axis") {
         None | Some("") => VdbUpAxis::Y,
         Some(text) => VdbUpAxis::from_name(text).ok_or_else(|| {
-            CliError::usage(format!(
-                "unknown --up-axis {text:?}; expected y or z"
-            ))
+            CliError::usage(format!("unknown --up-axis {text:?}; expected y or z"))
         })?,
     };
     Ok(VdbTransform {

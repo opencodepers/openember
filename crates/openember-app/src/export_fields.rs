@@ -253,9 +253,7 @@ fn format_options(ui: &mut Ui, s: &mut ExportSettings, extras: &[(String, Grid)]
                     .speed(0.01)
                     .range(0.0001..=1000.0),
             )
-            .on_hover_text(
-                "metres per VDB unit; 1.0 is metres, use 0.01 for Unreal centimetres",
-            );
+            .on_hover_text("metres per VDB unit; 1.0 is metres, use 0.01 for Unreal centimetres");
             ui.end_row();
             ui.label("Up axis");
             ui.horizontal(|ui| {
