@@ -1660,3 +1660,41 @@ before release:
 ![The Performance panel Benchmark tab running a fresh benchmark in dark mode](../assets/screenshots/ui_primer_bench_running_dark_1440x900.png)
 
 ![The Performance panel Benchmark tab running a fresh benchmark in light mode](../assets/screenshots/ui_primer_bench_running_light_1440x900.png)
+
+## Force falloff shapes, collider handles and curve tools, v0.54.0 (host `rh0l6v20ah`)
+
+Machine: cloud VM host `rh0l6v20ah`, Ubuntu 24.04.5 LTS, x86_64, Intel Xeon
+E-2386G CPU at 3.50 GHz with 4 logical threads visible, 15 GiB RAM, **no
+hardware GPU**. Software Vulkan is llvmpipe (LLVM 20.1.2, 256 bits) through
+Mesa 25.2.8-0ubuntu0.24.04.5; the viewport case is skipped because llvmpipe is
+not a hardware GPU. These are **VM CPU numbers**, not hardware GPU numbers.
+Release build of commit `54b7dbce4`.
+
+Command:
+
+```sh
+openember bench --out-dir /tmp/bench054final --runs 2 --steps 1
+```
+
+The report is committed as `docs/benchmarks/v0.54.0.json` and
+`docs/benchmarks/v0.54.0.md`, generated 2026-12-29T12:20:53Z.
+
+| Case | Status | Median | Min | Max | Machine |
+| --- | --- | ---: | ---: | ---: | --- |
+| 256³ simulation step, 1 thread | measured | 1917.544 ms/step | 1868.769 | 1966.318 | `rh0l6v20ah` (VM CPU) |
+| 256³ simulation step, 2 threads | measured | 1291.324 ms/step | 1136.239 | 1446.410 | `rh0l6v20ah` (VM CPU) |
+| 256³ simulation step, 4 threads | measured | 709.031 ms/step | 631.507 | 786.554 | `rh0l6v20ah` (VM CPU) |
+| 512³ volume memory footprint | measured | 2560.000 MiB | 2560.000 | 2560.000 | `rh0l6v20ah` (VM CPU) |
+| Viewport frame time, GPU timestamps | skipped | — no value | — | — | `rh0l6v20ah` (llvmpipe software adapter, not a hardware GPU) |
+| Sparse vs dense step cost, 128³, 4 threads | measured | sparse 102.874 ms/step | 93.976 | 111.772 | `rh0l6v20ah` (VM CPU) |
+| Dense volume, same case | measured | 79.722 ms/step | 77.748 | 81.696 | `rh0l6v20ah` (VM CPU) |
+| VDB sequence write, 3 frames, 64³ | measured | 8.442 ms/frame | 8.159 | 8.726 | `rh0l6v20ah` (VM CPU) |
+| VDB sequence read, 3 frames, 64³ | measured | 5.206 ms/frame | 4.789 | 5.623 | `rh0l6v20ah` (VM CPU) |
+
+The 256³ rows are 2 runs of 1 step each with fixed 1 substep. The shared VM
+was busy during this run (load average about 2.2 on 4 vCPUs), so these values
+are higher than the v0.53.0 report on the same machine; use the min–max range
+with the median, and do not read the difference as a speed change. No speedup
+is claimed. The viewport row is skipped because no hardware GPU adapter is
+present. The v0.54.0 changes add force falloff shapes, collider gizmo handles
+and curve tools; the solver hot path is unchanged.

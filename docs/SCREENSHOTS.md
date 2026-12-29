@@ -873,6 +873,43 @@ XDG_DATA_HOME=/tmp/v050-shot-home \
 # other views: --view vdb-remap --frame 2, --view vdb-composite --frame 2
 ```
 
+## v0.54.0 force falloff shape, collider handles and curve tools captures
+
+Six 1440×900 headless captures were generated from the release binary at commit
+`54b7dbce4` under software Vulkan (lavapipe 25.2.8, llvmpipe LLVM 20.1.2) with
+`--ui-shot <path> --size 1440x900 --view <name>` (`force-falloff-shape`,
+`collider-handles`, `emitter-curve-tools`) and `OPENEMBER_LIGHT=1` for the
+light theme. All six were viewed before release.
+
+- `assets/screenshots/ui_primer_force_falloff_shape_dark_1440x900.png` and
+  `ui_primer_force_falloff_shape_light_1440x900.png`: the Turbulence Force
+  inspector with Strength 3.60, Frequency (1/m) 0.70, Time scale 1.50, Animated
+  on, Octaves 3, Seed 42, Falloff 0.45, Inverse smooth, **Falloff shape
+  cylinder**, beside the viewport with cylinder bounds and the 3×3×3 noise
+  guide; Primer dark and light.
+- `assets/screenshots/ui_primer_collider_handles_dark_1440x900.png` and
+  `ui_primer_collider_handles_light_1440x900.png`: the selected box Collider
+  with its outline, centre move ring and +X/+Y/+Z resize handles, General rows
+  (Size X/Y/Z, Open face, Thickness) and the graph tree; Primer dark and light.
+- `assets/screenshots/ui_primer_emitter_curve_tools_dark_1440x900.png` and
+  `ui_primer_emitter_curve_tools_light_1440x900.png`: the Primer Curve editor
+  Emitter curves tab with Copy both curves, Paste both curves, per-row
+  Copy/Paste/Mirror/Reverse, the Linear / Ease in / Ease out / Pulse presets
+  row and both curves; Primer dark and light.
+
+Capture commands:
+
+```sh
+LD_LIBRARY_PATH=/tmp/oe54-sysroot/usr/lib/x86_64-linux-gnu \
+VK_ICD_FILENAMES=/tmp/oe54-sysroot/usr/share/vulkan/icd.d/lvp_icd.json \
+  /tmp/openember-target/release/openember --ui-shot \
+  assets/screenshots/ui_primer_force_falloff_shape_dark_1440x900.png \
+  --size 1440x900 --view force-falloff-shape
+```
+
+Use `--view collider-handles` or `--view emitter-curve-tools` for the other
+views and prefix `OPENEMBER_LIGHT=1` for the light captures.
+
 ## v0.53.0 adaptive CFL, turbulence force and emitter curve captures
 
 Six 1440×900 headless captures were generated from the release binary at commit

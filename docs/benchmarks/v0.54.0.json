@@ -1,0 +1,153 @@
+{
+  "schema": "openember-bench-report",
+  "version": 1,
+  "date": "2026-12-29T12:20:53Z",
+  "app_version": "0.54.0",
+  "commit": "54b7dbce4",
+  "machine": "rh0l6v20ah",
+  "os": "Ubuntu 24.04.5 LTS",
+  "arch": "x86_64",
+  "cpu": "Intel(R) Xeon(R) E-2386G CPU @ 3.50GHz",
+  "threads": 4,
+  "gpu": "llvmpipe (LLVM 20.1.2, 256 bits)",
+  "driver": "llvmpipe Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2) | Vulkan | Cpu",
+  "cases": [
+    {
+      "id": "sim_256_threads_1",
+      "name": "256³ simulation step, 1 thread",
+      "status": "measured",
+      "metric": "ms/step",
+      "unit": "ms",
+      "value": 1917.543569,
+      "min": 1868.769174,
+      "median": 1917.543569,
+      "max": 1966.3179639999998,
+      "runs": [
+        1966.3179639999998,
+        1868.769174
+      ],
+      "machine": "rh0l6v20ah",
+      "detail": "256³ CPU solver, 1 worker thread, 1 steps per run, 2 runs, fixed 1 substep, seeded fireball"
+    },
+    {
+      "id": "sim_256_threads_2",
+      "name": "256³ simulation step, 2 threads",
+      "status": "measured",
+      "metric": "ms/step",
+      "unit": "ms",
+      "value": 1291.3241355,
+      "min": 1136.238734,
+      "median": 1291.3241355,
+      "max": 1446.409537,
+      "runs": [
+        1446.409537,
+        1136.238734
+      ],
+      "machine": "rh0l6v20ah",
+      "detail": "256³ CPU solver, 2 worker threads, 1 steps per run, 2 runs, fixed 1 substep, seeded fireball"
+    },
+    {
+      "id": "sim_256_threads_4",
+      "name": "256³ simulation step, 4 threads",
+      "status": "measured",
+      "metric": "ms/step",
+      "unit": "ms",
+      "value": 709.0305535,
+      "min": 631.507084,
+      "median": 709.0305535,
+      "max": 786.554023,
+      "runs": [
+        786.554023,
+        631.507084
+      ],
+      "machine": "rh0l6v20ah",
+      "detail": "256³ CPU solver, 4 worker threads, 1 steps per run, 2 runs, fixed 1 substep, seeded fireball"
+    },
+    {
+      "id": "memory_512",
+      "name": "512³ volume memory footprint",
+      "status": "measured",
+      "metric": "MiB allocated",
+      "unit": "MiB",
+      "value": 2560.0,
+      "min": 2560.0,
+      "median": 2560.0,
+      "max": 2560.0,
+      "runs": [
+        2560.0
+      ],
+      "machine": "rh0l6v20ah",
+      "detail": "512³ host volume fields allocated and touched: density 4 B, temperature 4 B, velocity 12 B per cell; 134217728 cells; 2684354560 bytes; 20.00 B/cell"
+    },
+    {
+      "id": "viewport_frame",
+      "name": "Viewport frame time, GPU timestamps",
+      "status": "skipped",
+      "metric": "ms/frame",
+      "unit": "ms",
+      "runs": [],
+      "machine": "rh0l6v20ah",
+      "reason": "no real GPU adapter: llvmpipe (LLVM 20.1.2, 256 bits) | Vulkan | Cpu",
+      "detail": "a software adapter is not a hardware GPU, so no viewport frame time is reported"
+    },
+    {
+      "id": "sparse_vs_dense",
+      "name": "Sparse vs dense step cost, 128³, 4 threads",
+      "status": "measured",
+      "metric": "ms/step",
+      "unit": "ms",
+      "value": 102.873943,
+      "min": 93.975691,
+      "median": 102.873943,
+      "max": 111.77219500000001,
+      "runs": [
+        111.77219500000001,
+        93.975691
+      ],
+      "machine": "rh0l6v20ah",
+      "detail": "128³ CPU solver, 4 threads, 1 steps per run, 2 runs; sparse = seeded fireball (2097152 cells); dense = every cell filled; dense median 79.722 ms/step (min 77.748, max 81.696)",
+      "extra": {
+        "dense_max_ms": 81.696164,
+        "dense_median_ms": 79.7218675,
+        "dense_min_ms": 77.74757100000001
+      }
+    },
+    {
+      "id": "vdb_sequence_write",
+      "name": "VDB sequence write",
+      "status": "measured",
+      "metric": "ms/frame",
+      "unit": "ms",
+      "value": 8.442338333333334,
+      "min": 8.158967666666667,
+      "median": 8.442338333333334,
+      "max": 8.725709,
+      "runs": [
+        8.725709,
+        8.158967666666667
+      ],
+      "machine": "rh0l6v20ah",
+      "detail": "3 frames, 64³, density/temperature/fuel/velocity, no compression, seeded fireball; 2 runs of the full sequence",
+      "extra": {
+        "first_frame_bytes": 2378249.0
+      }
+    },
+    {
+      "id": "vdb_sequence_read",
+      "name": "VDB sequence read",
+      "status": "measured",
+      "metric": "ms/frame",
+      "unit": "ms",
+      "value": 5.2062161666666675,
+      "min": 4.789326666666667,
+      "median": 5.2062161666666675,
+      "max": 5.6231056666666674,
+      "runs": [
+        4.789326666666667,
+        5.6231056666666674
+      ],
+      "machine": "rh0l6v20ah",
+      "detail": "3 frames, 64³, density/temperature/fuel/velocity read back and checked for 64³ shape; 2 runs of the full sequence"
+    }
+  ]
+}

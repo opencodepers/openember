@@ -2,6 +2,42 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.54.0] — 2026-12-29
+
+OpenEmber 0.54.0 adds shaped force falloff with a visible noise domain,
+draggable collider resize handles and curve tools in the curve editor.
+
+- **Force falloff shapes.** Every Force node gains `falloff_shape` with `box`
+  (default, so old files are unchanged), `sphere` (radius `size[0] / 2`) and
+  `cylinder` along Y (radius `size[0] / 2`, height `size[1]`). The shape runs
+  through the shared CPU force port, the graph compiler, the GPU force uniform
+  and shader, and the CPU fallback. The viewport draws the selected force's
+  bounds (box edges, sphere rings or cylinder rings and sides) and a
+  Turbulence Force adds a 3×3×3 noise-domain guide inside the shape. The Force
+  panel has a Falloff shape picker; CLI and MCP expose `node set ...
+  falloff_shape=box|sphere|cylinder`.
+- **Collider gizmo handles.** Selected colliders keep the centre move ring and
+  add resize handles: +X/+Y/+Z extents for a box, radius for a sphere, radius
+  and Y height for a cylinder. `Collider` and `CylinderCollider` share the
+  handles; drags use a ray/axis intersection and clamp sizes to safe ranges.
+  Colliders remain in the node graph outliner and save in `.ember`.
+- **Emitter curve tools.** The Curve editor Emitter curves tab adds Copy and
+  Paste per row plus Copy both curves and Paste both curves, Mirror (`max(0, 2
+  − value)`), Reverse (`1 − age`) and a presets row: Linear, Ease in, Ease out
+  and Pulse. Curves can move between emitters and swap density/temperature.
+  The new `curves` command in the CLI and MCP applies presets, mirror/reverse
+  and cross-emitter copies, with `--out` and `--json`.
+- **Measured VM CPU report.** `docs/benchmarks/v0.54.0.json` on `rh0l6v20ah`
+  (Intel Xeon E-2386G, 4 threads, no hardware GPU; software Vulkan llvmpipe):
+  256³ 1917.544 / 1291.324 / 709.031 ms/step at 1/2/4 threads, 512³ memory
+  2560.000 MiB, sparse 102.874 ms/step at 128³, dense 79.722 ms/step, VDB
+  sequence write 8.442 ms/frame and read 5.206 ms/frame, viewport skipped (no
+  hardware GPU). The shared VM was busy; no speedup is claimed.
+- **Captures and docs.** Six viewed 1440×900 captures in dark and light;
+  updates to README, ROADMAP, `docs/TURBULENCE.md`, `docs/PARTICLES.md`,
+  `docs/EMITTERS.md`, `docs/SOLVERS.md`, `docs/MCP.md`, `docs/SCREENSHOTS.md`,
+  `docs/PERFORMANCE.md` and `docs/releases/v0.54.0.md`.
+
 ## [0.53.0] — 2026-12-29
 
 OpenEmber 0.53.0 makes the time step adaptive, adds the curl-noise Turbulence
