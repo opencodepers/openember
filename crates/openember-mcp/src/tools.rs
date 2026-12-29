@@ -47,7 +47,8 @@ fn tool(spec: &'static CommandSpec) -> Value {
         }
     }
     for flag in spec.flags {
-        properties.insert(flag_key(flag), flag_schema(flag));
+        let key = flag.name.trim_start_matches("--").to_owned();
+        properties.insert(key, flag_schema(flag));
     }
     json!({
         "name": spec.name,
@@ -59,13 +60,6 @@ fn tool(spec: &'static CommandSpec) -> Value {
             "additionalProperties": false,
         },
     })
-}
-
-/// MCP argument name for a CLI flag: drop the leading `--` and turn `-` into
-/// `_`, so `--unit-scale` becomes `unit_scale` and `--allow-large` becomes
-/// `allow_large`.
-fn flag_key(flag: &FlagSpec) -> String {
-    flag.name.trim_start_matches("--").replace('-', "_")
 }
 
 fn schema(kind: ArgKind, help: &str, default: Option<&str>) -> Value {
@@ -253,9 +247,8 @@ fn tokens(
     }
 
     for flag in spec.flags {
-        let key = flag_key(flag);
-        let raw = flag.name.trim_start_matches("--");
-        let Some(value) = arguments.get(&key).or_else(|| arguments.get(raw)) else {
+        let key = flag.name.trim_start_matches("--");
+        let Some(value) = arguments.get(key) else {
             continue;
         };
         match flag.kind {
@@ -272,11 +265,11 @@ fn tokens(
                 {
                     for item in values {
                         tokens.push(flag.name.to_owned());
-                        tokens.push(scalar(item, kind, &key)?);
+                        tokens.push(scalar(item, kind, key)?);
                     }
                 } else {
                     tokens.push(flag.name.to_owned());
-                    tokens.push(scalar(value, kind, &key)?);
+                    tokens.push(scalar(value, kind, key)?);
                 }
             }
         }
@@ -284,10 +277,10 @@ fn tokens(
 
     for key in arguments.keys() {
         let known = spec.args.iter().any(|arg| arg.name == key)
-            || spec.flags.iter().any(|flag| {
-                flag_key(flag).as_str() == key.as_str()
-                    || flag.name.trim_start_matches("--") == key.as_str()
-            });
+            || spec
+                .flags
+                .iter()
+                .any(|flag| flag.name.trim_start_matches("--") == key);
         if !known {
             return Err(Fault::usage(format!(
                 "unknown argument {key:?} for {}",
@@ -337,12 +330,10 @@ fn collect_paths(spec: &'static CommandSpec, arguments: &Map<String, Value>) -> 
         }
     }
     for flag in spec.flags {
-        let raw = flag.name.trim_start_matches("--");
-        let argument = arguments
-            .get(&flag_key(flag))
-            .or_else(|| arguments.get(raw));
         if flag.kind == Some(ArgKind::Path)
-            && let Some(path) = argument.and_then(Value::as_str)
+            && let Some(path) = arguments
+                .get(flag.name.trim_start_matches("--"))
+                .and_then(Value::as_str)
         {
             paths.push(path.to_owned());
         }

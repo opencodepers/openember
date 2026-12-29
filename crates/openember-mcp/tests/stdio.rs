@@ -132,8 +132,8 @@ fn the_mcp_tools_are_exactly_the_cli_verbs() {
         "fields",
         "out",
         "compression",
-        "unit_scale",
-        "up_axis",
+        "unit-scale",
+        "up-axis",
     ] {
         assert!(
             export["inputSchema"]["properties"].get(key).is_some(),
@@ -146,7 +146,7 @@ fn the_mcp_tools_are_exactly_the_cli_verbs() {
         .iter()
         .find(|tool| tool["name"] == "vdb")
         .expect("vdb tool");
-    for key in ["unit_scale", "up_axis"] {
+    for key in ["unit-scale", "up-axis"] {
         assert!(
             read_write["inputSchema"]["properties"].get(key).is_some(),
             "vdb lacks {key}"

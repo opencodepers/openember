@@ -519,7 +519,8 @@ openember-cli vdb read out.vdb --out back.json --unit-scale 0.01 --up-axis z
 The desktop Export panel has **Unit scale** and **Up axis** rows in the VDB
 section with the same defaults. Both are saved in `.ember` as `vdb_unit_scale`
 and `vdb_up_axis`; older projects without those rows default to `1.0` and `y`.
-The MCP `export vdb` and `vdb` tools expose `unit_scale` and `up_axis`.
+The MCP `export vdb` and `vdb` tools expose `unit-scale` and `up-axis`
+arguments.
 
 The Unreal Engine recipe from
 ([issue 4](https://github.com/opencodepers/openember/issues/4)) is now built
