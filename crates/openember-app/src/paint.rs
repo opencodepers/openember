@@ -344,7 +344,7 @@ impl State {
             // and a wide lens shows depth.
             let scene = crate::scene_map::scene_of(&self.document.graph);
             let lens = scene.camera.clone().filter(|camera| camera.enabled);
-            let key = RenderKey::new(&self.ui, self.grid);
+            let key = RenderKey::new(&self.ui, self.grid).with_target(self.document.camera.target);
             let reset = needs_reset(self.last_key.as_ref(), &key);
             let paused = !self.ui.playing;
             let mut settings = RenderSettings {

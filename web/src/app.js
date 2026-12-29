@@ -3817,6 +3817,14 @@ async function openProjectFromFile(file) {
     const canonical = state.engine.normalizeProject(text);
     const project = JSON.parse(canonical);
     if (raw && raw.web && typeof raw.web === "object") project.web = raw.web;
+    // Normalization has no rows for the optional lens settings; carry them
+    // from the opened file so the camera and a later save keep them.
+    if (raw && raw.render && typeof raw.render === "object") {
+      project.render = project.render || {};
+      for (const key of ["camera_fov", "fov", "camera_roll", "roll", "lens_zoom"]) {
+        if (raw.render[key] !== undefined) project.render[key] = raw.render[key];
+      }
+    }
     await adoptProject(project, { presetId: null, title: project.document.name || file.name, description: project.document.description || "" });
     showToast(`Opened ${file.name}.`);
   } catch (err) {

@@ -564,8 +564,41 @@ pub fn shapes_to_draw(
             Pos2::new(a.x + dx * t1, a.y + dy * t1),
         ))
     };
+    // Clip the segment to the near plane in clip space before projecting, so a
+    // segment with one endpoint behind the eye still draws its visible part.
+    let project_clip = |clip: glam::Vec4| -> Option<Pos2> {
+        if !clip.is_finite() || clip.w <= 0.0 {
+            return None;
+        }
+        let ndc = clip.truncate() / clip.w;
+        if !ndc.is_finite() {
+            return None;
+        }
+        Some(Pos2::new(
+            rect.min.x + (ndc.x * 0.5 + 0.5) * rect.width(),
+            rect.min.y + (0.5 - ndc.y * 0.5) * rect.height(),
+        ))
+    };
+    let plot = |from: Vec3, to: Vec3| -> Option<(Pos2, Pos2)> {
+        let vp = cam.view_projection();
+        let mut a = vp * from.extend(1.0);
+        let mut b = vp * to.extend(1.0);
+        for plane in 0..2 {
+            let distance = |clip: glam::Vec4| if plane == 0 { clip.z } else { clip.w - 1e-4 };
+            let (da, db) = (distance(a), distance(b));
+            if da < 0.0 && db < 0.0 {
+                return None;
+            }
+            if da < 0.0 {
+                a = a.lerp(b, da / (da - db));
+            } else if db < 0.0 {
+                b = a.lerp(b, da / (da - db));
+            }
+        }
+        Some((project_clip(a)?, project_clip(b)?))
+    };
     let line = |from: Vec3, to: Vec3, stroke: Stroke, out: &mut Vec<Shape>| {
-        let (Some(a), Some(b)) = (project(from, cam, rect), project(to, cam, rect)) else {
+        let Some((a, b)) = plot(from, to) else {
             return;
         };
         let Some((a, b)) = clip(a, b) else {
