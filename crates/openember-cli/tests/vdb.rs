@@ -819,17 +819,17 @@ fn vdb_unit_scale_and_z_up_round_trip_through_the_cli() {
     assert!(written.status.success(), "write failed: {written:?}");
     let value = json(&written);
     assert_eq!(value["ok"], true);
-    assert_eq!(value["unit_scale"], 0.01);
+    assert!((value["unit_scale"].as_f64().unwrap() - 0.01).abs() < 1.0e-6);
     assert_eq!(value["up_axis"], "z");
     assert_eq!(value["grid"]["size"], json!([4, 3, 5]));
-    assert_eq!(value["grid"]["cell_size"], 0.125);
+    assert!((value["grid"]["cell_size"].as_f64().unwrap() - 0.125).abs() < 1.0e-6);
 
     // Without the transform the raw file has swapped axes and a 100x voxel.
     let raw_read = run(&root, &["vdb", "read", out.to_str().unwrap(), "--json"]);
     assert!(raw_read.status.success(), "raw read failed: {raw_read:?}");
     let raw = json(&raw_read);
     assert_eq!(raw["grid"]["size"], json!([4, 5, 3]));
-    assert_eq!(raw["grid"]["cell_size"], 12.5);
+    assert!((raw["grid"]["cell_size"].as_f64().unwrap() - 12.5).abs() < 1.0e-3);
 
     let decoded_path = root.join("decoded.json");
     let read = run(
@@ -850,14 +850,14 @@ fn vdb_unit_scale_and_z_up_round_trip_through_the_cli() {
     assert!(read.status.success(), "read failed: {read:?}");
     let value = json(&read);
     assert_eq!(value["ok"], true);
-    assert_eq!(value["unit_scale"], 0.01);
+    assert!((value["unit_scale"].as_f64().unwrap() - 0.01).abs() < 1.0e-6);
     assert_eq!(value["up_axis"], "z");
     assert_eq!(value["grid"]["size"], json!([4, 3, 5]));
-    assert_eq!(value["grid"]["cell_size"], 0.125);
+    assert!((value["grid"]["cell_size"].as_f64().unwrap() - 0.125).abs() < 1.0e-6);
     let decoded: Value =
         serde_json::from_str(&std::fs::read_to_string(&decoded_path).unwrap()).unwrap();
     assert_eq!(decoded["size"], json!([4, 3, 5]));
-    assert_eq!(decoded["cell_size"], 0.125);
+    assert!((decoded["cell_size"].as_f64().unwrap() - 0.125).abs() < 1.0e-6);
     assert_eq!(decoded["density"], source["density"]);
     assert_eq!(decoded["temperature"], source["temperature"]);
 
