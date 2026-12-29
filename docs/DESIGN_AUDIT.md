@@ -281,9 +281,8 @@ before the committed shots.
 ### Still open
 
 - Crop 27 (Node Info) and crop 28 on the toolbar primitive.
-- Web app panels (`index.html`, `app.js`) still use their own markup; not
-  rebuilt on the primitives.
-- Web workbench screenshots and a CI screenshot job.
+- (Done) Web app panels (`index.html`, `app.js`) load the shared primitives and tokens; see the fourth-pass note.
+- (Done) Web workbench screenshots and the CI `workbench-web-shots` job.
 - Compact density in the desktop primitives (they read the comfortable
   constants).
 
