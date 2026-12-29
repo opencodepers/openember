@@ -187,6 +187,7 @@ impl State {
             jobs.extend(crate::force_gizmo::jobs(
                 &self.egui_ctx,
                 &self.document.graph,
+                self.selected_node,
                 self.grid,
                 self.ui.yaw,
                 self.ui.pitch,
@@ -521,7 +522,7 @@ impl State {
         if pressed
             && let Some(at) = pointer
             && rect.contains(at)
-            && let Some(node) = crate::collider_gizmo::grab(
+            && let Some((node, handle)) = crate::collider_gizmo::grab(
                 &colliders,
                 self.grid,
                 self.ui.yaw,
@@ -531,20 +532,24 @@ impl State {
                 at,
             )
         {
-            ctx.data_mut(|data| data.insert_temp(slot, node.0));
+            ctx.data_mut(|data| data.insert_temp(slot, (node, handle)));
         }
         if released {
-            ctx.data_mut(|data| data.remove_temp::<u64>(slot));
+            ctx.data_mut(|data| {
+                data.remove_temp::<(NodeId, crate::collider_gizmo::ColliderHandle)>(slot)
+            });
             return;
         }
         if !down || delta == egui::Vec2::ZERO {
             return;
         }
-        let Some(grabbed) = ctx.data(|data| data.get_temp::<u64>(slot)) else {
+        let Some((grabbed, handle)) =
+            ctx.data(|data| data.get_temp::<(NodeId, crate::collider_gizmo::ColliderHandle)>(slot))
+        else {
             return;
         };
         let Some(at) = pointer else { return };
-        let Some((_, params)) = colliders.iter().find(|(node, _)| node.0 == grabbed) else {
+        let Some((_, params)) = colliders.iter().find(|(node, _)| *node == grabbed) else {
             return;
         };
         let (eye, view) = crate::collider_gizmo::frame_camera(
@@ -553,20 +558,56 @@ impl State {
             self.ui.pitch,
             self.ui.zoom,
         );
-        let Some(world) = crate::collider_gizmo::drag_delta(
-            crate::collider_gizmo::Camera { eye, view },
-            rect,
-            at - delta,
-            at,
-            params.position[1],
-        ) else {
-            return;
-        };
-        if let Some(node) = self.document.graph.node_mut(NodeId(grabbed))
-            && let NodeKind::Collider(collider) = &mut node.kind
-        {
-            collider.position[0] += world.x;
-            collider.position[2] += world.y;
+        match handle {
+            crate::collider_gizmo::ColliderHandle::Move => {
+                let Some(world) = crate::collider_gizmo::drag_delta(
+                    crate::collider_gizmo::Camera { eye, view },
+                    rect,
+                    at - delta,
+                    at,
+                    params.position[1],
+                ) else {
+                    return;
+                };
+                if let Some(node) = self.document.graph.node_mut(grabbed)
+                    && let NodeKind::Collider(collider) | NodeKind::CylinderCollider(collider) =
+                        &mut node.kind
+                {
+                    collider.position[0] += world.x;
+                    collider.position[2] += world.y;
+                }
+            }
+            crate::collider_gizmo::ColliderHandle::Axis(axis) => {
+                let Some((_, origin)) = crate::collider_gizmo::handles(params)
+                    .into_iter()
+                    .find(|(each, _)| *each == handle)
+                else {
+                    return;
+                };
+                let direction = match axis {
+                    0 => egui::Vec2::new(1.0, 0.0),
+                    1 => egui::Vec2::new(0.0, 1.0),
+                    _ => egui::Vec2::new(0.0, 0.0),
+                };
+                let world_axis =
+                    glam::Vec3::new(direction.x, direction.y, if axis == 2 { 1.0 } else { 0.0 });
+                let Some(moved) = crate::collider_gizmo::drag_axis(
+                    crate::collider_gizmo::Camera { eye, view },
+                    rect,
+                    at - delta,
+                    at,
+                    origin,
+                    world_axis,
+                ) else {
+                    return;
+                };
+                if let Some(node) = self.document.graph.node_mut(grabbed)
+                    && let NodeKind::Collider(collider) | NodeKind::CylinderCollider(collider) =
+                        &mut node.kind
+                {
+                    crate::collider_gizmo::resize(collider, axis, moved);
+                }
+            }
         }
         self.refresh_colliders();
     }

@@ -1,5 +1,5 @@
-//! v0.53.0 CLI surface: the crate version, adaptive substep stats, turbulence
-//! field flags and emission curve scene fields through the JSON command path.
+//! v0.54.0 CLI surface: the crate version, falloff shape and curve editing
+//! through the JSON command path, plus the v0.53.0 controls kept in place.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -41,7 +41,7 @@ fn temp_root(label: &str) -> PathBuf {
 }
 
 #[test]
-fn version_prints_v0530() {
+fn version_prints_v0540() {
     let output = Command::new(binary())
         .arg("--version")
         .output()
@@ -49,7 +49,7 @@ fn version_prints_v0530() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).trim(),
-        "openember-cli 0.53.0"
+        "openember-cli 0.54.0"
     );
 }
 
@@ -225,4 +225,159 @@ fn run_accepts_the_substep_and_turbulence_field_flags() {
     let value: Value = serde_json::from_slice(&bad.stdout).expect("error json");
     assert_eq!(value["error"]["code"], "usage");
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn curves_sets_presets_mirror_reverse_and_copies_between_emitters() {
+    let root = temp_root("curves");
+    let source =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/examples/nodes/emitter.ember");
+    let project = root.join("emitter.ember");
+    let mut value: Value =
+        serde_json::from_str(&std::fs::read_to_string(&source).expect("example"))
+            .expect("example json");
+    // Add a second Emitter so the copy path can be tested.
+    let graph = value["document"]["graph"].as_object_mut().expect("graph");
+    let nodes = graph["nodes"].as_array_mut().expect("nodes");
+    let mut second = nodes
+        .iter()
+        .find(|node| node["type"] == "emitter")
+        .expect("emitter node")
+        .clone();
+    second["id"] = json_u64(20);
+    second["name"] = Value::String("Emitter B".to_owned());
+    nodes.push(second);
+    std::fs::write(
+        &project,
+        serde_json::to_string_pretty(&value).expect("project json"),
+    )
+    .expect("write project");
+
+    let listed = ok(&root, &["curves", "emitter.ember", "Emitter", "--json"]);
+    assert_eq!(listed["changed"], false);
+    assert!(listed["saved"].is_null());
+
+    let edited = ok(
+        &root,
+        &[
+            "curves",
+            "emitter.ember",
+            "Emitter",
+            "--density-preset",
+            "pulse",
+            "--temperature-preset",
+            "linear",
+            "--mirror-temperature",
+            "--json",
+        ],
+    );
+    assert_eq!(edited["changed"], true);
+    let density = edited["density"]["points"].as_array().expect("points");
+    assert_eq!(density.len(), 5, "pulse has five points");
+    assert_eq!(density[2]["value"], 1.0);
+    let temperature = edited["temperature"]["points"].as_array().expect("points");
+    assert_eq!(temperature.len(), 2);
+    assert_eq!(temperature[0]["value"], 2.0, "linear 0 -> 1 becomes 2 -> 1");
+    assert_eq!(temperature[1]["value"], 1.0);
+    let saved: Value =
+        serde_json::from_str(&std::fs::read_to_string(&project).expect("read saved project"))
+            .expect("saved json");
+    let node = saved["document"]["graph"]["nodes"]
+        .as_array()
+        .expect("nodes")
+        .iter()
+        .find(|node| node["name"] == "Emitter")
+        .expect("emitter node");
+    assert_eq!(node["density_curve"]["points"].as_array().unwrap().len(), 5);
+
+    let copied = ok(
+        &root,
+        &[
+            "curves",
+            "emitter.ember",
+            "Emitter B",
+            "--copy-density-from",
+            "Emitter",
+            "--reverse-density",
+            "--copy-temperature-from",
+            "Emitter",
+            "--json",
+        ],
+    );
+    let reversed = copied["density"]["points"].as_array().expect("points");
+    assert_eq!(reversed.len(), 5);
+    let ages: Vec<f64> = reversed
+        .iter()
+        .map(|point| point["age"].as_f64().unwrap())
+        .collect();
+    assert!(ages.windows(2).all(|pair| pair[0] <= pair[1]), "{ages:?}");
+    assert_eq!(ages[0], 0.0);
+    assert_eq!(ages[4], 1.0);
+    assert_eq!(reversed[0]["value"], 0.0, "the pulse end is now at age 0");
+    let copied_temperature = copied["temperature"]["points"].as_array().expect("points");
+    assert_eq!(copied_temperature[0]["value"], 2.0);
+
+    let bad = run(
+        &root,
+        &[
+            "curves",
+            "emitter.ember",
+            "Emitter",
+            "--density-preset",
+            "bogus",
+            "--json",
+        ],
+    );
+    assert_eq!(bad.status.code(), Some(1));
+    let error: Value = serde_json::from_slice(&bad.stdout).expect("error json");
+    assert_eq!(error["error"]["code"], "usage");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn node_set_edits_the_force_falloff_shape_and_saves_it() {
+    let root = temp_root("shape");
+    let source =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/examples/nodes/force.ember");
+    std::fs::copy(&source, root.join("force.ember")).expect("copy force example");
+    let set = ok(
+        &root,
+        &[
+            "node",
+            "set",
+            "force.ember",
+            "Force",
+            "falloff_shape=sphere",
+            "--json",
+        ],
+    );
+    assert_eq!(set["changed"], true);
+    let saved: Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("force.ember")).expect("read saved"),
+    )
+    .expect("saved json");
+    let node = saved["document"]["graph"]["nodes"]
+        .as_array()
+        .expect("nodes")
+        .iter()
+        .find(|node| node["type"] == "force")
+        .expect("force node");
+    assert_eq!(node["falloff_shape"], "sphere");
+    let get = ok(
+        &root,
+        &[
+            "node",
+            "get",
+            "force.ember",
+            "Force",
+            "falloff_shape",
+            "--json",
+        ],
+    );
+    assert_eq!(get["value"], "sphere");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+fn json_u64(value: u64) -> Value {
+    serde_json::to_value(value).expect("number")
 }

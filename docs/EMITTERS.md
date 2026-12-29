@@ -90,3 +90,42 @@ The MCP server exposes the same command as the `emitters` tool because its
 tools are generated from `openember_core::COMMANDS`. `render`, `render still`,
 `export vdb`, `export flipbook` and `blender` all load `.ember` projects
 through the same compiler, so the saved weights apply to every render path.
+
+## Curve editor tools and presets (v0.54.0)
+
+The Primer **Curve editor → Emitter curves** tab now edits curves across
+emitters as well as points:
+
+- **Clipboard:** the top bar has **Copy both curves** and **Paste both curves**;
+  each curve row has its own **Copy** and **Paste** buttons. The clipboard is
+  kept in the app for the session and stores the exact `EmissionCurve` points
+  and enabled state. Pasting writes an independent copy to the target curve
+  (and enables it), so a curve can be copied from one emitter to another or
+  swapped between density and temperature without touching the source.
+- **Mirror and Reverse:** each row has **Mirror** (value becomes
+  `max(0, 2 − value)`, flipping around the 1.0 multiplier line and never going
+  negative) and **Reverse** (age becomes `1 − age`, reversing the curve over
+  the emitter's life). Both change only that row's curve.
+- **Presets row:** **Linear** (0 → 1), **Ease in** (t²), **Ease out**
+  (1 − (1 − t)²) and **Pulse** (0 → 1 → 0 at ages 0, 0.25, 0.5, 0.75 and 1).
+  A preset replaces that row's curve and enables it. Preset curves are
+  sampled with the same linear interpolation and clamped ends as hand-edited
+  curves, so the solver and particle puffs see the same result.
+
+The CLI and MCP share the new `curves` command:
+
+```sh
+openember curves project.ember Emitter --density-preset pulse \
+  --temperature-preset linear --mirror-temperature --json
+openember curves project.ember "Emitter B" --copy-density-from Emitter \
+  --reverse-density --out copy.ember --json
+```
+
+Flags: `--density-preset <linear|ease-in|ease-out|pulse>`,
+`--temperature-preset <...>`, `--mirror-density`, `--reverse-density`,
+`--mirror-temperature`, `--reverse-temperature`,
+`--copy-density-from <emitter>`, `--copy-temperature-from <emitter>`, `--out`
+and `--json`. Operations apply in a fixed order: copy, preset, mirror, reverse,
+so `--copy ... --reverse` copies first and then reverses. The JSON result
+prints both curves with their points and whether the project was saved; an
+unknown preset exits 1 with error code `usage`.

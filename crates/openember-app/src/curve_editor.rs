@@ -6,8 +6,8 @@
 
 use egui::{Align2, FontId, Key, RichText, Sense, Stroke, Ui, Window, pos2, vec2};
 use openember_graph::{
-    Document, EmissionCurve, EmissionPoint, Interpolation, Key as TimelineKey, NodeId, NodeKind,
-    Timeline,
+    Document, EmissionCurve, EmissionPoint, EmissionPreset, Interpolation, Key as TimelineKey,
+    NodeId, NodeKind, Timeline,
 };
 use openember_ui::{icons, theme};
 
@@ -184,11 +184,34 @@ fn emitter_curves(
     let mut changed = false;
     ui.label(
         RichText::new(
-            "Drag a point to change age and multiplier · double-click the graph to add a point · right-click a point to delete it · 0 to 2 multiplier over age 0 to 1",
+            "Drag a point to change age and multiplier · double-click the graph to add a point · right-click a point to delete it · 0 to 2 multiplier over age 0 to 1 · Copy and Paste carry a curve to another emitter",
         )
         .size(theme::FONT_SMALL - 1.0)
         .color(theme::muted()),
     );
+    ui.horizontal(|ui| {
+        if ui.button("Copy both curves").clicked() {
+            view.curve_emitter_clip[0] = Some(params.density_curve.clone());
+            view.curve_emitter_clip[1] = Some(params.temperature_curve.clone());
+        }
+        let can_paste = view.curve_emitter_clip.iter().any(Option::is_some);
+        if ui
+            .add_enabled(can_paste, egui::Button::new("Paste both curves"))
+            .on_disabled_hover_text("copy a curve first")
+            .clicked()
+        {
+            if let Some(clip) = view.curve_emitter_clip[0].clone() {
+                params.density_curve = clip;
+                params.density_curve.enabled = true;
+            }
+            if let Some(clip) = view.curve_emitter_clip[1].clone() {
+                params.temperature_curve = clip;
+                params.temperature_curve.enabled = true;
+            }
+            view.curve_emitter_selected = None;
+            changed = true;
+        }
+    });
     ui.add_space(2.0);
     egui::ScrollArea::vertical()
         .id_salt("openember_emitter_curve_rows")
@@ -262,6 +285,43 @@ fn emitter_curve_row(
                 .map(|index| (kind, index));
             changed = true;
         }
+        if ui
+            .button("Copy")
+            .on_hover_text("copy this curve for another emitter")
+            .clicked()
+        {
+            view.curve_emitter_clip[kind as usize] = Some(curve.clone());
+        }
+        let can_paste = view.curve_emitter_clip[kind as usize].is_some();
+        if ui
+            .add_enabled(can_paste, egui::Button::new("Paste"))
+            .on_hover_text("paste the copied curve here")
+            .on_disabled_hover_text("copy a curve first")
+            .clicked()
+            && let Some(clip) = view.curve_emitter_clip[kind as usize].clone()
+        {
+            *curve = clip;
+            curve.enabled = true;
+            view.curve_emitter_selected = None;
+            changed = true;
+        }
+        if ui
+            .button("Mirror")
+            .on_hover_text("mirror multipliers around 1.0")
+            .clicked()
+        {
+            curve.mirror();
+            changed = true;
+        }
+        if ui
+            .button("Reverse")
+            .on_hover_text("reverse the curve over age")
+            .clicked()
+        {
+            curve.reverse();
+            view.curve_emitter_selected = None;
+            changed = true;
+        }
         let count = curve.points.len();
         ui.label(
             RichText::new(format!(
@@ -276,6 +336,20 @@ fn emitter_curve_row(
             .size(theme::FONT_SMALL)
             .color(theme::faint()),
         );
+    });
+    ui.horizontal_wrapped(|ui| {
+        ui.label(
+            RichText::new("Presets")
+                .size(theme::FONT_SMALL)
+                .color(theme::muted()),
+        );
+        for preset in EmissionPreset::ALL {
+            if ui.button(preset.label()).clicked() {
+                *curve = EmissionPreset::curve(preset);
+                view.curve_emitter_selected = None;
+                changed = true;
+            }
+        }
     });
     let width = ui.available_width().max(300.0);
     let (rect, _) = ui.allocate_exact_size(vec2(width, EMITTER_ROW), Sense::hover());
@@ -974,6 +1048,39 @@ pub fn editor_keys(ui: &Ui) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn emitter_curve_tools_ship_empty_clipboard_and_work_on_graph_curves() {
+        use openember_graph::{EmissionPoint, EmissionPreset};
+
+        let view = crate::timeline_bar::TimelineUi::default();
+        assert!(view.curve_emitter_clip.iter().all(Option::is_none));
+
+        // Copy both puts the paired curves into the clipboard slot; pasting
+        // overwrites the target with independent copies.
+        let mut clip = [None, None];
+        let source = EmissionPreset::curve(EmissionPreset::Pulse);
+        clip[1] = Some(source.clone());
+        let mut target = openember_graph::EmissionCurve::default();
+        if let Some(copied) = clip[1].clone() {
+            target = copied;
+            target.enabled = true;
+        }
+        assert!(target.enabled);
+        assert_eq!(target.points.len(), source.points.len());
+        assert_eq!(target.sample(0.5), 1.0);
+
+        let mut mirrored = target.clone();
+        mirrored.mirror();
+        assert_eq!(mirrored.sample(0.0), 2.0, "pulse end mirrors to 2");
+        assert_eq!(mirrored.sample(0.5), 1.0);
+
+        let mut reversed = target;
+        reversed.reverse();
+        assert_eq!(reversed.points.first(), Some(&EmissionPoint::new(0.0, 0.0)));
+        assert_eq!(reversed.sample(0.25), 0.5);
+        assert!(reversed.enabled, "reverse keeps the curve enabled");
+    }
 
     #[test]
     fn emitter_curve_editor_draws_both_curves_and_sorts_points() {

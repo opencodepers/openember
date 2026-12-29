@@ -1,11 +1,12 @@
-//! v0.53.0 additions: adaptive substepping controls, the turbulence force field
-//! parameters and per-emitter density and temperature curves.
+//! v0.54.0 additions: falloff shapes, collision handles and emission curve
+//! presets, mirror/reverse; the v0.53.0 controls stay covered here too.
 
 use openember_core::Grid;
 use openember_graph::sample::{emitter_field, emitter_fields};
 use openember_graph::{
-    Document, EmissionCurve, EmissionPoint, EmitterParams, ForceKind, ForceParams, Graph, NodeKind,
-    Pin, PinKind, PinRef, Project, ShapeParams, SimulationParams, normalized_age,
+    Document, EmissionCurve, EmissionPoint, EmissionPreset, EmitterParams, ForceFalloffShape,
+    ForceKind, ForceParams, Graph, NodeKind, Pin, PinKind, PinRef, Project, ShapeParams,
+    SimulationParams, normalized_age,
 };
 
 fn link(
@@ -285,4 +286,167 @@ fn emitter_curves_scale_density_and_temperature_each_step() {
     let end_fuel = sum(&emitter_field(grid(), &compiled.emitters, 2.0));
     assert!((start_fuel / const_fuel_zero - 0.25).abs() < 1e-4);
     assert!((end_fuel / const_fuel_two - 1.0).abs() < 1e-4);
+}
+
+#[test]
+fn falloff_shapes_round_trip_compile_and_keep_old_files_as_boxes() {
+    assert_eq!(ForceParams::default().falloff_shape, ForceFalloffShape::Box);
+    let old: ForceParams = serde_json::from_value(serde_json::json!({
+        "kind": "turbulence",
+        "strength": 2.0,
+        "scale": 0.3,
+        "speed": 1.0
+    }))
+    .expect("old force");
+    assert_eq!(old.falloff_shape, ForceFalloffShape::Box);
+
+    for shape in ForceFalloffShape::ALL {
+        let params = ForceParams {
+            kind: ForceKind::Wind,
+            falloff_shape: shape,
+            strength: 2.0,
+            size: [2.0, 2.0, 2.0],
+            falloff: 0.2,
+            ..ForceParams::default()
+        };
+        let mut graph = Graph::default();
+        let sim = graph
+            .add_node(NodeKind::Simulation(SimulationParams::default()))
+            .expect("sim");
+        let force = graph.add_node(NodeKind::Force(params)).expect("force");
+        link(&mut graph, force, PinKind::Force, sim);
+        let document = Document::new("shape", graph);
+        let json = document.to_json().expect("json");
+        let loaded = Document::parse_json(&json).expect("loads");
+        let compiled = loaded.compile().expect("compiles");
+        assert_eq!(compiled.forces[0].falloff_shape, shape);
+        let text = serde_json::to_string(&params).expect("params");
+        let back: ForceParams = serde_json::from_str(&text).expect("params back");
+        assert_eq!(back.falloff_shape, shape);
+    }
+}
+
+#[test]
+fn falloff_shape_changes_the_volume_weight() {
+    let compile = |shape: ForceFalloffShape| {
+        let mut graph = Graph::default();
+        let sim = graph
+            .add_node(NodeKind::Simulation(SimulationParams::default()))
+            .expect("sim");
+        let force = graph
+            .add_node(NodeKind::Force(ForceParams {
+                kind: ForceKind::Wind,
+                mode: openember_graph::ForceMode::Volume,
+                strength: 3.0,
+                direction: [1.0, 0.0, 0.0],
+                size: [2.0, 2.0, 2.0],
+                falloff: 0.0,
+                falloff_shape: shape,
+                mask: openember_graph::ChannelMask::velocity_only(),
+                ..ForceParams::default()
+            }))
+            .expect("force");
+        link(&mut graph, force, PinKind::Force, sim);
+        Document::new("shape", graph)
+            .compile()
+            .expect("compiles")
+            .forces
+    };
+    let run = |shape: ForceFalloffShape| {
+        let forces = compile(shape);
+        let cells = 16 * 16 * 16;
+        let mut volume = openember_core::Volume {
+            density: vec![0.0; cells],
+            temperature: vec![0.0; cells],
+            velocity: vec![[0.0; 3]; cells],
+        };
+        let cell = 0.25;
+        let applied = openember_graph::volume_forces::apply_volume_forces(
+            &mut volume,
+            &forces,
+            1.0,
+            0.0,
+            1.0 / 60.0,
+            cell,
+            [16, 16, 16],
+        );
+        assert_eq!(applied, 1, "{shape:?} applied");
+        volume.velocity.iter().map(|v| v[0].abs()).sum::<f32>()
+    };
+    let boxed = run(ForceFalloffShape::Box);
+    let spherical = run(ForceFalloffShape::Sphere);
+    let cylindrical = run(ForceFalloffShape::Cylinder);
+    assert!(boxed > 0.0 && spherical > 0.0 && cylindrical > 0.0);
+    assert!(
+        boxed > spherical + 1.0e-4,
+        "the box reaches its corners: {boxed} vs {spherical}"
+    );
+    assert!(
+        (boxed - cylindrical).abs() > 1.0e-4,
+        "the cylinder removes the corners too: {boxed} vs {cylindrical}"
+    );
+    assert!(
+        (spherical - cylindrical).abs() > 1.0e-4,
+        "sphere and cylinder differ: {spherical} vs {cylindrical}"
+    );
+}
+
+#[test]
+fn emission_curve_presets_mirror_and_reverse() {
+    assert_eq!(EmissionPreset::ALL.len(), 4);
+    assert_eq!(
+        EmissionPreset::from_name("ease-in"),
+        Some(EmissionPreset::EaseIn)
+    );
+    assert_eq!(
+        EmissionPreset::from_name("ease_out"),
+        Some(EmissionPreset::EaseOut)
+    );
+    assert_eq!(EmissionPreset::from_name("bogus"), None);
+
+    let linear = EmissionPreset::curve(EmissionPreset::Linear);
+    assert!(linear.enabled);
+    assert_eq!(linear.sample(0.0), 0.0);
+    assert_eq!(linear.sample(0.5), 0.5);
+    assert_eq!(linear.sample(1.0), 1.0);
+    let ease_in = EmissionPreset::curve(EmissionPreset::EaseIn);
+    assert!((ease_in.sample(0.25) - 0.0625).abs() < 1e-6);
+    let ease_out = EmissionPreset::curve(EmissionPreset::EaseOut);
+    assert!((ease_out.sample(0.25) - 0.4375).abs() < 1e-6);
+    let pulse = EmissionPreset::curve(EmissionPreset::Pulse);
+    assert_eq!(pulse.sample(0.0), 0.0);
+    assert_eq!(pulse.sample(0.5), 1.0);
+    assert_eq!(pulse.sample(1.0), 0.0);
+    assert_eq!(pulse.sample(0.25), 0.5);
+
+    let mut ramp = EmissionCurve {
+        enabled: true,
+        points: vec![EmissionPoint::new(0.0, 0.2), EmissionPoint::new(1.0, 0.8)],
+    };
+    let original = ramp.clone();
+    ramp.mirror();
+    assert!((ramp.sample(0.0) - 1.8).abs() < 1e-6, "mirror around 1");
+    assert!((ramp.sample(1.0) - 1.2).abs() < 1e-6);
+    assert!((ramp.sample(0.5) - 1.5).abs() < 1e-6);
+    let mut clamp = EmissionCurve {
+        enabled: true,
+        points: vec![EmissionPoint::new(0.0, 2.5), EmissionPoint::new(1.0, 1.0)],
+    };
+    clamp.mirror();
+    assert_eq!(clamp.sample(0.0), 0.0, "mirror never goes below zero");
+
+    ramp.reverse();
+    assert!((ramp.points[0].age - 0.0).abs() < 1e-6);
+    assert!((ramp.points[1].age - 1.0).abs() < 1e-6);
+    assert!((ramp.sample(0.25) - (2.0 - original.sample(0.75))).abs() < 1e-5);
+    let reversed_twice = {
+        let mut same = original.clone();
+        same.reverse();
+        same.reverse();
+        same
+    };
+    assert!((reversed_twice.sample(0.3) - original.sample(0.3)).abs() < 1e-6);
+    let text = serde_json::to_string(&original).expect("curve json");
+    let back: EmissionCurve = serde_json::from_str(&text).expect("curve back");
+    assert_eq!(back, original);
 }

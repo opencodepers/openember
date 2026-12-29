@@ -164,6 +164,42 @@ impl ForceFalloff {
     }
 }
 
+/// Shape of the falloff region a force acts inside.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ForceFalloffShape {
+    /// A box of `size`, the shape every earlier force used.
+    #[default]
+    Box,
+    /// A sphere whose radius is half of `size[0]`.
+    Sphere,
+    /// A cylinder along y: radius half of `size[0]`, height `size[1]`.
+    Cylinder,
+}
+
+impl ForceFalloffShape {
+    /// Word used in the UI and the docs.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Box => "box",
+            Self::Sphere => "sphere",
+            Self::Cylinder => "cylinder",
+        }
+    }
+
+    /// Every shape, in menu order.
+    pub const ALL: [ForceFalloffShape; 3] = [Self::Box, Self::Sphere, Self::Cylinder];
+
+    /// Code the solver and the viewport guide read.
+    pub fn code(self) -> u32 {
+        match self {
+            Self::Box => 0,
+            Self::Sphere => 1,
+            Self::Cylinder => 2,
+        }
+    }
+}
+
 /// Parameters of one force.
 ///
 /// `position` is in metres from the centre of the box and `rotation` is Euler
@@ -226,6 +262,9 @@ pub struct ForceParams {
     pub swirl: f32,
     /// How the force fades with distance.
     pub falloff_mode: ForceFalloff,
+    /// Shape of the region the force acts inside.
+    #[serde(default)]
+    pub falloff_shape: ForceFalloffShape,
     /// Number of vorticles.
     pub vorticles: u32,
     /// Radius of one vorticle, in metres.
@@ -260,6 +299,7 @@ impl Default for ForceParams {
             length: 0.6,
             swirl: 0.6,
             falloff_mode: ForceFalloff::default(),
+            falloff_shape: ForceFalloffShape::default(),
             vorticles: 12,
             vorticle_size: 0.18,
             spin: 0.7,
@@ -299,6 +339,7 @@ struct ForceParamsWire {
     length: f32,
     swirl: f32,
     falloff_mode: ForceFalloff,
+    falloff_shape: ForceFalloffShape,
     vorticles: u32,
     vorticle_size: f32,
     spin: f32,
@@ -331,6 +372,7 @@ impl Default for ForceParamsWire {
             length: d.length,
             swirl: d.swirl,
             falloff_mode: d.falloff_mode,
+            falloff_shape: d.falloff_shape,
             vorticles: d.vorticles,
             vorticle_size: d.vorticle_size,
             spin: d.spin,
@@ -371,6 +413,7 @@ impl From<ForceParamsWire> for ForceParams {
             length: wire.length,
             swirl: wire.swirl,
             falloff_mode: wire.falloff_mode,
+            falloff_shape: wire.falloff_shape,
             vorticles: wire.vorticles,
             vorticle_size: wire.vorticle_size,
             spin: wire.spin,

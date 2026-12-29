@@ -2,7 +2,9 @@
 
 use std::collections::HashSet;
 
-use crate::params::{ChannelMask, ForceFalloff, ForceKind, ForceMode, ShapeKind};
+use crate::params::{
+    ChannelMask, ForceFalloff, ForceFalloffShape, ForceKind, ForceMode, ShapeKind,
+};
 use crate::pin::{Pin, PinKind};
 use crate::{Graph, NodeId, NodeKind, PinRef};
 
@@ -49,6 +51,8 @@ pub struct CompiledForce {
     pub swirl: f32,
     /// How the force fades with distance.
     pub falloff_mode: ForceFalloff,
+    /// Shape of the region the force acts inside.
+    pub falloff_shape: ForceFalloffShape,
     /// Number of vorticles.
     pub vorticles: u32,
     /// Radius of one vorticle, in metres.
@@ -210,6 +214,7 @@ pub(super) fn forces_into(graph: &Graph, node: NodeId) -> Vec<CompiledForce> {
                 length: params.length,
                 swirl: params.swirl,
                 falloff_mode: params.falloff_mode,
+                falloff_shape: params.falloff_shape,
                 vorticles: params.vorticles.clamp(1, 64),
                 vorticle_size: params.vorticle_size,
                 spin: params.spin,

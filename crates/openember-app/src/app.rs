@@ -497,6 +497,15 @@ pub(crate) enum ShotView {
     EmitterCurves,
     /// The v0.53 curve editor showing an emitter's density and temperature curves.
     EmitterCurveEditor,
+    /// The v0.54 Turbulence force with a cylinder falloff shape, its bounds
+    /// and the noise domain guide in the viewport.
+    ForceFalloffShape,
+    /// The v0.54 collider gizmo with its move and axis resize handles and the
+    /// outliner Colliders tree open.
+    ColliderHandles,
+    /// The v0.54 curve editor with the preset row, copy/paste and
+    /// mirror/reverse controls.
+    EmitterCurveTools,
 }
 
 /// What one drawn frame asked the app to do.

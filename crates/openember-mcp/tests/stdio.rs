@@ -617,6 +617,68 @@ fn bench_tool_has_the_schema_and_writes_the_report() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[test]
+fn curves_tool_edits_emitter_curves_over_stdio() {
+    let root = temp_root("curves");
+    let source =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/examples/nodes/emitter.ember");
+    std::fs::copy(&source, root.join("emitter.ember")).expect("copy example");
+    let mut client = Client::start(&root);
+    client.request(
+        "initialize",
+        json!({
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "curves-test", "version": "0.0.0"},
+        }),
+    );
+    let tools = client.request("tools/list", json!({}));
+    let curves = tools["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .find(|tool| tool["name"] == "curves")
+        .expect("curves tool");
+    let properties = curves["inputSchema"]["properties"]
+        .as_object()
+        .expect("curves schema");
+    for key in [
+        "project",
+        "emitter",
+        "density-preset",
+        "temperature-preset",
+        "mirror-density",
+        "reverse-density",
+        "copy-density-from",
+    ] {
+        assert!(properties.contains_key(key), "curves schema lacks {key}");
+    }
+    let result = client.ok_tool(
+        "curves",
+        json!({
+            "project": "emitter.ember",
+            "emitter": "Emitter",
+            "density-preset": "pulse",
+            "mirror-temperature": true,
+        }),
+    );
+    assert_eq!(result["changed"], true);
+    assert_eq!(result["density"]["points"].as_array().unwrap().len(), 5);
+    let saved: Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("emitter.ember")).expect("saved project"),
+    )
+    .expect("saved json");
+    let node = saved["document"]["graph"]["nodes"]
+        .as_array()
+        .expect("nodes")
+        .iter()
+        .find(|node| node["name"] == "Emitter")
+        .expect("emitter node");
+    assert_eq!(node["density_curve"]["points"].as_array().unwrap().len(), 5);
+    assert_eq!(client.close(), 0);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 fn temp_root(tag: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!(
         "openember-mcp-{tag}-{}-{}",

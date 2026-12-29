@@ -6,7 +6,9 @@
 //! falloff are shared by every kind.
 
 use egui::{RichText, Ui};
-use openember_graph::{ForceFalloff, ForceKind, ForceMode, Graph, NodeId, NodeKind};
+use openember_graph::{
+    ForceFalloff, ForceFalloffShape, ForceKind, ForceMode, Graph, NodeId, NodeKind,
+};
 use openember_ui::theme;
 
 /// Draws the selected Force node's settings. True when one was edited.
@@ -303,6 +305,35 @@ fn falloff_rows(ui: &mut Ui, id: NodeId, params: &mut openember_graph::ForcePara
                         .clicked()
                     {
                         params.falloff_mode = mode;
+                        changed = true;
+                    }
+                }
+            });
+    });
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Falloff shape")
+                .size(theme::FONT_SMALL)
+                .color(theme::muted()),
+        );
+        egui::ComboBox::from_id_salt(("force_falloff_shape", id.to_string()))
+            .selected_text(params.falloff_shape.label())
+            .show_ui(ui, |ui| {
+                for shape in ForceFalloffShape::ALL {
+                    if ui
+                        .selectable_label(params.falloff_shape == shape, shape.label())
+                        .on_hover_text(match shape {
+                            ForceFalloffShape::Box => {
+                                "A box of Size; the bounds are drawn in the viewport"
+                            }
+                            ForceFalloffShape::Sphere => "A sphere with radius Size X / 2",
+                            ForceFalloffShape::Cylinder => {
+                                "A cylinder along Y with radius Size X / 2 and height Size Y"
+                            }
+                        })
+                        .clicked()
+                    {
+                        params.falloff_shape = shape;
                         changed = true;
                     }
                 }

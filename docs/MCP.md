@@ -471,3 +471,34 @@ The rest of the 0.44.0 and 0.45.0 behaviour uses existing tools:
 
 The app's Domains tab, viewport picker and save/load path use the same
 `SimulationParams::domains` list and the same `DomainRuntime` as these tools.
+
+## Falloff shapes, collider handles and curve tools (v0.54.0)
+
+The shared command table adds the `curves` tool beside the existing CLI verb
+and MCP tool set (so `tools/list` stays exactly equal to the CLI command
+table). Its MCP input names use the same flag names as the CLI:
+
+| MCP input | Type | Meaning |
+| --- | --- | --- |
+| `project` | string path | `.ember` project file to read or edit. Required. |
+| `emitter` | string | Emitter name or `#id` whose curves are read or edited. Required. |
+| `out` | string path | Save the edited project to a copy instead of in place. |
+| `density-preset` | string | `linear`, `ease-in`, `ease-out` or `pulse`. |
+| `temperature-preset` | string | Same preset names for the temperature curve. |
+| `mirror-density` / `reverse-density` | boolean | Mirror around 1.0 or reverse age on the density curve. |
+| `mirror-temperature` / `reverse-temperature` | boolean | The same two edits on the temperature curve. |
+| `copy-density-from` / `copy-temperature-from` | string | Source emitter name or `#id` to copy that curve from. |
+
+The JSON result carries both curves (`points` with `age` and `value`, plus
+`enabled`), `changed`, `saved` and the emitter name/id. Copy runs before
+preset, and preset before mirror and reverse. An unknown preset returns exit
+code 1 and error code `usage`.
+
+Force falloff shapes are reached through the existing `node` tool:
+`node set project.ember Force falloff_shape=sphere` (or `box`, `cylinder`);
+`node get` and `node list` show the same field, and `.ember` project JSON keeps
+`falloff_shape`. Collider nodes and their handles use the existing `graph tree`
+(section Colliders), `node get/set` and project `open`/`save` tools; all
+collider fields round-trip in `.ember` and scene JSON. The MCP server runs the
+same core compiler and solver, so a box/sphere/cylinder force reaches the
+simulation on the next `run`, `step` or `benchmark` call.

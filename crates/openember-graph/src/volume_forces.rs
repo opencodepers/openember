@@ -256,7 +256,8 @@ fn noise_direction(
     sum.mul(1.0 / total).safe_normal()
 }
 
-/// Weight of the force box at `point`, from 0 outside to 1 in its core.
+/// Weight of the force region at `point`, from 0 outside to 1 in its core.
+/// The shape is a box, a sphere or a cylinder; `falloff` is the soft edge.
 #[inline(always)]
 fn box_weight(force: &CompiledForce, point: Vec3) -> f32 {
     let half = Vec3([
@@ -266,20 +267,44 @@ fn box_weight(force: &CompiledForce, point: Vec3) -> f32 {
     ]);
     let soft = (force.falloff * 0.5).max(1.0e-4);
     let d = point.sub(Vec3(force.centre));
-    let t = [
-        d.0[0].abs() / half.0[0],
-        d.0[1].abs() / half.0[1],
-        d.0[2].abs() / half.0[2],
-    ];
-    if t[0] > 1.0 || t[1] > 1.0 || t[2] > 1.0 {
-        return 0.0;
+    match force.falloff_shape {
+        crate::ForceFalloffShape::Sphere => {
+            let radius = half.0[0];
+            let t = d.length() / radius;
+            if t > 1.0 {
+                return 0.0;
+            }
+            let edge = clamp01((t - (1.0 - soft)) / soft);
+            1.0 - edge * edge
+        }
+        crate::ForceFalloffShape::Cylinder => {
+            let radial = (d.0[0] * d.0[0] + d.0[2] * d.0[2]).sqrt() / half.0[0];
+            let axial = d.0[1].abs() / half.0[1];
+            if radial > 1.0 || axial > 1.0 {
+                return 0.0;
+            }
+            let edge_r = clamp01((radial - (1.0 - soft)) / soft);
+            let edge_a = clamp01((axial - (1.0 - soft)) / soft);
+            let edge = edge_r.max(edge_a);
+            1.0 - edge * edge
+        }
+        crate::ForceFalloffShape::Box => {
+            let t = [
+                d.0[0].abs() / half.0[0],
+                d.0[1].abs() / half.0[1],
+                d.0[2].abs() / half.0[2],
+            ];
+            if t[0] > 1.0 || t[1] > 1.0 || t[2] > 1.0 {
+                return 0.0;
+            }
+            let mut w = 1.0;
+            for value in t {
+                let edge = clamp01((value - (1.0 - soft)) / soft);
+                w *= 1.0 - edge * edge;
+            }
+            w
+        }
     }
-    let mut w = 1.0;
-    for value in t {
-        let edge = clamp01((value - (1.0 - soft)) / soft);
-        w *= 1.0 - edge * edge;
-    }
-    w
 }
 
 #[inline(always)]

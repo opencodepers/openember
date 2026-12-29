@@ -91,3 +91,35 @@ let changed = apply_to_graph(&mut document.graph, preset);
 The profiles are covered by `cargo test -p openember-graph --lib turbulence`
 (unique ids and names, safe ranges, apply stability, force box and mask kept,
 graph apply touches only Simulation and Turbulence forces).
+
+## Falloff shapes and the noise domain guide (v0.54.0)
+
+The Turbulence Force (and every other Force kind) adds **Falloff shape** under
+Falloff in the General tab. The saved field is `falloff_shape` with values
+`box` (default, old files load as box), `sphere` and `cylinder`; the CLI and
+MCP reach it through `node set <project> <node> falloff_shape=sphere`
+(`box`, `sphere`, `cylinder`) and generic node get/list.
+
+- **Box** uses `size` as the full extents on all three axes.
+- **Sphere** uses radius `size[0] / 2`; `size[1]` and `size[2]` do not change
+  the sphere.
+- **Cylinder** stands along Y: radius `size[0] / 2`, height `size[1]`.
+- The shape is implemented in the shared CPU force port
+  (`crates/openember-graph/src/sample/flight.rs` and `volume_forces.rs`), the
+  graph compiler, the GPU force uniform (`falloff_shape` u32 in `ForceSpec`,
+  `force_layout.rs` and `force.wgsl`) and the CPU fallback, so volume,
+  particle and Both modes agree. The old `pad2` slot became `falloff_shape`;
+  uniform size is unchanged.
+
+The viewport draws the selected force's bounds in the accent colour: a 12-edge
+box, three great rings for a sphere, or two rings and four side lines for a
+cylinder. Every force also draws its direction hint (wind arrow, vortex ring
+and axis). A Turbulence Force additionally draws a 3×3×3 lattice of small
+crosses inside its falloff shape in the Primer notice colour, so the noise
+domain is visible while strength, frequency, time scale and size are tuned.
+The guide follows the chosen shape: a sphere drops the lattice corners outside
+its radius and a cylinder keeps the radial columns inside its radius and
+height.
+
+Screenshot: `ui_primer_force_falloff_shape_{dark,light}_1440x900.png` shows the
+Turbulence Force node with Falloff shape Cylinder, its bounds and the guide.

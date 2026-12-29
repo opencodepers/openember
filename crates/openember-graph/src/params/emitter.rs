@@ -180,6 +180,110 @@ impl EmissionCurve {
             self.sample(age).max(0.0)
         }
     }
+
+    /// Reverse the curve over age: every point moves from `age` to `1 - age`.
+    /// The enabled flag is kept. Points keep their multiplier.
+    pub fn reverse(&mut self) {
+        for point in &mut self.points {
+            point.age = 1.0 - point.age.clamp(0.0, 1.0);
+        }
+        self.points
+            .sort_by(|a, b| a.age.total_cmp(&b.age).then(b.value.total_cmp(&a.value)));
+    }
+
+    /// Mirror the multipliers around 1.0: value `v` becomes `max(0, 2 - v)`.
+    /// A rising curve becomes a falling curve and the 1.0 line stays fixed.
+    pub fn mirror(&mut self) {
+        for point in &mut self.points {
+            point.value = (2.0 - point.value).max(0.0);
+        }
+    }
+
+    /// Build a curve from a named preset over age 0 to 1, enabled.
+    pub fn preset(preset: EmissionPreset) -> Self {
+        preset.curve()
+    }
+}
+
+/// Named shapes for an emission curve, used by the curve editor's presets row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EmissionPreset {
+    /// Straight line from 0 at age 0 to 1 at age 1.
+    Linear,
+    /// Slow start, fast finish: age squared.
+    EaseIn,
+    /// Fast start, slow finish: one minus (one minus age) squared.
+    EaseOut,
+    /// A single pulse that rises to 1 at the middle and falls to 0.
+    Pulse,
+}
+
+impl EmissionPreset {
+    /// Word used in the UI and the CLI.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Linear => "linear",
+            Self::EaseIn => "ease in",
+            Self::EaseOut => "ease out",
+            Self::Pulse => "pulse",
+        }
+    }
+
+    /// CLI and MCP name with a hyphen.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Linear => "linear",
+            Self::EaseIn => "ease-in",
+            Self::EaseOut => "ease-out",
+            Self::Pulse => "pulse",
+        }
+    }
+
+    /// Every preset, in menu order.
+    pub const ALL: [EmissionPreset; 4] = [Self::Linear, Self::EaseIn, Self::EaseOut, Self::Pulse];
+
+    /// Parses a preset name, with or without the hyphen.
+    pub fn from_name(name: &str) -> Option<Self> {
+        let key = name.trim().to_ascii_lowercase().replace('_', "-");
+        match key.as_str() {
+            "linear" => Some(Self::Linear),
+            "ease-in" | "easein" => Some(Self::EaseIn),
+            "ease-out" | "easeout" => Some(Self::EaseOut),
+            "pulse" => Some(Self::Pulse),
+            _ => None,
+        }
+    }
+
+    /// The enabled curve this preset makes.
+    pub fn curve(self) -> EmissionCurve {
+        let points: Vec<EmissionPoint> = match self {
+            Self::Linear => vec![EmissionPoint::new(0.0, 0.0), EmissionPoint::new(1.0, 1.0)],
+            Self::EaseIn => (0..=4)
+                .map(|step| {
+                    let t = step as f32 / 4.0;
+                    EmissionPoint::new(t, t * t)
+                })
+                .collect(),
+            Self::EaseOut => (0..=4)
+                .map(|step| {
+                    let t = step as f32 / 4.0;
+                    EmissionPoint::new(t, 1.0 - (1.0 - t) * (1.0 - t))
+                })
+                .collect(),
+            Self::Pulse => vec![
+                EmissionPoint::new(0.0, 0.0),
+                EmissionPoint::new(0.25, 0.5),
+                EmissionPoint::new(0.5, 1.0),
+                EmissionPoint::new(0.75, 0.5),
+                EmissionPoint::new(1.0, 0.0),
+            ],
+        };
+        EmissionCurve {
+            enabled: true,
+            points,
+        }
+    }
 }
 
 /// Normalized age of an emitter at `time`: `(time - start) / duration` when a

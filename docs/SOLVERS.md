@@ -251,3 +251,13 @@ their bits.
 - [docs/MCP.md](MCP.md): every domain and solver tool field.
 - [docs/SIMULATION.md](SIMULATION.md): the domain list and runtime.
 - [docs/SOLVER.md](SOLVER.md): the v0.41.0 tuning guide.
+
+## Force falloff shapes (v0.54.0)
+
+`ForceParams` adds `falloff_shape` (`box` default, `sphere`, `cylinder`),
+compiled into `CompiledForce.falloff_shape`, `ForceSpec.falloff_shape` (GPU
+uniform u32 at the old `pad2` slot) and the CPU fallback. Box keeps the full
+`size` extents; sphere uses radius `size[0] / 2`; cylinder is along Y with
+radius `size[0] / 2` and height `size[1]`. Volume, particle and Both force
+modes use the same shape weight, so GPU and CPU fallback agree and old files
+load as boxes.

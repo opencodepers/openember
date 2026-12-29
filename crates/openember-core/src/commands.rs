@@ -1239,6 +1239,85 @@ pub const COMMANDS: &[CommandSpec] = &[
         ],
     },
     CommandSpec {
+        name: "curves",
+        summary: "List or edit the density and temperature curves of an emitter in an .ember project: presets, mirror, reverse and copy from another emitter.",
+        args: &[
+            ArgSpec {
+                name: "project",
+                kind: ArgKind::Path,
+                required: true,
+                variadic: false,
+                default: None,
+                help: ".ember project file to read or edit.",
+            },
+            ArgSpec {
+                name: "emitter",
+                kind: ArgKind::Text,
+                required: true,
+                variadic: false,
+                default: None,
+                help: "Emitter name or #id whose curves are read or edited.",
+            },
+        ],
+        flags: &[
+            JSON,
+            FlagSpec {
+                name: "--out",
+                kind: Some(ArgKind::Path),
+                default: None,
+                help: "Save the edited project here instead of in place.",
+            },
+            FlagSpec {
+                name: "--density-preset",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Replace the density curve with linear, ease-in, ease-out or pulse.",
+            },
+            FlagSpec {
+                name: "--temperature-preset",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Replace the temperature curve with linear, ease-in, ease-out or pulse.",
+            },
+            FlagSpec {
+                name: "--mirror-density",
+                kind: None,
+                default: None,
+                help: "Mirror density multipliers around 1.0.",
+            },
+            FlagSpec {
+                name: "--reverse-density",
+                kind: None,
+                default: None,
+                help: "Reverse the density curve over age.",
+            },
+            FlagSpec {
+                name: "--mirror-temperature",
+                kind: None,
+                default: None,
+                help: "Mirror temperature multipliers around 1.0.",
+            },
+            FlagSpec {
+                name: "--reverse-temperature",
+                kind: None,
+                default: None,
+                help: "Reverse the temperature curve over age.",
+            },
+            FlagSpec {
+                name: "--copy-density-from",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Copy the density curve from another emitter name or #id.",
+            },
+            FlagSpec {
+                name: "--copy-temperature-from",
+                kind: Some(ArgKind::Text),
+                default: None,
+                help: "Copy the temperature curve from another emitter name or #id.",
+            },
+        ],
+    },
+    CommandSpec {
         name: "node",
         summary: "List a project's nodes, read one node parameter, or set any node parameter by name and save the .ember project.",
         args: &[

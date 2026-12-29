@@ -405,6 +405,9 @@ impl State {
             ShotView::TurbulenceForce => app.shot_turbulence_force(),
             ShotView::EmitterCurves => app.shot_emitter_curves(),
             ShotView::EmitterCurveEditor => app.shot_emitter_curve_editor(),
+            ShotView::ForceFalloffShape => app.shot_force_falloff_shape(),
+            ShotView::ColliderHandles => app.shot_collider_handles(),
+            ShotView::EmitterCurveTools => app.shot_emitter_curve_tools(),
             ShotView::Variations => {
                 if std::env::var("OPENEMBER_PRESET").is_err() {
                     let _ = app.open_library_preset("vortex_plume");
@@ -1292,6 +1295,57 @@ impl State {
         self.timeline_ui.curve_emitter_mode = true;
         self.timeline_ui.curve_emitter_selected = Some((0, 1));
         self.timeline_ui.curve_open = true;
+    }
+
+    /// The v0.54 Turbulence force with a cylinder falloff shape, its bounds
+    /// and the noise domain guide drawn in the viewport.
+    fn shot_force_falloff_shape(&mut self) {
+        self.shot_turbulence_force();
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Force(params) = &mut node.kind
+        {
+            params.falloff_shape = openember_graph::ForceFalloffShape::Cylinder;
+            params.size = [2.6, 2.4, 2.6];
+            params.falloff = 0.45;
+            params.strength = 3.6;
+            params.frequency = 0.7;
+        }
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.ui.node_tab = 0;
+        // General rows end at Octaves and Seed; Falloff Shape sits below them.
+        self.ui.details_scroll = 235.0;
+    }
+
+    /// The v0.54 collider gizmo with its drag handles and the outliner tree.
+    fn shot_collider_handles(&mut self) {
+        self.shot_collider_rows();
+        if let Some(id) = self.selected_node
+            && let Some(node) = self.document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Collider(params) = &mut node.kind
+        {
+            params.kind = openember_graph::ColliderKind::Box;
+            params.size = [1.8, 1.0, 1.8];
+            params.position = [0.0, 0.45, 0.0];
+            params.rotation = [0.0, 0.0, 0.0];
+            params.preview = true;
+        }
+        if let Err(error) = self.apply_graph() {
+            self.menu.message = Some(error);
+        }
+        self.graph_tree_open = true;
+        self.ui.node_tab = 0;
+        self.ui.details_scroll = 0.0;
+    }
+
+    /// The v0.54 curve editor with the preset row and curve tool buttons.
+    fn shot_emitter_curve_tools(&mut self) {
+        self.shot_emitter_curve_editor();
+        self.timeline_ui.curve_emitter_clip[1] = Some(openember_graph::EmissionPreset::curve(
+            openember_graph::EmissionPreset::Pulse,
+        ));
     }
 
     /// Opens the Collider example on its Physics tab with the remaining rows.

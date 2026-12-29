@@ -51,6 +51,9 @@ pub struct TimelineUi {
     /// The emission curve point the editor has selected: (kind, index). Kind 0
     /// is density and kind 1 is temperature.
     pub curve_emitter_selected: Option<(u8, usize)>,
+    /// Copied emission curves for pasting into another emitter: index 0 is
+    /// density and index 1 is temperature.
+    pub curve_emitter_clip: [Option<openember_graph::EmissionCurve>; 2],
 }
 
 impl Default for TimelineUi {
@@ -70,6 +73,7 @@ impl Default for TimelineUi {
             curve_emitter: None,
             curve_emitter_mode: false,
             curve_emitter_selected: None,
+            curve_emitter_clip: [None, None],
         }
     }
 }

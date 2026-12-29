@@ -5,6 +5,7 @@
 
 mod bench;
 mod blender;
+mod curves;
 mod doctor;
 mod domains;
 mod emitters;
@@ -80,6 +81,7 @@ pub fn dispatch(parsed: &Parsed) -> Result<Output, CliError> {
         "queue cancel" => queue::cancel(parsed),
         "blender" => blender::blender(parsed),
         "emitters" => emitters::emitters(parsed),
+        "curves" => curves::curves(parsed),
         "node" => node::node(parsed),
         "graph tree" => graph::tree(parsed),
         "domains list" => domains::list(parsed),

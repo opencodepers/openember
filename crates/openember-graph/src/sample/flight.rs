@@ -1047,7 +1047,7 @@ fn noise_direction(
     safe_normal([sum[0] / total, sum[1] / total, sum[2] / total])
 }
 
-/// How strongly a force acts at `at`, from its box falloff and region.
+/// How strongly a force acts at `at`, from its falloff shape and region.
 fn force_weight(force: &CompiledForce, at: [f32; 3]) -> f32 {
     let rel = [
         at[0] - force.centre[0],
@@ -1059,21 +1059,51 @@ fn force_weight(force: &CompiledForce, at: [f32; 3]) -> f32 {
         force.size[1].abs() * 0.5,
         force.size[2].abs() * 0.5,
     ];
-    let mut edge = 1.0f32;
-    for axis in 0..3 {
-        if half[axis] > 1.0e-5 {
-            let d = (rel[axis].abs() / half[axis]).min(1.0);
-            edge = edge.min(1.0 - d);
+    let box_weight = match force.falloff_shape {
+        crate::ForceFalloffShape::Sphere => {
+            let radius = half[0].max(1.0e-4);
+            let d = (rel[0] * rel[0] + rel[1] * rel[1] + rel[2] * rel[2]).sqrt() / radius;
+            if d >= 1.0 {
+                0.0
+            } else if force.falloff > 0.0 {
+                (1.0 - d).powf(1.0 + force.falloff * 2.0)
+            } else {
+                1.0
+            }
         }
-    }
-    if edge <= 0.0 {
+        crate::ForceFalloffShape::Cylinder => {
+            let radial = (rel[0] * rel[0] + rel[2] * rel[2]).sqrt() / half[0].max(1.0e-4);
+            let axial = rel[1].abs() / half[1].max(1.0e-4);
+            let edge = (1.0 - radial.max(axial)).clamp(0.0, 1.0);
+            if edge <= 0.0 {
+                0.0
+            } else if force.falloff > 0.0 {
+                edge.powf(1.0 + force.falloff * 2.0)
+            } else {
+                1.0
+            }
+        }
+        crate::ForceFalloffShape::Box => {
+            let mut edge = 1.0f32;
+            for axis in 0..3 {
+                if half[axis] > 1.0e-5 {
+                    let d = (rel[axis].abs() / half[axis]).min(1.0);
+                    edge = edge.min(1.0 - d);
+                }
+            }
+            if edge <= 0.0 {
+                return 0.0;
+            }
+            if force.falloff > 0.0 {
+                edge.powf(1.0 + force.falloff * 2.0)
+            } else {
+                1.0
+            }
+        }
+    };
+    if box_weight <= 0.0 {
         return 0.0;
     }
-    let box_weight = if force.falloff > 0.0 {
-        edge.powf(1.0 + force.falloff * 2.0)
-    } else {
-        1.0
-    };
     let region_weight = if force.region.is_set() {
         let rr = [
             at[0] - force.region.centre[0],

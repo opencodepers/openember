@@ -37,7 +37,7 @@ struct ForceInfo {
     length: f32,
     swirl: f32,
     vorticle_size: f32,
-    pad: f32,
+    falloff_shape: u32,
     region_centre: vec4<f32>,
     region_size: vec4<f32>,
     region_axis: vec4<f32>,
@@ -179,13 +179,35 @@ fn hash_axis(seed: u32, index: u32) -> vec3<f32> {
 /// Largest velocity one substep may gain from a force, in metres per second.
 const MAX_ADDED: f32 = 1.5;
 
-/// Weight of the force at `point`, 0 outside its box and 1 in its core.
+/// Weight of the force region at `point`, 0 outside and 1 in its core.
+/// The shape is a box, a sphere (radius size.x / 2) or a cylinder along y
+/// (radius size.x / 2, height size.y).
 fn box_weight(point: vec3<f32>) -> f32 {
     let f = u.force;
     let half = max(f.size.xyz * 0.5, vec3<f32>(1.0e-4));
-    let t = abs(point - f.centre.xyz) / half;
-    // `falloff` 0 is a hard box, 1 fades from the centre out.
     let soft = max(f.size.w * 0.5, 1.0e-4);
+    let d = point - f.centre.xyz;
+    if (f.falloff_shape == 1u) {
+        let t = length(d) / half.x;
+        if (t > 1.0) {
+            return 0.0;
+        }
+        let edge = clamp((t - (1.0 - soft)) / soft, 0.0, 1.0);
+        return 1.0 - edge * edge;
+    }
+    if (f.falloff_shape == 2u) {
+        let radial = length(vec2<f32>(d.x, d.z)) / half.x;
+        let axial = abs(d.y) / half.y;
+        if (radial > 1.0 || axial > 1.0) {
+            return 0.0;
+        }
+        let edge_r = clamp((radial - (1.0 - soft)) / soft, 0.0, 1.0);
+        let edge_a = clamp((axial - (1.0 - soft)) / soft, 0.0, 1.0);
+        let edge = max(edge_r, edge_a);
+        return 1.0 - edge * edge;
+    }
+    let t = abs(d) / half;
+    // `falloff` 0 is a hard box, 1 fades from the centre out.
     var w = 1.0;
     if (t.x > 1.0 || t.y > 1.0 || t.z > 1.0) {
         return 0.0;

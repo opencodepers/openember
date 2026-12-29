@@ -173,3 +173,29 @@ openember-cli export particles project.ember --out puffs --range 0-24 --format c
 or `csv`, and `--stream` is `points` or `full`. With `--frame` or a single-frame
 range and no per-frame node setting, `--out` is the exact output file; without
 `--out` the node filename and format extension are used.
+
+## Collider viewport gizmo handles (v0.54.0)
+
+Selected colliders now have draggable viewport handles on top of the existing
+outline and ground-plane move drag:
+
+- **Move ring:** the circle at the collider centre drags it on its horizontal
+  plane (X/Z), as before.
+- **Resize handles:** a box shows three filled axis handles at its +X, +Y and
+  +Z half extents (dragging changes `size[axis]` by twice the world drag, so
+  pulling the +X handle to the right grows the box by that distance on each
+  side; clamped 0.02 to 10.0 m). A sphere shows its +X radius handle (clamped
+  0.01 to 5.0 m). A cylinder shows its radius handle and its Y height handle
+  (`.ember` `size[1]`, clamped 0.02 to 10.0 m). Plane and mesh colliders only
+  move; a mesh keeps its OBJ wire vertices.
+- The same handles work for the `Collider` and `CylinderCollider` nodes. Grab
+  and drag use a shared ray/axis intersection, so a drag starts only on the
+  visible handle and updates the collider and its voxel field live.
+- The outliner (`graph tree`, the left tree in the graph) lists colliders under
+  the Colliders section, and every collider field (kind, size, radius,
+  position, rotation, bounce, friction, thickness, preview and the rest) saves
+  in `.ember` project JSON and scene JSON. The CLI/MCP `node` and `graph tree`
+  commands read the same nodes.
+
+Screenshot: `ui_primer_collider_handles_{dark,light}_1440x900.png` shows a box
+collider with its move ring and three axis handles beside the outliner.
