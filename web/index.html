@@ -187,13 +187,13 @@
         </button>
       </div>
       <div class="oe-tl-fields">
-        <label class="oe-tl-field oe-field"><span class="oe-tl-field-label">Key</span>
+        <label class="oe-tl-field"><span class="oe-tl-field-label">Key</span>
           <span class="spectrum-Picker spectrum-Picker--sizeS"><select id="tl-path" class="spectrum-Picker-input" aria-label="Timeline parameter"></select></span>
         </label>
-        <label class="oe-tl-field oe-field"><span class="oe-tl-field-label">Value</span>
+        <label class="oe-tl-field"><span class="oe-tl-field-label">Value</span>
           <span class="spectrum-NumberField spectrum-NumberField--sizeS"><input id="tl-value" class="spectrum-NumberField-input oe-tl-value" type="number" step="0.01" aria-label="Timeline value"></span>
         </label>
-        <label class="oe-tl-field oe-field"><span class="oe-tl-field-label">Interp</span>
+        <label class="oe-tl-field"><span class="oe-tl-field-label">Interp</span>
           <span class="spectrum-Picker spectrum-Picker--sizeS"><select id="tl-interp" class="spectrum-Picker-input" aria-label="Key interpolation" title="How this key reaches the next key" disabled>
             <option value="linear">Linear</option>
             <option value="smooth">Smooth</option>
@@ -201,7 +201,7 @@
             <option value="step">Step</option>
           </select></span>
         </label>
-        <label class="oe-tl-field oe-field" title="Frame of the selected key; type a number and press Enter"><span class="oe-tl-field-label">Frame</span>
+        <label class="oe-tl-field" title="Frame of the selected key; type a number and press Enter"><span class="oe-tl-field-label">Frame</span>
           <span class="spectrum-NumberField spectrum-NumberField--sizeS"><input id="tl-key-frame" class="spectrum-NumberField-input oe-tl-frame" type="number" step="1" min="0" aria-label="Selected key frame" placeholder="—" disabled></span>
         </label>
       </div>
@@ -231,8 +231,8 @@
       <span class="oe-curves-title spectrum-Heading spectrum-Heading--sizeXS"><span data-icon="graph"></span> Curve editor</span>
       <span class="oe-curves-read" id="tl-curve-read"></span>
       <div class="oe-curves-tools">
-        <label class="oe-tl-field spectrum-Checkbox oe-field" title="Snap key, handle and curve drags to the snap step"><input type="checkbox" id="tl-snap" class="spectrum-Checkbox-input" checked><span class="spectrum-Checkbox-box" aria-hidden="true"></span><span class="spectrum-Checkbox-label">Snap</span></label>
-        <label class="oe-tl-field oe-field" title="Snap step in frames"><span class="oe-tl-field-label">Step</span><span class="spectrum-NumberField spectrum-NumberField--sizeS"><input id="tl-snap-step" class="spectrum-NumberField-input oe-tl-frame" type="number" min="1" step="1" value="1" aria-label="Snap step in frames"></span></label>
+        <label class="oe-tl-field spectrum-Checkbox" title="Snap key, handle and curve drags to the snap step"><input type="checkbox" id="tl-snap" class="spectrum-Checkbox-input" checked><span class="spectrum-Checkbox-box" aria-hidden="true"></span><span class="spectrum-Checkbox-label">Snap</span></label>
+        <label class="oe-tl-field" title="Snap step in frames"><span class="oe-tl-field-label">Step</span><span class="spectrum-NumberField spectrum-NumberField--sizeS"><input id="tl-snap-step" class="spectrum-NumberField-input oe-tl-frame" type="number" min="1" step="1" value="1" aria-label="Snap step in frames"></span></label>
         <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="tl-loop-in" type="button" title="Set the loop start to the playhead frame">Loop in</button>
         <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="tl-loop-out" type="button" title="Set the loop end to the playhead frame">Loop out</button>
         <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="tl-loop-clear" type="button" title="Clear the loop area" disabled>Clear loop</button>
