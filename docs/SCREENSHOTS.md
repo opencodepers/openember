@@ -873,13 +873,38 @@ XDG_DATA_HOME=/tmp/v050-shot-home \
 # other views: --view vdb-remap --frame 2, --view vdb-composite --frame 2
 ```
 
+## v0.56.0 browser parity captures (Chromium, software GL)
+
+Four 1440×900 headless Chromium captures from `web/scripts/check-web.mjs` on
+the `0.56.0-web.1` build (commit `8a5c3a5` in the browser header; core 0.56.0,
+bridge `openember-web 0.56.0`) on the cloud VM `rh0l6v20ah` with SwiftShader
+software GL, no hardware GPU. All four were viewed on 2026-12-29 before
+release; the full browser check passed 163/163 with zero page errors.
+
+- `web/checks/web-parity-force.png`: the Force panel with falloff shape rows
+  and mask over the foggy background, with the check project open; dark theme.
+- `web/checks/web-parity-collider.png`: the Collider panel and the SVG box
+  outline with centre move ring and +X/+Y/+Z resize handles around the fire;
+  dark theme.
+- `web/checks/web-parity-curves.png`: the Emitter panel with the Emission
+  curves editor: Copy both curves / Paste both curves, Density curve enabled,
+  per-row Copy/Paste/Mirror/Reverse/Reset to 1/Add point, and the Linear /
+  Ease in / Ease out / Pulse presets row; dark theme.
+- `web/checks/web-parity-materials.png`: the Render panel with Sky HDR
+  `sky_dusk.hdr` loaded (64×32) and the parsed top/horizon/bottom bands in the
+  status line; dark theme.
+
+The six desktop v0.55.4 captures below are regenerated from the merged tree.
+
 ## v0.55.4 force falloff shape, collider handles and curve tools captures
 
-Six 1440×900 headless captures were generated from the release binary at commit
-`54b7dbce4` under software Vulkan (lavapipe 25.2.8, llvmpipe LLVM 20.1.2) with
+Six 1440×900 headless captures were regenerated from the merged main tree at
+commit `8a5c3a50d` (v0.55.4 base, before the v0.56.0 version bump) under
+software Vulkan (lavapipe 25.2.8, llvmpipe LLVM 20.1.2) on `rh0l6v20ah` with
 `--ui-shot <path> --size 1440x900 --view <name>` (`force-falloff-shape`,
 `collider-handles`, `emitter-curve-tools`) and `OPENEMBER_LIGHT=1` for the
-light theme. All six were viewed before release.
+light theme. All six were viewed again on 2026-12-29 before the v0.56.0
+release; the images replace the earlier `54b7dbce4` captures.
 
 - `assets/screenshots/ui_primer_force_falloff_shape_dark_1440x900.png` and
   `ui_primer_force_falloff_shape_light_1440x900.png`: the Turbulence Force

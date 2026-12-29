@@ -370,3 +370,18 @@ HDR loader is cached per file version for the viewport and panel. Scene
 controls now have workbench captures for loaded, empty and error HDR states in
 dark/light and comfortable/compact, and the missing-HDR screenshot is kept in
 the CI artifact.
+
+## Seventh pass: browser parity controls (v0.56.0, 2026-12-29)
+
+The browser Force panel (falloff shape, inverse falloff, kind rows, mask),
+Collider panel (kind, size/radius, rotation, open face, thickness, physics,
+preview and colour), Emitter emission curve tools (canvas rows, preset and
+clipboard buttons, switches) and Render scene section (ground material,
+shadow catcher, Sky HDR with status line) use Spectrum 2 component classes and
+generated Spectrum tokens only. `web/scripts/check-spectrum.mjs`,
+`node design/gen-tokens.mjs --check` and `node design/check-literals.mjs` pass;
+the browser check scans the new controls at runtime for missing Spectrum 2
+classes and finds none. Octicons are used for the zoom buttons and the collider
+gizmo is a plain SVG with token-coloured strokes; no typed glyphs or emoji were
+added. No open UI defect is known for these surfaces; hardware-GPU rendering
+and real phone/Safari/Firefox visual checks remain untested on this VM.

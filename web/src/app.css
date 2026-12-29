@@ -874,3 +874,26 @@ button, input, select { font-family: inherit; }
   .oe-graph-wrap { height: 280px; }
   .oe-footer { padding: var(--spectrum-spacing-75) var(--spectrum-spacing-200); }
 }
+
+/* Collider gizmo overlay: outlines and handles drawn over the viewport canvas. */
+.oe-gizmo { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 1; }
+.oe-gizmo-line { fill: none; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.oe-gizmo-move { fill: none; }
+.oe-gizmo-handle { stroke: var(--spectrum-background-layer-1-color); }
+
+/* Emitter emission curves inside the Emitter details panel. */
+.oe-ecurve-top { display: grid; gap: var(--spectrum-spacing-75); margin: 0 0 var(--spectrum-spacing-150); }
+.oe-ecurve-actions, .oe-ecurve-tools, .oe-ecurve-presets { display: flex; flex-wrap: wrap; gap: var(--spectrum-spacing-75); align-items: center; }
+.oe-ecurve-actions .spectrum-Button, .oe-ecurve-tools .spectrum-Button, .oe-ecurve-presets .spectrum-Button { width: auto; }
+.oe-ecurve-clip-note { margin: 0; }
+.oe-ecurve { display: grid; gap: var(--spectrum-spacing-75); margin: 0 0 var(--spectrum-spacing-200); padding: var(--spectrum-spacing-150); border: var(--spectrum-border-width-100) solid var(--spectrum-gray-300); border-radius: var(--spectrum-corner-radius-medium-size-small); background: var(--spectrum-background-layer-1-color); }
+.oe-ecurve-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--spectrum-spacing-100); flex-wrap: wrap; }
+.oe-ecurve-name { font-weight: var(--spectrum-bold-font-weight); }
+.oe-ecurve-read { margin: 0; text-align: right; }
+.oe-ecurve-switch { margin: 0; }
+.oe-ecurve-preset-label { margin-right: var(--spectrum-spacing-50); }
+.oe-ecurve-canvas { display: block; width: 100%; height: 112px; border-radius: var(--spectrum-corner-radius-small-default); background: var(--spectrum-background-layer-2-color); cursor: crosshair; touch-action: none; }
+.oe-hdr-status { overflow-wrap: anywhere; }
+.oe-hdr-status.is-error { color: var(--spectrum-negative-visual-color); }
+.oe-hdr-status.is-ok { color: var(--spectrum-positive-visual-color); }
+.oe-text { width: 100%; }

@@ -1756,3 +1756,42 @@ with the median, and do not read the difference as a speed change. No speedup
 is claimed. The viewport row is skipped because no hardware GPU adapter is
 present. The v0.55.4 changes add force falloff shapes, collider gizmo handles
 and curve tools; the solver hot path is unchanged.
+
+## Browser parity and merged-tree housekeeping, v0.56.0 (host `rh0l6v20ah`)
+
+Machine: cloud VM host `rh0l6v20ah`, Ubuntu 24.04.5 LTS, x86_64, Intel Xeon
+E-2386G CPU at 3.50 GHz with 4 logical threads visible, 15 GiB RAM, **no
+hardware GPU**. Software Vulkan is llvmpipe (LLVM 20.1.2, 256 bits) through
+Mesa 25.2.8-0ubuntu0.24.04.5; the viewport case is skipped because llvmpipe is
+not a hardware GPU. These are **VM CPU numbers**, not hardware GPU numbers.
+
+The benchmark was run after the v0.55.4 merge (commit `8a5c3a50d`, report
+build stamp `0.55.4`, before the v0.56.0 version bump) on the merged main tree:
+
+```sh
+./openember bench --out-dir . --steps 2 --runs 5
+```
+
+The report is committed as `docs/benchmarks/v0.56.0.json` and
+`docs/benchmarks/v0.56.0.md`, generated 2026-12-29T13:35:05Z.
+
+| Case | Status | Median | Min | Max | Machine |
+| --- | --- | ---: | ---: | ---: | --- |
+| 256³ simulation step, 1 thread | measured | 1935.246 ms/step | 1690.821 | 2000.565 | `rh0l6v20ah` (VM CPU) |
+| 256³ simulation step, 2 threads | measured | 1031.158 ms/step | 892.321 | 1100.216 | `rh0l6v20ah` (VM CPU) |
+| 256³ simulation step, 4 threads | measured | 683.017 ms/step | 623.763 | 983.250 | `rh0l6v20ah` (VM CPU) |
+| 512³ volume memory footprint | measured | 2560.000 MiB | 2560.000 | 2560.000 | `rh0l6v20ah` (VM CPU) |
+| Viewport frame time, GPU timestamps | skipped | — no value | — | — | `rh0l6v20ah` (llvmpipe software adapter, not a hardware GPU) |
+| Sparse vs dense step cost, 128³, 4 threads | measured | sparse 87.881 ms/step | 84.460 | 96.669 | `rh0l6v20ah` (VM CPU) |
+| Dense volume, same case | measured | 88.974 ms/step | 80.788 | 92.674 | `rh0l6v20ah` (VM CPU) |
+| VDB sequence write, 3 frames, 64³ | measured | 7.334 ms/frame | 7.230 | 8.103 | `rh0l6v20ah` (VM CPU) |
+| VDB sequence read, 3 frames, 64³ | measured | 4.259 ms/frame | 4.023 | 6.331 | `rh0l6v20ah` (VM CPU) |
+
+These are 2-step, 5-run cases (unlike the earlier 1-step, 2-run v0.55.4 run);
+the sparse and dense 128³ medians are effectively equal in this run
+(87.881 vs 88.974 ms/step). The shared VM was busy, so ranges overlap and the
+numbers are not a speed comparison. No speedup is claimed. Older v0.55.4 and
+v0.53.0 rows above stay as measured on their own runs. The v0.56.0 changes are
+browser-side plus the version envelope; the desktop solver hot path is
+unchanged. The viewport row is skipped because no hardware GPU adapter is
+present.

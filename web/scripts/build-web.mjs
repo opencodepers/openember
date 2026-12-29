@@ -68,6 +68,13 @@ fs.cpSync(path.join(WEB, "src"), path.join(DIST, "src"), { recursive: true });
 fs.cpSync(path.join(WEB, "vendor"), path.join(DIST, "vendor"), { recursive: true });
 if (fs.existsSync(path.join(WEB, "assets"))) fs.cpSync(path.join(WEB, "assets"), path.join(DIST, "assets"), { recursive: true });
 
+// Radiance sky HDR files the browser can load through the Render node's sky_hdr
+// slot, copied under dist/hdr by file name.
+const hdrDir = path.join(DIST, "hdr");
+fs.mkdirSync(hdrDir, { recursive: true });
+const hdrs = fs.readdirSync(path.join(ROOT, "assets/samples")).filter((f) => f.toLowerCase().endsWith(".hdr")).sort();
+for (const h of hdrs) fs.copyFileSync(path.join(ROOT, "assets/samples", h), path.join(hdrDir, h));
+
 // Presets: the real sample projects from the repo, byte for byte.
 const presetDir = path.join(DIST, "presets");
 fs.mkdirSync(presetDir, { recursive: true });
@@ -108,6 +115,7 @@ const build = {
   wasmBytes: wasm.byteLength,
   wasmSha256: crypto.createHash("sha256").update(wasm).digest("hex"),
   presets: index.length,
+  hdrs,
   solver: "openember-core CPU reference solver + openember-graph compiler, Rust to wasm32-unknown-unknown",
 };
 fs.writeFileSync(path.join(DIST, "build.json"), JSON.stringify(build, null, 2) + "\n");

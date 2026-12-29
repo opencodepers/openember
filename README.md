@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.55.4-blue)](https://github.com/opencodepers/openember/releases/tag/v0.55.4)
+[![Release](https://img.shields.io/badge/release-v0.56.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.56.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.55.4. The core works: the node graph, a GPU
+> **Status:** early. Version 0.56.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -79,6 +79,12 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > viewport bounds and a noise-domain guide, draggable collider resize handles,
 > and curve copy/paste, mirror/reverse and Linear, Ease in, Ease out and Pulse
 > presets in the emitter curve editor, CLI and MCP.
+> The v0.56.0 release brings the browser app to merged-main parity: Force
+> falloff shape panels, collider gizmo handles, emitter curve tools, RK4
+> advection, flame sheet and soot rows, ground materials, shadow catcher and a
+> Radiance HDR sky; adds the PR preview channel beside the stable Pages root
+> with Chromium checks in every Pages run; and records the merged-tree
+> benchmark and fresh desktop screenshots.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window in the Adobe Spectrum 2 dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_spectrum2_dark_1600x1200.png)
@@ -91,8 +97,12 @@ software Vulkan; see [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md).
 ## Try it in your browser
 
 **Live web app:** <https://opencodepers.github.io/openember/> — free, no account,
-no install; works on a phone (390 px) and on a desktop (1440 px). Source and
-build steps: [web/README.md](web/README.md).
+no install; works on a phone (390 px) and on a desktop (1440 px). Open pull
+requests from this repository also get a preview at
+`https://opencodepers.github.io/openember/preview/pr-<number>/` (for example
+<https://opencodepers.github.io/openember/preview/pr-59/>), built and checked
+in Chromium before it is published. Source and build steps:
+[web/README.md](web/README.md).
 
 ![OpenEmber Web in the desktop dark theme: the Campfire Night sample in the WebGL viewport, the node graph next to it and the Render look controls below](web/checks/desktop-dark-1440.png)
 
@@ -491,6 +501,79 @@ numbers, not a speed comparison, and no speedup is claimed.
 
 The six 1440×900 captures are listed in [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md); see
 [docs/releases/v0.55.4.md](docs/releases/v0.55.4.md).
+
+## Browser parity, preview channel and merged-tree housekeeping (0.56.0)
+
+Version 0.56.0 brings the browser app up to merged main and adds the preview
+channel the roadmap asked for. The shared command table has **44 CLI commands
+and 44 MCP tools**; the desktop, CLI, MCP, browser and WASM bridge stay on the
+same version envelope: `openember-cli 0.56.0`, `openember-core 0.56.0`,
+`openember-web 0.56.0` and the browser package `0.56.0-web.1`.
+
+**Browser parity (real and interactive in WebGL 2).**
+
+- **Force falloff shapes.** The Force panel edits Kind, Mode, Strength,
+  Position, Size, Falloff, **Falloff shape** (box, sphere, cylinder), Inverse
+  falloff and the rows for each of the nine kinds plus the channel mask. The
+  Rust CPU force pass behind the browser uses the falloff shape, so switching
+  box / sphere / cylinder changes the fields.
+- **Collider gizmo handles.** The Collider panel edits Kind, Size or Radius,
+  Position, Rotation, Open face, Thickness, Bounce, Friction, One-way,
+  Kill-on-contact, Preview and colour. The viewport draws an SVG outline for
+  each preview collider in the shared orbit camera; the centre ring moves a
+  collider on its ground plane and the round handles resize a box (+X, +Y, +Z),
+  a sphere (radius) or a cylinder (radius and Y height). Ray/axis picking uses
+  the same rules as desktop, sizes clamp, a drag is one undo step, the panel
+  refreshes on release, and all values save in `.ember`.
+- **Emitter curve tools.** The Emission curves editor in the Emitter panel
+  draws the density and temperature curves with draggable points,
+  double-click add, right-click delete, per-row and both-curve Copy/Paste,
+  Mirror, Reverse, Reset to 1, Add point and Linear / Ease in / Ease out /
+  Pulse presets; the Rust solver samples the saved curves. Emitters also gain
+  **Flame sheet**, **Sheet speed**, **Sheet height** and **Soot** rows.
+- **RK4 advection.** The Simulation panel offers Semi-Lagrangian, MacCormack
+  and RK4; all three run in the Rust CPU solver inside WebAssembly.
+- **Scene materials, shadow catcher and HDR sky.** The Render panel chooses a
+  ground material (**Studio**, **Concrete**, **Charred**), toggles **Shadow
+  catcher**, and loads a Radiance `.hdr` sky by URL or bundled name
+  (`sky_dusk.hdr`, copied to `dist/hdr/`). The JS port parses real Radiance
+  RGBE bands and caches the image; missing and wrong-format files show clear
+  errors and fall back to the gradient sky. Scene materials and HDR are real
+  on WebGL 2; the WebGL 1 fallback keeps the old gradient and floor and says so.
+- **WASM bridge version.** `crates/openember-web` exports
+  `oe_bridge_version_ptr` / `oe_bridge_version_len` returning
+  `openember-web 0.56.0`; the Status dialog and hardware report show
+  `openember-web 0.56.0`, `openember-core 0.56.0` and `0.56.0-web.1`.
+
+**Preview channel.** `.github/workflows/pages.yml` uses the composite action
+`.github/actions/web-check` to build the WASM solver, run the Spectrum 2
+static checks, token and literal gates and the full Chromium check before
+publishing. Every main push that changes the web build publishes the stable
+root <https://opencodepers.github.io/openember/>; each same-repo PR head is
+published at `https://opencodepers.github.io/openember/preview/pr-<n>/`.
+Closing the PR rebuilds the root and removes its preview; fork PRs are skipped.
+Open previews are kept on the `preview-store` branch; the `github-pages`
+environment allows `main` and `refs/pull/*/merge`.
+
+**Measured merged-tree numbers.** `docs/benchmarks/v0.56.0.{json,md}` was
+measured on the merged main tree at commit `8a5c3a50d` (the report keeps the
+real build stamp 0.55.4) on the cloud VM `rh0l6v20ah` (Ubuntu 24.04.5 LTS,
+x86_64, Intel Xeon E-2386G at 3.50 GHz, 4 logical threads, 15 GiB RAM, **no
+hardware GPU**; software Vulkan llvmpipe LLVM 20.1.2 through Mesa 25.2.8)
+with `./openember bench --out-dir . --steps 2 --runs 5`: 256³ step
+1935.246 / 1031.158 / 683.017 ms/step at 1 / 2 / 4 threads, 512³ memory
+2560.000 MiB, viewport frame time **skipped** (no hardware GPU adapter),
+sparse 87.881 vs dense 88.974 ms/step at 128³, VDB sequence write
+7.334 ms/frame and read 4.259 ms/frame. The shared VM was busy and the ranges
+overlap; older v0.55.4 and v0.53.0 rows stay as measured. No speedup is
+claimed.
+
+**Screenshots and checks.** The six 1440×900 v0.55.4 captures were regenerated
+from the merged tree in both themes and viewed; the browser check (`163`
+checks, zero page errors) captures the new browser parity views and report in
+`web/checks/`. See [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md),
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md) and
+[docs/releases/v0.56.0.md](docs/releases/v0.56.0.md).
 
 ## Adaptive CFL, turbulence force and emitter curves (0.53.0)
 

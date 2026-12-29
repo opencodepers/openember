@@ -1,0 +1,46 @@
+name: Web build and Chromium check
+description: Build the WebAssembly solver and browser app, run the static Spectrum 2 checks and the Chromium check.
+
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: wasm32-unknown-unknown
+
+    - uses: Swatinem/rust-cache@v2
+
+    - uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+        cache: npm
+        cache-dependency-path: web/package-lock.json
+
+    - name: Build the WebAssembly solver
+      shell: bash
+      run: cargo build --release -p openember-web --target wasm32-unknown-unknown
+
+    - name: Install web dependencies and Chromium
+      shell: bash
+      working-directory: web
+      run: |
+        npm ci --no-audit --no-fund
+        npx playwright install --with-deps chromium
+
+    - name: Build the browser app
+      shell: bash
+      run: node web/scripts/build-web.mjs
+
+    - name: Spectrum 2 static check
+      shell: bash
+      run: node web/scripts/check-spectrum.mjs
+
+    - name: Design tokens and literal gate
+      shell: bash
+      run: |
+        node design/gen-tokens.mjs --check
+        node design/check-literals.mjs
+
+    - name: Browser check
+      shell: bash
+      run: node web/scripts/check-web.mjs

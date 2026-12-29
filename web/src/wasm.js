@@ -41,6 +41,11 @@ export async function loadEngine(url) {
     exports: ex,
     wasmBytes: bytes.byteLength,
 
+    /** Version string compiled into the WASM bridge (same workspace version). */
+    bridgeVersion() {
+      return decoder.decode(new Uint8Array(memory(), ex.oe_bridge_version_ptr(), ex.oe_bridge_version_len()));
+    },
+
     /** New built-in plume project; returns canonical project JSON. */
     newProject(name) {
       call(ex.oe_new_project(writeInput(name), 0));

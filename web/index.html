@@ -125,14 +125,15 @@
       <div class="oe-viewport-box">
         <div class="oe-canvas-wrap" id="canvas-wrap">
           <canvas id="viewport" aria-label="Fire and smoke viewport"></canvas>
+          <svg id="gizmo" class="oe-gizmo" aria-hidden="true"></svg>
           <span class="oe-corner oe-corner--tl" aria-hidden="true"></span>
           <span class="oe-corner oe-corner--tr" aria-hidden="true"></span>
           <span class="oe-corner oe-corner--bl" aria-hidden="true"></span>
           <span class="oe-corner oe-corner--br" aria-hidden="true"></span>
           <div class="oe-canvas-hint spectrum-Tooltip" id="canvas-hint">Drag to orbit · wheel to zoom · double-click to reset camera</div>
           <div class="oe-zoom-btns" aria-label="Camera zoom">
-            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only oe-zoom-btn oe-btn oe-btn--quiet oe-btn--icon" id="btn-zoom-in" type="button" aria-label="Zoom in" title="Zoom in">+</button>
-            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only oe-zoom-btn oe-btn oe-btn--quiet oe-btn--icon" id="btn-zoom-out" type="button" aria-label="Zoom out" title="Zoom out">−</button>
+            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only oe-zoom-btn oe-btn oe-btn--quiet oe-btn--icon" id="btn-zoom-in" type="button" aria-label="Zoom in" title="Zoom in"><span data-icon="plus"></span></button>
+            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only oe-zoom-btn oe-btn oe-btn--quiet oe-btn--icon" id="btn-zoom-out" type="button" aria-label="Zoom out" title="Zoom out"><span data-icon="dash"></span></button>
           </div>
           <div class="oe-canvas-msg" id="canvas-msg" hidden></div>
         </div>

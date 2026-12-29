@@ -1,5 +1,5 @@
-//! v0.55.4 CLI surface: the crate version, falloff shape and curve editing
-//! through the JSON command path, plus the v0.53.0 controls kept in place.
+//! v0.55.4 CLI surface, kept in v0.56.0: the crate version, falloff shape and
+//! curve editing through the JSON command path, plus the v0.53.0 controls.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -41,7 +41,7 @@ fn temp_root(label: &str) -> PathBuf {
 }
 
 #[test]
-fn version_prints_v0554() {
+fn version_prints_the_workspace_version() {
     let output = Command::new(binary())
         .arg("--version")
         .output()
@@ -49,7 +49,7 @@ fn version_prints_v0554() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).trim(),
-        "openember-cli 0.55.4"
+        "openember-cli 0.56.0"
     );
 }
 

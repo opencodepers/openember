@@ -116,6 +116,17 @@ uniform float uScene;
 // Render-time curl-noise detail pass strength (0 turns it off).
 uniform float uDetail;
 uniform float uSoot;
+// Scene material and sky: 0.55.4 parity. Ground presets Studio, Concrete and
+// Charred, the shadow-catcher floor, and the Radiance HDR sky bands.
+uniform float uGroundChecker;
+uniform vec3 uGroundA;
+uniform vec3 uGroundB;
+uniform float uGroundRough;
+uniform float uShadowCatcher;
+uniform vec3 uSkyTop;
+uniform vec3 uSkyHorizon;
+uniform vec3 uSkyBottom;
+uniform float uSkyHdrOn;
 out vec4 outColor;
 
 float hash12(vec2 p) {
@@ -179,8 +190,14 @@ vec3 curlField(vec3 p) {
   return vec3(2.3 * c3 - 2.9 * c2, 1.3 * c1 - 3.1 * c3, 1.1 * c2 - 2.1 * c1);
 }
 
-// A ray's sky: gradient with a dusty horizon band and a warm glow on the line.
+// A ray's sky: the three colour bands of a loaded Radiance HDR image when the
+// sky_hdr slot holds a valid file, else the gradient with a dusty horizon band
+// and a warm glow on the line.
 vec3 skyColor(vec3 rd) {
+  if (uSkyHdrOn > 0.5) {
+    if (rd.y >= 0.0) return max(mix(uSkyHorizon, uSkyTop, smoothstep(0.0, 0.35, rd.y)), vec3(0.0));
+    return max(mix(uSkyHorizon, uSkyBottom, smoothstep(0.0, -0.35, rd.y)), vec3(0.0));
+  }
   float h = clamp(rd.y, -0.2, 1.0);
   vec3 top = uBgTop * 1.25;
   vec3 hor = mix(uBgBottom, vec3(0.30, 0.26, 0.28), 0.45);
@@ -207,12 +224,18 @@ float floorShadow(vec3 p, vec3 ld) {
 vec3 floorColor(vec3 p, vec3 rd, float tFloor, vec3 sky) {
   float cell = 0.22;
   float ch = mod(floor(p.x / cell) + floor(p.z / cell), 2.0);
-  vec3 albedo = mix(vec3(0.205, 0.215, 0.240), vec3(0.098, 0.105, 0.125), ch);
+  float contrast = clamp(uGroundChecker, 0.0, 1.0);
+  vec3 checker = mix(uGroundA, uGroundB, ch > 0.5 ? 1.0 : 0.0);
+  vec3 albedo = mix(mix(uGroundA, uGroundB, 0.5), checker, contrast);
+  float roughness = clamp(uGroundRough, 0.0, 1.0);
   float lam = max(uLightDir.y, 0.0);
   float shadow = floorShadow(p + vec3(0.0, 0.012, 0.0), uLightDir);
   vec3 keyCol = vec3(1.0, 0.84, 0.66);
   vec3 ambCol = vec3(0.36, 0.48, 0.72);
   vec3 lit = ambCol * (0.06 + uAmbient * 1.8) + keyCol * uScatter * lam * (0.07 + 0.93 * shadow) * 0.82 + (uBgTop + uBgBottom) * 0.55;
+  // Rougher floors spread the key highlight; smoother presets keep a sheen.
+  float sheen = pow(max(dot(reflect(rd, vec3(0.0, 1.0, 0.0)), uLightDir), 0.0), mix(48.0, 4.0, roughness)) * (1.0 - roughness) * (0.18 + 0.82 * shadow);
+  lit += keyCol * uScatter * sheen * 0.55;
   float glow = exp(-dot(p.xz, p.xz) * 1.9) * smoothstep(-HALF_BOX, 0.0, p.y);
   lit += vec3(1.0, 0.36, 0.10) * uEmission * 9.0 * glow * (0.22 + 0.78 * (1.0 - shadow));
   // Sky light bounce: the background colours light the ground like an environment.
@@ -415,7 +438,16 @@ void main() {
       backdrop = skyColor(rd);
       if (rd.y < -0.0001) {
         float tFloor = (-HALF_BOX - ro.y) / rd.y;
-        if (tFloor > 0.0) backdrop = floorColor(ro + rd * tFloor, rd, tFloor, backdrop);
+        if (tFloor > 0.0) {
+          vec3 groundPoint = ro + rd * tFloor;
+          if (uShadowCatcher > 0.5) {
+            // Invisible floor: only its volume shadow darkens the sky.
+            float catcherShadow = floorShadow(groundPoint + vec3(0.0, 0.012, 0.0), uLightDir);
+            backdrop = backdrop * (0.22 + 0.78 * catcherShadow);
+          } else {
+            backdrop = floorColor(groundPoint, rd, tFloor, backdrop);
+          }
+        }
       }
     }
     col = clamp(backdrop, 0.0, 1.0) * T + lit;
@@ -1189,7 +1221,9 @@ export class VolumeRenderer {
     const lookKey = [
       look.exposure, look.emissionStrength, look.smokeAbsorption, look.scatter, look.ambient,
       look.vignette, look.gamma, look.rampPos, look.lightAzimuth, look.lightElevation,
-      ...(look.bgTop || []), ...(look.bgBottom || []), look.scene, look.detail, look.soot, toneMap,
+      ...(look.bgTop || []), ...(look.bgBottom || []), look.scene, look.detail, look.soot,
+      ...(look.groundA || []), ...(look.groundB || []), look.groundChecker, look.groundRoughness, look.shadowCatcher,
+      look.skyHdrOn, ...(look.skyTop || []), ...(look.skyHorizon || []), ...(look.skyBottom || []), toneMap,
     ].join(",");
     if (postOn) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.postTargets.scene.fbo);
@@ -1220,6 +1254,17 @@ export class VolumeRenderer {
     if (u.uScene) gl.uniform1f(u.uScene, look.scene === false ? 0.0 : 1.0);
     if (u.uDetail) gl.uniform1f(u.uDetail, Math.max(0, Math.min(2, Number(look.detail ?? 1.0))));
     if (u.uSoot) gl.uniform1f(u.uSoot, Math.max(0, Math.min(4, Number(look.soot ?? 1.0))));
+    if (this.isGL2) {
+      gl.uniform1f(u.uGroundChecker, Math.max(0, Math.min(1, Number(look.groundChecker ?? 0.85))));
+      gl.uniform3fv(u.uGroundA, look.groundA ?? [0.20, 0.20, 0.22]);
+      gl.uniform3fv(u.uGroundB, look.groundB ?? [0.07, 0.07, 0.08]);
+      gl.uniform1f(u.uGroundRough, Math.max(0, Math.min(1, Number(look.groundRoughness ?? 0.85))));
+      gl.uniform1f(u.uShadowCatcher, look.shadowCatcher ? 1.0 : 0.0);
+      gl.uniform3fv(u.uSkyTop, look.skyTop ?? [0.1, 0.13, 0.17]);
+      gl.uniform3fv(u.uSkyHorizon, look.skyHorizon ?? [0.12, 0.12, 0.14]);
+      gl.uniform3fv(u.uSkyBottom, look.skyBottom ?? [0.03, 0.04, 0.055]);
+      gl.uniform1f(u.uSkyHdrOn, look.skyHdrOn ? 1.0 : 0.0);
+    }
     gl.uniform3fv(u.uLightDir, light);
     gl.uniform3fv(u.uBgTop, look.bgTop ?? [0.1, 0.13, 0.17]);
     gl.uniform3fv(u.uBgBottom, look.bgBottom ?? [0.03, 0.04, 0.055]);
