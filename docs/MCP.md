@@ -425,6 +425,40 @@ See [docs/PERFORMANCE.md](PERFORMANCE.md) for the commands on Windows, macOS
 and Linux, what each case measures, the compare threshold, the VM CPU numbers
 and the blank rows for a hardware GPU run.
 
+## Adaptive CFL, turbulence force and emitter curves (v0.53.0)
+
+The shared command table adds these inputs to the MCP `run`, `step` and
+`benchmark` tools (and their results carry the reported values):
+
+| MCP input | Type | Meaning |
+| --- | --- | --- |
+| `adaptive_substeps` | boolean | Pick each frame's substep count from the CFL rule (on by default). |
+| `no_adaptive_substeps` | boolean | Use the fixed `substeps` count instead. |
+| `cfl` | string number | Courant number the adaptive substep count holds, 0.01 to 2.0 (default 0.5; stability limit 1.0). |
+| `max_substeps` | integer | Most substeps one frame may take when adaptive substepping is on, 1 to 64. |
+| `turbulence_field_strength` | string number | Built-in turbulence force strength, 0 to 100. |
+| `turbulence_field_frequency` | string number | Built-in turbulence spatial frequency in cycles per cell, 0.01 to 4. |
+| `turbulence_field_octaves` | integer | Built-in turbulence octaves, 1 to 4. |
+| `turbulence_field_seed` | integer | Built-in turbulence random seed. |
+| `turbulence_field_time_scale` | string number | Built-in turbulence time scale, 0 to 100. |
+
+`--adaptive-substeps` and `--no-adaptive-substeps` cannot be used together.
+The `step`, `run` and `benchmark` JSON results include `substeps`, `substeps_used`,
+`peak_velocity` and `cfl`; the `solver` object adds `adaptive_substeps`, `cfl`,
+`max_substeps`, `turbulence_frequency`, `turbulence_octaves` and
+`turbulence_time_scale`. The `set` tool accepts `adaptive_substeps`, `cfl`,
+`max_substeps`, `turbulence_frequency`, `turbulence_octaves` and
+`turbulence_time_scale` as `key=value` pairs, and the
+`openember://parameters` resource lists them with defaults.
+
+The Turbulence Force node (`frequency`, `time_scale`, `animated`, `octaves`,
+`strength`, `seed`) and the per-emitter `density_curve` / `temperature_curve`
+fields live in `.ember` project JSON and scene JSON. Projects opened or saved
+with the `open`, `save` and scene tools keep those fields; the MCP server runs
+the same core compiler and solver, so the curves and force fields reach the
+simulation on every tool call. See [docs/SOLVERS.md](SOLVERS.md),
+[docs/TURBULENCE.md](TURBULENCE.md) and [docs/EMITTERS.md](EMITTERS.md).
+
 ## Other domain-facing tools
 
 The rest of the 0.44.0 and 0.45.0 behaviour uses existing tools:

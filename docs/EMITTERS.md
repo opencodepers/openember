@@ -1,3 +1,31 @@
+# Emitter density and temperature curves (v0.53.0)
+
+Every Emitter has two multi-point curves over its normalized life:
+`density_curve` and `temperature_curve`. Each curve has `enabled` and a list of
+points `{ age, value }` with age 0 to 1 and a non-negative multiplier value.
+Sampling is linear between points and clamped at the first and last point; an
+empty or disabled curve is a constant multiplier of 1.0, so old files keep
+constant emission.
+
+- **Solver:** each step samples both curves at `normalized_age(time, start_time,
+  duration, span)` and applies the density multiplier to injected density and
+  fuel, and the temperature multiplier to injected temperature. Particle puffs
+  use the same multipliers in `emitter_fields`.
+- **UI:** Node Info → Emitter → **Emission** shows a ramp preview for each curve
+  with an enable box and an **Edit** Octicon button that opens the Primer
+  **Curve editor** on the **Emitter curves** tab. The editor draws both curves
+  over age 0 to 1 and multiplier 0 to 2, with draggable points, double-click to
+  add a point on the graph, right-click a point to delete it, **Add point**,
+  **Reset to 1**, point value labels and the same light and dark Primer tokens
+  and Octicon SVGs as the rest of the window.
+- **Files:** both curves save in `.ember` and scene JSON; a project without
+  them loads with disabled curves and constant 1.0.
+
+Tests: `crates/openember-graph/tests/v053.rs` covers sampling, clamping,
+disabled curves, normalized age, project round trip and solver field injection;
+app tests cover the Emission tab drawing both curve rows and the curve editor
+with multi-point curves.
+
 # Emitter blending weights
 
 Several Emitter and Particle Emitter nodes can feed one Simulation. Each node

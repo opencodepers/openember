@@ -1355,6 +1355,59 @@ field copy and the boundary early-out are listed in `CHANGELOG.md`. No
 hardware GPU was available, so no hardware number is claimed. The 32³ default
 sums and the golden look hash are unchanged.
 
+## Adaptive CFL, turbulence force and emitter curves, v0.53.0 (host `rh0l6v20ah`)
+
+Machine: cloud VM host `rh0l6v20ah`, Ubuntu 24.04.5 LTS, x86_64, Intel Xeon
+E-2386G CPU at 3.50 GHz with 4 logical threads visible, 15 GiB RAM, **no
+hardware GPU** (GPU `none found`, driver `none found`). These are **VM CPU
+numbers**, not hardware GPU numbers. Release build of commit `bec8bacf5`.
+
+Command:
+
+```sh
+openember bench --out-dir /tmp/bench053 --runs 2 --steps 1
+```
+
+The report is committed as `docs/benchmarks/v0.53.0.json` and
+`docs/benchmarks/v0.53.0.md`, generated 2026-12-29T09:23:15Z.
+
+| Case | Status | Median | Min | Max | Machine |
+| --- | --- | ---: | ---: | ---: | --- |
+| 256³ simulation step, 1 thread | measured | 1242.059 ms/step | 1190.603 | 1293.514 | `rh0l6v20ah` (VM CPU) |
+| 256³ simulation step, 2 threads | measured | 756.143 ms/step | 692.456 | 819.830 | `rh0l6v20ah` (VM CPU) |
+| 256³ simulation step, 4 threads | measured | 532.371 ms/step | 439.600 | 625.142 | `rh0l6v20ah` (VM CPU) |
+| 512³ volume memory footprint | measured | 2560.000 MiB | 2560.000 | 2560.000 | `rh0l6v20ah` (VM CPU) |
+| Viewport frame time, GPU timestamps | skipped | — no value | — | — | `rh0l6v20ah` (no GPU adapter: no GPU adapter was found; install a Vulkan or Metal driver) |
+| Sparse vs dense step cost, 128³, 4 threads | measured | sparse 66.880 ms/step | 64.859 | 68.901 | `rh0l6v20ah` (VM CPU) |
+| Dense volume, same case | measured | 65.305 ms/step | 63.317 | 67.293 | `rh0l6v20ah` (VM CPU) |
+| VDB sequence write, 3 frames, 64³ | measured | 6.166 ms/frame | 6.094 | 6.237 | `rh0l6v20ah` (VM CPU) |
+| VDB sequence read, 3 frames, 64³ | measured | 3.842 ms/frame | 3.785 | 3.899 | `rh0l6v20ah` (VM CPU) |
+
+The 256³ rows are 2 runs of 1 step each with fixed 1 substep; the shared VM is
+noisy, so use the min–max range with the median. The viewport row is skipped
+because this VM has no hardware GPU. No speedup is claimed.
+
+Adaptive CFL measurement, same machine, same commit, separate command:
+
+```sh
+openember benchmark --backend cpu --res 128 --runs 5 --steps 3 --json
+```
+
+| Setting | Threads | Median ms/step | Min | Max | Substeps used | Peak velocity | Reached CFL |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| adaptive, CFL 0.5, max 8 (default) | 1 | 570.408 | — | — | 6 | 2.666 m/s | 0.439 |
+| adaptive, CFL 0.5, max 8 (default) | 2 | 285.563 | — | — | 6 | 2.666 m/s | 0.439 |
+| adaptive, CFL 0.5, max 8 (default) | 4 | 174.761 | 113.533 | 413.720 | 6 | 2.666 m/s | 0.439 |
+
+Additional 4-thread control checks on the same VM (5 runs, 3 steps, ranges
+overlap on the shared VM so no speed claim is made): fixed 8 substeps
+499.428 ms/step (436.883–673.415), adaptive CFL 0.25 max 8 563.610 ms/step
+(410.662–783.385, 8 substeps used, reached CFL 0.333), adaptive CFL 0.5 max 3
+288.623 ms/step (201.767–318.029, 3 substeps used, reached CFL 0.868). The
+substep counts and reached CFL match `ceil(v * dt / (cfl * cell))` clamped to
+`max_substeps`; changing substeps changes the simulated flow, so these rows
+confirm the control, not a solver speed gain.
+
 ## v0.51.0 performance close-out kit
 
 Version 0.51.0 adds one reproducible benchmark command for this machine and for

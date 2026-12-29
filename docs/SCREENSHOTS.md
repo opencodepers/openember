@@ -873,6 +873,40 @@ XDG_DATA_HOME=/tmp/v050-shot-home \
 # other views: --view vdb-remap --frame 2, --view vdb-composite --frame 2
 ```
 
+## v0.53.0 adaptive CFL, turbulence force and emitter curve captures
+
+Six 1440×900 headless captures were generated from the release binary at commit
+`bec8bacf5` under software Vulkan (lavapipe) with `--ui-shot <path> --size
+1440x900 --view <name>` (`adaptive-substeps`, `turbulence-force`,
+`emitter-curve-editor`) and `OPENEMBER_LIGHT=1` for the light theme. All six
+were viewed before release.
+
+- `assets/screenshots/ui_primer_adaptive_substeps_dark_1440x900.png` and
+  `ui_primer_adaptive_substeps_light_1440x900.png`: Simulation → Simulation
+  tab with Adaptive substeps on, CFL number 0.35, Max substeps 6 and Fixed
+  substeps 2, in Primer dark and light.
+- `assets/screenshots/ui_primer_turbulence_force_dark_1440x900.png` and
+  `ui_primer_turbulence_force_light_1440x900.png`: the Turbulence Force node
+  selected beside the graph and running viewport, with Strength 3.20,
+  Frequency (1/m) 0.50, Time scale 1.50, Animated on and Octaves 3.
+- `assets/screenshots/ui_primer_emitter_curve_editor_dark_1440x900.png` and
+  `ui_primer_emitter_curve_editor_light_1440x900.png`: the Primer Curve editor
+  Emitter curves tab with four-point density and temperature curves, point
+  labels, Add point and Reset to 1.
+
+Capture commands:
+
+```sh
+LD_LIBRARY_PATH=/tmp/oe53-sysroot/usr/lib/x86_64-linux-gnu \
+VK_ICD_FILENAMES=/tmp/oe53-sysroot/usr/share/vulkan/icd.d/lvp_icd.json \
+  /tmp/openember-target/release/openember --ui-shot \
+  assets/screenshots/ui_primer_emitter_curve_editor_dark_1440x900.png \
+  --size 1440x900 --view emitter-curve-editor
+```
+
+Use `--view adaptive-substeps` or `--view turbulence-force` for the other two
+views and prefix `OPENEMBER_LIGHT=1` for the light captures.
+
 ## v0.49.0 VDB export, import and viewport captures
 
 Six 1440×900 headless captures were generated from the **debug** binary under

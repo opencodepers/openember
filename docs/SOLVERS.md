@@ -17,6 +17,39 @@ load with the defaults below.
 | Sub-grid scale | `subgrid_scale` | `subgrid_scale` | 0.1 to 4 cells | 4 |
 | Sub-grid octaves | `subgrid_octaves` | `subgrid_octaves` | 1 to 4 | 1 |
 
+## Adaptive CFL substepping (v0.53.0)
+
+The solvers can choose each frame's substep count from the flow instead of a
+fixed count. Both the CPU and GPU solver measure the peak cell velocity `v`
+(m/s) and compute
+
+```
+n = ceil(v * dt / (cfl * cell_size))
+```
+
+clamped to `1..=max_substeps`. The documented stability limit is **CFL 1.0**:
+one cell of advection per substep. The default CFL is **0.5**, the value every
+earlier release used. CFL accepts 0.01 to 2.0 and max substeps accepts 1 to 64.
+Turning **Adaptive substeps** off uses the fixed `substeps` count; the fixed
+`substeps` value also remains the ceiling for old files whose `max_substeps`
+is zero.
+
+| Control | Node field | Range | Default |
+| --- | --- | --- | --- |
+| Adaptive substeps | `adaptive_substeps` | on / off | on |
+| CFL number | `cfl` | 0.01 to 2.0 | 0.5 |
+| Max substeps | `max_substeps` | 1 to 64 | 8 |
+| Fixed substeps | `substeps` | 1 to 16 | 8 in scenes, 2 in presets |
+
+Simulation → **Simulation** tab shows the toggle and rows. Results of `run`,
+`step` and `benchmark` report `substeps_used`, `peak_velocity` and the reached
+`cfl` (`peak * (dt / n) / cell_size`), and the Performance panel shows the live
+substeps, peak velocity and reached CFL. `openember-cli run`, `step` and
+`benchmark` accept `--adaptive-substeps`, `--no-adaptive-substeps`, `--cfl`
+and `--max-substeps`; they cannot combine the two adaptive switches. `set`
+accepts `adaptive_substeps=true|false`, `cfl=<number>` and
+`max_substeps=<whole number>`. The MCP tools share the same flags and keys.
+
 ## Projection quality presets
 
 A preset is the starting point for the pressure solve. It writes the pressure
@@ -152,6 +185,9 @@ An old `accurate` or `high` domain loads as Quality.
 | `--subgrid-strength F` | 0 to 2 |
 | `--subgrid-scale F` | 0.1 to 4 |
 | `--subgrid-octaves N` | 1 to 4 |
+| `--adaptive-substeps`, `--no-adaptive-substeps` | Adaptive CFL on or off; the two cannot be combined |
+| `--cfl F` | Courant number 0.01 to 2.0 (default 0.5) |
+| `--max-substeps N` | 1 to 64 |
 
 Later flags win over an earlier `--projection`. The JSON `solver` object has
 `projection` (preset key or `null` for Custom), `pressure_iterations`,
@@ -164,8 +200,12 @@ list` and `domains set` read and write every per-domain control through
 `0.subgrid_octaves=3`, `0.pressure_iterations=48`.
 
 Every flag and command is in the shared command table, so the MCP server's
-`run`, `benchmark`, `set`, `domains list` and `domains set` tools expose the
-same inputs and run the same code. `docs/MCP.md` lists the fields.
+`run`, `step`, `benchmark`, `set`, `domains list` and `domains set` tools expose
+the same inputs and run the same code. The v0.53.0 inputs are
+`adaptive_substeps`, `no_adaptive_substeps`, `cfl` and `max_substeps` on `run`,
+`step` and `benchmark`, and `adaptive_substeps`, `cfl` and `max_substeps` on
+`set`; results report `substeps_used`, `peak_velocity` and `cfl`.
+`docs/MCP.md` lists the fields.
 
 ## Determinism, golden hashes and stability
 

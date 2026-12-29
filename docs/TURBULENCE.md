@@ -1,3 +1,30 @@
+# Curl-noise Turbulence Force controls (v0.53.0)
+
+The Force node with kind `turbulence` is labelled **Turbulence Force** in the
+graph and inspector. Its **General** tab shows:
+
+| Row | Field | Meaning |
+| --- | --- | --- |
+| Strength | `strength` | Force strength in metres per second squared |
+| Frequency (1/m) | `frequency` | Spatial frequency in cycles per metre; 0.01 to 100 in the panel. Older files store `scale` in metres; when `frequency` is 0, `scale` is used (1/scale cycles per metre) |
+| Time scale | `time_scale` | Multiplies the evolution speed, default 1.0 |
+| Animated | `animated` | Default on. Off freezes the seeded curl-noise field at time zero for a steady field |
+| Octaves | `octaves` | 1 to 4 |
+| Seed | `seed` | Random seed |
+
+The compiled force uses `scale = 1 / frequency` when frequency is above zero and
+`speed = speed * time_scale` (zero when Animated is off), so the same curl-noise
+function reaches the CPU fallback, GPU force pass and particle force math.
+
+On the Simulation node the built-in turbulence field also takes frequency in
+cycles per cell (default 0.25), octaves (default 2) and time scale (default
+1.0), shown in the Shredding tab, saved in `.ember` scene fields and set by the
+CLI flags `--turbulence-field-strength`, `--turbulence-field-frequency`,
+`--turbulence-field-octaves`, `--turbulence-field-seed` and
+`--turbulence-field-time-scale` (also on MCP `run`, `step` and `benchmark`).
+The default frequency and octaves keep the exact seeded lattice older releases
+used.
+
 # Turbulence presets and the noise library
 
 OpenEmber ships nine named turbulence profiles in
