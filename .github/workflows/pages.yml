@@ -47,7 +47,15 @@ jobs:
         with:
           ref: main
 
-      - uses: ./.github/actions/web-check
+      # The composite action comes from the workflow's own commit so a PR can
+      # change the check script; the build itself still runs on main's tree.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: workflow-src
+          sparse-checkout: .github/actions
+
+      - uses: ./workflow-src/.github/actions/web-check
 
       - uses: actions/upload-artifact@v4
         with:
