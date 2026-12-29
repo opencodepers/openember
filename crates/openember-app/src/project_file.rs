@@ -276,6 +276,8 @@ pub(crate) fn export_to_file(settings: &ExportSettings) -> ProjectExport {
             .iter()
             .map(|field| field.name().to_string())
             .collect(),
+        vdb_unit_scale: settings.vdb_unit_scale,
+        vdb_up_axis: settings.vdb_up_axis.name().to_string(),
         aovs: settings.aovs.clone(),
     }
 }
@@ -309,6 +311,8 @@ pub(crate) fn export_from_file(file: &ProjectExport) -> ExportSettings {
                 .filter_map(|name| openember_io::VdbField::from_name(name))
                 .collect::<Vec<_>>(),
         ),
+        vdb_unit_scale: file.vdb_unit_scale,
+        vdb_up_axis: openember_io::VdbUpAxis::from_name(&file.vdb_up_axis).unwrap_or_default(),
         aovs: file.aovs.clone(),
         pass_kinds: std::collections::BTreeMap::new(),
         // The ticked extra grids belong to the run, not to the file.
@@ -371,21 +375,34 @@ mod tests {
                 openember_io::VdbField::Density,
                 openember_io::VdbField::Fuel,
             ],
+            vdb_unit_scale: 0.01,
+            vdb_up_axis: openember_io::VdbUpAxis::Z,
             ..Default::default()
         };
         let file = export_to_file(&settings);
         assert_eq!(file.vdb_fields, ["density", "fuel"]);
+        assert_eq!(file.vdb_unit_scale, 0.01);
+        assert_eq!(file.vdb_up_axis, "z");
         assert_eq!(export_from_file(&file).vdb_fields, settings.vdb_fields);
+        assert_eq!(export_from_file(&file).vdb_unit_scale, 0.01);
+        assert_eq!(
+            export_from_file(&file).vdb_up_axis,
+            openember_io::VdbUpAxis::Z
+        );
 
         // A project saved before v0.49 has no vdb_fields row: all four grids.
         let old = ProjectExport::default();
         let mut json = serde_json::to_value(&old).expect("project export JSON");
         json.as_object_mut().unwrap().remove("vdb_fields");
+        json.as_object_mut().unwrap().remove("vdb_unit_scale");
+        json.as_object_mut().unwrap().remove("vdb_up_axis");
         let parsed: ProjectExport = serde_json::from_value(json).expect("old file");
         assert_eq!(
             parsed.vdb_fields,
             ["density", "temperature", "fuel", "velocity"]
         );
+        assert_eq!(parsed.vdb_unit_scale, 1.0);
+        assert_eq!(parsed.vdb_up_axis, "y");
         // An empty field list stays empty and is refused by validation.
         settings.vdb_fields.clear();
         let empty = export_from_file(&export_to_file(&settings));

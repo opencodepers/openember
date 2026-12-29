@@ -341,6 +341,12 @@ pub struct ProjectExport {
     /// and velocity.
     #[serde(default = "default_vdb_fields")]
     pub vdb_fields: Vec<String>,
+    /// Metres per VDB unit stored in the grid transform; 1.0 is metres.
+    #[serde(default = "default_vdb_unit_scale")]
+    pub vdb_unit_scale: f32,
+    /// VDB up axis: `y` (default) or `z`.
+    #[serde(default = "default_vdb_up_axis")]
+    pub vdb_up_axis: String,
     /// AOV sequences written beside the beauty pass, by stable name.
     #[serde(default)]
     pub aovs: Vec<String>,
@@ -359,6 +365,16 @@ fn default_vdb_fields() -> Vec<String> {
         "fuel".to_string(),
         "velocity".to_string(),
     ]
+}
+
+/// Older project files have no VDB unit scale row; 1.0 keeps their files.
+fn default_vdb_unit_scale() -> f32 {
+    1.0
+}
+
+/// Older project files have no VDB up axis row; Y up keeps their files.
+fn default_vdb_up_axis() -> String {
+    "y".to_string()
 }
 
 impl Default for ProjectExport {
@@ -383,6 +399,8 @@ impl Default for ProjectExport {
             vdb_compression: default_vdb_compression(),
             vdb_background: 0.0,
             vdb_fields: default_vdb_fields(),
+            vdb_unit_scale: default_vdb_unit_scale(),
+            vdb_up_axis: default_vdb_up_axis(),
             aovs: Vec::new(),
         }
     }

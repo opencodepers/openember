@@ -233,6 +233,17 @@ drops labels to icons by priority, then moves the lowest-priority items into
 the overflow button, and never places a slot past the row width (tested at
 six widths from 10 px to 160 px).
 
+### Export panel: VDB unit scale and up axis (issue #4)
+
+The VDB section gained **Unit scale** and **Up axis** rows. To keep the
+non-resizable Export window at its 340 px width, the long explanation of each
+new control is a hover tooltip, not an inline label that widens the second
+grid column. The unit scale drag is bounded to positive values
+(`0.0001..=1000.0`), and a project file that carries a zero or negative scale
+shows the existing red validation line and disables **Start** through
+`ExportSettings::validate`. The panel was not captured in this VM (no display);
+the desktop panel is not part of the CI web screenshot job.
+
 ### Workbench
 
 - Web: `web/workbench.html` (short `/workbench`), `web/src/workbench.css`,

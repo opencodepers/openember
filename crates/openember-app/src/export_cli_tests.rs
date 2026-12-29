@@ -489,3 +489,32 @@ fn the_fields_flag_chooses_vdb_grids() {
     .expect_err("unknown field");
     assert!(error.contains("smoke"), "{error}");
 }
+
+#[test]
+fn unit_scale_and_up_axis_flags_set_the_vdb_transform() {
+    let mut request = Request::defaults("vdb").expect("the VDB format");
+    apply_flags(
+        &mut request,
+        &[
+            "--unit-scale".to_string(),
+            "0.01".to_string(),
+            "--up-axis".to_string(),
+            "z".to_string(),
+        ],
+    )
+    .expect("valid transform");
+    assert_eq!(request.settings.vdb_unit_scale, 0.01);
+    assert_eq!(request.settings.vdb_up_axis, openember_io::VdbUpAxis::Z);
+    let error = apply_flags(
+        &mut request,
+        &["--unit-scale".to_string(), "0".to_string()],
+    )
+    .expect_err("zero scale");
+    assert!(error.contains("--unit-scale"), "{error}");
+    let error = apply_flags(
+        &mut request,
+        &["--up-axis".to_string(), "x".to_string()],
+    )
+    .expect_err("bad axis");
+    assert!(error.contains("--up-axis"), "{error}");
+}
