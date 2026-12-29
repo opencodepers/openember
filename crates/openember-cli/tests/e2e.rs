@@ -250,7 +250,7 @@ fn a_cold_agent_can_make_run_tune_export_and_render() {
     assert_eq!(applied["preset"], "candle");
 
     let params = ok(&root, &["params", "--json"]);
-    assert_eq!(params["count"], 28);
+    assert_eq!(params["count"], 34);
 
     let stepped = ok(
         &root,
