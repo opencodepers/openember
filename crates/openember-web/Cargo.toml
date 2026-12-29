@@ -16,3 +16,4 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 openember-core = { path = "../openember-core" }
 openember-graph = { path = "../openember-graph" }
+openember-io = { path = "../openember-io" }

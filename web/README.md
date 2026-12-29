@@ -12,12 +12,11 @@ with WebGL.
   `openember-graph` (compiler, emitters, masks, colliders, shape sampling).
   It exposes a plain C ABI (`oe_load_project`, `oe_update_project`, `oe_step`,
   `oe_pack`, `oe_sprites`, `oe_timeline_value`, `oe_volume_force_count`,
-  `oe_force_calls`, `oe_density_ptr`, …) and needs no wasm-bindgen. The local
-  0.48.0-web.1 release build is 2,028,022 bytes  (1,980.5 KB), SHA-256
-  `632d44fc8fc8f98de843921fa96bd8933fcf75461723c239fe78c01ad4826e78` (0.48.0 core). Live Pages build (CI toolchain, deployed
-  2026-12-27T18:07:02Z from `752770d`): 2,027,829 bytes (1,980.3 KB),
-  SHA-256 `c373cb25e193f2b16fa0378c04fdf9dfaf9d73610a40d53e9de3d249c275ad7d`. The 0.47.0-web.1 figures are kept in
-  `docs/releases/web-0.47.0-web.1.md`.
+  `oe_force_calls`, `oe_density_ptr`, …) and needs no wasm-bindgen. The
+  0.57.0-web.1 release-tree build is 2,193,077 bytes (2,141.7 KB), SHA-256
+  `524b50428fc1625e21f51a4ac06c163d5274e97b7bcfac624af0b4c92c670c19`
+  (0.57.0 core, build stamp `b84549b`). Older 0.48.0-web.1 and 0.47.0-web.1
+  figures are kept in their release notes.
 - **Solver in a Web Worker** (`web/src/solver-worker.js`,
   `web/src/solver-client.js`): playback steps, scrubs, reset, project
   load/update and field packing (RGBA for WebGL 2, raw fields for WebGL 1) run
@@ -183,20 +182,35 @@ with WebGL.
 - Play, pause, step, reset, undo and redo (undo covers key edits too).
 - Node graph: pan, zoom, fit, drag nodes, drag wires from an output dot to an
   input dot, add a linked Shape + Emitter, delete the selected node or wire.
+  **Add node (0.57.0)** opens a searchable dialog with all 50 remaining
+  desktop kinds in 13 groups; each has a real schema panel, saves in `.ember`,
+  wires, deletes and undoes. Shape Transform, Blend, Modifier and Noise and
+  Volume Mask compile in the browser solver; the other kinds edit and save
+  only and their panel says so.
 - Parameter rows for Simulation, Emitter/Particle Emitter, Shape and Render
   nodes (sliders, number boxes, selects, toggles, colours), applied through
   `oe_update_project`.
-- Render, Density, Temperature and Velocity views; orbit, zoom, double-click
-  camera reset.
+- **All eleven AOV passes on WebGL 2 (0.57.0):** Beauty, Emission, Density,
+  Temperature, Velocity, Motion Vector, Depth, Normal, Shadow, Scattering and
+  Fuel, with a panel on the Render node, desktop names and formulas, and
+  WebGL 1 falling back to Render for the extra passes.
+- **OffscreenCanvas worker draw (0.57.0):** the viewport renderer runs in a
+  module Web Worker with an OffscreenCanvas by default and the page draws the
+  returned ImageBitmap; `?offscreen=0` or a missing OffscreenCanvas falls back
+  to the main-thread renderer with the reason shown.
 - PNG frame (up to 1920 × 1080), 4 × 4 flipbook PNG (16 tiles, 1920 × 1080,
-  simulation steps between tiles), viewport clip through `MediaRecorder`, and
-  `.ember` save/open through the repository's project reader.
+  simulation steps between tiles), viewport clip through `MediaRecorder`,
+  PNG sequence ZIP (real PNGs + `manifest.json`), single-frame float32 EXR
+  (A/B/G/R), compact OpenVDB 224 (density and temperature grids), particle
+  streams (full JSON with velocity, points JSON/CSV), and `.ember` save/open
+  through the repository's project reader.
 
 ## What is missing against the desktop app
 
 - The wgpu GPU solver and multi-grid (desktop grids 128³–768³). This page runs
   the CPU reference solver at 24³–64³ in a Web Worker (24³–48³ are practical;
-  56³ and 64³ are slow, and upload + draw stay on the page's main thread).
+  56³ and 64³ are slow). The viewport draw runs in the OffscreenCanvas render
+  worker by default; the main-thread fallback uses its own renderer.
 - The desktop CPU fallback runs no graph forces on the volume; the browser
   runs them every substep through a web-side CPU port (cost in "Solver step
   cost" below). Emitter-pin forces shape emitter particles and injection, as
@@ -214,14 +228,20 @@ with WebGL.
   only fuel, heat and weight (count, lifetime and burst time are not keyed).
   An emitter's `start_time` does run. Particle sprites are computed on the
   page's main thread from the project, not in the worker.
-- EXR, OpenVDB, OBJ mesh import, MP4 through ffmpeg, zipped PNG sequences,
-  Blender bridge, render farm, MCP server, keymap editor, project manager and
-  node kinds beyond Simulation, Emitter, Particle Emitter, Burst, Shape,
-  Render, Collider, Cylinder Collider and Mask.
+- OBJ mesh import, MP4 through ffmpeg, Blender bridge, render farm, MCP
+  server, keymap editor and project manager. The browser VDB export uses the
+  compact two-grid layout (density and temperature, no velocity); the desktop
+  writes all selected grids. The browser EXR is one beauty/current-AOV frame
+  at the chosen size; particle streams export the current frame only.
+- All 50 remaining node kinds are present in the Add node dialog with real
+  panels and `.ember` save, but the browser solver compiles only Shape
+  Transform, Blend, Modifier and Noise, Volume Mask and the particle stream
+  export; the rest edit/save only (each panel states this).
 - Not tested on a hardware GPU, iOS Safari, Firefox or a physical phone. The
   check runs in headless Chromium with SwiftShader (software GL). Module
-  workers are covered in Chromium only; the main-thread fallback is covered
-  with `?worker=0`.
+  workers are covered in Chromium only; the main-thread fallbacks are covered
+  with `?worker=0` and `?offscreen=0`, and the missing-OffscreenCanvas path is
+  covered by removing the API before boot.
 
 ## What the browser build does not do
 
@@ -235,10 +255,10 @@ with WebGL.
   and key list cover the selected timeline group / parameter only, and it has
   no preset-key UI; Shape, Emitter, Particle Emitter and Burst keys drive every
   node of that kind because they use the desktop's shared paths.
-- It does not edit nodes beyond Simulation, Emitter, Particle Emitter, Burst,
-  Shape, Render, Collider, Cylinder Collider and Mask, and does not do EXR,
-  OpenVDB, OBJ import, MP4 through ffmpeg, zipped PNG sequences, render farm,
-  MCP server or a keymap editor.
+- It edits and saves all node kinds but compiles only the original kinds plus
+  Shape Transform, Blend, Modifier and Noise and Volume Mask in its solver; it
+  does not do OBJ import, MP4 through ffmpeg, render farm, MCP server or a
+  keymap editor.
 - It does not draw particle sprites on WebGL 1, and it does not claim a
   hardware-GPU frame rate, iOS Safari, Firefox or phone results.
 

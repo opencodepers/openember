@@ -96,6 +96,20 @@ export async function loadEngine(url) {
       return { count, data };
     },
 
+    /** Particle stream at `frame`: JSON when format is 0 or "json", CSV when 1 or "csv". */
+    particlesExport(frame, format = "json", full = true) {
+      const fmt = format === "csv" || format === 1 ? 1 : 0;
+      call(ex.oe_particles_export(Number(frame) >>> 0, fmt, full ? 1 : 0));
+      return output();
+    },
+
+    /** Encodes the live volume as OpenVDB bytes (copy survives later calls). */
+    exportVdb() {
+      call(ex.oe_export_vdb());
+      const len = ex.oe_vdb_len();
+      return new Uint8Array(memory(), ex.oe_vdb_ptr(), len).slice();
+    },
+
     /** Dynamic simulation domains of the loaded project's Simulation node. */
     domainCount: () => ex.oe_domain_count(),
     domainView: () => ex.oe_domain_view(),

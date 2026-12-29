@@ -410,7 +410,7 @@ void main() {
           T *= exp(-dens * (1.0 + soot * 0.9) * 0.35 * dt);
         }
       }
-    } else {
+    } else if (uMode == 5) {
       // Depth AOV: distance to the first dense voxel, white near and black far.
       for (int i = 0; i < 160; i++) {
         if (i >= uSteps) break;
@@ -425,6 +425,141 @@ void main() {
         T *= 1.0 - a;
         if (T < 0.05) break;
       }
+    } else if (uMode == 6) {
+      // Fuel AOV (legacy): the solver fuel field through the default 0..1
+      // range, one channel copied to RGB, weighted by coverage like the
+      // desktop raymarch.wgsl fuel pass.
+      float optical = 0.0;
+      float dataFuel = 0.0;
+      for (int i = 0; i < 160; i++) {
+        if (i >= uSteps) break;
+        float t = tS + (float(i) + jitter) * dt;
+        vec3 p = ro + rd * t;
+        vec3 uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
+        float fuel = max(texture(uFields, uv).b, 0.0);
+        if (fuel > 0.0004) {
+          float segment = exp(-fuel * 0.05 * dt);
+          float weight = T * (1.0 - segment);
+          optical += weight;
+          dataFuel += weight * fuel;
+          T *= segment;
+          if (T < 0.008) break;
+        }
+      }
+      float value = clamp(dataFuel / max(optical, 1.0e-4), 0.0, 1.0);
+      acc = mix(bg, vec3(value), clamp(optical, 0.0, 1.0));
+    } else if (uMode == 7) {
+      // Normal AOV: -normalize(density gradient), mapped -1..1 to 0..1.
+      float optical = 0.0;
+      vec3 dataNormal = vec3(0.0);
+      for (int i = 0; i < 160; i++) {
+        if (i >= uSteps) break;
+        float t = tS + (float(i) + jitter) * dt;
+        vec3 p = ro + rd * t;
+        vec3 uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
+        vec4 f = texture(uFields, uv);
+        float dens = max(f.r, 0.0);
+        if (dens > 0.0004) {
+          float temp = max(f.g, 0.0);
+          float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
+          float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
+          float segment = exp(-dens * (1.0 + soot * 0.9) * uAbsorb * 0.35 * dt);
+          float weight = T * (1.0 - segment);
+          optical += weight;
+          float h = WORLD * 0.015;
+          float gx = texture(uFields, clamp((p + vec3(h, 0.0, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r
+            - texture(uFields, clamp((p - vec3(h, 0.0, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r;
+          float gy = texture(uFields, clamp((p + vec3(0.0, h, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r
+            - texture(uFields, clamp((p - vec3(0.0, h, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r;
+          float gz = texture(uFields, clamp((p + vec3(0.0, 0.0, h)) / WORLD + 0.5, 0.001, 0.999)).r
+            - texture(uFields, clamp((p - vec3(0.0, 0.0, h)) / WORLD + 0.5, 0.001, 0.999)).r;
+          vec3 gradient = vec3(gx, gy, gz);
+          vec3 normal = length(gradient) > 1.0e-7 ? -normalize(gradient) : -normalize(uLightDir);
+          dataNormal += weight * normal;
+          T *= segment;
+          if (T < 0.012) break;
+        }
+      }
+      vec3 normal = optical > 1.0e-4 ? dataNormal / optical : -normalize(uLightDir);
+      acc = mix(bg, 0.5 + 0.5 * normal, clamp(optical, 0.0, 1.0));
+    } else if (uMode == 8) {
+      // Motion Vector AOV: flow X/Y biased to 0.5 in R/G, flow Z in B.
+      float optical = 0.0;
+      vec3 dataFlow = vec3(0.0);
+      for (int i = 0; i < 160; i++) {
+        if (i >= uSteps) break;
+        float t = tS + (float(i) + jitter) * dt;
+        vec3 p = ro + rd * t;
+        vec3 uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
+        vec4 f = texture(uFields, uv);
+        float dens = max(f.r, 0.0);
+        if (dens > 0.0004) {
+          float temp = max(f.g, 0.0);
+          float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
+          float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
+          float segment = exp(-dens * (1.0 + soot * 0.9) * uAbsorb * 0.35 * dt);
+          float weight = T * (1.0 - segment);
+          optical += weight;
+          dataFlow += weight * texture(uVel, uv).xyz;
+          T *= segment;
+          if (T < 0.012) break;
+        }
+      }
+      vec3 flow = dataFlow / max(optical, 1.0e-4);
+      acc = mix(bg, vec3(0.5 + 0.5 * flow.x, 0.5 + 0.5 * flow.y, flow.z), clamp(optical, 0.0, 1.0));
+    } else if (uMode == 9) {
+      // Shadow AOV: weighted shadow transmittance, white lit and black shadowed.
+      float optical = 0.0;
+      float dataShadow = 0.0;
+      for (int i = 0; i < 160; i++) {
+        if (i >= uSteps) break;
+        float t = tS + (float(i) + jitter) * dt;
+        vec3 p = ro + rd * t;
+        vec3 uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
+        vec4 f = texture(uFields, uv);
+        float dens = max(f.r, 0.0);
+        if (dens > 0.0004) {
+          float temp = max(f.g, 0.0);
+          float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
+          float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
+          float segment = exp(-dens * (1.0 + soot * 0.9) * uAbsorb * 0.35 * dt);
+          float weight = T * (1.0 - segment);
+          optical += weight;
+          dataShadow += weight * clamp(shadowAt(p, uLightDir), 0.0, 1.0);
+          T *= segment;
+          if (T < 0.012) break;
+        }
+      }
+      float value = dataShadow / max(optical, 1.0e-4);
+      acc = mix(bg, vec3(value), clamp(optical, 0.0, 1.0));
+    } else {
+      // Scattering AOV: the lit smoke term of the beauty pass with no
+      // emission and no background, matching the desktop scattering pass.
+      float optical = 0.0;
+      vec3 dataScatter = vec3(0.0);
+      for (int i = 0; i < 160; i++) {
+        if (i >= uSteps) break;
+        float t = tS + (float(i) + jitter) * dt;
+        vec3 p = ro + rd * t;
+        vec3 uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
+        vec4 f = texture(uFields, uv);
+        float dens = max(f.r, 0.0);
+        if (dens > 0.0004) {
+          float temp = max(f.g, 0.0);
+          float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
+          float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
+          float segment = exp(-dens * (1.0 + soot * 0.9) * uAbsorb * 0.35 * dt);
+          float weight = T * (1.0 - segment);
+          optical += weight;
+          float lit = shadowAt(p, uLightDir);
+          vec3 smoke = vec3(0.82, 0.83, 0.86) * (1.0 - 0.85 * clamp(soot, 0.0, 1.0))
+            * (ambCol + keyCol * uScatter * (0.02 + 0.98 * lit) * 0.28);
+          dataScatter += weight * smoke;
+          T *= segment;
+          if (T < 0.012) break;
+        }
+      }
+      acc = mix(bg, dataScatter / max(optical, 1.0e-4), clamp(optical, 0.0, 1.0));
     }
   }
 
@@ -451,6 +586,10 @@ void main() {
       }
     }
     col = clamp(backdrop, 0.0, 1.0) * T + lit;
+  } else if (uMode >= 6) {
+    // New AOVs already mix the look background with the pass value by
+    // coverage, as the desktop raymarch does; no tone map or gamma.
+    col = clamp(acc, 0.0, 1.0);
   } else {
     col = clamp(bg * 0.20 + pow(clamp(acc, 0.0, 1.0), vec3(1.0 / 2.2)), 0.0, 1.0);
   }
@@ -1270,7 +1409,7 @@ export class VolumeRenderer {
     gl.uniform3fv(u.uBgBottom, look.bgBottom ?? [0.03, 0.04, 0.055]);
     gl.uniform1f(u.uTime, time);
     // WebGL 1 has the four original views; new AOV passes fall back to Render.
-    gl.uniform1i(u.uMode, this.isGL2 ? view : Math.min(view, 3));
+    gl.uniform1i(u.uMode, this.isGL2 ? view : (view <= 3 ? view : 0));
     if (this.isGL2) gl.uniform1i(u.uToneMap, Math.max(0, Math.min(3, Math.round(toneMap) || 0)));
 
     gl.clearColor(0.02, 0.025, 0.035, 1);

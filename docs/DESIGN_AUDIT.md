@@ -385,3 +385,23 @@ classes and finds none. Octicons are used for the zoom buttons and the collider
 gizmo is a plain SVG with token-coloured strokes; no typed glyphs or emoji were
 added. No open UI defect is known for these surfaces; hardware-GPU rendering
 and real phone/Safari/Firefox visual checks remain untested on this VM.
+
+
+## Eighth pass: web AOV panel, Add node dialog and export dialog (v0.57.0, 2026-12-29)
+
+The Render node AOV panel uses Spectrum 2 Button classes and generated
+Spectrum tokens (`--spectrum-*`) only, with 11 buttons in desktop order,
+`aria-pressed`, an active style, a hint line and a two-column grid that folds
+to one column on a phone. The Add node dialog uses token-only `.oe-add-*`
+classes, a Spectrum search field, 13 groups and 50 cards; its panel editor
+reuses the shared row primitives and Spectrum controls. The Export dialog
+gains token-only rows for PNG sequence ZIP, OpenEXR, OpenVDB and particle
+streams with status InLineAlerts. `web/scripts/check-spectrum.mjs`,
+`node design/gen-tokens.mjs --check` and `node design/check-literals.mjs`
+pass; the browser check scans the new surfaces at runtime (desktop, phone,
+light and dark) and finds no missing Spectrum 2 classes, clipped labels or
+typed glyphs. Captures `web/checks/web-aov-panel-1440.png`,
+`web/checks/web-add-node-1440.png` and `web/checks/web-exports-1440.png`
+were viewed; no open UI defect is known for these surfaces. Hardware-GPU
+rendering and real phone/Safari/Firefox visual checks remain untested on this
+VM.

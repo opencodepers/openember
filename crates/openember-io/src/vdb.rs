@@ -600,6 +600,38 @@ pub fn encode_vdb(grid: &Grid, volume: &Volume, background: f32) -> Result<Vec<u
     encode_vdb_with_options(grid, volume, background, VdbCompression::None)
 }
 
+/// Encodes the compact uncompressed layout with density and temperature grids
+/// only (no velocity), up to 128 cells on an axis.
+///
+/// The WebAssembly bridge uses this path because the OpenVDB-rs archive writer
+/// reads the system clock for its UUID, which traps on `wasm32-unknown-unknown`.
+/// The bytes are a valid OpenVDB 224 file with the same two grids the desktop
+/// compact writer produces for a volume without velocity.
+pub fn encode_vdb_compact(
+    grid: &Grid,
+    density: &[f32],
+    temperature: &[f32],
+    background: f32,
+) -> Result<Vec<u8>, ExportError> {
+    let cells = grid.cell_count();
+    let volume = Volume {
+        density: density.to_vec(),
+        temperature: temperature.to_vec(),
+        velocity: vec![[0.0; 3]; cells],
+    };
+    validate(grid, &volume)?;
+    check_limits(grid.size)?;
+    if grid.size.iter().any(|&n| n > MAX_SIZE) {
+        return Err(ExportError::VdbEncode {
+            message: format!(
+                "compact VDB encoding supports up to {MAX_SIZE} cells on an axis, got {:?}",
+                grid.size
+            ),
+        });
+    }
+    encode_compact(grid, density, temperature, background)
+}
+
 /// Encodes a VDB file in memory with a chosen compression.
 pub fn encode_vdb_with_options(
     grid: &Grid,

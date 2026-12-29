@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.56.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.56.0)
+[![Release](https://img.shields.io/badge/release-v0.57.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.57.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -15,7 +15,7 @@ or a VDB volume for Blender, Houdini or Unreal.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.56.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.57.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -230,16 +230,16 @@ slice atlases (`?gl=1` forces it).
 
 The **Status** button in the app states what works, what is missing against
 the desktop app and what is not tested yet. Missing here: the wgpu GPU solver
-(128³–768³), the Fuel, Normal, Motion Vector, Shadow and Scattering AOVs
-(the page injects emitter fuel straight as temperature and density and has no
-separate fuel field; the other four need the desktop GPU renderer), the rest
-of the v0.37.0 desktop render features (volumetric light, density
-self-shadow, motion blur), a per-node key list in the web
-curve editor, EXR and VDB, MP4 through ffmpeg, zipped PNG
-sequences, render farm, MCP server, keymap editor, and node kinds other than
-Simulation, Emitter/Particle Emitter/Burst, Shape, Render, Collider, Cylinder
-Collider and Mask. Not tested on a hardware GPU, iOS Safari, Firefox or a
-physical phone.
+(128³–768³), the rest of the v0.37.0 desktop render features (volumetric
+light, density self-shadow, motion blur), a per-node key list in the web
+curve editor, OBJ mesh import, MP4 through ffmpeg, particle sprite sheets,
+render farm, MCP server and keymap editor. All 50 remaining node kinds can be
+added, edited and saved in the browser; the browser solver compiles only
+Shape Transform, Blend, Modifier and Noise, Volume Mask and the particle
+stream export, so the other kinds are edit/save only there. The browser VDB
+export uses the compact two-grid layout (density and temperature; no velocity
+grid); the desktop export writes the full selected grids. Not tested on a
+hardware GPU, iOS Safari, Firefox or a physical phone.
 
 `node web/scripts/check-web.mjs` drives headless Chromium with real pointer,
 keyboard and file events: 135 checks, all passing — screenshots and the JSON
@@ -555,18 +555,17 @@ Closing the PR rebuilds the root and removes its preview; fork PRs are skipped.
 Open previews are kept on the `preview-store` branch; the `github-pages`
 environment allows `main` and `refs/pull/*/merge`.
 
-**Measured merged-tree numbers.** `docs/benchmarks/v0.56.0.{json,md}` was
-measured on the merged main tree at commit `8a5c3a50d` (the report keeps the
-real build stamp 0.55.4) on the cloud VM `rh0l6v20ah` (Ubuntu 24.04.5 LTS,
-x86_64, Intel Xeon E-2386G at 3.50 GHz, 4 logical threads, 15 GiB RAM, **no
-hardware GPU**; software Vulkan llvmpipe LLVM 20.1.2 through Mesa 25.2.8)
-with `./openember bench --out-dir . --steps 2 --runs 5`: 256³ step
-1935.246 / 1031.158 / 683.017 ms/step at 1 / 2 / 4 threads, 512³ memory
-2560.000 MiB, viewport frame time **skipped** (no hardware GPU adapter),
-sparse 87.881 vs dense 88.974 ms/step at 128³, VDB sequence write
-7.334 ms/frame and read 4.259 ms/frame. The shared VM was busy and the ranges
-overlap; older v0.55.4 and v0.53.0 rows stay as measured. No speedup is
-claimed.
+**Measured merged-tree numbers.** `docs/benchmarks/v0.57.0.{json,md}` was
+measured from the v0.57.0 release tree on the cloud VM `rh0l6v20ah` (Ubuntu
+24.04.5 LTS, x86_64, Intel Xeon E-2386G at 3.50 GHz, 4 logical threads, 15 GiB
+RAM, **no hardware GPU**; software Vulkan llvmpipe LLVM 20.1.2 through Mesa
+25.2.8) with `openember-cli bench --out-dir . --steps 2 --runs 5` (the report
+keeps the real build stamp `b84549bbf`): 256³ step 1475.046 / 637.727 /
+555.675 ms/step at 1 / 2 / 4 threads, 512³ memory 2560.000 MiB, viewport frame
+time **skipped** (no hardware GPU adapter), sparse 60.075 vs dense 61.994
+ms/step at 128³, VDB sequence write 6.610 ms/frame and read 3.801 ms/frame.
+The VM was less busy than in the v0.56.0 run and ranges overlap; older
+v0.56.0, v0.55.4 and v0.53.0 rows stay as measured. No speedup is claimed.
 
 **Screenshots and checks.** The six 1440×900 v0.55.4 captures were regenerated
 from the merged tree in both themes and viewed; the browser check (`163`
@@ -574,6 +573,55 @@ checks, zero page errors) captures the new browser parity views and report in
 `web/checks/`. See [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md),
 [docs/PERFORMANCE.md](docs/PERFORMANCE.md) and
 [docs/releases/v0.56.0.md](docs/releases/v0.56.0.md).
+
+## Remaining AOVs, OffscreenCanvas worker draw, exports and node kinds (0.57.0)
+
+Version 0.57.0 closes the remaining browser render, export and node panel gaps
+on top of the same desktop engine. The shared command table stays at **44 CLI
+commands and 44 MCP tools**; the envelope is `openember-cli 0.57.0`,
+`openember-core 0.57.0`, `openember-web 0.57.0` and browser package
+`0.57.0-web.1`.
+
+- **All eleven AOV passes on WebGL 2.** The Render node now has a panel with
+  one button per pass in desktop order: Beauty, Emission, Density,
+  Temperature, Velocity, Motion Vector, Depth, Normal, Shadow, Scattering and
+  Fuel. Fuel, Normal, Motion Vector, Shadow and Scattering use the desktop
+  names, hints and shader formulas (optical-depth weighted density normal and
+  flow mapped to 0..1, weighted light-ray transmittance, lit smoke scattering,
+  white-on-black legacy fuel) and mix with the background like desktop. The
+  existing drop-down and the panel stay in step; WebGL 1 maps the extra passes
+  to Render and says so.
+- **OffscreenCanvas render worker.** The viewport WebGL renderer now runs in
+  `web/src/render-worker.js` with its own OffscreenCanvas by default, and the
+  page draws the returned ImageBitmap on the visible 2D canvas. Upload, draw,
+  bloom/temporal post and sprite passes stay off the page thread; the status
+  banner says which path is active. `?offscreen=0` or a browser without
+  OffscreenCanvas falls back to the main-thread renderer with the reason
+  shown; WebGL 1 also works in the worker.
+- **Remaining exports.** PNG sequence (ZIP with real PNGs and `manifest.json`),
+  single-frame scanline float32 OpenEXR (A/B/G/R), OpenVDB (browser compact
+  two-grid density+temperature, validated by the desktop header reader) and
+  particle streams (full JSON with velocity, points JSON or CSV), each with
+  the current frame, size controls where relevant and a status line.
+- **Remaining node kinds.** An **Add node** dialog lists all 50 remaining
+  kinds in 13 groups with search and descriptions. Every kind opens a real
+  schema panel (sliders, number fields, selects, toggles, colours, Reset to
+  defaults), saves in `.ember` and can be wired, deleted and undone. The
+  browser solver executes Shape Transform, Blend, Modifier and Noise and
+  Volume Mask; the other kinds edit/save only and each panel says so.
+- **Real measurements (software, no hardware claim).** In the Chromium check
+  on the cloud VM `rh0l6v20ah` (SwiftShader software GL, no hardware GPU) the
+  32³ campfire worker frame took 249.1 ms wall time while the longest
+  main-thread timer gap was 10.3 ms (main-thread draw fallback: 287.0 ms
+  frame, 4.4 ms gap); the 10-frame step+draw probe took 324.1 ms wall with a
+  23.7 ms longest gap. The five new AOVs draw distinct images (mean pixel value Fuel
+  10.71, Normal 12.57, Motion Vector 12.49, Shadow 11.30, Scattering 10.66 vs
+  Beauty 41.94 on Twin Domain at 32³). ZIP 1,040,387 bytes / 4 frames, EXR
+  3,692,491 bytes at 640×360, VDB 593,167 bytes (2 grids), particle JSON
+  74,014 bytes / 480 rows and CSV 26,509 bytes / 480 rows. See
+  [docs/releases/v0.57.0.md](docs/releases/v0.57.0.md).
+- **Blocked and unclaimed.** Houdini round trip, real GPU timings and a
+  hardware-GPU browser test remain blocked on this VM and are not claimed.
 
 ## Adaptive CFL, turbulence force and emitter curves (0.53.0)
 

@@ -1005,3 +1005,26 @@ XDG_DATA_HOME=/tmp/v049-shot-home \
 
 Use `--view vdb-import` or `--view vdb-viewport` for the other two views and
 prefix `OPENEMBER_LIGHT=1` for the light captures.
+
+
+## v0.57.0 final-tree captures (2026-12-29)
+
+Six 1440×900 desktop captures were regenerated from the final v0.57.0 tree
+with `release/openember` (openember 0.57.0) under software Vulkan (lavapipe)
+with `--ui-shot --size 1440x900 --view <view>` and `OPENEMBER_LIGHT=1` for the
+light theme, and viewed on 2026-12-29:
+
+- `assets/screenshots/ui_primer_force_falloff_shape_{dark,light}_1440x900.png`
+  (`--view force-falloff-shape`): Force node panel with Falloff shape cylinder.
+- `assets/screenshots/ui_primer_collider_handles_{dark,light}_1440x900.png`
+  (`--view collider-handles`): Collider panel and viewport gizmo with move ring
+  and resize handles.
+- `assets/screenshots/ui_primer_emitter_curve_tools_{dark,light}_1440x900.png`
+  (`--view emitter-curve-tools`): Emitter curve editor with density and
+  temperature curves and tool rows.
+
+Three new browser captures were taken by `web/scripts/check-web.mjs` and
+viewed: `web/checks/web-aov-panel-1440.png` (11-button AOV panel, Normal
+selected), `web/checks/web-add-node-1440.png` (Add node dialog, 50 kinds in 13
+groups) and `web/checks/web-exports-1440.png` (new export rows with a VDB
+status line).

@@ -33,8 +33,9 @@ use std::cell::{Cell, RefCell};
 use openember_core::{CpuSolver, DomainConfig, DomainRuntime, Grid, SimParams, Volume};
 use openember_graph::sample::sprite_puffs_with_scene;
 use openember_graph::{
-    ColliderParams, CompiledForce, CompiledMask, EmitterSource, NodeKind, ParticleRender, Project,
-    Timeline, apply_masks, emitter_fields_over, force_scale,
+    ColliderParams, CompiledForce, CompiledMask, EmitterSource, ExportParticlesParams, NodeKind,
+    ParticleRender, ParticleStreamType, Project, Timeline, apply_masks, csv_for,
+    emitter_fields_over, force_scale, json_for, rows_for_frame,
 };
 
 /// World edge length in metres, the same 2.16 m box the desktop app and the CLI
@@ -647,6 +648,8 @@ struct Shared {
     packed_fields: Vec<f32>,
     packed_velocity: Vec<f32>,
     sprites: Vec<f32>,
+    /// OpenVDB bytes of the last `oe_export_vdb` call.
+    vdb: Vec<u8>,
 }
 
 thread_local! {
@@ -956,6 +959,79 @@ pub extern "C" fn oe_output_ptr() -> u32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn oe_output_len() -> u32 {
     SHARED.with(|shared| shared.borrow().output.len() as u32)
+}
+
+/// Writes the particle stream of the loaded project at `frame` into the
+/// output buffer: format 0 is JSON, 1 is CSV; `full` 0 is points (position,
+/// size and life), 1 adds velocity. The same rows the desktop `export
+/// particles` command and the Export: Particles node write.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_particles_export(frame: u32, format: u32, full: u32) -> i32 {
+    SHARED.with(|shared| {
+        let mut shared = shared.borrow_mut();
+        let Some(engine) = shared.engine.as_ref() else {
+            return 1;
+        };
+        let params = ExportParticlesParams {
+            stream_type: if full != 0 {
+                ParticleStreamType::Full
+            } else {
+                ParticleStreamType::Points
+            },
+            ..ExportParticlesParams::default()
+        };
+        let rows = rows_for_frame(&engine.project.document.graph, &params, frame);
+        let text = if format == 1 {
+            csv_for(&rows, params.stream_type)
+        } else {
+            json_for(&rows, params.stream_type)
+        };
+        shared.output.clear();
+        shared.output.extend_from_slice(text.as_bytes());
+        0
+    })
+}
+
+/// Encodes the live volume as an OpenVDB file (density, temperature and
+/// velocity grids, no compression) into the VDB buffer. The page copies it
+/// out with `oe_vdb_ptr` and `oe_vdb_len`.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_export_vdb() -> i32 {
+    let result = SHARED.with(|shared| {
+        let mut shared = shared.borrow_mut();
+        let Some(engine) = shared.engine.as_ref() else {
+            return Err("there is no loaded project to export".to_string());
+        };
+        // The browser build uses the compact density + temperature layout:
+        // OpenVDB-rs reads the system clock for its file UUID, which traps on
+        // wasm32-unknown-unknown. Desktop exports keep the full velocity grid.
+        #[cfg(target_arch = "wasm32")]
+        let bytes = openember_io::encode_vdb_compact(
+            &engine.grid,
+            &engine.volume.density,
+            &engine.volume.temperature,
+            0.0,
+        )
+        .map_err(|error| format!("vdb export: {error}"))?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let bytes = openember_io::encode_vdb(&engine.grid, &engine.volume, 0.0)
+            .map_err(|error| format!("vdb export: {error}"))?;
+        shared.vdb = bytes;
+        Ok(())
+    });
+    finish(result)
+}
+
+/// Address of the OpenVDB bytes written by `oe_export_vdb`.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_vdb_ptr() -> u32 {
+    SHARED.with(|shared| shared.borrow().vdb.as_ptr() as usize as u32)
+}
+
+/// Byte length of the OpenVDB bytes written by `oe_export_vdb`.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_vdb_len() -> u32 {
+    SHARED.with(|shared| shared.borrow().vdb.len() as u32)
 }
 
 /// Version string of this WASM bridge, for the build envelope.

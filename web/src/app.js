@@ -8,7 +8,10 @@
 import { icon } from "./icons.js";
 import { loadEngine } from "./wasm.js";
 import { VolumeRenderer } from "./renderer.js";
+import { WorkerRenderer } from "./render-client.js";
 import { createSolverClient } from "./solver-client.js";
+import { makeZip, encodeExrRgba, srgbChannelToLinear, validateVdbHeader } from "./export-formats.js";
+import { NODE_SCHEMAS, ADD_MENU_GROUPS, NODE_TYPE_LABELS } from "./node-schemas.js";
 
 const NODE_W = 156;
 const NODE_H = 56;
@@ -20,10 +23,25 @@ const QUALITY_NAMES = ["auto", "low", "medium", "high"];
 // four tone maps and the AOV passes the CPU fields can show.
 const TONEMAPS = ["aces", "linear", "reinhard", "filmic"];
 const TONEMAP_LABELS = { aces: "ACES", linear: "Linear", reinhard: "Reinhard", filmic: "Filmic" };
-const AOVS = ["beauty", "emission", "density", "temperature", "velocity", "depth"];
-const AOV_LABELS = { beauty: "Beauty (view tab)", emission: "Emission", density: "Density", temperature: "Temperature", velocity: "Velocity", depth: "Depth" };
-const AOV_MODES = { emission: 4, density: 1, temperature: 2, velocity: 3, depth: 5 };
+// Desktop Render pass names in the desktop AOV order (docs/RENDER.md), with
+// the legacy Fuel pass last. Values match `--aov` names in the CLI and manifest.
+const AOVS = ["beauty", "emission", "density", "temperature", "velocity", "motion-vector", "depth", "normal", "shadow", "scattering", "fuel"];
+const AOV_LABELS = { beauty: "Beauty", emission: "Emission", density: "Density", temperature: "Temperature", velocity: "Velocity", "motion-vector": "Motion Vector", depth: "Depth", normal: "Normal", shadow: "Shadow", scattering: "Scattering", fuel: "Fuel" };
+const AOV_MODES = { emission: 4, density: 1, temperature: 2, velocity: 3, "motion-vector": 8, depth: 5, normal: 7, shadow: 9, scattering: 10, fuel: 6 };
 const AOV_TABS = { beauty: 0, density: 1, temperature: 2, velocity: 3 };
+const AOV_HINTS = {
+  beauty: "Final lit image: scene, emission, smoke scattering, bloom, tone map and gamma.",
+  emission: "Fuel-reaction weighted flame emission, before bloom and tone map.",
+  density: "Smoke density along the view ray.",
+  temperature: "Gas temperature as a blue-to-red ramp.",
+  velocity: "Flow speed as a blue-to-red ramp.",
+  "motion-vector": "Optical-depth weighted flow: red and green are X/Y biased to 0.5, blue is Z.",
+  depth: "Front-to-back optical depth; bright means thicker smoke.",
+  normal: "Optical-depth weighted density normal mapped from -1..1 to 0..1.",
+  shadow: "Weighted light-ray transmittance: white is lit, black is shadowed.",
+  scattering: "Lit smoke scattering without emission or background.",
+  fuel: "Fuel reaction rate, white on black, like the desktop legacy Fuel pass.",
+};
 // Desktop solver facts measured in the same turn as this build (v0.48.0 solver
 // performance pass). They are shown in the Status dialog and included in the
 // hardware report; the web benchmark beside them is measured live by the page.
@@ -121,6 +139,37 @@ const NODE_META = {
   colour_adjust: { label: "Colour Adjust", accepts: [], out: "colour" },
 };
 
+// Remaining desktop node kinds: labels, pins and defaults come from the schema
+// file generated from the Rust node params. Every schema kind is deletable
+// except the Simulation and Render nodes the web viewport depends on.
+for (const [type, schema] of Object.entries(NODE_SCHEMAS)) {
+  if (!NODE_META[type]) NODE_META[type] = { label: schema.label || NODE_TYPE_LABELS[type] || type, accepts: schema.accepts || [], out: schema.out || null };
+  if (type !== "simulation" && type !== "render") DELETABLE.add(type);
+}
+
+const BROWSER_RUNS = new Set(["shape_transform", "shape_blend", "shape_modifier", "shape_noise", "volume_mask"]);
+const BROWSER_NODE_NOTES = {
+  shape_transform: "The browser solver compiles this node: it moves, turns and scales the shape wired into it before the emitter samples it.",
+  shape_blend: "The browser solver compiles this node: it blends the two shapes wired into it with union, intersect or subtract.",
+  shape_modifier: "The browser solver compiles this node: it inflates, sharpens or clips the shape wired into it.",
+  shape_noise: "The browser solver compiles this node: it roughens the shape wired into it with seeded noise.",
+  volume_mask: "The browser solver compiles this node: it scales emitted density, temperature or fuel where the mask shape covers the emitter.",
+  export_particles: "Used by the Particle stream export in the Export dialog. Its parameters edit and save with the project; the solver does not run it.",
+};
+function genericNodeNote(type) {
+  if (BROWSER_NODE_NOTES[type]) return BROWSER_NODE_NOTES[type];
+  if (type === "import" || type === "mesh_import" || type === "vdb_import" || type === "camera_import" || type === "midi_import") {
+    return "Parameters edit and save in the project. The browser build does not read local OBJ, VDB, camera or MIDI files; the desktop app runs the import.";
+  }
+  if (type === "modulator" || type.startsWith("mod_") || type === "oscillator") {
+    return "Parameters edit and save in the project. The browser build does not evaluate modulator nodes; the desktop app drives keyed parameters with them.";
+  }
+  if (type === "colour_ramp" || type === "gradient_map" || type === "colour_adjust" || type === "colour" || type === "colour_selector") {
+    return `Parameters edit and save in the project. The browser viewport uses the Render node's look controls, not a Colour node graph.`;
+  }
+  return `Parameters edit and save in the project. The browser viewport and CPU solver do not run a ${NODE_TYPE_LABELS[type] || type} node; the desktop app does.`;
+}
+
 const DEFAULT_SHAPE = {
   id: 0, name: "Shape", canvas: [0, 0], type: "shape", kind: "sphere", size: [0.4, 0.4, 0.4], radius: 0.14,
   shell: 0.0, height: 0.4, capped: true, major_radius: 0.3, minor_radius: 0.1, position: [0.0, -0.75, 0.0],
@@ -180,6 +229,8 @@ const state = {
   solver: { enabled: false, client: null, payload: null, stats: null, error: null, stepPending: false, wrapPending: false, lastSolveMs: 0, lastStepDone: 0, domains: null },
   forceCalls: 0,
   renderer: null,
+  rendererFallback: "",
+  renderPending: null,
   build: { version: "dev", coreVersion: "", bridgeVersion: "", commit: "", builtAt: "", wasmBytes: 0 },
   checkReport: null,
   bench: null,
@@ -1137,7 +1188,12 @@ function detailsForRender(node) {
     get: () => state.web.aov,
     set: (v) => setAov(v),
   });
-  h += selectHtml(aid, "AOV", AOVS.map((a) => ({ value: a, label: AOV_LABELS[a] })), state.web.aov, "Render pass shown in the viewport and written by the PNG and flipbook exports. Fuel, Normal, Motion Vector, Shadow and Scattering AOVs are not drawn in the browser: the page injects emitter fuel straight as temperature and density and has no separate fuel field, and the last four need the desktop GPU renderer.");
+  h += selectHtml(aid, "AOV", AOVS.map((a) => ({ value: a, label: AOV_LABELS[a] })), state.web.aov, "Render pass shown in the viewport and written by the PNG, flipbook and EXR exports. All ten desktop passes plus the legacy Fuel pass are drawn by the WebGL 2 renderer; WebGL 1 falls back to Render.");
+  h += `<div class="oe-aov-panel" role="group" aria-label="AOV pass quick pick">
+    <div class="oe-aov-head"><span class="spectrum-FieldLabel">AOV pass</span><span class="oe-aov-note">${state.renderer && state.renderer.api !== "webgl2" ? "WebGL 1 fallback: shows Render" : "WebGL 2 pass, desktop names and values"}</span></div>
+    <div class="oe-aov-grid">${AOVS.map((a) => `<button class="spectrum-ActionButton spectrum-ActionButton--sizeS oe-aov-btn${state.web.aov === a ? " is-active" : ""}" type="button" data-action="set-aov" data-aov="${a}" aria-pressed="${state.web.aov === a ? "true" : "false"}" title="${esc(AOV_HINTS[a] || AOV_LABELS[a])}">${esc(AOV_LABELS[a])}</button>`).join("")}</div>
+    <p class="oe-aov-hint">${esc(AOV_HINTS[state.web.aov] || "")}</p>
+  </div>`;
   const dnodes = domainNodes();
   if (dnodes.length > 1) {
     const did = addBinding({
@@ -1297,6 +1353,70 @@ function detailsForCollider(node) {
   return h;
 }
 
+function detailsForGeneric(node) {
+  const schema = NODE_SCHEMAS[node.type];
+  if (!schema) return detailsForOther(node);
+  const defaults = schema.defaults || {};
+  const fallbackAt = (path, fallback) => { const v = getPath(defaults, path); return v === undefined ? fallback : v; };
+  let h = `<p class="oe-section-note spectrum-HelpText">${esc(schema.description || "")}</p>`;
+  h += `<p class="oe-info">${esc(genericNodeNote(node.type))}</p>`;
+  for (const sec of schema.sections || []) {
+    if (!sec.fields || !sec.fields.length) continue;
+    h += `<div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">${esc(sec.title || "Parameters")}</div>`;
+    for (const f of sec.fields) {
+      const label = String(f.label || f.path);
+      const hint = String(f.hint || "");
+      const title = hint ? ` title="${esc(hint)}"` : "";
+      if (f.kind === "range" || f.kind === "number") {
+        const isRange = f.kind === "range";
+        const step = Number(f.step) > 0 ? Number(f.step) : 1;
+        const min = Number.isFinite(Number(f.min)) ? Number(f.min) : (isRange ? 0 : -1e9);
+        const max = Number.isFinite(Number(f.max)) ? Number(f.max) : (isRange ? 1 : 1e9);
+        const decimals = Number.isFinite(Number(f.decimals)) ? Math.max(0, Math.min(6, Number(f.decimals))) : Math.max(0, Math.min(4, (String(step).split(".")[1] || "").length));
+        const def = fallbackAt(f.path, isRange ? min : 0);
+        const get = () => { const v = Number(getPath(node, f.path)); return clamp(Number.isFinite(v) ? v : Number(def) || 0, min, max); };
+        const id = addBinding({ kind: "range", label, hint, min, max, step, decimals, get, set: (v) => setPath(node, f.path, v) });
+        const v = String(+get().toFixed(decimals));
+        if (isRange) {
+          h += `<div class="oe-row spectrum-Slider spectrum-Slider--sizeM"><div class="oe-row-head"><label class="spectrum-FieldLabel" for="${id}"${title}>${esc(label)}</label></div>
+            <div class="oe-row-inputs"><input id="${id}" class="oe-range spectrum-Slider-input" type="range" data-bind="${id}" min="${min}" max="${max}" step="${step}" value="${v}" aria-label="${esc(label)}">
+            <span class="spectrum-NumberField spectrum-NumberField--sizeS"><input class="spectrum-NumberField-input oe-num" type="number" data-bind="${id}" min="${min}" max="${max}" step="${step}" value="${v}" aria-label="${esc(label)} value" inputmode="decimal"></span></div></div>`;
+        } else {
+          h += `<div class="oe-row spectrum-Text"><div class="oe-row-head"><label class="spectrum-FieldLabel" for="${id}"${title}>${esc(label)}</label></div>
+            <span class="spectrum-NumberField spectrum-NumberField--sizeS"><input id="${id}" class="spectrum-NumberField-input oe-num" type="number" data-bind="${id}" min="${min}" max="${max}" step="${step}" value="${v}" aria-label="${esc(label)}" inputmode="decimal"></span></div>`;
+        }
+      } else if (f.kind === "toggle") {
+        const def = Boolean(fallbackAt(f.path, false));
+        const get = () => { const v = getPath(node, f.path); return v === undefined ? def : Boolean(v); };
+        const id = addBinding({ kind: "toggle", label, hint, get, set: (v) => setPath(node, f.path, v) });
+        h += `<div class="oe-row-toggle spectrum-Switch"><label class="spectrum-Switch-label" for="${id}"${title}>${esc(label)}</label>
+          <span class="spectrum-Switch-control"><input id="${id}" class="spectrum-Switch-input" type="checkbox" role="switch" data-bind="${id}"${get() ? " checked" : ""}><span class="spectrum-Switch-track" aria-hidden="true"></span></span></div>`;
+      } else if (f.kind === "select") {
+        const opts = (f.options || []).map((o) => ({ value: String(o.value), label: String(o.label ?? o.value) }));
+        if (!opts.length) continue;
+        const def = fallbackAt(f.path, f.options[0].value);
+        const numeric = Boolean(f.numeric);
+        const get = () => String(getPath(node, f.path) ?? def);
+        const id = addBinding({ kind: "select", label, hint, get, set: (v) => setPath(node, f.path, numeric ? Number(v) : v) });
+        h += selectHtml(id, label, opts, get(), hint);
+      } else if (f.kind === "text") {
+        const def = String(fallbackAt(f.path, ""));
+        const get = () => String(getPath(node, f.path) ?? def);
+        const id = addBinding({ kind: "text", label, hint, get, set: (v) => setPath(node, f.path, v) });
+        h += `<div class="oe-row spectrum-Text"><div class="oe-row-head"><label class="spectrum-FieldLabel" for="${id}"${title}>${esc(label)}</label></div>
+          <input id="${id}" class="spectrum-Text-input oe-text" type="text" data-bind="${id}" value="${esc(get())}" placeholder="${esc(def)}" aria-label="${esc(label)}" spellcheck="false" autocomplete="off"></div>`;
+      } else if (f.kind === "color") {
+        const def = arr3(fallbackAt(f.path, [0.5, 0.5, 0.5]), [0.5, 0.5, 0.5]);
+        const get = () => arr3(getPath(node, f.path), def);
+        const id = addBinding({ kind: "color", label, hint, get, set: (rgb) => setPath(node, f.path, rgb.map((v) => +v.toFixed(4))) });
+        h += `<div class="oe-color-row"><label class="spectrum-FieldLabel" for="${id}"${title}>${esc(label)}</label><input id="${id}" class="oe-color spectrum-ColorSwatch" type="color" data-bind="${id}" value="${rgbToHex(get())}"></div>`;
+      }
+    }
+    h += `</div>`;
+  }
+  h += `<div class="oe-btn-row"><button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" type="button" data-action="reset-node-defaults"><span data-icon="sync"></span> Reset to defaults</button></div>`;
+  return h;
+}
 function detailsForOther(node) {
   const meta = nodeMeta(node.type);
   const supported = {
@@ -1380,6 +1500,7 @@ function renderDetails() {
   else if (node.type === "render") html = detailsForRender(node);
   else if (node.type === "force") html = detailsForForce(node);
   else if (node.type === "collider" || node.type === "cylinder_collider") html = detailsForCollider(node);
+  else if (NODE_SCHEMAS[node.type]) html = detailsForGeneric(node);
   else html = detailsForOther(node);
   applyDetailsHtml(details, html);
 }
@@ -1806,7 +1927,8 @@ function resizeCanvas() {
   let bw = w * dpr * q.scale;
   let bh = h * dpr * q.scale;
   if (bw > capW) { const f = capW / bw; bw *= f; bh *= f; }
-  state.renderer.resize(bw, bh);
+  const resized = state.renderer.resize(bw, bh);
+  if (resized && typeof resized.catch === "function") resized.catch(() => { /* drawNow reports render worker errors */ });
   state.renderDirty = true;
   state.lastRenderAt = 0;
 }
@@ -1883,13 +2005,13 @@ function fieldPayload() {
   if (state.solver.enabled) return state.solver.payload;
   return state.renderer && state.renderer.api === "webgl2" ? state.engine.packed() : state.engine.fields();
 }
-function drawNow(time) {
+async function drawNow(time) {
   if (!state.renderer || !state.engine) return;
   const t0 = performance.now();
   let uploadMs = 0;
   if (state.fieldsDirty) {
     const payload = fieldPayload();
-    if (payload) state.renderer.upload(payload);
+    if (payload) await state.renderer.upload(payload);
     state.fieldsDirty = false;
     uploadMs = performance.now() - t0;
   }
@@ -1900,7 +2022,7 @@ function drawNow(time) {
     try { sprites = state.engine.sprites(t); } catch (err) { sprites = null; }
   }
   state.spriteCount = sprites ? sprites.count : 0;
-  state.renderer.render({ camera: state.camera, look: lookFromRender(), view: aovView(), steps: q.steps, shadowSteps: q.shadow, time: t, sprites, toneMap: toneMapIndex() });
+  await state.renderer.render({ camera: state.camera, look: lookFromRender(), view: aovView(), steps: q.steps, shadowSteps: q.shadow, time: t, sprites, toneMap: toneMapIndex() });
   renderColliderGizmo();
   const ms = performance.now() - t0;
   state.renderMs = state.renderMs ? state.renderMs * 0.75 + ms * 0.25 : ms;
@@ -2003,10 +2125,12 @@ function tick(ts) {
   }
   const throttle = state.playing && state.renderer.software && !state.recording && !state.busy;
   const wait = throttle && now - state.lastRenderAt < 60;
-  if ((state.fieldsDirty || state.renderDirty) && !state.busy && !wait) {
-    drawNow(now * 0.001);
+  if ((state.fieldsDirty || state.renderDirty) && !state.busy && !state.resetPending && !wait && !state.renderPending) {
     state.renderDirty = false;
     state.lastRenderAt = now;
+    state.renderPending = drawNow(now * 0.001).catch((err) => {
+      console.error(err);
+    }).finally(() => { state.renderPending = null; });
   }
   if (now - state.lastReadout > 90) {
     state.lastReadout = now;
@@ -2054,6 +2178,7 @@ function updateChrome() {
   const parts = [`v${state.build.version}`, state.solver.enabled ? "CPU reference solver in Rust/WASM, Web Worker" : "CPU reference solver in Rust/WASM, main thread", `${res}³ grid`];
   if (api) parts.push(api === "webgl2" ? "WebGL 2" : "WebGL 1 fallback");
   if (state.renderer?.software) parts.push("software GL");
+  if (state.renderer) parts.push(state.renderer.mode === "worker" ? "OffscreenCanvas worker draw" : "main-thread draw");
   setText("banner-text", parts.join(" · "));
   setText("stat-grid", `${res}³ · ${q.label}`);
   setText("scene-note", state.sceneNote || "");
@@ -2102,6 +2227,8 @@ function nodeSubtitle(node, meta) {
   if (node.type === "shape") return `shape · ${String(node.kind || "sphere")}`;
   if (node.type === "render") return "render · look";
   if (node.type === "force") return `force · ${String(node.kind || "force")}`;
+  const schema = NODE_SCHEMAS[node.type];
+  if (schema) return `${String(schema.category || "node").toLowerCase()} · ${String(node.kind || node.type).replace(/_/g, " ")}`;
   return String(node.type || "node").replace(/_/g, " ");
 }
 function linkPath(link) {
@@ -2226,6 +2353,61 @@ function tryConnect(srcId, dstId) {
     g.links.push({ from: { node: srcId, pin: { kind, direction: "output" } }, to: { node: dstId, pin: { kind, direction: "input" } } });
   }, { structural: true });
   if (ok) selectNode(dstId);
+}
+function linkNodes(fromId, toId) {
+  const g = graph(); const a = nodeById(Number(fromId)); const b = nodeById(Number(toId));
+  if (!g || !a || !b) return false;
+  const kind = nodeMeta(a.type).out;
+  if (!kind || !(nodeMeta(b.type).accepts || []).includes(kind)) return false;
+  if (g.links.some((l) => l.from?.node === a.id && l.to?.node === b.id && l.from?.pin?.kind === kind && l.to?.pin?.kind === kind)) return true;
+  return applyEdit(() => {
+    g.links.push({ from: { node: a.id, pin: { kind, direction: "output" } }, to: { node: b.id, pin: { kind, direction: "input" } } });
+  }, { structural: true });
+}
+function unlinkNodes(fromId, toId) {
+  const g = graph(); const a = nodeById(Number(fromId)); const b = nodeById(Number(toId));
+  if (!g || !a || !b) return false;
+  let removed = false;
+  const ok = applyEdit(() => {
+    for (let i = g.links.length - 1; i >= 0; i--) {
+      const l = g.links[i];
+      if (l.from?.node === a.id && l.to?.node === b.id) { g.links.splice(i, 1); removed = true; }
+    }
+  }, { structural: true });
+  return ok && removed;
+}
+function addNodeOfType(type) {
+  const schema = NODE_SCHEMAS[type];
+  const g = graph();
+  if (!schema || !g) return null;
+  let newId = null;
+  const ok = applyEdit(() => {
+    const maxId = g.nodes.reduce((m, n) => Math.max(m, Number(n.id) || 0), 0);
+    g.next_id = Math.max(Number(g.next_id) || 0, maxId + 1);
+    let maxY = -Infinity;
+    for (const n of g.nodes) if (Array.isArray(n.canvas) && Number.isFinite(Number(n.canvas[1]))) maxY = Math.max(maxY, Number(n.canvas[1]));
+    const y = Number.isFinite(maxY) ? maxY + 94 : 0;
+    const count = g.nodes.filter((n) => n.type === type).length;
+    const node = clone(schema.defaults || {});
+    node.id = g.next_id++;
+    node.type = type;
+    node.name = `${schema.label || NODE_TYPE_LABELS[type] || type} ${count + 1}`;
+    node.canvas = [type === "simulation" ? 80 : 300, y];
+    g.nodes.push(node);
+    newId = node.id;
+  }, { structural: true });
+  if (ok && newId != null) {
+    selectNode(newId);
+    showToast(`Added ${schema.label || type}. Drag wires on the graph to connect it.`);
+  }
+  return newId;
+}
+function renderAddMenu() {
+  const body = $("#node-add-body");
+  if (!body) return;
+  body.innerHTML = ADD_MENU_GROUPS.map((group) => `<section class="oe-add-group"><h3 class="oe-add-title spectrum-Heading spectrum-Heading--sizeXS">${esc(group.category)}</h3>
+    <div class="oe-add-grid">${group.kinds.map((k) => `<button class="spectrum-ActionButton spectrum-ActionButton--sizeS oe-add-card" type="button" data-add-kind="${esc(k.type)}" title="${esc(k.description || k.label)}">
+      <span class="oe-add-label">${esc(k.label)}</span><span class="oe-add-desc">${esc(k.description || "")}</span></button>`).join("")}</div></section>`).join("");
 }
 function addEmitter() {
   const g = graph(); const sim = simNode();
@@ -3107,9 +3289,23 @@ function resetSim() {
     state.frame = 0; state.substeps = 0; state.forceCalls = 0; state.stepMs = 0; state.renderMs = 0; state.frameMs = 0;
     state.solver.stats = zeroStats();
     state.solver.payload = null;
+    // The page's own engine supplies the particle sprites; reset it as the
+    // main-thread path does so frame 0 does not draw stale sprites.
+    try { state.engine.reset(); } catch (err) { /* the worker reset still runs */ }
     state.renderer?.clearVolume();
     state.fieldsDirty = false; state.renderDirty = true; state.lastRenderAt = 0;
-    solverPost("reset", {}).then((r) => { if (r) { state.frame = r.frame; state.substeps = 0; state.forceCalls = 0; } updateReadout(); }).catch((err) => workerFailed(err));
+    const resetting = solverPost("reset", {}).then((r) => {
+      if (r) {
+        state.frame = r.frame; state.substeps = 0; state.forceCalls = 0;
+        // A playback step reply can arrive between the click and the reset
+        // reply; drop its fields so the first frame after Reset is empty.
+        state.solver.payload = null;
+        state.renderer?.clearVolume();
+        state.fieldsDirty = false; state.renderDirty = true; state.lastRenderAt = 0;
+      }
+      updateReadout();
+    }).catch((err) => workerFailed(err)).finally(() => { if (state.resetPending === resetting) state.resetPending = null; });
+    state.resetPending = resetting;
     updateReadout();
     return;
   }
@@ -3142,6 +3338,7 @@ function setAov(aov) {
   paintViewTabs();
   syncWeb();
   state.renderDirty = true; state.lastRenderAt = 0;
+  if (state.selected) renderDetails();
 }
 function cameraFromProject(project) {
   const r = project?.render || {};
@@ -3652,20 +3849,26 @@ function canvasToBlob(canvasEl, type) {
     canvasEl.toBlob((blob) => blob ? resolve(blob) : reject(new Error("the browser could not encode the image")), type);
   });
 }
+async function renderStill(width, height, steps = 120) {
+  await state.renderer.resize(width, height);
+  await state.renderer.upload(fieldPayload());
+  state.fieldsDirty = false;
+  await state.renderer.resetHistory?.();
+  await state.renderer.render({ camera: state.camera, look: lookFromRender(), view: aovView(), steps, shadowSteps: 4, time: 0, toneMap: toneMapIndex() });
+  return $("#viewport");
+}
+function exportPassSuffix() {
+  return state.web.aov && state.web.aov !== "beauty" ? `-${state.web.aov}` : "";
+}
 async function exportPngFrame(width, height) {
   if (state.busy) throw new Error("another export is running");
   if (!state.renderer) throw new Error("no renderer");
   pause();
   state.busy = true;
   try {
-    state.renderer.resize(width, height);
-    state.renderer.upload(fieldPayload());
-    state.fieldsDirty = false;
-    state.renderer.resetHistory?.();
-    state.renderer.render({ camera: state.camera, look: lookFromRender(), view: aovView(), steps: 120, shadowSteps: 4, time: 0, toneMap: toneMapIndex() });
-    const blob = await canvasToBlob($("#viewport"), "image/png");
-    const pass = state.web.aov && state.web.aov !== "beauty" ? `-${state.web.aov}` : "";
-    downloadBlob(blob, `${docName()}${pass}-frame-${String(state.frame).padStart(4, "0")}-${width}x${height}.png`);
+    const canvasEl = await renderStill(width, height, 120);
+    const blob = await canvasToBlob(canvasEl, "image/png");
+    downloadBlob(blob, `${docName()}${exportPassSuffix()}-frame-${String(state.frame).padStart(4, "0")}-${width}x${height}.png`);
     return blob;
   } finally {
     state.busy = false;
@@ -3673,6 +3876,91 @@ async function exportPngFrame(width, height) {
     state.lastRenderAt = 0;
     state.renderDirty = true;
   }
+}
+async function exportPngSequenceZip(width, height, count) {
+  if (state.busy) throw new Error("another export is running");
+  if (!state.renderer) throw new Error("no renderer");
+  pause();
+  state.busy = true;
+  const files = [];
+  const frames = [];
+  const startFrame = state.frame;
+  try {
+    for (let i = 0; i < count; i++) {
+      const canvasEl = await renderStill(width, height, i === 0 ? 120 : 96);
+      const blob = await canvasToBlob(canvasEl, "image/png");
+      const data = new Uint8Array(await blob.arrayBuffer());
+      const name = `frame-${String(state.frame).padStart(4, "0")}.png`;
+      files.push({ name, data });
+      frames.push({ name, frame: state.frame, bytes: data.length });
+      if (i < count - 1) await stepSim(1);
+    }
+    const manifest = {
+      generator: "OpenEmber Web", version: state.build.version || "", appVersion: state.build.version || "",
+      aov: state.web.aov, tonemap: state.web.tonemap, width, height, startFrame, endFrame: state.frame, frames,
+    };
+    files.push({ name: "manifest.json", data: JSON.stringify(manifest, null, 2) });
+    const zip = makeZip(files);
+    const blob = new Blob([zip], { type: "application/zip" });
+    downloadBlob(blob, `${docName()}${exportPassSuffix()}-sequence-f${String(startFrame).padStart(4, "0")}-to-f${String(state.frame).padStart(4, "0")}-${width}x${height}.zip`);
+    return { blob, manifest, frameCount: count };
+  } finally {
+    state.busy = false;
+    resizeCanvas();
+    state.lastRenderAt = 0;
+    state.renderDirty = true;
+    updateChrome();
+  }
+}
+async function exportExrFrame(width, height) {
+  if (state.busy) throw new Error("another export is running");
+  if (!state.renderer) throw new Error("no renderer");
+  pause();
+  state.busy = true;
+  try {
+    const canvasEl = await renderStill(width, height, 120);
+    // Draw through a 2D scratch canvas so this works for both the worker's 2D
+    // visible canvas and the main-thread WebGL canvas.
+    const tmp = document.createElement("canvas");
+    tmp.width = width; tmp.height = height;
+    const ctx = tmp.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(canvasEl, 0, 0, width, height);
+    const px = ctx.getImageData(0, 0, width, height).data;
+    const rgba = new Float32Array(width * height * 4);
+    for (let i = 0, n = width * height; i < n; i++) {
+      const o = i * 4;
+      rgba[o] = srgbChannelToLinear(px[o] / 255);
+      rgba[o + 1] = srgbChannelToLinear(px[o + 1] / 255);
+      rgba[o + 2] = srgbChannelToLinear(px[o + 2] / 255);
+      rgba[o + 3] = 1;
+    }
+    const bytes = encodeExrRgba(width, height, rgba);
+    const blob = new Blob([bytes], { type: "image/x-exr" });
+    downloadBlob(blob, `${docName()}${exportPassSuffix()}-frame-${String(state.frame).padStart(4, "0")}-${width}x${height}.exr`);
+    return { blob, bytes };
+  } finally {
+    state.busy = false;
+    resizeCanvas();
+    state.lastRenderAt = 0;
+    state.renderDirty = true;
+  }
+}
+async function exportVdb() {
+  const bytes = state.solver.enabled
+    ? (await state.solver.client.call("vdb")).bytes
+    : state.engine.exportVdb();
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const report = validateVdbHeader(u8);
+  const blob = new Blob([u8], { type: "application/octet-stream" });
+  downloadBlob(blob, `${docName()}-frame-${String(state.frame).padStart(4, "0")}.vdb`);
+  return { blob, bytes: u8, report };
+}
+function exportParticles(format = "json", stream = "full") {
+  const text = state.engine.particlesExport(state.frame, format === "csv" ? "csv" : "json", stream !== "points");
+  const isCsv = format === "csv";
+  const blob = new Blob([text], { type: isCsv ? "text/csv" : "application/json" });
+  downloadBlob(blob, `${docName()}-particles-f${String(state.frame).padStart(4, "0")}.${isCsv ? "csv" : "json"}`);
+  return { blob, text };
 }
 async function exportFlipbook(stride) {
   if (state.busy) throw new Error("another export is running");
@@ -3689,10 +3977,10 @@ async function exportFlipbook(stride) {
   const startFrame = state.frame;
   try {
     for (let i = 0; i < cols * rows; i++) {
-      state.renderer.resize(tileW, tileH);
-      state.renderer.upload(fieldPayload());
-      state.renderer.resetHistory?.();
-      state.renderer.render({ camera: state.camera, look: lookFromRender(), view: aovView(), steps: 96, shadowSteps: 3, time: 0, toneMap: toneMapIndex() });
+      await state.renderer.resize(tileW, tileH);
+      await state.renderer.upload(fieldPayload());
+      await state.renderer.resetHistory?.();
+      await state.renderer.render({ camera: state.camera, look: lookFromRender(), view: aovView(), steps: 96, shadowSteps: 3, time: 0, toneMap: toneMapIndex() });
       ctx.drawImage(canvasEl, (i % cols) * tileW, Math.floor(i / cols) * tileH, tileW, tileH);
       if (i < cols * rows - 1) {
         if (state.solver.enabled) {
@@ -3808,9 +4096,9 @@ function renderStatus() {
         <li>Solver in a Web Worker: playback steps, timeline scrubs and field packing run the WebAssembly solver in a Web Worker, so the page stays responsive while it solves; grids above 64³ are offered (72³ to 256³) within the device ceiling. The ceiling is 192 bytes/cell capped at 12.5% of the memory the browser reports, and the grid must fit the WebGL max 3D texture size; a grid over it is refused before allocation with the bytes it would need. The page's WebGL upload and draw still run on the main thread. <code>?worker=0</code> forces the old main-thread stepping.</li>
         <li>Particle sprites: the CPU puff flight of <code>openember-graph</code> (emission, forces, colliders, bounds) places sprites each frame, and the WebGL 2 renderer draws them as camera-facing radial cards over the volume (blend modes translucent, additive and translucent additive). The <em>Particle Sparks</em> preset shows it; WebGL 1 does not draw the sprite pass.</li>
         <li>Dynamic simulation domains: every domain of the Simulation node (name, resolution, substeps, projection preset, blend mode, bounds) runs in its own grid, cheapest first, and blends into the composite. The Domain view picker in the Simulation node shows Composite, one domain alone or the Boxes; the choice saves in the project under <code>web.domainView</code>. The Twin Domain preset is a 32³ Main domain plus a 16³ Add Embers domain.</li>
-        <li>Render look: the WebGL 2 viewport shades fire with a Planckian-locus blackbody colour from gas temperature, emission weighted by the fuel reaction rate (the flame front), a blue chemiluminescence band at the base, dark soot absorption that occludes flame and light, self-shadowing, and a render-time curl-noise detail pass driven by the velocity field. The Scene switch draws a lit floor with real volume shadows, a horizon sky gradient, fog and fire glow. Ground and sky rows on the Render node pick the Studio, Concrete or Charred ground material (colours, roughness and checker contrast from the desktop presets), the shadow-catcher floor (only the volume shadow darkens the sky) and a Radiance .hdr sky: bundled <code>sky_dusk.hdr</code> and <code>sky_ember.hdr</code> load from <code>hdr/</code>, the Radiance image is reduced to top, horizon and bottom bands with the same parser rules as the desktop, and a missing or wrong-format file shows a clear error with the gradient fallback. Grid size, Scene and Render quality (Auto/Low/Medium/High) are in the Render node panel and save under <code>web</code>; showcase presets open at 48³ on desktop (24³ on a phone).</li>\n        <li>Render settings and AOVs: tone map (ACES, Linear, Reinhard, Filmic) and Gamma in the Render tab; AOV passes Beauty, Emission, Density, Temperature, Velocity and Depth in the viewport and in PNG and flipbook exports. Fuel is not drawn: the page injects emitter fuel straight as temperature and density and has no separate fuel field. Normal, Motion Vector, Shadow and Scattering AOVs are not drawn in the browser either, and WebGL 1 falls back to Render for Emission and Depth. The settings save in the project under <code>web</code>.</li>
+        <li>Render look: the WebGL 2 viewport shades fire with a Planckian-locus blackbody colour from gas temperature, emission weighted by the fuel reaction rate (the flame front), a blue chemiluminescence band at the base, dark soot absorption that occludes flame and light, self-shadowing, and a render-time curl-noise detail pass driven by the velocity field. The Scene switch draws a lit floor with real volume shadows, a horizon sky gradient, fog and fire glow. Ground and sky rows on the Render node pick the Studio, Concrete or Charred ground material (colours, roughness and checker contrast from the desktop presets), the shadow-catcher floor (only the volume shadow darkens the sky) and a Radiance .hdr sky: bundled <code>sky_dusk.hdr</code> and <code>sky_ember.hdr</code> load from <code>hdr/</code>, the Radiance image is reduced to top, horizon and bottom bands with the same parser rules as the desktop, and a missing or wrong-format file shows a clear error with the gradient fallback. Grid size, Scene and Render quality (Auto/Low/Medium/High) are in the Render node panel and save under <code>web</code>; showcase presets open at 48³ on desktop (24³ on a phone).</li>\n        <li>Render settings and AOVs: tone map (ACES, Linear, Reinhard, Filmic) and Gamma in the Render tab; all ten desktop AOV passes (Beauty, Emission, Density, Temperature, Velocity, Motion Vector, Depth, Normal, Shadow, Scattering) plus the legacy Fuel pass are drawn on WebGL 2 in the desktop order with the desktop names and values, selectable from the AOV picker or the AOV pass buttons, and written by the PNG, flipbook, ZIP and EXR exports. Fuel reads the packed fuel channel from the solver. WebGL 1 falls back to Render for the extra passes. The settings save in the project under <code>web</code>.</li>
         <li>Nine sample scenes, the Particle Sparks CPU particle scene, the Twin Domain scene and the built-in new plume. Node graph: drag nodes, add a linked Shape + Emitter, draw a wire, select and delete. Parameter editing with undo and redo.</li>
-        <li>Views: Render, Density, Temperature and Velocity, plus the Emission, Fuel and Depth AOV passes. Orbit and zoom camera. WebGL 2 first, WebGL 1 fallback.</li>
+        <li>Views: Render, Density, Temperature and Velocity, plus all AOV passes in the AOV panel. Orbit and zoom camera. WebGL 2 first, WebGL 1 fallback; the viewport draws in an OffscreenCanvas Web Worker when available and falls back to the main thread otherwise.</li>
         <li>No GPU (software GL): Auto lowers the raymarch to 24 steps, one shadow tap and a half-resolution buffer, and shows solver milliseconds, frame milliseconds and frames per second in the status line. The 3D view still runs on the CPU.</li>
         <li>PNG frame up to 1920 × 1080, 4 × 4 flipbook PNG, viewport clip (${mime ? esc(mime.split(";")[0]) : "not supported in this browser"}), and .ember project save and open checked by the repo's project reader.</li>
       </ul></div>
@@ -3819,7 +4107,7 @@ function renderStatus() {
         <li>The CPU force pass runs once per substep with the substep dt, like the GPU solver. The desktop CPU fallback does not run graph forces on the volume at all; this is a web-side CPU port.</li>
         <li>The sprite card shader is simpler than the desktop render pass (radial falloff, approximate tone map, no depth occlusion against the volume), and WebGL 1 skips sprites.</li>
         <li>Timeline curve copy and paste handle one key at a time and use an in-page clipboard (not the OS clipboard); Paste replaces a key already on the target frame. The key list shows the selected parameter's keys only. Emitter, Shape, Particle Emitter and Burst keys are shared paths, so one key drives that parameter on every node of that kind; for Particle Emitters only fuel, rate, heat and weight are keyed, and for Bursts only fuel, heat and weight (count, lifetime and burst time are not keyed). The timeline curve editor does zoom, pan and loop-handle drags; emission curves have their own session clipboard in the Emitter panel. Force region bounds and mesh-file wireframes are not drawn in the browser viewport; collider outlines are drawn from the saved primitive.</li>
-        <li>Render AOVs: Fuel, Normal, Motion Vector, Shadow and Scattering are not drawn here. The page injects emitter fuel straight as temperature and density, so it has no separate fuel field, and the other four need the desktop GPU renderer. The browser renders one domain grid full-screen at 24³ to 64³ and steps the domains on the CPU; the desktop GPU solver runs 128³ to 768³.</li>
+        <li>Render AOVs on WebGL 1 fall back to Render, and the browser renders one domain grid full-screen at 24³ to 64³ and steps the domains on the CPU; the desktop GPU solver runs 128³ to 768³. The viewport draws in an OffscreenCanvas Web Worker by default; browsers without OffscreenCanvas (or <code>?offscreen=0</code>) draw on the main thread.</li>
         <li>No EXR, OpenVDB, OBJ mesh import, MP4 through ffmpeg, zipped PNG sequence, Blender bridge, render farm, MCP server, keymap editor, project manager or the other 30-plus node kinds.</li>
       </ul></div>
       <div class="oe-status-card"><h3>${icon("alert", 14)} Not tested yet</h3><ul>
@@ -3961,6 +4249,17 @@ function onDetailsClick(e) {
   if (!btn) return;
   const action = btn.dataset.action;
   if (action === "reset-camera") resetCamera();
+  else if (action === "set-aov") setAov(btn.dataset.aov || "beauty");
+  else if (action === "reset-node-defaults") {
+    const node = state.selected?.kind === "node" ? nodeById(state.selected.id) : null;
+    const schema = node ? NODE_SCHEMAS[node.type] : null;
+    if (node && schema) {
+      const ok = applyEdit(() => {
+        for (const [k, v] of Object.entries(schema.defaults || {})) node[k] = clone(v);
+      }, { rerender: true });
+      if (ok) showToast(`${schema.label} reset to defaults.`);
+    }
+  }
   else if (action === "delete-selection") deleteSelection();
   else if (action === "select-node") { const id = Number(btn.dataset.nodeId); if (nodeById(id)) selectNode(id); }
 }
@@ -4032,7 +4331,7 @@ const api = {
     nodes: graph()?.nodes.length || 0, links: graph()?.links.length || 0, emitters: emitterNodes().length,
     substeps: state.substeps || 0, stepMs: +(state.stepMs || 0).toFixed(2), renderMs: +(state.renderMs || 0).toFixed(1), frameMs: +(state.frameMs || 0).toFixed(1), quality: state.web.quality,
     web: { ...state.web }, aov: state.web.aov, tonemap: state.web.tonemap,
-    limits: state.limits || null, renderPost: state.renderer?.lastPost || null, rendererHdr: state.renderer?.postFormat ? (state.renderer.postFormat === state.renderer.gl.RGBA16F ? "rgba16f" : "rgba8") : null,
+    limits: state.limits || null, renderPost: state.renderer?.lastPost || null, rendererHdr: state.renderer?.postFormat || null, renderer: { mode: state.renderer?.mode || "main", fallbackError: state.rendererFallback || null },
     domains: (() => {
       const engine = state.engine;
       const worker = state.solver.enabled ? state.solver.domains : null;
@@ -4137,20 +4436,31 @@ const api = {
     return applyEdit(() => timelineSetInterpolation(path, f, kind), { rerender: true });
   },
   look: lookFromRender,
-  renderNow: (opts = {}) => {
-    state.busy = false;
-    const t0 = performance.now();
-    if (!opts.keepHistory) state.renderer?.resetHistory?.();
-    drawNow(opts.time || 0);
-    state.renderDirty = false;
-    const p = probeCanvas();
-    const total = performance.now() - t0;
-    const upload = state.lastFrame?.uploadMs ?? 0;
-    p.uploadMs = +upload.toFixed(2);
-    p.drawMs = +(total - upload).toFixed(2);
-    p.frameMs = +total.toFixed(2);
-    state.lastFrame = { ...(state.lastFrame || {}), frameMs: p.frameMs, uploadMs: p.uploadMs, drawMs: p.drawMs };
-    return p;
+  renderNow: async (opts = {}) => {
+    state.busy = true;
+    try {
+      if (state.resetPending) {
+        try { await state.resetPending; } catch (err) { /* reported below */ }
+      }
+      if (state.renderPending) {
+        try { await state.renderPending; } catch (err) { /* reported below */ }
+      }
+      const t0 = performance.now();
+      if (!opts.keepHistory) await state.renderer?.resetHistory?.();
+      await drawNow(opts.time || 0);
+      state.renderDirty = false;
+      const p = probeCanvas();
+      const total = performance.now() - t0;
+      const upload = state.lastFrame?.uploadMs ?? 0;
+      p.uploadMs = +upload.toFixed(2);
+      p.drawMs = +(total - upload).toFixed(2);
+      p.frameMs = +total.toFixed(2);
+      state.lastFrame = { ...(state.lastFrame || {}), frameMs: p.frameMs, uploadMs: p.uploadMs, drawMs: p.drawMs };
+      p.rendererMode = state.renderer?.mode || "main";
+      return p;
+    } finally {
+      state.busy = false;
+    }
   },
   stepFrames: async (n = 1) => {
     pause();
@@ -4173,12 +4483,21 @@ const api = {
   },
   setResolution: (r) => { applyEdit(() => { state.web.resolution = normalizeResolution(r); syncWeb(); }); return state.engine?.res?.() || 0; },
   selectNode: (id) => selectNode(Number(id)),
+  addNode: (type) => addNodeOfType(String(type)),
+  linkNodes: (fromId, toId) => linkNodes(fromId, toId),
+  unlinkNodes: (fromId, toId) => unlinkNodes(fromId, toId),
+  nodeList: () => (graph()?.nodes || []).map((n) => ({ id: n.id, type: n.type, name: n.name || "" })),
+  linkList: () => (graph()?.links || []).map((l) => ({ from: l.from?.node, kind: l.from?.pin?.kind || "", to: l.to?.node })),
   benchmarkSolver,
   hardwareReport,
   loadPreset,
   saveProject,
   exportPngFrame,
   exportFlipbook,
+  exportPngSequenceZip,
+  exportExrFrame,
+  exportVdb,
+  exportParticles,
 };
 window.__openember = api;
 
@@ -4233,6 +4552,24 @@ function bindEvents() {
   $("#preset-select").addEventListener("change", (e) => { loadPreset(e.target.value); });
 
   $("#btn-add-emitter").addEventListener("click", addEmitter);
+  $("#btn-add-node").addEventListener("click", () => { renderAddMenu(); openModal("add"); });
+  $("#node-add-body").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-add-kind]");
+    if (!btn) return;
+    closeModals();
+    addNodeOfType(btn.dataset.addKind);
+  });
+  $("#node-add-search")?.addEventListener("input", (e) => {
+    const q = String(e.target.value || "").trim().toLowerCase();
+    $$("#node-add-body .oe-add-card").forEach((card) => {
+      const text = String(card.textContent || "").toLowerCase();
+      card.hidden = Boolean(q) && !text.includes(q) && !String(card.dataset.addKind || "").replace(/_/g, " ").includes(q);
+    });
+    $$("#node-add-body .oe-add-group").forEach((group) => {
+      const any = Array.from(group.querySelectorAll(".oe-add-card")).some((c) => !c.hidden);
+      group.hidden = !any;
+    });
+  });
   $("#tl-scrub").addEventListener("input", () => {
     pause();
     const tl = timelineOf(); if (!tl) return;
@@ -4746,6 +5083,48 @@ function bindEvents() {
     } catch (err) { setFlash("Flipbook export failed: " + shortError(err.message), "error"); }
     finally { btn.disabled = false; }
   });
+  $("#btn-export-zip").addEventListener("click", async () => {
+    const btn = $("#btn-export-zip");
+    const [w, h] = String($("#export-zip-size").value).split("x").map(Number);
+    const count = Number($("#export-zip-frames").value) || 4;
+    btn.disabled = true; setFlash(`Rendering ${count} PNG frames…`, "warn");
+    try {
+      const out = await exportPngSequenceZip(w, h, count);
+      setFlash(`Saved a ${count}-frame ZIP (${w} × ${h}, ${Math.round(out.blob.size / 1024)} KB) with manifest.json, frames ${out.manifest.startFrame}–${out.manifest.endFrame}.`, "ok");
+    } catch (err) { setFlash("ZIP export failed: " + shortError(err.message), "error"); }
+    finally { btn.disabled = false; }
+  });
+  $("#btn-export-exr").addEventListener("click", async () => {
+    const btn = $("#btn-export-exr");
+    const [w, h] = String($("#export-exr-size").value).split("x").map(Number);
+    btn.disabled = true; setFlash("Encoding the EXR frame…", "warn");
+    try {
+      const out = await exportExrFrame(w, h);
+      setFlash(`Saved a ${w} × ${h} EXR (${Math.round(out.blob.size / 1024)} KB, ${h * 4} scanlines, A/B/G/R float32).`, "ok");
+    } catch (err) { setFlash("EXR export failed: " + shortError(err.message), "error"); }
+    finally { btn.disabled = false; }
+  });
+  $("#btn-export-vdb").addEventListener("click", async () => {
+    const btn = $("#btn-export-vdb");
+    btn.disabled = true; setFlash("Encoding the OpenVDB volume…", "warn");
+    try {
+      const out = await exportVdb();
+      const r = out.report;
+      setFlash(`Saved ${docName()}.vdb (${Math.round(out.blob.size / 1024)} KB): ${r.ok ? "valid OpenVDB" : "header check failed"} — ${r.note}.`, r.ok ? "ok" : "error");
+    } catch (err) { setFlash("VDB export failed: " + shortError(err.message), "error"); }
+    finally { btn.disabled = false; }
+  });
+  $("#btn-export-particles").addEventListener("click", async () => {
+    const btn = $("#btn-export-particles");
+    const format = String($("#export-particle-format").value) === "csv" ? "csv" : "json";
+    const stream = String($("#export-particle-stream").value) === "points" ? "points" : "full";
+    btn.disabled = true; setFlash("Sampling particles…", "warn");
+    try {
+      const out = exportParticles(format, stream);
+      setFlash(`Saved a ${format.toUpperCase()} particle stream (${Math.round(out.text.length / 1024)} KB, ${stream}) at frame ${state.frame}.`, "ok");
+    } catch (err) { setFlash("Particle export failed: " + shortError(err.message), "error"); }
+    finally { btn.disabled = false; }
+  });
   $("#btn-export-clip").addEventListener("click", async () => {
     const btn = $("#btn-export-clip");
     const seconds = Number($("#clip-length").value) || 4;
@@ -4841,15 +5220,38 @@ async function init() {
       state.solver.error = "this browser has no Web Workers";
     }
 
-    // Renderer (WebGL 2 first, WebGL 1 fallback).
-    try {
-      state.renderer = new VolumeRenderer($("#viewport"), { forceGL1 });
-    } catch (err) {
-      state.renderer = null;
-      const msg = $("#canvas-msg");
-      if (msg) { msg.hidden = false; msg.textContent = "WebGL is not available in this browser, so the viewport cannot draw. " + (err.message || ""); }
-      $("#banner-text").textContent = "WebGL is not available in this browser";
-      $("#banner-dot")?.classList.add("is-error");
+    // Renderer (WebGL 2 first, WebGL 1 fallback). The WebGL draw runs in a
+    // Web Worker through an OffscreenCanvas so the page's main thread stays
+    // free while a frame uploads and raymarches. Browsers without
+    // OffscreenCanvas, or ?offscreen=0, fall back to the main-thread renderer.
+    const offscreenAllowed = params.get("offscreen") !== "0";
+    if (offscreenAllowed && typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined") {
+      let candidate = null;
+      try {
+        candidate = new WorkerRenderer($("#viewport"));
+        await candidate.init({ forceGL1 });
+        state.renderer = candidate;
+        state.rendererFallback = "";
+      } catch (err) {
+        if (candidate) candidate.close();
+        state.rendererFallback = "OffscreenCanvas worker: " + String((err && err.message) || err);
+      }
+    } else if (!offscreenAllowed) {
+      state.rendererFallback = "disabled by ?offscreen=0";
+    } else {
+      state.rendererFallback = "OffscreenCanvas or Web Worker is not available";
+    }
+    if (!state.renderer) {
+      try {
+        state.renderer = new VolumeRenderer($("#viewport"), { forceGL1 });
+        state.renderer.mode = "main";
+      } catch (err) {
+        state.renderer = null;
+        const msg = $("#canvas-msg");
+        if (msg) { msg.hidden = false; msg.textContent = "WebGL is not available in this browser, so the viewport cannot draw. " + (err.message || ""); }
+        $("#banner-text").textContent = "WebGL is not available in this browser";
+        $("#banner-dot")?.classList.add("is-error");
+      }
     }
     applyDeviceLimits();
     bindEvents();

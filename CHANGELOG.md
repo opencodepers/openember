@@ -2,6 +2,42 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.57.0] — 2026-12-29
+
+OpenEmber 0.57.0 finishes the browser render, export and node-panel gaps and
+adds the OffscreenCanvas render worker. Houdini, hardware-GPU timings and
+hardware-browser checks stay blocked and unclaimed.
+
+- **All eleven web AOV passes.** WebGL 2 adds Fuel, Normal, Motion Vector,
+  Shadow and Scattering with the desktop names, hints and shader formulas
+  (including background mixing); the Render node has an 11-button AOV panel in
+  desktop order that stays in step with the picker, and WebGL 1 maps the extra
+  passes to Render.
+- **OffscreenCanvas worker draw.** `web/src/render-worker.js` and
+  `web/src/render-client.js` move upload, raymarch, bloom/temporal post and
+  sprite passes into a module worker with an OffscreenCanvas; the page draws
+  the returned ImageBitmap on the visible canvas. `?offscreen=0` or a missing
+  API falls back to the main-thread renderer with the reason shown in the
+  banner. On the SwiftShader VM the 32³ worker frame took 249.1 ms wall with a
+  10.3 ms longest main-thread timer gap (main-thread fallback 287.0 ms frame).
+- **Remaining exports.** PNG sequence ZIP (real PNGs and `manifest.json`),
+  single-frame scanline float32 OpenEXR (A/B/G/R), OpenVDB via the shared
+  header-validated encoder (browser compact two-grid density+temperature
+  layout, no velocity grid) and particle streams (full JSON, points JSON,
+  CSV) with size/format controls and status messages.
+- **Remaining node kinds.** An Add node dialog lists all 50 remaining kinds
+  in 13 groups with search, descriptions and real schema panels; new nodes
+  wire, delete, undo and save in `.ember`. The browser solver compiles Shape
+  Transform, Blend, Modifier and Noise and Volume Mask; the other kinds
+  edit/save only and each panel states this.
+- **Version envelope and housekeeping.** `0.57.0`, `openember-web 0.57.0`,
+  `openember-core 0.57.0`, browser package `0.57.0-web.1`; fresh benchmark
+  `docs/benchmarks/v0.57.0.{json,md}`, six desktop captures regenerated from
+  the final tree and viewed, browser check 178/178 with zero page errors,
+  README, ROADMAP, `web/README.md`, `docs/releases/v0.57.0.md`,
+  `docs/DESIGN_AUDIT.md`, `docs/SCREENSHOTS.md` and `docs/PERFORMANCE.md`
+  updated.
+
 ## [0.56.0] — 2026-12-29
 
 OpenEmber 0.56.0 brings the browser build up to merged main, adds the browser
