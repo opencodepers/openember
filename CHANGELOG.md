@@ -4,6 +4,8 @@ All notable changes to OpenEmber go here. The project uses semantic versioning.
 
 ## [Unreleased] - design system foundation
 
+Web panels: shared `web/src/primitives.css` extracted from the workbench; `index.html` and `workbench.html` both load `vendor/openember-tokens.css` and `src/primitives.css`; index panel markup and generated buttons/tabs/fields use the primitive classes beside the Spectrum 2 classes (static `check-spectrum.mjs` and `design/check-literals.mjs` pass locally). Web workbench shots stay in `docs/measurements/workbench-web-*.png` from CI `workbench-web-shots`.
+
 Third pass: timeline toolbar on `controls::toolbar` (number field in an item, priority overflow, loop range in a reserved cell; overflow test at 1100/1200/1440/1600 px); compact density switch in `openember_ui::primitives` with compact workbench shots; CI job `workbench-shots` captures the web workbench with Playwright (`web/scripts/workbench-shots.mjs`).
 
 Second pass: the remaining primitives (`controls.rs`: tabs, segmented, picker, combobox, checkbox, tooltip, disclosure, split pane, table, toast, dialog, scroll list, status bar, toolbar with priority overflow), the desktop workbench view (`--view workbench`, dark and light, 1600x1200 and 1440x900), before/after crop images and the re-audit in `docs/DESIGN_AUDIT.md`. The mp4 no-ffmpeg test now skips when ffmpeg is on PATH instead of asserting success.

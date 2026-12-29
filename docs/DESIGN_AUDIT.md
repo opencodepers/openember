@@ -213,9 +213,7 @@ Not fixed in this turn; blocked on the toolbar primitive taking over the row.
   no screenshot could be taken in this environment (no working renderer for
   the headless browser, no desktop capture in this turn). The visual
   re-audit of crops 21, 22, 25, 26 is pending that shot.
-- The web app (`index.html` / `app.js`) still has its own panel markup; it
-  has not been rebuilt from the web primitives. Only the workbench page uses
-  the new classes and tokens.
+- The web app (`index.html` / `app.js`) now loads the shared primitives and tokens; see the fourth-pass note below.
 
 ## Order 2, second pass: primitives, workbench evidence, re-audit
 

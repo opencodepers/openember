@@ -14,8 +14,8 @@ No feature work until the workbench exists and the audit is clean.
 - [x] Crop 28 on `controls::toolbar`: priority overflow, a number field in the Snap control, loop range in a reserved cell; tested at 1100/1200/1440/1600 px.
 - [x] Compact density in the primitives (switch in `primitives`, workbench case in both densities).
 - [ ] Crop 27 (Node Info).
-- [ ] Web app panels rebuilt on the primitives; web workbench screenshots.
-- [ ] Web app panels rebuilt from the same primitives; generated CSS consumed by `index.html` as well as the workbench.
+- [x] Web app panels rebuilt on the primitives; web workbench screenshots in `docs/measurements/workbench-web-*.png` (CI `workbench-web-shots`).
+- [x] Web app panels rebuilt from the same primitives; `web/vendor/openember-tokens.css` and `web/src/primitives.css` consumed by `index.html` as well as `workbench.html`.
 
 # OpenEmber — roadmap to 100% of EmberGen
 

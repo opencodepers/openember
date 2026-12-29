@@ -1,9 +1,12 @@
 /* OpenEmber Web — Adobe Spectrum 2 skin and mockup layout.
    Every colour, font size, radius, border width and spacing in this file is a
    `var(--spectrum-…)` from vendor/spectrum2.css (generated from
-   @adobe/spectrum-tokens 15.9.1). `node web/scripts/check-spectrum.mjs` fails
-   when a colour, font size or spacing is written as a literal here or in the
-   JS styles. Layout widths and breakpoints are the only raw lengths. */
+   @adobe/spectrum-tokens 15.9.1) or a three-tier `var(--oe-…)` from
+   vendor/openember-tokens.css. Shared panel/button/tab/field classes come from
+   src/primitives.css, loaded by index.html and workbench.html. `node
+   web/scripts/check-spectrum.mjs` fails when a colour, font size or spacing is
+   written as a literal here or in the JS styles. Layout widths and breakpoints
+   are the only raw lengths. */
 
 *, *::before, *::after { box-sizing: border-box; }
 html { height: 100%; }
@@ -302,7 +305,7 @@ button, input, select { font-family: inherit; }
 .spectrum-Checkbox-input:disabled + .spectrum-Checkbox-box { border-color: var(--spectrum-disabled-border-color); background: var(--spectrum-disabled-background-color); }
 
 /* ---------- S2 Tabs ---------- */
-.spectrum-Tabs { display: flex; align-items: stretch; gap: var(--spectrum-spacing-200); min-width: 0; }
+.spectrum-Tabs { display: flex; align-items: stretch; gap: var(--spectrum-spacing-200); min-width: 0; border-bottom: 0; }
 .spectrum-Tabs--horizontal { overflow: visible; }
 .spectrum-Tabs-item {
   position: relative;
@@ -457,7 +460,8 @@ button, input, select { font-family: inherit; }
 
 /* ---------- S2 Section header ---------- */
 .oe-box-head { display: flex; align-items: center; justify-content: space-between; gap: var(--spectrum-spacing-75) var(--spectrum-spacing-100); flex-wrap: wrap; min-height: var(--spectrum-component-height-100); padding: var(--spectrum-spacing-50) var(--spectrum-spacing-100); }
-.oe-box-title { display: flex; align-items: center; gap: var(--spectrum-spacing-75); margin: 0; font-size: var(--spectrum-font-size-100); font-weight: var(--spectrum-bold-font-weight); line-height: var(--spectrum-line-height-font-size-100); color: var(--spectrum-neutral-content-color-default); white-space: nowrap; }
+.oe-box-title { display: flex; align-items: center; gap: var(--spectrum-spacing-75); margin: 0; padding: 0; border: 0; font-size: var(--spectrum-font-size-100); font-weight: var(--spectrum-bold-font-weight); line-height: var(--spectrum-line-height-font-size-100); color: var(--spectrum-neutral-content-color-default); white-space: nowrap; text-transform: none; }
+.oe-box-head .oe-box-title { padding: 0; border-bottom: 0; font-size: var(--spectrum-font-size-100); font-weight: var(--spectrum-bold-font-weight); line-height: var(--spectrum-line-height-font-size-100); letter-spacing: normal; color: var(--spectrum-neutral-content-color-default); text-transform: none; }
 
 /* ---------- 1. Top bar ---------- */
 .oe-topbar {
@@ -512,6 +516,8 @@ button, input, select { font-family: inherit; }
 .oe-panel {
   display: flex;
   flex-direction: column;
+  gap: 0;
+  padding: 0;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -565,7 +571,7 @@ button, input, select { font-family: inherit; }
 .oe-section + .oe-section { border-top: var(--spectrum-border-width-100) solid var(--spectrum-gray-300); }
 .oe-section-title { display: flex; align-items: center; gap: var(--spectrum-spacing-75); margin: var(--spectrum-spacing-50) 0; font-size: var(--spectrum-font-size-75); font-weight: var(--spectrum-bold-font-weight); line-height: var(--spectrum-line-height-font-size-75); letter-spacing: 0.02em; text-transform: uppercase; color: var(--spectrum-neutral-subdued-content-color-default); }
 .oe-section-note { margin: 0 0 var(--spectrum-spacing-75); font-size: var(--spectrum-font-size-75); line-height: var(--spectrum-line-height-font-size-75); color: var(--spectrum-neutral-subdued-content-color-default); }
-.oe-row { padding: var(--spectrum-spacing-50) 0; }
+.oe-row { display: block; padding: var(--spectrum-spacing-50) 0; }
 .oe-row-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--spectrum-spacing-100); margin-bottom: var(--spectrum-spacing-25); }
 .oe-row-head label { font-size: var(--spectrum-font-size-75); font-weight: var(--spectrum-medium-font-weight); color: var(--spectrum-neutral-content-color-default); }
 .oe-row-inputs { display: grid; grid-template-columns: minmax(0, 1fr) 84px; gap: var(--spectrum-spacing-100); align-items: center; }
