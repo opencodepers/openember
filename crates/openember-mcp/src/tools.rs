@@ -338,7 +338,9 @@ fn collect_paths(spec: &'static CommandSpec, arguments: &Map<String, Value>) -> 
     }
     for flag in spec.flags {
         let raw = flag.name.trim_start_matches("--");
-        let argument = arguments.get(&flag_key(flag)).or_else(|| arguments.get(raw));
+        let argument = arguments
+            .get(&flag_key(flag))
+            .or_else(|| arguments.get(raw));
         if flag.kind == Some(ArgKind::Path)
             && let Some(path) = argument.and_then(Value::as_str)
         {
