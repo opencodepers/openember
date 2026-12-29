@@ -14,7 +14,9 @@ use openember_graph::{NodeId, ShapeParams};
 use openember_library::settings::ViewSettings;
 use openember_ui::theme;
 
-use crate::collider_gizmo::{frame_camera, project};
+use openember_render::ViewCamera;
+
+use crate::collider_gizmo::project;
 use crate::shortcuts::{Command, KeyMap};
 
 /// The three transform tools, one at a time.
@@ -518,14 +520,13 @@ pub fn mask_stride(grid: Grid) -> u32 {
 /// Every overlay shape of the Scene view, in points.
 pub fn shapes_to_draw(
     view: &ViewSettings,
-    cam: crate::collider_gizmo::Camera,
+    cam: &ViewCamera,
     rect: Rect,
     scene: &Scene<'_>,
 ) -> Vec<Shape> {
     let mut out = Vec::new();
     let line = |from: Vec3, to: Vec3, stroke: Stroke, out: &mut Vec<Shape>| {
-        let (Some(a), Some(b)) = (project(from, cam.view, rect), project(to, cam.view, rect))
-        else {
+        let (Some(a), Some(b)) = (project(from, cam, rect), project(to, cam, rect)) else {
             return;
         };
         if !rect.contains(a) || !rect.contains(b) {
@@ -669,7 +670,7 @@ pub fn shapes_to_draw(
     }
     if view.entity_icons {
         for (_, position, colour) in scene.entities {
-            let Some(at) = project(Vec3::from(*position), cam.view, rect) else {
+            let Some(at) = project(Vec3::from(*position), cam, rect) else {
                 continue;
             };
             if !rect.contains(at) {
@@ -696,24 +697,14 @@ pub fn shapes_to_draw(
 pub fn jobs(
     ctx: &egui::Context,
     view: &ViewSettings,
-    grid: Grid,
-    orbit: [f32; 3],
+    camera: &ViewCamera,
     rect: Rect,
     scene: &Scene<'_>,
 ) -> Vec<ClippedPrimitive> {
     if rect.width() < 1.0 || rect.height() < 1.0 {
         return Vec::new();
     }
-    let (eye, view_matrix) = frame_camera(grid, orbit[0], orbit[1], orbit[2]);
-    let shapes = shapes_to_draw(
-        view,
-        crate::collider_gizmo::Camera {
-            eye,
-            view: view_matrix,
-        },
-        rect,
-        scene,
-    );
+    let shapes = shapes_to_draw(view, camera, rect, scene);
     if shapes.is_empty() {
         return Vec::new();
     }
@@ -820,17 +811,13 @@ pub fn bare() -> ViewSettings {
 /// The node whose dot is under the pointer, if any.
 pub fn pick_icon(
     scene: &Scene<'_>,
-    grid: Grid,
-    yaw: f32,
-    pitch: f32,
-    zoom: f32,
+    camera: &ViewCamera,
     rect: Rect,
     pointer: Pos2,
 ) -> Option<NodeId> {
-    let (_, view) = frame_camera(grid, yaw, pitch, zoom);
     let mut best: Option<(f32, NodeId)> = None;
     for (id, position, _) in scene.entities {
-        let Some(at) = project(Vec3::from(*position), view, rect) else {
+        let Some(at) = project(Vec3::from(*position), camera, rect) else {
             continue;
         };
         let distance = at.distance(pointer);

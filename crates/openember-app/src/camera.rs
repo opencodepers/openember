@@ -293,15 +293,9 @@ impl crate::app::State {
                         grids: &[],
                         domains: &[],
                     };
-                    if let Some(id) = crate::scene_view::pick_icon(
-                        &scene,
-                        self.grid,
-                        self.ui.yaw,
-                        self.ui.pitch,
-                        self.ui.zoom,
-                        viewport,
-                        hover,
-                    ) {
+                    let camera = self.overlay_camera(viewport);
+                    if let Some(id) = crate::scene_view::pick_icon(&scene, &camera, viewport, hover)
+                    {
                         self.selected_node = Some(id);
                         return;
                     }
@@ -341,12 +335,9 @@ impl crate::app::State {
                 && pressed
                 && let Some(picked) = crate::rotation_gizmo::axis_at(
                     self.grid,
-                    self.ui.yaw,
-                    self.ui.pitch,
-                    self.ui.zoom,
+                    &self.overlay_camera(viewport),
                     viewport,
                     hover,
-                    self.document.camera.target,
                 )
             {
                 axis = Some(picked);

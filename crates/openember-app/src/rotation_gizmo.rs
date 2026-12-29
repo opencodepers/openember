@@ -3,8 +3,9 @@
 //! same sensitivity as the left-drag orbit controls.
 
 use egui::{ClippedPrimitive, Pos2, Rect, Shape, Stroke};
-use glam::{Mat4, Vec3};
+use glam::Vec3;
 use openember_core::Grid;
+use openember_render::ViewCamera;
 use openember_ui::theme;
 
 use crate::collider_gizmo::project;
@@ -41,31 +42,7 @@ impl Axis {
     }
 }
 
-/// The viewport camera, matching `collider_gizmo::frame_camera` but aimed at
-/// the active render target so panned views keep the rings over the volume.
-fn frame_camera(grid: Grid, yaw: f32, pitch: f32, zoom: f32, target: [f32; 3]) -> (Vec3, Mat4) {
-    let cell = grid.cell_size;
-    let [nx, ny, nz] = grid.size;
-    let bounds_min = Vec3::splat(-0.5 * cell);
-    let bounds_max = Vec3::new(
-        (nx as f32 - 0.5) * cell,
-        (ny as f32 - 0.5) * cell,
-        (nz as f32 - 0.5) * cell,
-    );
-    let extent = (bounds_max - bounds_min).max_element();
-    // Match the renderer: the base eye sits over the grid centre, and the
-    // active pan target only changes the offset and the look-at point.
-    let center = (bounds_min + bounds_max) * 0.5;
-    let mut camera_position = center + Vec3::new(0.85, 0.55, 1.05) * extent;
-    camera_position.y = camera_position.y.max(bounds_min.y + 0.2 * extent);
-    let target = Vec3::from_array(target);
-    let offset = (camera_position - target) * zoom.clamp(0.1, 10.0);
-    let rotation = Mat4::from_rotation_y(yaw) * Mat4::from_rotation_x(pitch);
-    let eye = target + rotation.transform_vector3(offset);
-    (eye, Mat4::look_at_rh(eye, target, Vec3::Y))
-}
-
-/// The radius of the rings in view fraction, and the hit tolerance in points.
+/// The hit tolerance of a ring, in points.
 const HIT_POINTS: f32 = 12.0;
 const SEGMENTS: usize = 48;
 
@@ -103,18 +80,10 @@ fn axis_colour(axis: Axis) -> egui::Color32 {
 }
 
 /// The polylines of the three rings in screen space.
-pub fn shapes(
-    grid: Grid,
-    yaw: f32,
-    pitch: f32,
-    zoom: f32,
-    rect: Rect,
-    target: [f32; 3],
-) -> Vec<Shape> {
+pub fn shapes(grid: Grid, camera: &ViewCamera, rect: Rect) -> Vec<Shape> {
     if rect.width() < 80.0 || rect.height() < 80.0 {
         return Vec::new();
     }
-    let (_, view) = frame_camera(grid, yaw, pitch, zoom, target);
     let centre = centre(grid);
     let radius = radius(grid);
     let mut out = Vec::new();
@@ -124,7 +93,7 @@ pub fn shapes(
         for step in 0..=SEGMENTS {
             let angle = std::f32::consts::TAU * step as f32 / SEGMENTS as f32;
             let point = ring_point(axis, angle, centre, radius);
-            let at = project(point, view, rect);
+            let at = project(point, camera, rect);
             if let (Some(a), Some(b)) = (previous, at) {
                 out.push(Shape::line_segment([a, b], stroke));
             }
@@ -135,19 +104,10 @@ pub fn shapes(
 }
 
 /// The ring under the pointer, if any.
-pub fn axis_at(
-    grid: Grid,
-    yaw: f32,
-    pitch: f32,
-    zoom: f32,
-    rect: Rect,
-    pointer: Pos2,
-    target: [f32; 3],
-) -> Option<Axis> {
+pub fn axis_at(grid: Grid, camera: &ViewCamera, rect: Rect, pointer: Pos2) -> Option<Axis> {
     if rect.width() < 80.0 || rect.height() < 80.0 {
         return None;
     }
-    let (_, view) = frame_camera(grid, yaw, pitch, zoom, target);
     let centre = centre(grid);
     let radius = radius(grid);
     let mut best: Option<(f32, Axis)> = None;
@@ -155,7 +115,7 @@ pub fn axis_at(
         let mut previous: Option<Pos2> = None;
         for step in 0..=SEGMENTS {
             let angle = std::f32::consts::TAU * step as f32 / SEGMENTS as f32;
-            let at = project(ring_point(axis, angle, centre, radius), view, rect);
+            let at = project(ring_point(axis, angle, centre, radius), camera, rect);
             if let (Some(a), Some(b)) = (previous, at) {
                 let distance = distance_to_segment(pointer, a, b);
                 if distance <= HIT_POINTS && best.is_none_or(|(d, _)| distance < d) {
@@ -194,13 +154,10 @@ pub fn drag_orbit(axis: Axis, delta: egui::Vec2, yaw: f32, pitch: f32) -> (f32, 
 pub fn jobs(
     ctx: &egui::Context,
     grid: Grid,
-    yaw: f32,
-    pitch: f32,
-    zoom: f32,
+    camera: &ViewCamera,
     rect: Rect,
-    target: [f32; 3],
 ) -> Vec<ClippedPrimitive> {
-    let shapes = shapes(grid, yaw, pitch, zoom, rect, target);
+    let shapes = shapes(grid, camera, rect);
     if shapes.is_empty() {
         return Vec::new();
     }
@@ -218,6 +175,7 @@ pub fn jobs(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openember_render::{LookSettings, ViewCameraParams};
 
     fn grid() -> Grid {
         Grid {
@@ -226,12 +184,75 @@ mod tests {
         }
     }
 
+    fn rect() -> Rect {
+        Rect::from_min_size(Pos2::ZERO, egui::vec2(640.0, 360.0))
+    }
+
+    fn camera(fov: f32, roll: f32, zoom: f32) -> ViewCamera {
+        let look = LookSettings::legacy();
+        ViewCamera::resolve(
+            ViewCameraParams {
+                grid: grid(),
+                yaw: 0.7,
+                pitch: 0.35,
+                roll,
+                zoom,
+                fov_degrees: fov,
+                target: [0.0, 0.0, 0.0],
+                look: &look,
+            },
+            640.0 / 360.0,
+        )
+    }
+
     #[test]
     fn rings_project_to_the_viewport_with_three_axes() {
-        let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(640.0, 360.0));
-        let shapes = shapes(grid(), 0.7, 0.35, 1.0, rect, [0.0, 0.0, 0.0]);
+        let shapes = shapes(grid(), &camera(42.0, 0.0, 1.0), rect());
         assert!(!shapes.is_empty());
         assert!(shapes.len() >= 3 * SEGMENTS);
+    }
+
+    #[test]
+    fn a_ring_projects_with_the_effective_field_of_view() {
+        let grid = grid();
+        let point = ring_point(Axis::Y, 0.0, centre(grid), radius(grid));
+        let rect = rect();
+        let wide = camera(60.0, 0.0, 1.0);
+        let at = project(point, &wide, rect).expect("inside view");
+        // The same point projected with an explicit 60 degree lens must match.
+        let explicit = glam::Mat4::perspective_rh(60.0f32.to_radians(), 640.0 / 360.0, 0.02, 100.0)
+            * wide.view;
+        let clip = explicit * point.extend(1.0);
+        let ndc = clip.truncate() / clip.w;
+        let expected = Pos2::new(
+            (ndc.x * 0.5 + 0.5) * rect.width(),
+            (0.5 - ndc.y * 0.5) * rect.height(),
+        );
+        assert!(at.distance(expected) < 0.01, "{at:?} vs {expected:?}");
+        // The deleted fixed 42 degree camera would put the ring elsewhere.
+        let narrow = camera(42.0, 0.0, 1.0);
+        let old = project(point, &narrow, rect).expect("inside view");
+        assert!(
+            at.distance(old) > 1.0,
+            "60 degree view must differ from the fixed 42 degree projection"
+        );
+    }
+
+    #[test]
+    fn a_ring_projects_with_lens_zoom_and_roll() {
+        let grid = grid();
+        let point = ring_point(Axis::X, 0.4, centre(grid), radius(grid));
+        let rect = rect();
+        let plain = camera(42.0, 0.0, 1.0);
+        let zoomed = camera(42.0, 0.0, 1.6);
+        let a = project(point, &plain, rect).expect("inside view");
+        let b = project(point, &zoomed, rect).expect("inside view");
+        assert!(a.distance(b) > 1.0, "lens zoom moves the ring point");
+        // Roll turns the projected ring about the view axis, so a point off
+        // the axis moves with the camera roll.
+        let rolled = camera(42.0, std::f32::consts::FRAC_PI_2, 1.0);
+        let turned = project(point, &rolled, rect).expect("inside view");
+        assert!(turned.distance(a) > 1.0, "roll turns the projected ring");
     }
 
     #[test]
@@ -250,15 +271,15 @@ mod tests {
     #[test]
     fn pointer_over_a_ring_picks_an_axis() {
         let grid = grid();
-        let rect = Rect::from_min_size(Pos2::ZERO, egui::vec2(640.0, 360.0));
+        let rect = rect();
+        let camera = camera(42.0, 0.0, 1.0);
         // A ring point at angle 0 on Y is the right edge; project it.
-        let (_, view) = frame_camera(grid, 0.7, 0.35, 1.0, [0.0, 0.0, 0.0]);
         let point = project(
             ring_point(Axis::Y, 0.0, centre(grid), radius(grid)),
-            view,
+            &camera,
             rect,
         )
         .expect("inside view");
-        assert!(axis_at(grid, 0.7, 0.35, 1.0, rect, point, [0.0, 0.0, 0.0]).is_some());
+        assert!(axis_at(grid, &camera, rect, point).is_some());
     }
 }

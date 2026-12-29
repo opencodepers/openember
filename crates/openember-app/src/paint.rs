@@ -165,6 +165,7 @@ impl State {
             crate::scene_view::bare()
         };
         let mut jobs: Vec<egui::ClippedPrimitive> = paint_jobs.to_vec();
+        let overlay_camera = self.overlay_camera(points);
         // The Performance panel is a full overlay; keep the viewport gizmos from
         // painting on top of it.
         if draw_scene && !self.profiler_panel_open {
@@ -173,10 +174,7 @@ impl State {
             jobs.extend(crate::collider_gizmo::jobs(
                 &self.egui_ctx,
                 &colliders,
-                self.grid,
-                self.ui.yaw,
-                self.ui.pitch,
-                self.ui.zoom,
+                &overlay_camera,
                 points,
                 Some(&mesh_root),
             ));
@@ -185,10 +183,7 @@ impl State {
                 &self.document.graph,
                 self.selected_node,
                 crate::mask_gizmo::View {
-                    grid: self.grid,
-                    yaw: self.ui.yaw,
-                    pitch: self.ui.pitch,
-                    zoom: self.ui.zoom,
+                    camera: &overlay_camera,
                     rect: points,
                 },
             ));
@@ -215,8 +210,7 @@ impl State {
             jobs.extend(crate::scene_view::jobs(
                 &self.egui_ctx,
                 &view_options,
-                self.grid,
-                [self.ui.yaw, self.ui.pitch, self.ui.zoom],
+                &overlay_camera,
                 points,
                 &scene,
             ));
@@ -226,30 +220,21 @@ impl State {
                 jobs.extend(crate::rotation_gizmo::jobs(
                     &self.egui_ctx,
                     self.grid,
-                    self.ui.yaw,
-                    self.ui.pitch,
-                    self.ui.zoom,
+                    &overlay_camera,
                     points,
-                    self.document.camera.target,
                 ));
             }
             jobs.extend(crate::force_gizmo::jobs(
                 &self.egui_ctx,
                 &self.document.graph,
                 self.selected_node,
-                self.grid,
-                self.ui.yaw,
-                self.ui.pitch,
-                self.ui.zoom,
+                &overlay_camera,
                 points,
             ));
             jobs.extend(crate::mesh_gizmo::jobs(
                 &self.egui_ctx,
                 &self.document.graph,
-                self.grid,
-                self.ui.yaw,
-                self.ui.pitch,
-                self.ui.zoom,
+                &overlay_camera,
                 points,
             ));
         }
@@ -370,11 +355,7 @@ impl State {
                 smoke_sigma: self.ui.render.smoke_sigma,
                 emission: self.ui.render.emission,
                 fire_threshold: self.ui.render.fire_threshold,
-                zoom: self.ui.zoom
-                    * lens
-                        .as_ref()
-                        .map(|camera| camera.distance_scale())
-                        .unwrap_or(1.0),
+                zoom: self.effective_lens_zoom(),
                 detail: self.ui.render.detail
                     * crate::stats::detail_scale(self.adaptive.notch())
                     * crate::scene_view::quality(&view_options).scale(),
@@ -403,15 +384,7 @@ impl State {
                 crate::scene_view::density_scale(&view_options),
                 view_options.unlit,
             );
-            let keyed_fov = self
-                .document
-                .timeline
-                .value("camera.fov", self.ui.frame as f32);
-            self.renderer.set_fov_degrees(
-                keyed_fov
-                    .or_else(|| lens.as_ref().map(|camera| camera.fov_degrees()))
-                    .unwrap_or(42.0),
-            );
+            self.renderer.set_fov_degrees(self.effective_fov());
             let (focus, strength) = match &lens {
                 Some(camera) => (
                     camera.focus_distance.max(0.1),
@@ -554,6 +527,45 @@ impl State {
 }
 
 impl State {
+    /// The effective field of view of the viewport, in degrees: a keyed camera
+    /// FOV wins, then a Camera node lens, then the renderer default.
+    pub(crate) fn effective_fov(&self) -> f32 {
+        let lens = crate::scene_map::scene_of(&self.document.graph)
+            .camera
+            .filter(|camera| camera.enabled);
+        self.document
+            .timeline
+            .value("camera.fov", self.ui.frame as f32)
+            .or_else(|| lens.map(|camera| camera.fov_degrees()))
+            .unwrap_or(openember_render::DEFAULT_FOV_DEGREES)
+    }
+
+    /// The zoom the renderer applies, including the lens distance scale.
+    pub(crate) fn effective_lens_zoom(&self) -> f32 {
+        let scale = crate::scene_map::scene_of(&self.document.graph)
+            .camera
+            .filter(|camera| camera.enabled)
+            .map(|camera| camera.distance_scale())
+            .unwrap_or(1.0);
+        self.ui.zoom * scale
+    }
+
+    /// The effective viewport camera for the overlays: same FOV, lens zoom and
+    /// roll the renderer applies to the volume.
+    pub(crate) fn overlay_camera(&self, rect: egui::Rect) -> openember_render::ViewCamera {
+        crate::collider_gizmo::effective_camera(
+            self.grid,
+            self.ui.yaw,
+            self.ui.pitch,
+            self.ui.roll,
+            self.effective_lens_zoom(),
+            self.effective_fov(),
+            self.document.camera.target,
+            &self.ui.look,
+            rect,
+        )
+    }
+
     /// Drags a collider on the ground plane at its own height.
     pub(crate) fn drag_colliders(&mut self, rect: egui::Rect) {
         let ctx = self.egui_ctx.clone();
@@ -568,18 +580,11 @@ impl State {
             )
         });
         let colliders = crate::collider_gizmo::shapes(&self.document.graph);
+        let camera = self.overlay_camera(rect);
         if pressed
             && let Some(at) = pointer
             && rect.contains(at)
-            && let Some((node, handle)) = crate::collider_gizmo::grab(
-                &colliders,
-                self.grid,
-                self.ui.yaw,
-                self.ui.pitch,
-                self.ui.zoom,
-                rect,
-                at,
-            )
+            && let Some((node, handle)) = crate::collider_gizmo::grab(&colliders, &camera, rect, at)
         {
             ctx.data_mut(|data| data.insert_temp(slot, (node, handle)));
         }
@@ -601,16 +606,10 @@ impl State {
         let Some((_, params)) = colliders.iter().find(|(node, _)| *node == grabbed) else {
             return;
         };
-        let (eye, view) = crate::collider_gizmo::frame_camera(
-            self.grid,
-            self.ui.yaw,
-            self.ui.pitch,
-            self.ui.zoom,
-        );
         match handle {
             crate::collider_gizmo::ColliderHandle::Move => {
                 let Some(world) = crate::collider_gizmo::drag_delta(
-                    crate::collider_gizmo::Camera { eye, view },
+                    &camera,
                     rect,
                     at - delta,
                     at,
@@ -641,7 +640,7 @@ impl State {
                 let world_axis =
                     glam::Vec3::new(direction.x, direction.y, if axis == 2 { 1.0 } else { 0.0 });
                 let Some(moved) = crate::collider_gizmo::drag_axis(
-                    crate::collider_gizmo::Camera { eye, view },
+                    &camera,
                     rect,
                     at - delta,
                     at,
