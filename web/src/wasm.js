@@ -110,6 +110,34 @@ export async function loadEngine(url) {
       return new Uint8Array(memory(), ex.oe_vdb_ptr(), len).slice();
     },
 
+    /** One sequence file name from the shared exporter's pattern tokens. */
+    exportFrameName(pattern, name, frame, ext) {
+      const request = encoder.encode(JSON.stringify({ pattern, name, frame: Number(frame) >>> 0, ext }));
+      const ptr = ex.oe_input_ptr(request.length);
+      new Uint8Array(memory(), ptr, request.length).set(request);
+      call(ex.oe_export_frame_name(request.length));
+      return output();
+    },
+
+    /** One sequence frame encoded by the shared exporter (0 PNG, 1 EXR). */
+    exportSequenceFrame(width, height, format, bitDepth, data) {
+      const bytes = data instanceof Uint8Array ? data : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+      const ptr = ex.oe_input_ptr(bytes.length);
+      new Uint8Array(memory(), ptr, bytes.length).set(bytes);
+      call(ex.oe_export_sequence_frame(width >>> 0, height >>> 0, format >>> 0, bitDepth >>> 0, bytes.length));
+      const len = ex.oe_output_len();
+      return new Uint8Array(memory(), ex.oe_output_ptr(), len).slice();
+    },
+
+    /** Manifest JSON built by the shared exporter's Manifest type. */
+    exportSequenceManifest(spec) {
+      const request = encoder.encode(JSON.stringify(spec));
+      const ptr = ex.oe_input_ptr(request.length);
+      new Uint8Array(memory(), ptr, request.length).set(request);
+      call(ex.oe_export_sequence_manifest(request.length));
+      return output();
+    },
+
     /** Dynamic simulation domains of the loaded project's Simulation node. */
     domainCount: () => ex.oe_domain_count(),
     domainView: () => ex.oe_domain_view(),

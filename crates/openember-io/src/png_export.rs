@@ -15,13 +15,9 @@ use crate::ExportError;
 /// Scales density into the 0..255 alpha range. Density 1.5 is fully opaque.
 const ALPHA_SCALE: f32 = 170.0;
 
-/// Writes one RGBA image as a PNG.
-pub fn write_rgba_png(
-    path: &Path,
-    width: u32,
-    height: u32,
-    rgba: &[u8],
-) -> Result<(), ExportError> {
+/// Encodes one RGBA image as PNG bytes in memory. The same encoder serves
+/// desktop files and the browser bridge.
+pub fn encode_rgba_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, ExportError> {
     let expected = width as usize * height as usize * 4;
     if rgba.len() != expected {
         return Err(ExportError::ImageSize {
@@ -29,6 +25,26 @@ pub fn write_rgba_png(
             found: rgba.len(),
         });
     }
+    let mut out = Vec::new();
+    {
+        let mut encoder = png::Encoder::new(&mut out, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_compression(png::Compression::Fast);
+        let mut writer = encoder.write_header().map_err(ExportError::Png)?;
+        writer.write_image_data(rgba).map_err(ExportError::Png)?;
+    }
+    Ok(out)
+}
+
+/// Writes one RGBA image as a PNG.
+pub fn write_rgba_png(
+    path: &Path,
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+) -> Result<(), ExportError> {
+    let bytes = encode_rgba_png(width, height, rgba)?;
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent).map_err(|source| ExportError::Write {
             path: path.to_path_buf(),
@@ -39,13 +55,11 @@ pub fn write_rgba_png(
         path: path.to_path_buf(),
         source,
     })?;
-    let writer = BufWriter::new(file);
-    let mut encoder = png::Encoder::new(writer, width, height);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    encoder.set_compression(png::Compression::Fast);
-    let mut writer = encoder.write_header().map_err(ExportError::Png)?;
-    writer.write_image_data(rgba).map_err(ExportError::Png)?;
+    let mut writer = BufWriter::new(file);
+    std::io::Write::write_all(&mut writer, &bytes).map_err(|source| ExportError::Write {
+        path: path.to_path_buf(),
+        source,
+    })?;
     Ok(())
 }
 

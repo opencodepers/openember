@@ -122,6 +122,8 @@ pub struct Outcome {
     pub bytes: u64,
     /// True when an animation run skipped its MP4 because ffmpeg is missing.
     pub mp4_skipped: bool,
+    /// Frames skipped because an earlier run already wrote them.
+    pub resumed: u32,
 }
 
 impl Progress {

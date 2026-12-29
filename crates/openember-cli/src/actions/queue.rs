@@ -844,6 +844,7 @@ fn run_variation_batch(
         .sum();
     let _ = manifest;
     Ok(openember_io::export::Outcome {
+        resumed: 0,
         folder: batch_folder,
         files: all_files,
         manifest: manifest_path,

@@ -11,11 +11,12 @@ OpenEmber is a desktop app for making fire and smoke effects. You build a graph
 of small nodes: emitters, forces, masks, colliders and passes. The viewport
 updates as you type, so you can iterate in seconds instead of minutes. When it
 looks right, you export a PNG sequence, a flipbook, a GIF, an MP4, an EXR image
-or a VDB volume for Blender, Houdini or Unreal.
+or VDB volume for Blender, Houdini or Unreal, or a resumable PNG / half-float
+EXR frame sequence with a manifest to a folder.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.57.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.57.0 (unreleased 0.58.0 work in progress). The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -199,7 +200,11 @@ slice atlases (`?gl=1` forces it).
   and **AOV** (Beauty, Emission, Density, Temperature, Velocity, Depth) in the
   Render tab; they drive the viewport and the PNG frame and flipbook exports
   and save in `.ember` under `web`.
-- **Export:** PNG frame (up to 1920 × 1080), 4 × 4 flipbook PNG, viewport clip
+- **Export:** PNG frame (up to 1920 × 1080), PNG / half-float EXR (16-bit) /
+  float EXR (32-bit) frame sequences to a chosen folder with deterministic
+  `{name}_{frame:04}.{ext}` names, a `manifest.json` with FNV-1a checksums,
+  progress, Cancel and resume after already written frames, using the same
+  shared exporter path as the desktop app; 4 × 4 flipbook PNG, viewport clip
   through MediaRecorder, and `.ember` project save and open checked by the
   repository's project reader.
 - **Solver facts and benchmark (0.48.0):** the **Status** dialog shows the

@@ -387,6 +387,19 @@ added. No open UI defect is known for these surfaces; hardware-GPU rendering
 and real phone/Safari/Firefox visual checks remain untested on this VM.
 
 
+## Ninth pass: frame sequence controls in the web Export dialog (0.58.0, 2026-12-29)
+
+The web Export dialog gains a "Frame sequence (PNG or EXR)" item with Spectrum 2
+Picker, Button and InLineAlert classes and generated tokens only: format picker
+(PNG, EXR half-float 16-bit, EXR float 32-bit), size picker, frame-count picker,
+Choose folder and Download ZIP buttons, a Cancel button, and a status line. No
+hand-written colours, sizes or spacing were added. `check-spectrum.mjs`,
+`design/gen-tokens.mjs --check` and `design/check-literals.mjs` pass. The
+browser check scans the new controls for S2 classes and exports a 3-frame EXR
+sequence ZIP; the folder-picker path cannot be driven by headless Chromium and
+needs a manual Chromium check. The Export dialog capture is a CI artifact and
+was not viewed by eye on this VM.
+
 ## Eighth pass: web AOV panel, Add node dialog and export dialog (v0.57.0, 2026-12-29)
 
 The Render node AOV panel uses Spectrum 2 Button classes and generated

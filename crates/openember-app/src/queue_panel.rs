@@ -1553,6 +1553,7 @@ fn run_variation_batch(
         .map(|meta| meta.len())
         .sum();
     Ok(Outcome {
+        resumed: 0,
         folder: batch_folder,
         files: all_files,
         manifest: manifest_path,

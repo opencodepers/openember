@@ -677,6 +677,20 @@ fn finish(result: Result<(), String>) -> i32 {
     }
 }
 
+fn input_bytes(len: u32) -> Result<Vec<u8>, String> {
+    SHARED.with(|shared| {
+        let shared = shared.borrow();
+        let len = len as usize;
+        if len > shared.input.len() {
+            return Err(format!(
+                "input length {len} is larger than the buffer ({})",
+                shared.input.len()
+            ));
+        }
+        Ok(shared.input[..len].to_vec())
+    })
+}
+
 fn input_text(len: u32) -> Result<String, String> {
     SHARED.with(|shared| {
         let shared = shared.borrow();
@@ -1036,6 +1050,175 @@ pub extern "C" fn oe_vdb_len() -> u32 {
 
 /// Version string of this WASM bridge, for the build envelope.
 static BRIDGE_VERSION: &str = concat!("openember-web ", env!("CARGO_PKG_VERSION"));
+
+/// Writes one frame file name from the shared exporter's pattern tokens.
+/// The input buffer holds JSON `{pattern, name, frame, ext}`; the output
+/// buffer holds the file name.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_export_frame_name(len: u32) -> i32 {
+    let result = (|| -> Result<(), String> {
+        let text = input_text(len)?;
+        let value: serde_json::Value =
+            serde_json::from_str(&text).map_err(|error| format!("request: {error}"))?;
+        let string = |key: &str| -> Result<String, String> {
+            value
+                .get(key)
+                .and_then(|item| item.as_str())
+                .map(str::to_string)
+                .ok_or_else(|| format!("request needs a string {key}"))
+        };
+        let frame = value
+            .get("frame")
+            .and_then(|item| item.as_u64())
+            .ok_or_else(|| "request needs an integer frame".to_string())?
+            as u32;
+        let name = openember_io::export::naming::file_name(
+            &string("pattern")?,
+            &string("name")?,
+            frame,
+            &string("ext")?,
+        );
+        SHARED.with(|shared| {
+            let mut shared = shared.borrow_mut();
+            shared.output.clear();
+            shared.output.extend_from_slice(name.as_bytes());
+        });
+        Ok(())
+    })();
+    finish(result)
+}
+
+/// Encodes one sequence frame with the shared exporter encoders. `format` 0 is
+/// PNG with 8-bit RGBA bytes in the input buffer; `format` 1 is EXR with
+/// linear RGBA f32 little-endian values, at `bit_depth` 16 (half float) or 32.
+/// The output buffer holds the file bytes.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_export_sequence_frame(
+    width: u32,
+    height: u32,
+    format: u32,
+    bit_depth: u32,
+    len: u32,
+) -> i32 {
+    let result = (|| -> Result<(), String> {
+        let bytes = input_bytes(len)?;
+        let encoded = match format {
+            0 => {
+                let expected = width as usize * height as usize * 4;
+                if bytes.len() != expected {
+                    return Err(format!(
+                        "PNG needs {expected} RGBA bytes for {width} x {height}, got {}",
+                        bytes.len()
+                    ));
+                }
+                openember_io::encode_rgba_png(width, height, &bytes)
+                    .map_err(|error| format!("png: {error}"))?
+            }
+            1 => {
+                if bit_depth != 16 && bit_depth != 32 {
+                    return Err("EXR bit depth must be 16 or 32".to_string());
+                }
+                if bytes.len() % 4 != 0 {
+                    return Err("EXR input must be f32 values".to_string());
+                }
+                let values: Vec<f32> = bytes
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|chunk| f32::from_le_bytes(*chunk))
+                    .collect();
+                if bit_depth == 16 {
+                    openember_io::export::exr::encode_half(width, height, &values)
+                        .map_err(|error| format!("exr: {error}"))?
+                } else {
+                    openember_io::export::exr::encode(width, height, &values)
+                        .map_err(|error| format!("exr: {error}"))?
+                }
+            }
+            other => return Err(format!("unknown sequence format {other}")),
+        };
+        SHARED.with(|shared| {
+            let mut shared = shared.borrow_mut();
+            shared.output.clear();
+            shared.output.extend_from_slice(&encoded);
+        });
+        Ok(())
+    })();
+    finish(result)
+}
+
+/// Builds the sequence manifest JSON with the shared exporter's `Manifest`.
+/// The input buffer holds JSON with the settings fields (`name`, `start`,
+/// `end`, `step`, `width`, `height`, `format`, `pattern`, `bit_depth`),
+/// `cancelled`, `resumed` and `files` (the manifest file entries).
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_export_sequence_manifest(len: u32) -> i32 {
+    let result = (|| -> Result<(), String> {
+        let text = input_text(len)?;
+        let value: serde_json::Value =
+            serde_json::from_str(&text).map_err(|error| format!("request: {error}"))?;
+        let integer = |key: &str| -> Result<u32, String> {
+            value
+                .get(key)
+                .and_then(|item| item.as_u64())
+                .map(|number| number as u32)
+                .ok_or_else(|| format!("request needs an integer {key}"))
+        };
+        let name = value
+            .get("name")
+            .and_then(|item| item.as_str())
+            .unwrap_or("openember")
+            .to_string();
+        let pattern = value
+            .get("pattern")
+            .and_then(|item| item.as_str())
+            .unwrap_or(openember_io::export::naming::DEFAULT_PATTERN)
+            .to_string();
+        let format = match integer("format")? {
+            0 => openember_io::export::Format::Png,
+            1 => openember_io::export::Format::Exr,
+            other => return Err(format!("unknown sequence format {other}")),
+        };
+        let files_value = value
+            .get("files")
+            .cloned()
+            .ok_or_else(|| "request needs files".to_string())?;
+        let files: Vec<openember_io::export::manifest::ManifestFile> =
+            serde_json::from_value(files_value).map_err(|error| format!("files: {error}"))?;
+        let settings = openember_io::export::ExportSettings {
+            name,
+            pattern,
+            start: integer("start")?,
+            end: integer("end")?,
+            step: integer("step")?,
+            width: integer("width")?,
+            height: integer("height")?,
+            format,
+            bit_depth: integer("bit_depth")?,
+            ..openember_io::export::ExportSettings::default()
+        };
+        let cancelled = value
+            .get("cancelled")
+            .and_then(|item| item.as_bool())
+            .unwrap_or(false);
+        let resumed = value
+            .get("resumed")
+            .and_then(|item| item.as_u64())
+            .unwrap_or(0) as u32;
+        let mut manifest =
+            openember_io::export::manifest::Manifest::new(&settings, &files, cancelled, false);
+        manifest.resumed = resumed;
+        let text = serde_json::to_string_pretty(&manifest)
+            .map_err(|error| format!("manifest: {error}"))?;
+        SHARED.with(|shared| {
+            let mut shared = shared.borrow_mut();
+            shared.output.clear();
+            shared.output.extend_from_slice(text.as_bytes());
+        });
+        Ok(())
+    })();
+    finish(result)
+}
 
 /// Address of the bridge version string, as UTF-8 bytes.
 #[unsafe(no_mangle)]
