@@ -443,3 +443,131 @@ fn quality_preset_advection_scheme_and_subgrid_octaves_are_in_run_and_benchmark(
     }
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn a_cancelled_batch_is_not_a_success() {
+    let root = temp_root("cancel");
+    let scene = base_scene(&root).display().to_string();
+    let child = Command::new(binary())
+        .args(["variations", "run", &scene, "--out", "out", "--name", "b"])
+        .args(["--resolution", "16x16", "--frames", "5000", "--count", "4"])
+        .args(["--params", "subgrid_strength=0:0.2:0.1"])
+        .args(["--queue", "queue.json", "--json"])
+        .current_dir(&root)
+        .env("OPENEMBER_CPU", "1")
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("batch");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    loop {
+        let args = ["queue", "cancel", "--queue", "queue.json", "--json"];
+        let asked = json(&run(&root, &args));
+        if asked["requested"][0] == 1 || std::time::Instant::now() > deadline {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let output = child.wait_with_output().expect("wait");
+    let value = json(&output);
+    assert_ne!(output.status.code(), Some(0), "{value}");
+    assert_eq!(value["ok"], false, "{value}");
+    assert_eq!(value["error"]["code"], "cancelled", "{value}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_batch_whose_result_cannot_be_saved_says_so() {
+    let root = temp_root("unsaved");
+    let scene = base_scene(&root).display().to_string();
+    let queue = root.join("queue.json");
+    let child = Command::new(binary())
+        .args(["variations", "run", &scene, "--out", "out", "--name", "b"])
+        .args(["--resolution", "16x16", "--frames", "5000", "--count", "4"])
+        .args(["--params", "subgrid_strength=0:0.2:0.1"])
+        .args(["--queue", "queue.json", "--json"])
+        .current_dir(&root)
+        .env("OPENEMBER_CPU", "1")
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("batch");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let wait = || {
+        assert!(std::time::Instant::now() < deadline, "the batch never ran");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    while !std::fs::read_to_string(&queue).is_ok_and(|text| text.contains("running")) {
+        wait();
+    }
+    // A folder in place of the file; the worker may just be writing it back.
+    while std::fs::create_dir_all(queue.join("full")).is_err() {
+        let _ = std::fs::remove_file(&queue);
+        wait();
+    }
+    std::fs::write(root.join("queue.json.cancel-1"), "cancel").expect("marker");
+    let output = child.wait_with_output().expect("wait");
+    let value = json(&output);
+    assert_eq!(value["error"]["code"], "cancelled", "{value}");
+    let message = value["error"]["message"].as_str().expect("message");
+    assert!(message.contains("was not updated"), "{message}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Starts a batch on `queue.json` and calls `change` while it runs and cannot
+/// touch the queue file.
+fn batch_with_change(root: &Path, frames: &str, change: impl FnOnce(&Path)) -> Value {
+    let scene = base_scene(root).display().to_string();
+    let queue = root.join("queue.json");
+    let child = Command::new(binary())
+        .args(["variations", "run", &scene, "--out", "out", "--name", "b"])
+        .args(["--resolution", "16x16", "--frames", frames, "--count", "4"])
+        .args(["--params", "subgrid_strength=0:0.2:0.1"])
+        .args(["--queue", "queue.json", "--json"])
+        .current_dir(root)
+        .env("OPENEMBER_CPU", "1")
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("batch");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !std::fs::read_to_string(&queue).is_ok_and(|text| text.contains("running")) {
+        assert!(std::time::Instant::now() < deadline, "the batch never ran");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let edit = openember_io::EditLock::wait(&queue);
+    change(&queue);
+    drop(edit);
+    json(&child.wait_with_output().expect("wait"))
+}
+
+#[test]
+fn a_finished_batch_that_left_the_queue_file_says_so() {
+    let root = temp_root("gone");
+    let value = batch_with_change(&root, "20", |queue| {
+        std::fs::remove_file(queue).expect("remove");
+    });
+    assert_eq!(value["error"]["code"], "io", "{value}");
+    let message = value["error"]["message"].as_str().expect("message");
+    assert!(message.contains("no longer in it"), "{message}");
+    assert!(!root.join("queue.json").exists(), "the job is not put back");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_failed_batch_whose_result_cannot_be_saved_says_both() {
+    let root = temp_root("failed-unsaved");
+    let out = root.join("out");
+    let value = batch_with_change(&root, "5000", |queue| {
+        std::fs::remove_file(queue).expect("remove");
+        std::fs::create_dir_all(queue.join("full")).expect("block");
+        // A file in place of the output folder, so the next frame fails.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !out.is_file() {
+            assert!(std::time::Instant::now() < deadline, "out stays a folder");
+            let _ = std::fs::remove_dir_all(&out);
+            let _ = std::fs::write(&out, "");
+        }
+    });
+    assert_eq!(value["error"]["code"], "job_failed", "{value}");
+    let message = value["error"]["message"].as_str().expect("message");
+    assert!(message.contains("was not updated"), "{message}");
+    let _ = std::fs::remove_dir_all(&root);
+}

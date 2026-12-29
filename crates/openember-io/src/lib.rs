@@ -20,10 +20,10 @@ pub use export::{
 };
 pub use png_export::{density_front, write_density_png, write_rgba_png, write_sheet_png};
 pub use queue::{
-    JobStatus, QUEUE_FILE_ENV, QUEUE_VERSION, QueueFile, QueueFormat, QueueJob, QueueVariation,
-    VariationManifest, VariationManifestEntry, VariationManifestFile, cancel_marker,
-    cancel_requested, clear_cancel_marker, default_queue_path, load_queue, now_ms, request_cancel,
-    save_queue, variation_frames, write_variation_manifest,
+    EditLock, JobStatus, QUEUE_FILE_ENV, QUEUE_VERSION, QueueFile, QueueFormat, QueueJob,
+    QueueVariation, RunLock, VariationManifest, VariationManifestEntry, VariationManifestFile,
+    cancel_marker, cancel_requested, clear_cancel_marker, default_queue_path, load_queue, now_ms,
+    request_cancel, save_queue, variation_frames, write_variation_manifest,
 };
 pub use scene::{
     PRESET_NAMES, SCENE_VERSION, Scene, SceneRender, SceneSim, load_preset, load_scene,

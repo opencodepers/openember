@@ -300,3 +300,249 @@ fn queue_cancel_stops_a_queued_job_before_it_runs() {
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn queue_cancel_stops_a_running_job() {
+    let root: PathBuf =
+        std::env::temp_dir().join(format!("openember-queue-stop-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("temp root");
+    let queue = |args: &[&str]| {
+        let mut all = vec!["queue"];
+        all.extend(args);
+        all.extend(["--queue", "queue.json", "--json"]);
+        let output = run(&root, &all, None);
+        assert_eq!(output.status.code(), Some(0), "{all:?}");
+        json(&output)
+    };
+    run(&root, &["new", "plume.json", "--preset", "plume"], None);
+    // Far more frames than the test waits for.
+    queue(&[
+        "add",
+        "plume.json",
+        "--end",
+        "20000",
+        "--out",
+        "out",
+        "--name",
+        "long",
+        "--resolution",
+        "16x16",
+        "--res",
+        "32",
+    ]);
+    let mut worker = Command::new(binary())
+        .args(["queue", "start", "--queue", "queue.json", "--json"])
+        .current_dir(&root)
+        .env("OPENEMBER_CPU", "1")
+        .stdout(Stdio::null())
+        .spawn()
+        .expect("worker");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let running = loop {
+        let status = queue(&["status"]);
+        if status["jobs"][0]["frames_done"].as_u64() > Some(0) {
+            break status;
+        }
+        if std::time::Instant::now() > deadline {
+            let _ = worker.kill();
+            panic!("the job never started: {status}");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    let asked = queue(&["cancel", "--id", "1"]);
+    // Checked after the worker is gone, so a failure leaves no process behind.
+    let ended = loop {
+        if worker.try_wait().expect("wait").is_some() {
+            break true;
+        }
+        if std::time::Instant::now() > deadline {
+            let _ = worker.kill();
+            let _ = worker.wait();
+            break false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    assert_eq!(running["jobs"][0]["status"], "running", "{running}");
+    assert_eq!(asked["requested"][0], 1, "{asked}");
+    assert!(ended, "the worker went on after the cancel");
+    let after = queue(&["status"]);
+    assert_eq!(after["jobs"][0]["status"], "cancelled", "{after}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn queue_start_leaves_a_job_that_another_process_holds() {
+    use openember_io::queue::RunLock;
+    let root: PathBuf =
+        std::env::temp_dir().join(format!("openember-queue-held-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("temp root");
+    run(&root, &["new", "plume.json", "--preset", "plume"], None);
+    let queue = |args: &[&str]| {
+        let mut all = vec!["queue"];
+        all.extend(args);
+        all.extend(["--queue", "queue.json", "--json"]);
+        json(&run(&root, &all, None))
+    };
+    for name in ["held", "free"] {
+        queue(&[
+            "add",
+            "plume.json",
+            "--end",
+            "1",
+            "--out",
+            "out",
+            "--name",
+            name,
+            "--resolution",
+            "16x16",
+            "--res",
+            "32",
+        ]);
+    }
+    let path = root.join("queue.json");
+    let lock = RunLock::take(&path, 1).expect("lock").expect("free");
+    let started = queue(&["start"]);
+    assert_eq!(started["ran"], serde_json::json!([2]), "{started}");
+    // The process that holds a job hears about the cancel, whatever the status.
+    let asked = queue(&["cancel"]);
+    assert_eq!(asked["requested"], serde_json::json!([1]), "{asked}");
+    drop(lock);
+    // The request was for that worker and not for this run.
+    let started = queue(&["start"]);
+    assert_eq!(started["ran"], serde_json::json!([1]), "{started}");
+    assert_eq!(started["counts"]["done"], 2, "{started}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn workers_on_one_queue_run_every_job_once() {
+    let root: PathBuf =
+        std::env::temp_dir().join(format!("openember-queue-race-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("temp root");
+    run(&root, &["new", "plume.json", "--preset", "plume"], None);
+    let args = |line: &str| -> Vec<String> { line.split(' ').map(str::to_string).collect() };
+    let spawn = |line: &str| {
+        Command::new(binary())
+            .args(args(line))
+            .args(["--queue", "queue.json", "--json"])
+            .current_dir(&root)
+            .env("OPENEMBER_CPU", "1")
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("spawn")
+    };
+    // Added at the same time, so no add may drop the job of another one.
+    let adds: Vec<_> = (0..8)
+        .map(|index| {
+            spawn(&format!(
+                "queue add plume.json --end 2 --out out --name j{index} --resolution 16x16 --res 32"
+            ))
+        })
+        .collect();
+    for add in adds {
+        assert!(add.wait_with_output().expect("add").status.success());
+    }
+    let workers: Vec<_> = (0..4).map(|_| spawn("queue start")).collect();
+    let mut ran = Vec::new();
+    for worker in workers {
+        let value = json(&worker.wait_with_output().expect("worker"));
+        ran.extend(value["ran"].as_array().expect("ran").iter().cloned());
+    }
+    ran.sort_by_key(|id| id.as_u64());
+    assert_eq!(
+        serde_json::Value::from(ran),
+        serde_json::json!([1, 2, 3, 4, 5, 6, 7, 8])
+    );
+    let status = json(&run(
+        &root,
+        &["queue", "status", "--queue", "queue.json", "--json"],
+        None,
+    ));
+    assert_eq!(status["counts"]["done"], 8, "{status}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Queues one job per entry of `ends`, runs `queue start`, and calls `change`
+/// while the first job runs and cannot touch the queue file.
+fn start_with_change(root: &Path, ends: &[&str], change: impl FnOnce(&Path)) -> Value {
+    let _ = std::fs::remove_dir_all(root);
+    std::fs::create_dir_all(root).expect("root");
+    let new = run(root, &["new", "plume.json", "--preset", "plume"], None);
+    assert_eq!(new.status.code(), Some(0));
+    for end in ends {
+        let mut args = vec!["queue", "add", "plume.json", "--queue", "queue.json"];
+        args.extend(["--out", "out", "--resolution", "16x16", "--res", "32"]);
+        args.extend(["--end", end]);
+        assert_eq!(run(root, &args, None).status.code(), Some(0));
+    }
+    let queue = root.join("queue.json");
+    let child = Command::new(binary())
+        .args(["queue", "start", "--queue", "queue.json", "--json"])
+        .current_dir(root)
+        .env("OPENEMBER_CPU", "1")
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("worker");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !std::fs::read_to_string(&queue).is_ok_and(|text| text.contains("\"running\"")) {
+        assert!(std::time::Instant::now() < deadline, "the job never ran");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let edit = openember_io::EditLock::wait(&queue);
+    change(&queue);
+    drop(edit);
+    json(&child.wait_with_output().expect("wait"))
+}
+
+#[test]
+fn queue_start_says_when_the_queue_file_is_gone() {
+    let root = std::env::temp_dir().join(format!("openember-start-gone-{}", std::process::id()));
+    let value = start_with_change(&root, &["40"], |queue| {
+        std::fs::remove_file(queue).expect("remove");
+    });
+    assert_eq!(value["error"]["code"], "io", "{value}");
+    let message = value["error"]["message"].as_str().expect("message");
+    assert!(message.contains("no longer in it"), "{message}");
+    assert!(!root.join("queue.json").exists(), "no empty queue is left");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn queue_start_goes_on_after_a_job_that_left_the_queue_file() {
+    let root = std::env::temp_dir().join(format!("openember-start-left-{}", std::process::id()));
+    let path = root.join("queue.json");
+    let value = start_with_change(&root, &["40", "1"], |queue| {
+        let mut file = openember_io::load_queue(queue).expect("load");
+        file.jobs.retain(|job| job.id != 1);
+        openember_io::save_queue(queue, &file).expect("save");
+    });
+    assert_eq!(value["error"]["code"], "io", "{value}");
+    let file = openember_io::load_queue(&path).expect("load");
+    let jobs: Vec<_> = file.jobs.iter().map(|job| (job.id, job.status)).collect();
+    assert_eq!(jobs, [(2, openember_io::JobStatus::Done)]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn queue_start_says_that_a_job_failed_and_was_not_saved() {
+    let root = std::env::temp_dir().join(format!("openember-start-both-{}", std::process::id()));
+    let out = root.join("out");
+    let value = start_with_change(&root, &["5000"], |queue| {
+        std::fs::remove_file(queue).expect("remove");
+        std::fs::create_dir_all(queue.join("full")).expect("block");
+        // A file in place of the output folder, so the next frame fails.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !out.is_file() {
+            assert!(std::time::Instant::now() < deadline, "out stays a folder");
+            let _ = std::fs::remove_dir_all(&out);
+            let _ = std::fs::write(&out, "");
+        }
+    });
+    assert_eq!(value["error"]["code"], "job_failed", "{value}");
+    let message = value["error"]["message"].as_str().expect("message");
+    assert!(message.contains("was not updated"), "{message}");
+    let _ = std::fs::remove_dir_all(&root);
+}

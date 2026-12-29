@@ -120,6 +120,9 @@ openember-cli queue cancel --id 1 --queue ~/.local/share/openember/queue.json --
   `~/.local/share/openember/queue.json`. A job that was `running` when the app
   or CLI stopped loads as `paused` with an "interrupted" note, so it can be
   resumed or retried.
+  The process that runs a job holds a lock on `queue.json.run-<id>`, so other
+  processes see it as `running` and `queue cancel` can stop it. These small
+  files stay beside the queue file.
 
 The project commands work without a window and share the app's library lookup
 and recent list. `preset load <name> [--out file.ember] [--json]` finds a
@@ -305,7 +308,10 @@ The server supports `initialize`, `tools/list`, `tools/call`,
 - Prompts: `make a plume` and `make an explosion in a box`, with optional
   `frames` and `resolution` arguments.
 - Safety: no path outside the working folder, the 128³ voxel cap unless
-  `allow-large`, no network and no telemetry.
+  `allow-large`, no network and no telemetry. A queue file with a link beside it
+  is refused. Without `queue`, the queue tools use the default job file of the
+  user who runs the server, which may be outside the folder and shared with the
+  app; set `$OPENEMBER_QUEUE_FILE` to choose another one.
 
 Example prompts:
 

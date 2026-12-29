@@ -140,6 +140,11 @@ pub fn call(server: &mut Server, params: &Value) -> Result<Value, RpcError> {
             return Ok(tool_error(name, &Fault::forbidden(message)));
         }
     }
+    if let Some(queue) = arguments.get("queue").and_then(Value::as_str)
+        && let Err(message) = check_queue(&server.root, queue)
+    {
+        return Ok(tool_error(name, &Fault::forbidden(message)));
+    }
 
     let result = openember_cli::execute(&tokens);
     match result {
@@ -339,6 +344,19 @@ fn collect_paths(spec: &'static CommandSpec, arguments: &Map<String, Value>) -> 
         }
     }
     paths
+}
+
+/// Refuses a queue file with a link beside it. The queue writes its lock and
+/// cancel files there, and a link could lead them out of the working folder.
+fn check_queue(root: &Path, raw: &str) -> Result<(), String> {
+    match openember_io::queue::linked_sibling(&root.join(raw)) {
+        Ok(None) => Ok(()),
+        Ok(Some(link)) => Err(format!(
+            "{} is a link; the queue only uses plain files",
+            link.display()
+        )),
+        Err(error) => Err(format!("cannot read the folder of {raw:?}: {error}")),
+    }
 }
 
 /// Refuses a path outside the working folder, including a symlink escape.

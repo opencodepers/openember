@@ -13,9 +13,9 @@ use std::time::Instant;
 use openember_core::SimParams;
 use openember_io::export::{ExportFailure, ExportSettings, Frame, FrameSource, Progress, export};
 use openember_io::queue::{
-    JobStatus, QueueFile, QueueFormat, QueueJob, cancel_requested, clear_cancel_marker,
-    default_queue_path, load_queue, request_cancel, save_queue, variation_frames,
-    write_variation_manifest,
+    EditLock, JobStatus, QueueFile, QueueFormat, QueueJob, RunLock, cancel_requested,
+    clear_cancel_marker, default_queue_path, load_queue, remove_queue, request_cancel, save_queue,
+    variation_frames, write_variation_manifest,
 };
 use serde_json::{Value, json};
 
@@ -41,6 +41,31 @@ fn read_queue(parsed: &Parsed) -> Result<(PathBuf, QueueFile), CliError> {
 
 fn write_queue(path: &Path, queue: &QueueFile) -> Result<(), CliError> {
     save_queue(path, queue).map_err(|error| CliError::io(path, error))
+}
+
+/// Puts the final state of a job in the queue file. An error when the job is
+/// no longer there: it is not put back, as someone took it out.
+pub(crate) fn save_result(path: &Path, job: &QueueJob) -> std::io::Result<()> {
+    let _edit = EditLock::wait(path);
+    let mut latest = load_queue(path)?;
+    let slot = latest.find_mut(job.id).ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("job {} is no longer in it", job.id),
+        )
+    })?;
+    *slot = job.clone();
+    save_queue(path, &latest)
+}
+
+/// What to add to the message of a job whose [`save_result`] failed.
+pub(crate) fn unsaved_note(path: &Path, error: &std::io::Error) -> String {
+    // Without its result, the file offers the job to the next `queue start`.
+    let again = match error.kind() {
+        std::io::ErrorKind::NotFound => "",
+        _ => ", so `queue start` may run it again",
+    };
+    format!("; {} was not updated ({error}){again}", path.display())
 }
 
 fn job_json(job: &QueueJob) -> Value {
@@ -94,6 +119,7 @@ fn job_line(job: &QueueJob) -> String {
 
 /// Runs `queue add`.
 pub fn add(parsed: &Parsed) -> Result<Output, CliError> {
+    let _edit = EditLock::wait(&queue_path(parsed));
     let (path, mut queue) = read_queue(parsed)?;
     let scene_text = parsed
         .arg(0)
@@ -213,6 +239,7 @@ pub fn status(parsed: &Parsed) -> Result<Output, CliError> {
 
 /// Runs `queue cancel`.
 pub fn cancel(parsed: &Parsed) -> Result<Output, CliError> {
+    let _edit = EditLock::wait(&queue_path(parsed));
     let (path, mut queue) = read_queue(parsed)?;
     let id = parsed
         .flag("--id")
@@ -231,20 +258,16 @@ pub fn cancel(parsed: &Parsed) -> Result<Output, CliError> {
         if id.is_some_and(|wanted| wanted != job.id) || !job.is_open() {
             continue;
         }
-        match job.status {
-            JobStatus::Running => {
-                request_cancel(&path, job.id).map_err(|error| CliError::io(&path, error))?;
-                requested.push(job.id);
-                cancelled.push(job.id);
-            }
-            JobStatus::Queued | JobStatus::Paused => {
-                job.status = JobStatus::Cancelled;
-                job.error = Some("cancelled".to_string());
-                job.remaining_ms = None;
-                cancelled.push(job.id);
-            }
-            _ => {}
+        cancelled.push(job.id);
+        // Any open job may have a worker: one that the app paused has, and one
+        // that is just starting still reads as queued.
+        if request_cancel(&path, job.id).map_err(|error| CliError::io(&path, error))? {
+            requested.push(job.id);
+            continue;
         }
+        job.status = JobStatus::Cancelled;
+        job.error = Some("cancelled".to_string());
+        job.remaining_ms = None;
     }
     write_queue(&path, &queue)?;
     let text = if cancelled.is_empty() {
@@ -411,8 +434,7 @@ pub fn render_animation(parsed: &Parsed) -> Result<Output, CliError> {
     }
     let mut running = queue.find(id).cloned().unwrap_or(job);
     let result = run_job(&queue_path, &mut running);
-    let _ = std::fs::remove_file(&queue_path);
-    let _ = id;
+    remove_queue(&queue_path, id);
     result?;
     let mp4 = running
         .output_files
@@ -482,13 +504,23 @@ pub fn start(parsed: &Parsed) -> Result<Output, CliError> {
         })
         .map(|job| job.id)
         .collect();
-    let mut first_failure: Option<String> = None;
+    let mut ran: Vec<u64> = Vec::new();
+    let mut first_failure: Option<CliError> = None;
     for id in &ids {
-        // Reload before each job so a cancel written by another process is seen.
+        // Held until the final state is in the file, so a reader never takes
+        // the job for one that was left behind.
+        let Some(_lock) = RunLock::take(&path, *id).map_err(|error| CliError::io(&path, error))?
+        else {
+            continue;
+        };
+        let edit = EditLock::wait(&path);
+        // Read after the lock, so a job that another process cancelled or
+        // finished is seen. Running can only mean that its worker crashed.
         let mut latest = load_queue(&path).map_err(|error| CliError::io(&path, error))?;
-        if latest.find(*id).map(|job| job.status) == Some(JobStatus::Cancelled) {
+        if !latest.find(*id).is_some_and(|job| job.is_open()) {
             continue;
         }
+        ran.push(*id);
         if let Some(job) = latest.find_mut(*id) {
             job.status = JobStatus::Running;
             job.frames_total = job.frame_count();
@@ -501,52 +533,62 @@ pub fn start(parsed: &Parsed) -> Result<Output, CliError> {
             job.output_files.clear();
         }
         write_queue(&path, &latest)?;
+        drop(edit);
         let mut job = latest
             .find(*id)
             .cloned()
             .ok_or_else(|| CliError::new("not_found", format!("job {id} is not in the queue")))?;
         let result = run_job(&path, &mut job);
-        let mut latest = load_queue(&path).map_err(|error| CliError::io(&path, error))?;
-        if let Some(slot) = latest.find_mut(*id) {
-            *slot = job;
+        let unsaved = save_result(&path, &job).err();
+        // A job that was taken out does not stop the others. A file that
+        // cannot be used does.
+        let stop = unsaved
+            .as_ref()
+            .is_some_and(|error| error.kind() != std::io::ErrorKind::NotFound);
+        let failure = match (result, unsaved) {
+            (Err(failed), Some(error)) => Some(CliError::new(
+                "job_failed",
+                failed.message + &unsaved_note(&path, &error),
+            )),
+            (Err(failed), None) => Some(CliError::new("job_failed", failed.message)),
+            (Ok(()), Some(error)) => Some(CliError::io(&path, error)),
+            (Ok(()), None) => None,
+        };
+        if stop && let Some(error) = failure {
+            return Err(error);
         }
-        write_queue(&path, &latest)?;
-        if let Err(error) = result
-            && first_failure.is_none()
-        {
-            first_failure = Some(error.message.clone());
-        }
+        first_failure = first_failure.or(failure);
     }
     let queue = load_queue(&path).map_err(|error| CliError::io(&path, error))?;
-    let text = if ids.is_empty() {
+    let text = if ran.is_empty() {
         format!("no queued jobs to run in {}", path.display())
     } else {
         let mut lines = queue
             .jobs
             .iter()
-            .filter(|job| ids.contains(&job.id))
+            .filter(|job| ran.contains(&job.id))
             .map(job_line)
             .collect::<Vec<_>>();
         lines.push(format!("queue file: {}", path.display()));
         lines.join("\n")
     };
-    if let Some(message) = first_failure {
-        return Err(CliError::new("job_failed", message));
+    if let Some(error) = first_failure {
+        return Err(error);
     }
     Ok(Output {
         text,
         value: json!({
             "queue": path,
-            "ran": ids,
+            "ran": ran,
             "jobs": queue.jobs.iter().map(job_json).collect::<Vec<_>>(),
             "counts": counts_json(&queue),
         }),
     })
 }
 
-/// Runs one job synchronously and fills in its final status and progress.
+/// Runs one job synchronously and fills in its final status and progress. The
+/// caller holds the [`RunLock`] when other processes know the queue file.
 pub(crate) fn run_job(queue_path: &Path, job: &mut QueueJob) -> Result<(), CliError> {
-    clear_cancel_marker(queue_path, job.id);
     let started = Instant::now();
     let cancel = Arc::new(AtomicBool::new(false));
     let stop_watch = Arc::new(AtomicBool::new(false));
@@ -820,6 +862,7 @@ fn update_batch_progress(
     current: u32,
     elapsed: std::time::Duration,
 ) {
+    let _edit = EditLock::wait(queue_path);
     if let Ok(mut latest) = load_queue(queue_path)
         && let Some(slot) = latest.find_mut(id)
     {
@@ -838,6 +881,7 @@ fn record_progress(queue_path: &Path, job: &mut QueueJob, progress: Progress) {
     job.current_frame = Some(progress.current);
     job.elapsed_ms = progress.elapsed.as_millis() as u64;
     job.remaining_ms = progress.remaining.map(|left| left.as_millis() as u64);
+    let _edit = EditLock::wait(queue_path);
     if let Ok(mut latest) = load_queue(queue_path)
         && let Some(slot) = latest.find_mut(job.id)
     {

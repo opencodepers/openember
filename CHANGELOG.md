@@ -97,6 +97,24 @@ Second pass: the remaining primitives (`controls.rs`: tabs, segmented, picker, c
 
 Three-tier design tokens generated from @adobe/spectrum-tokens 15.9.1 (`design/gen-tokens.mjs` -> `crates/openember-ui/src/design_tokens.rs`, `web/vendor/openember-tokens.css`), literal gate in CI, base primitives (`crates/openember-ui/src/primitives.rs`), node card and viewport overlay rows rebuilt on them, web workbench at `workbench.html`. Audit in `docs/DESIGN_AUDIT.md` (order 2). Crops 27 and 28 still open.
 
+### Fixed
+
+- `queue cancel` stops a running job, also one the app runs, and `queue status`
+  shows it as running. Processes that change the queue file at the same time
+  keep each other's changes, and a job runs only once.
+- `variations run` reports an error when its batch is cancelled.
+- Render queue window: a change that cannot be saved is undone and reported, the
+  result of a job is saved as soon as the file can be written again, and Start
+  queue goes past a job that another process took.
+- Render queue window: Remove and Retry leave a job alone that another process
+  has started again.
+- `variations run --queue` and `queue start` report an error when they cannot
+  write a result to the queue file, also when the job is no longer in it.
+- A job whose lock fails with a system error does not start, as another process
+  may run it. A disk without locks still runs jobs.
+- MCP: a queue file with a link beside it is refused, and a cancel request is
+  never written through a link.
+
 ## [0.55.4] — 2026-12-29
 
 OpenEmber 0.55.4 adds shaped force falloff with a visible noise domain,

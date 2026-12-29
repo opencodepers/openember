@@ -221,3 +221,40 @@ fn mcp_queue_tools_list_add_start_read_progress_and_cancel() {
     client.close();
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_link_beside_the_queue_file_is_refused() {
+    let root = temp_root("link");
+    let outside = temp_root("outside");
+    let secret = outside.join("secret.txt");
+    std::fs::write(&secret, "keep").unwrap();
+    let mut client = Client::start(&root);
+    client.ok("new", json!({"scene": "plume.json", "preset": "plume"}));
+    client.ok(
+        "queue add",
+        json!({"scene": "plume.json", "queue": "queue.json"}),
+    );
+    client.ok("queue status", json!({"queue": "queue.json"}));
+    // One link to a file that is there, and one to a file that is not.
+    for (link, target) in [
+        ("queue.json.run-1", secret.clone()),
+        ("queue.json.cancel-1", outside.join("new.txt")),
+    ] {
+        let link = root.join(link);
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        for tool in ["queue status", "queue list", "queue start", "queue cancel"] {
+            let result = client.tool(tool, json!({"queue": "queue.json"}));
+            assert_eq!(result["isError"], true, "{tool}: {result}");
+            assert_eq!(result["structuredContent"]["error"]["code"], "forbidden");
+        }
+        std::fs::remove_file(&link).unwrap();
+    }
+    assert_eq!(std::fs::read_to_string(&secret).unwrap(), "keep");
+    assert!(!outside.join("new.txt").exists());
+    client.ok("queue status", json!({"queue": "queue.json"}));
+    client.close();
+    let _ = std::fs::remove_dir_all(&root);
+    let _ = std::fs::remove_dir_all(&outside);
+}
