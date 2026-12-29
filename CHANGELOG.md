@@ -2,6 +2,45 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.56.0] — 2026-12-29
+
+OpenEmber 0.56.0 brings the browser build up to merged main, adds the browser
+preview channel, and records fresh housekeeping for the merged tree.
+
+- **Browser parity with merged main.** The web app now has Force node panels
+  with `falloff_shape` (box, sphere, cylinder), `falloff_mode` and all kind rows;
+  the Collider panel and an SVG collider gizmo with a centre move ring and
+  resize handles for box, sphere and cylinder (ray/axis picking, clamped sizes,
+  one undo step per drag, panel values refreshed on release); the emitter Curve
+  editor (per-row and both-curve Copy/Paste, Mirror, Reverse, Reset to 1,
+  Add point, Linear/Ease in/Ease out/Pulse presets, double-click add,
+  right-click delete, drag points, enable switches); RK4 advection and the
+  Flame sheet, Sheet speed, Sheet height and Soot emitter rows; scene
+  materials (Studio, Concrete, Charred ground), the invisible shadow catcher
+  and a real Radiance `.hdr` sky parser with cached `sky_dusk.hdr` (missing and
+  wrong-format files show clear errors and fall back). Scene materials and HDR
+  are real on WebGL 2; the WebGL 1 fallback keeps the old gradient and floor.
+- **Version envelope.** `openember-web 0.56.0` bridge exports
+  `oe_bridge_version_ptr` / `oe_bridge_version_len`; `web/package.json` is
+  `0.56.0-web.1`; the browser shows and reports `0.56.0-web.1`,
+  `openember-core 0.56.0` and `openember-web 0.56.0` in the Status dialog and
+  hardware report. The shared command table has 44 CLI commands and 44 MCP
+  tools.
+- **Preview channel.** `.github/workflows/pages.yml` builds, checks and
+  deploys from a shared composite action (`.github/actions/web-check`): the
+  stable main build at the Pages root and each same-repo PR head at
+  `/preview/pr-<n>/`; closing the PR removes its preview; fork PRs are skipped;
+  the `github-pages` environment allows `main` and `refs/pull/*/merge`; open
+  previews are kept on the `preview-store` branch. Every run builds the
+  WebAssembly solver, runs the Spectrum 2 static checks, token and literal
+  gates, and the full Chromium check before publishing.
+- **Housekeeping.** Benchmark report `docs/benchmarks/v0.56.0.{json,md}`
+  measured on merged main `8a5c3a50d` (the report's build stamp is 0.55.4);
+  six 1440×900 desktop captures regenerated from the merged tree and viewed;
+  README, ROADMAP, `docs/SCREENSHOTS.md`, `docs/PERFORMANCE.md`,
+  `docs/releases/v0.56.0.md` and `web/README.md` updated. Old benchmark rows
+  are kept where they were measured; no speedup is claimed.
+
 ## [Unreleased] - design system foundation
 
 Item 5: scene materials and camera tools. Render node gains `ground_material` presets (`Studio`, `Concrete`, `Charred`) saved in `.ember`, `shadow_catcher` (floor invisible in beauty, shows only volume shadow over the sky), `sky_hdr` (Radiance `.hdr`/`.rgbe` loader with clear missing and wrong-format errors; fixture `assets/samples/sky_dusk.hdr`), and `rotation_gizmo` (three token-coloured rings on the shared viewport overlay; ring drags orbit with the existing camera sensitivity and pitch clamp). Proof project `assets/proofs/scene-materials.ember` and CI view `materials`; proof stills and measurements in `docs/measurements/`.

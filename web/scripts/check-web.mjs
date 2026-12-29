@@ -164,12 +164,15 @@ try {
   numbers.boot = {
     api: st0.api, software: st0.software, gpu: st0.gpu, floatFormat: st0.floatFormat,
     res: st0.res, cells: st0.cells, wasmBytes: st0.build.wasmBytes, version: st0.build.version,
-    coreVersion: st0.build.coreVersion, commit: st0.build.commit, wasmSha256: st0.build.wasmSha256,
+    coreVersion: st0.build.coreVersion, bridgeVersion: st0.build.bridgeVersion, commit: st0.build.commit, wasmSha256: st0.build.wasmSha256,
   };
   ok("boots with the Rust/WASM solver and WebGL 2", st0.ready && st0.api === "webgl2" && st0.res === 32 && st0.cells === 32768,
     `api=${st0.api} res=${st0.res} cells=${st0.cells} format=${st0.floatFormat} ${st0.software ? "software GL" : "hardware GL"}`);
-  ok("WASM is the repo's solver, not a mock", st0.build.wasmBytes > 1000000 && st0.build.coreVersion === "0.55.4",
+  ok("WASM is the repo's solver, not a mock", st0.build.wasmBytes > 1000000 && st0.build.coreVersion === "0.56.0",
     `${Math.round(st0.build.wasmBytes / 1024)} KB, openember-core ${st0.build.coreVersion}, sha256 ${String(st0.build.wasmSha256).slice(0, 16)}…, ${st0.build.version}+${st0.build.commit}`);
+  ok("WASM bridge version, web package and core versions match the v0.56.0 envelope",
+    st0.build.version === "0.56.0-web.1" && st0.build.coreVersion === "0.56.0" && st0.build.bridgeVersion === "openember-web 0.56.0" && buildInfo.version === st0.build.version && buildInfo.coreVersion === st0.build.coreVersion && Array.isArray(buildInfo.hdrs) && buildInfo.hdrs.includes("sky_dusk.hdr"),
+    `package ${st0.build.version}, core ${st0.build.coreVersion}, bridge "${st0.build.bridgeVersion}", hdrs ${JSON.stringify(buildInfo.hdrs)}`);
   ok("default scene is Campfire Night (18 nodes, 8 emitters, 17 wires)", st0.preset === "campfire-night" && st0.nodes === 18 && st0.links === 17 && st0.emitters === 8,
     `nodes=${st0.nodes} links=${st0.links} emitters=${st0.emitters}`);
 
@@ -463,7 +466,7 @@ try {
   const statusText = await page.locator("#status-body").innerText();
   const statusVisible = await page.locator("#modal-status").isVisible();
   await page.click('#modal-status .oe-modal-box [data-close="status"]');
-  ok("status dialog states what works, what is missing and what is untested", statusVisible && statusText.includes("What works here") && statusText.includes("Missing against the desktop app") && statusText.includes("Not tested yet") && statusText.includes("openember-core 0.55.4") && statusText.includes("Force-cost guard, last check run"),
+  ok("status dialog states what works, what is missing and what is untested", statusVisible && statusText.includes("What works here") && statusText.includes("Missing against the desktop app") && statusText.includes("Not tested yet") && statusText.includes("openember-core 0.56.0") && statusText.includes("Force-cost guard, last check run"),
     `${statusText.split("\n").length} lines`);
 
   // ---- CPU particle emitter (openember-graph puff flight) drawn as WebGL 2 sprites
@@ -581,7 +584,7 @@ try {
     `line before click: “${benchRuns.slice(0, 60)}”; after click: “${benchText.slice(0, 140)}”`);
   const hwReport = await page.evaluate(() => window.__openember.hardwareReport());
   const hwSha = String(hwReport.build?.wasmSha256 || "");
-  ok("hardware report carries build, WebGL adapter, grid, last benchmark and the desktop facts", hwReport.name === "openember-web-hardware-report" && hwReport.build.version === buildInfo.version && /^\d+\.\d+\.\d+-web\.\d+$/.test(hwReport.build.version) && hwReport.build.coreVersion === "0.55.4" && /^[0-9a-f]{64}$/.test(hwSha) && hwReport.build.wasmBytes > 1000000 && hwReport.renderer.api === "webgl2" && typeof hwReport.renderer.gpu === "string" && hwReport.renderer.gpu.length > 0 && hwReport.solver.mode === "worker" && hwReport.solver.threads === 1 && hwReport.grid.res === 32 && hwReport.benchmark && hwReport.benchmark.runs === 8 && hwReport.desktop.host === "ca68ikfvwm" && hwReport.desktop.gpuBytesPerCell.now === 88,
+  ok("hardware report carries build, WebGL adapter, grid, last benchmark and the desktop facts", hwReport.name === "openember-web-hardware-report" && hwReport.build.version === buildInfo.version && /^\d+\.\d+\.\d+-web\.\d+$/.test(hwReport.build.version) && hwReport.build.coreVersion === "0.56.0" && /^[0-9a-f]{64}$/.test(hwSha) && hwReport.build.wasmBytes > 1000000 && hwReport.renderer.api === "webgl2" && typeof hwReport.renderer.gpu === "string" && hwReport.renderer.gpu.length > 0 && hwReport.solver.mode === "worker" && hwReport.solver.threads === 1 && hwReport.grid.res === 32 && hwReport.benchmark && hwReport.benchmark.runs === 8 && hwReport.desktop.host === "ca68ikfvwm" && hwReport.desktop.gpuBytesPerCell.now === 88,
     `version ${hwReport.build.version} core ${hwReport.build.coreVersion}, wasm ${hwReport.build.wasmBytes} bytes sha256 ${hwSha.slice(0, 16)}…, adapter ${hwReport.renderer.gpu}, mode ${hwReport.solver.mode}, benchmark ${hwReport.benchmark?.median_ms_per_step} ms/step`);
   await page.click('#modal-status .oe-modal-box [data-close="status"]');
   numbers.solver = { factsHost: factsState.host, gpuBytesPerCell: factsState.gpuBytesPerCell.now, gpuBytesPerCellBefore: factsState.gpuBytesPerCell.before, gpu512DeviceBytes: factsState.gpuSolverMemory["512"].deviceBytes, gpu512DeviceGb: factsState.gpuSolverMemory["512"].deviceGb, gpu512HostGb: factsState.gpuSolverMemory["512"].hostGb, gpu512TotalGb: factsState.gpuSolverMemory["512"].totalGb, gpu768DeviceBytes: factsState.gpuSolverMemory["768"].deviceBytes, gpu768DeviceGb: factsState.gpuSolverMemory["768"].deviceGb, cpu128: factsState.cpu128, bench4x2: bench, bench8x3: benchBtnState, hardwareReport: { version: hwReport.build.version, coreVersion: hwReport.build.coreVersion, wasmBytes: hwReport.build.wasmBytes, wasmSha256: hwSha, renderer: hwReport.renderer } };
@@ -2203,6 +2206,312 @@ try {
   ok("the proof still is saved with HDR bloom and temporal accumulation both on",
     bothPost.web.bloom === true && bothPost.web.temporal === true && bothPost.renderPost && bothPost.renderPost.bloom === true && bothPost.renderPost.temporal === true,
     `saved web-hdr-bloom-temporal.png with bloom=${bothPost.web.bloom}, temporal=${bothPost.web.temporal}, post=${JSON.stringify(bothPost.renderPost)}`);
+
+  // ---- v0.56.0 browser catch-up: force shapes, collider gizmo, emission curves, RK4/flame sheet, scene materials
+  section("Browser catch-up: force falloff shapes, collider gizmo, emission curves, RK4/flame sheet and scene materials");
+  const parityNumbers = {};
+  const panelRow = (label) => page.locator(`.oe-row:has(label:text-is("${label}"))`);
+  const dispatchChange = async (locator, value) => {
+    await locator.evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); }, value);
+  };
+
+  // Force node: falloff shape select changes the saved field and the volume force result.
+  const forceP = forceProject("falloff-box", { mode: "volume", kind: "wind", strength: 5.0, size: [0.9, 0.9, 0.9] });
+  const forceNode0 = forceP.document.graph.nodes.find((n) => n.type === "force");
+  forceNode0.position = [0, -0.05, 0];
+  forceNode0.falloff = 0.35;
+  forceNode0.direction = [0, 1, 0];
+  forceNode0.falloff_shape = "box";
+  const forceId = forceNode0.id;
+  await openTempProject("falloff-box", forceP);
+  await page.evaluate((id) => window.__openember.selectNode(id), forceId);
+  await page.waitForTimeout(180);
+  const forcePanel = await page.locator("#details").innerText();
+  const forceS2 = await s2Scan(page);
+  const shapeSelect = panelRow("Falloff shape").locator("select");
+  const shapeChoices = await shapeSelect.locator("option").allTextContents();
+  ok("Force panel edits the kind, falloff shape and mask, with every control a Spectrum 2 component",
+    /Falloff shape/.test(forcePanel) && /Falloff shape/.test(forcePanel) && shapeChoices.join(",") === "Box,Sphere,Cylinder" && forceS2.bad.length === 0 && await panelRow("Mode").locator("select").count() === 1 && await panelRow("Strength").count() === 1,
+    `falloff shapes ${shapeChoices.join("/")}; ${forceS2.count} controls checked; issues ${forceS2.bad.length ? forceS2.bad.join(", ") : "none"}`);
+  const runForceShape = async (shape) => {
+    await shapeSelect.selectOption(shape);
+    await page.waitForFunction(({ id, s }) => { const n = window.__openember.node(id); return n && n.falloff_shape === s; }, { id: forceId, s: shape }, { timeout: 10000 });
+    await page.waitForTimeout(120);
+    await page.click("#btn-reset");
+    await page.evaluate(() => window.__openember.stepFrames(10));
+    return page.evaluate(() => window.__openember.fields());
+  };
+  const boxFields = await runForceShape("box");
+  const sphereFields = await runForceShape("sphere");
+  const cylFields = await runForceShape("cylinder");
+  const speedDiff = (a, b) => Math.abs(a.speedSum - b.speedSum) > 0.01 || Math.abs(a.densitySum - b.densitySum) > 0.01;
+  parityNumbers.force = { box: boxFields, sphere: sphereFields, cylinder: cylFields };
+  ok("Force falloff shapes Box, Sphere and Cylinder are real: the select writes falloff_shape and the solver integrates different flow",
+    forceNode0.falloff_shape === "box" && speedDiff(boxFields, sphereFields) && speedDiff(boxFields, cylFields) && speedDiff(sphereFields, cylFields),
+    `speedSum box ${boxFields.speedSum}, sphere ${sphereFields.speedSum}, cylinder ${cylFields.speedSum}; densitySum ${boxFields.densitySum} / ${sphereFields.densitySum} / ${cylFields.densitySum}`);
+  if (WANT_SHOTS) await page.screenshot({ path: path.join(CHECKS, "web-parity-force.png"), fullPage: true });
+
+  // Collider node: panel, outline overlay and move + resize drag handles.
+  const collP = campProject();
+  collP.document.name = "collider-gizmo";
+  const cg = collP.document.graph;
+  const cid = cg.nodes.reduce((m, n) => Math.max(m, Number(n.id) || 0), 0) + 1;
+  cg.next_id = Math.max(Number(cg.next_id) || 0, cid + 1);
+  cg.nodes.push({
+    id: cid, name: "Check Collider", canvas: [500, 400], type: "collider", kind: "box", size: [0.6, 0.5, 0.4], radius: 0.2,
+  position: [0, -0.2, 0], rotation: [0, 0, 0], bounce: 0.2, friction: 0.4, kill_on_contact: false, normal: [0, 1, 0],
+    one_way: false, open: false, side: 0, mesh: null, inside: false, mesh_scale: 1.0, thickness: 0.0, gravity: 0.0,
+    axis: [0, 1, 0], preview: true, colour: [0.95, 0.47, 0.16],
+  });
+  cg.links.push({ from: { node: cid, pin: { kind: "collider", direction: "output" } }, to: { node: cg.nodes.find((n) => n.type === "simulation").id, pin: { kind: "collider", direction: "input" } } });
+  await openTempProject("collider-gizmo", collP);
+  await page.evaluate((id) => window.__openember.selectNode(id), cid);
+  await page.waitForTimeout(220);
+  const colliderPanel = await page.locator("#details").innerText();
+  const colliderS2 = await s2Scan(page);
+  await page.locator("#btn-reset").click();
+  const gizmo0 = await page.evaluate(() => window.__openember.gizmo());
+  const collHandles0 = gizmo0.handles.filter((h) => h.nodeId === cid);
+  const svgLines0 = await page.locator("#gizmo .oe-gizmo-line").count();
+  const svgHandles0 = await page.locator("#gizmo .oe-gizmo-handle").count();
+  const svgMoves0 = await page.locator("#gizmo .oe-gizmo-move").count();
+  ok("Collider panel and gizmo overlay are real: outline, centre ring and axis resize handles follow the saved collider",
+    /Collider/.test(colliderPanel) && /Position X/.test(colliderPanel) && collHandles0.length === 4 && collHandles0.filter((h) => h.axis !== null).length === 3 && collHandles0.some((h) => h.axis === null) && svgLines0 >= 12 && svgHandles0 === 3 && svgMoves0 === 1 && colliderS2.bad.length === 0,
+    `handles ${collHandles0.length} (axes ${collHandles0.filter((h) => h.axis !== null).map((h) => h.axis).join(",")} + move), SVG lines ${svgLines0}, axis dots ${svgHandles0}, move rings ${svgMoves0}; ${colliderS2.count} controls checked`);
+  const cb = await page.locator("#viewport").boundingBox();
+  const undoBefore = await page.evaluate(() => window.__openember.status().undo);
+  const hMove = collHandles0.find((h) => h.axis === null);
+  await page.mouse.move(cb.x + hMove.x, cb.y + hMove.y);
+  await page.mouse.down();
+  await page.mouse.move(cb.x + hMove.x + 38, cb.y + hMove.y + 12, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(180);
+  const collAfterMove = await page.evaluate((id) => window.__openember.node(id), cid);
+  const undoAfter = await page.evaluate(() => window.__openember.status().undo);
+  const svgLines1 = await page.locator("#gizmo .oe-gizmo-line").count();
+  const moveChanged = Math.abs(collAfterMove.position[0] - 0) > 0.005 || Math.abs(collAfterMove.position[2] - 0) > 0.005;
+  ok("Dragging the collider centre ring moves it on its ground plane as one undo step and the outline follows",
+    moveChanged && Math.abs(collAfterMove.position[1] + 0.2) < 1e-6 && undoAfter === undoBefore + 1 && svgLines1 >= 12,
+    `position [${collAfterMove.position.map((v) => v.toFixed(3)).join(", ")}]; undo ${undoBefore} → ${undoAfter}; outline lines ${svgLines0} → ${svgLines1}`);
+  const gizmo1 = await page.evaluate(() => window.__openember.gizmo());
+  const hAxis0 = gizmo1.handles.find((h) => h.nodeId === cid && h.axis === 0);
+  await page.mouse.move(cb.x + hAxis0.x, cb.y + hAxis0.y);
+  await page.mouse.down();
+  await page.mouse.move(cb.x + hAxis0.x + 30, cb.y + hAxis0.y - 6, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(180);
+  const collAfterResize = await page.evaluate((id) => window.__openember.node(id), cid);
+  const sizeInput = await panelRow("Size X").locator("input.oe-num").inputValue();
+  const resizeChanged = Math.abs(collAfterResize.size[0] - collAfterMove.size[0]) > 0.005;
+  ok("Dragging the +X resize handle changes Size X, updates the Collider panel and keeps Y/Z sizes",
+    resizeChanged && Math.abs(collAfterResize.size[1] - collAfterMove.size[1]) < 1e-6 && Math.abs(collAfterResize.size[2] - collAfterMove.size[2]) < 1e-6 && Math.abs(Number(sizeInput) - collAfterResize.size[0]) < 0.011,
+    `size [${collAfterMove.size.map((v) => v.toFixed(3)).join(", ")}] → [${collAfterResize.size.map((v) => v.toFixed(3)).join(", ")}]; panel Size X ${sizeInput}`);
+  parityNumbers.collider = { before: { position: [0, -0.2, 0], size: [0.6, 0.5, 0.4] }, moved: collAfterMove.position, resized: collAfterResize.size, undos: undoAfter - undoBefore };
+  if (WANT_SHOTS) await page.screenshot({ path: path.join(CHECKS, "web-parity-collider.png"), fullPage: true });
+
+  // Emitter emission curves: tools, clipboard, drag/double-click and solver sampling.
+  const ecP = campProject();
+  ecP.document.name = "curves-ui";
+  await openTempProject("curves-ui", ecP);
+  const emittersEc = ecP.document.graph.nodes.filter((n) => n.type === "emitter");
+  const emA = emittersEc[0].id, emB = emittersEc[1].id;
+  await page.evaluate((id) => window.__openember.selectNode(id), emA);
+  await page.waitForTimeout(180);
+  const curvePanel = await page.locator("#details").innerText();
+  const curveS2 = await s2Scan(page);
+  const curveCanvasCount = await page.locator(".oe-ecurve-canvas").count();
+  ok("Emitter panel has the real emission curve tools and canvas rows with Spectrum 2 controls",
+    /Emission curves/i.test(curvePanel) && /Copy both curves/.test(curvePanel) && /Paste both curves/.test(curvePanel) && /Mirror/.test(curvePanel) && /Reverse/.test(curvePanel) && /Reset to 1/.test(curvePanel) && /Add point/.test(curvePanel) && /Presets/.test(curvePanel) && curveCanvasCount === 2 && await page.locator('[data-ecurve-action="preset"][data-ecurve-kind="density"]').count() === 4 && curveS2.bad.length === 0,
+    `canvases ${curveCanvasCount}; ${curveS2.count} controls checked; issues ${curveS2.bad.length ? curveS2.bad.join(", ") : "none"}`);
+  const readEc = () => page.evaluate(() => window.__openember.emitterCurves());
+  const ecPoints = (curve) => curve.points.map((pt) => [pt.age, pt.value]);
+  const ecClick = async (sel) => { await page.locator(sel).click(); await page.waitForTimeout(90); };
+  await ecClick('[data-ecurve-action="preset"][data-ecurve-kind="density"][data-preset="linear"]');
+  const linearCurve = (await readEc()).density;
+  await ecClick('[data-ecurve-action="reverse"][data-ecurve-kind="density"]');
+  const reversedCurve = (await readEc()).density;
+  await ecClick('[data-ecurve-action="mirror"][data-ecurve-kind="density"]');
+  const mirroredCurve = (await readEc()).density;
+  const near = (a, b, tol = 0.002) => Math.abs(a - b) <= tol;
+  const linearOk = linearCurve.enabled && linearCurve.points.length === 2 && near(linearCurve.points[0].value, 0) && near(linearCurve.points[1].value, 1) && near(linearCurve.points[1].age, 1);
+  const reverseOk = reversedCurve.points.length === 2 && near(reversedCurve.points[0].age, 0) && near(reversedCurve.points[0].value, 1) && near(reversedCurve.points[1].age, 1) && near(reversedCurve.points[1].value, 0);
+  const mirrorOk = mirroredCurve.points.length === 2 && near(mirroredCurve.points[0].value, 1) && near(mirroredCurve.points[1].value, 2);
+  ok("Emission curve presets (Linear) enable the curve and Mirror/Reverse apply the desktop formulas",
+    linearOk && reverseOk && mirrorOk,
+    `linear ${JSON.stringify(ecPoints(linearCurve))}; reverse ${JSON.stringify(ecPoints(reversedCurve))}; mirror ${JSON.stringify(ecPoints(mirroredCurve))}`);
+  await ecClick('[data-ecurve-action="copy-both"]');
+  await page.evaluate((id) => window.__openember.selectNode(id), emB);
+  await page.waitForTimeout(150);
+  await ecClick('[data-ecurve-action="paste-both"]');
+  await page.evaluate((id) => window.__openember.selectNode(id), emA);
+  await page.waitForTimeout(150);
+  const sourceA = await readEc();
+  const targetB = await page.evaluate((id) => { window.__openember.selectNode(id); return true; }, emB);
+  await page.waitForTimeout(120);
+  const curvesB = await readEc();
+  const pasteBothOk = JSON.stringify(ecPoints(curvesB.density)) === JSON.stringify(ecPoints(sourceA.density)) && JSON.stringify(ecPoints(curvesB.temperature)) === JSON.stringify(ecPoints(sourceA.temperature)) && curvesB.density.enabled && curvesB.temperature.enabled;
+  await ecClick('[data-ecurve-action="copy"][data-ecurve-kind="density"]');
+  const copiedDensity = (await readEc()).density;
+  await ecClick('[data-ecurve-action="reset"][data-ecurve-kind="density"]');
+  const resetCurve = (await readEc()).density;
+  const resetOk = resetCurve.enabled && resetCurve.points.length === 2 && resetCurve.points.every((pt) => near(pt.value, 1));
+  await ecClick('[data-ecurve-action="paste"][data-ecurve-kind="density"]');
+  const pastedRow = (await readEc()).density;
+  const crossOk = JSON.stringify(ecPoints(pastedRow)) === JSON.stringify(ecPoints(copiedDensity)) && pastedRow.enabled;
+  const densitySwitch = page.locator('.oe-ecurve[data-ecurve-row="density"] .spectrum-Switch-input');
+  await densitySwitch.click({ force: true });
+  await page.waitForFunction(() => window.__openember.emitterCurves().density.enabled === false, null, { timeout: 5000 });
+  const offRead = await page.locator('[data-ecurve-read="density"]').innerText();
+  await densitySwitch.click({ force: true });
+  await page.waitForFunction(() => window.__openember.emitterCurves().density.enabled === true, null, { timeout: 5000 });
+  ok("Curve clipboard copies both curves across emitters and restores one row, Reset to 1 flattens the curve, and Enabled turns it off and on",
+    targetB && pasteBothOk && crossOk && resetOk && /constant 1\.0/.test(offRead),
+    `paste both copied equal points; row paste restored=${crossOk}; reset ${JSON.stringify(ecPoints(resetCurve))}; disabled readout "${offRead}"`);
+  const densityCanvas = page.locator('.oe-ecurve-canvas[data-ecurve-kind="density"]');
+  await densityCanvas.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(80);
+  const dcb = await densityCanvas.boundingBox();
+  await densityCanvas.dblclick({ position: { x: dcb.width * 0.35, y: dcb.height * 0.55 } });
+  await page.waitForTimeout(120);
+  const afterDbl = (await readEc()).density;
+  const dblOk = afterDbl.points.length === 3 && afterDbl.points.some((pt) => pt.age > 0.25 && pt.age < 0.45);
+  await ecClick('[data-ecurve-action="preset"][data-ecurve-kind="density"][data-preset="ease-in"]');
+  const easeCurve = (await readEc()).density;
+  const easeOk = easeCurve.points.length === 5 && near(easeCurve.points[2].value, 0.25) && near(easeCurve.points[4].value, 1);
+  ok("Double-clicking the curve graph adds a point at the pointer and the Ease in preset writes t squared",
+    dblOk && easeOk, `points ${afterDbl.points.length}, new point age ${afterDbl.points.map((pt) => pt.age).join("/")}; ease-in ${JSON.stringify(ecPoints(easeCurve))}`);
+  await ecClick('[data-ecurve-action="preset"][data-ecurve-kind="density"][data-preset="linear"]');
+  await page.click("#btn-reset");
+  await page.evaluate(() => window.__openember.stepFrames(10));
+  const curveFieldsLinear = await page.evaluate(() => window.__openember.fields());
+  await ecClick('[data-ecurve-action="reset"][data-ecurve-kind="density"]');
+  await page.click("#btn-reset");
+  await page.evaluate(() => window.__openember.stepFrames(10));
+  const curveFieldsFlat = await page.evaluate(() => window.__openember.fields());
+  const savedCurve = await page.evaluate((id) => window.__openember.node(id).density_curve, emA);
+  ok("The saved emission curve drives the Rust solver: Linear and flat 1 give different density",
+    Math.abs(curveFieldsLinear.densitySum - curveFieldsFlat.densitySum) > 0.01 && savedCurve && savedCurve.enabled === true && Array.isArray(savedCurve.points),
+    `densitySum linear ${curveFieldsLinear.densitySum} vs flat ${curveFieldsFlat.densitySum}; saved curve ${JSON.stringify(savedCurve)}`);
+  parityNumbers.curves = { linear: ecPoints(linearCurve), reversed: ecPoints(reversedCurve), mirrored: ecPoints(mirroredCurve), easeIn: ecPoints(easeCurve), densityLinear: curveFieldsLinear.densitySum, densityFlat: curveFieldsFlat.densitySum };
+  if (WANT_SHOTS) {
+    await page.evaluate((id) => { window.__openember.selectNode(id); }, emA);
+    await page.waitForTimeout(150);
+    await page.screenshot({ path: path.join(CHECKS, "web-parity-curves.png"), fullPage: true });
+  }
+
+  // Proof project: RK4 advection select and flame sheet/soot emitter rows.
+  const proofFs = JSON.parse(fs.readFileSync(path.join(here, "..", "..", "assets", "proofs", "flame-sheet-soot.ember"), "utf8"));
+  proofFs.document.name = "flame-sheet-ui";
+  await openTempProject("flame-sheet-ui", proofFs);
+  const fsGraph = proofFs.document.graph;
+  const fsEmitter = fsGraph.nodes.find((n) => n.type === "emitter").id;
+  const fsSim = fsGraph.nodes.find((n) => n.type === "simulation").id;
+  await page.evaluate((id) => window.__openember.selectNode(id), fsEmitter);
+  await page.waitForTimeout(180);
+  const fsPanel = await page.locator("#details").innerText();
+  const fsNode0 = await page.evaluate((id) => window.__openember.node(id), fsEmitter);
+  const sheetSpeedInput = panelRow("Sheet speed").locator("input.oe-num");
+  const fsSheetBefore = await sheetSpeedInput.inputValue();
+  await sheetSpeedInput.fill("2.5");
+  await sheetSpeedInput.press("Enter");
+  await page.waitForTimeout(140);
+  const fsNode1 = await page.evaluate((id) => window.__openember.node(id), fsEmitter);
+  const flameOk = /Flame sheet and soot/i.test(fsPanel) && Math.abs(fsNode0.flame_sheet - 1) < 1e-6 && Math.abs(fsNode0.soot - 2) < 1e-6 && Math.abs(fsNode0.sheet_height - 0.32) < 1e-6 && Math.abs(Number(fsSheetBefore) - 4) < 0.01 && Math.abs(fsNode1.sheet_speed - 2.5) < 0.001;
+  await page.evaluate((id) => window.__openember.selectNode(id), fsSim);
+  await page.waitForTimeout(180);
+  const advectSel = panelRow("Advection").locator("select");
+  const adv0 = await advectSel.inputValue();
+  const sim0 = await page.evaluate(() => window.__openember.status().sim);
+  const advRun = async (scheme) => {
+    await advectSel.selectOption(scheme);
+    await page.waitForTimeout(120);
+    await page.click("#btn-reset");
+    await page.evaluate(() => window.__openember.stepFrames(10));
+    return page.evaluate((id) => ({ fields: window.__openember.fields(), sim: window.__openember.status().sim, saved: window.__openember.node(id) }), fsSim);
+  };
+  const rkRun = await advRun("rk4");
+  const macRun = await advRun("maccormack");
+  await advectSel.selectOption("rk4");
+  const rk4Ok = adv0 === "rk4" && sim0 && sim0.rk4 === true && sim0.mac_cormack === false && rkRun.saved.rk4 === true && rkRun.saved.mac_cormack === false && macRun.saved.rk4 === false && macRun.saved.mac_cormack === true;
+  const schemeFieldsDiffer = Math.abs(rkRun.fields.densitySum - macRun.fields.densitySum) > 1e-5 || Math.abs(rkRun.fields.speedSum - macRun.fields.speedSum) > 1e-4;
+  ok("Emitter panel exposes Flame sheet, Sheet speed, Sheet height and Soot and edits the saved emitter",
+    flameOk, `flame_sheet ${fsNode0.flame_sheet}, soot ${fsNode0.soot}, sheet_height ${fsNode0.sheet_height}, sheet_speed ${fsSheetBefore} → ${fsNode1.sheet_speed}`);
+  ok("Simulation panel chooses Semi-Lagrangian, MacCormack or RK4 and the saved scheme runs in the WASM solver",
+    rk4Ok && schemeFieldsDiffer && await advectSel.locator("option").allTextContents().then((o) => o.join(",")) === "Semi-Lagrangian,MacCormack,RK4",
+    `advection ${adv0}; RK4 vs MacCormack densitySum ${rkRun.fields.densitySum} / ${macRun.fields.densitySum}, speedSum ${rkRun.fields.speedSum} / ${macRun.fields.speedSum}`);
+  parityNumbers.flameSheet = { flame_sheet: fsNode0.flame_sheet, soot: fsNode0.soot, sheet_height: fsNode0.sheet_height, sheet_speed: fsNode1.sheet_speed };
+  parityNumbers.advection = { rk4: rkRun.fields, macCormack: macRun.fields };
+
+  // Scene materials: ground presets, shadow catcher and real Radiance HDR bands with clear errors.
+  const sceneP = campProject();
+  sceneP.document.name = "scene-materials-ui";
+  await openTempProject("scene-materials-ui", sceneP);
+  const renderId = sceneP.document.graph.nodes.find((n) => n.type === "render").id;
+  await page.evaluate((id) => window.__openember.selectNode(id), renderId);
+  await page.waitForTimeout(200);
+  const scenePanel = await page.locator("#details").innerText();
+  const groundSel = panelRow("Ground material").locator("select");
+  const groundOpts = await groundSel.locator("option").allTextContents();
+  await page.evaluate(() => window.__openember.renderNow());
+  const studioPx = await page.evaluate(() => window.__openember.renderNow());
+  await groundSel.selectOption("concrete");
+  await page.waitForFunction(() => window.__openember.status().scene.groundMaterial === "concrete", null, { timeout: 5000 });
+  await page.waitForTimeout(120);
+  const concretePx = await page.evaluate(() => window.__openember.renderNow());
+  await groundSel.selectOption("charred");
+  await page.waitForFunction(() => window.__openember.status().scene.groundMaterial === "charred", null, { timeout: 5000 });
+  await page.waitForTimeout(120);
+  const charredPx = await page.evaluate(() => window.__openember.renderNow());
+  const groundOk = /Ground material/.test(scenePanel) && /Shadow catcher/.test(scenePanel) && /Sky HDR/.test(scenePanel) && groundOpts.join(",") === "Studio,Concrete,Charred" && Math.abs(studioPx.mean - concretePx.mean) > 0.05 && Math.abs(concretePx.mean - charredPx.mean) > 0.05;
+  ok("Render panel exposes Studio, Concrete and Charred ground materials and each changes the rendered pixels",
+    groundOk, `means studio ${studioPx.mean}, concrete ${concretePx.mean}, charred ${charredPx.mean}`);
+  const catcherSwitch = page.locator('.oe-row-toggle:has(label:text-is("Shadow catcher")) input');
+  await catcherSwitch.scrollIntoViewIfNeeded();
+  await catcherSwitch.click({ force: true });
+  await page.waitForFunction(() => window.__openember.status().scene.shadowCatcher === true, null, { timeout: 5000 });
+  await page.waitForTimeout(140);
+  const catcherPx = await page.evaluate(() => window.__openember.renderNow());
+  ok("Shadow catcher turns the floor into an invisible floor whose shadow darkens the sky",
+    Math.abs(charredPx.mean - catcherPx.mean) > 0.05, `charred floor mean ${charredPx.mean} → shadow catcher ${catcherPx.mean}`);
+  const skyInput = panelRow("Sky HDR").locator("input.oe-text");
+  const emptyStatus = (await page.locator("#render-hdr-status").innerText()).trim();
+  await dispatchChange(skyInput, "sky_dusk.hdr");
+  await page.waitForFunction(() => window.__openember.status().scene.hdrOn === true, null, { timeout: 15000 });
+  await page.waitForTimeout(140);
+  const hdr = await page.evaluate(() => window.__openember.hdr());
+  const hdrStatus = (await page.locator("#render-hdr-status").innerText()).trim();
+  const hdrPx = await page.evaluate(() => window.__openember.renderNow());
+  const bandsFinite = hdr.bands && hdr.bands.width > 0 && hdr.bands.height > 0 && ["top", "horizon", "bottom"].every((k) => Array.isArray(hdr.bands[k]) && hdr.bands[k].length === 3 && hdr.bands[k].every((v) => Number.isFinite(v) && v >= 0)) && hdr.bands.horizon.some((v) => v > 0);
+  ok("Sky HDR loads the bundled Radiance sky_dusk.hdr, parses top/horizon/bottom bands and changes the sky pixels",
+    /empty/.test(emptyStatus) && bandsFinite && hdr.url === "hdr/sky_dusk.hdr" && /loaded sky_dusk.hdr/.test(hdrStatus) && Math.abs(catcherPx.mean - hdrPx.mean) > 0.05,
+    `${emptyStatus} → ${hdrStatus}; mean ${catcherPx.mean} → ${hdrPx.mean}; bands top ${JSON.stringify(hdr.bands?.top?.map((v) => +v.toFixed(3)))}, horizon ${JSON.stringify(hdr.bands?.horizon?.map((v) => +v.toFixed(3)))}, bottom ${JSON.stringify(hdr.bands?.bottom?.map((v) => +v.toFixed(3)))}`);
+  const hdrDir = path.resolve(here, "..", "dist", "hdr");
+  const badHdr = path.join(hdrDir, "not-radiance.hdr");
+  fs.writeFileSync(badHdr, "this is not a Radiance HDR image\n");
+  await dispatchChange(skyInput, "not-radiance.hdr");
+  await page.waitForFunction(() => /wrong sky HDR format/.test(window.__openember.status().scene.hdrError || ""), null, { timeout: 10000 });
+  const badState = await page.evaluate(() => ({ scene: window.__openember.status().scene, hdr: window.__openember.hdr(), pixels: window.__openember.renderNow() }));
+  const badLine = (await page.locator("#render-hdr-status").innerText()).trim();
+  await dispatchChange(skyInput, "missing-sky.hdr");
+  await page.waitForFunction(() => /missing/.test(window.__openember.status().scene.hdrError || ""), null, { timeout: 10000 });
+  const missState = await page.evaluate(() => ({ scene: window.__openember.status().scene, hdr: window.__openember.hdr(), pixels: window.__openember.renderNow() }));
+  const missLine = (await page.locator("#render-hdr-status").innerText()).trim();
+  fs.rmSync(badHdr, { force: true });
+  ok("A wrong-format or missing sky HDR reports a clear error and falls back to the gradient with no bad pixels",
+    !badState.scene.hdrOn && /wrong sky HDR format for not-radiance.hdr/.test(badState.scene.hdrError) && /wrong sky HDR format/.test(badLine) && !missState.scene.hdrOn && /sky HDR file is missing: missing-sky.hdr/.test(missState.scene.hdrError) && /missing/.test(missLine) && Number.isFinite(badState.pixels.mean) && Number.isFinite(missState.pixels.mean) && badState.pixels.mean > 0,
+    `wrong format: "${badLine.slice(0, 120)}"; missing: "${missLine.slice(0, 120)}"; fallback means ${badState.pixels.mean} / ${missState.pixels.mean}`);
+  await dispatchChange(skyInput, "");
+  await page.waitForFunction(() => window.__openember.status().scene.skyHdr === "", null, { timeout: 5000 });
+  await catcherSwitch.click({ force: true });
+  parityNumbers.scene = { groundMeans: { studio: studioPx.mean, concrete: concretePx.mean, charred: charredPx.mean }, catcherMean: catcherPx.mean, hdrMean: hdrPx.mean, bands: hdr.bands, badError: badState.scene.hdrError, missingError: missState.scene.hdrError };
+  if (WANT_SHOTS) {
+    await skyInput.fill("sky_dusk.hdr");
+    await skyInput.press("Tab");
+    await page.waitForFunction(() => window.__openember.status().scene.hdrOn === true, null, { timeout: 15000 });
+    await page.waitForTimeout(150);
+    await page.screenshot({ path: path.join(CHECKS, "web-parity-materials.png"), fullPage: true });
+  }
+  numbers.browserParity = parityNumbers;
 
   // ------------------------------------------------------------------ presets-free screenshots: desktop
   if (WANT_SHOTS) {

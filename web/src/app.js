@@ -137,6 +137,41 @@ const DEFAULT_EMITTER = {
   mask: { kind: "all", size: [1.0, 1.0, 1.0], position: [0.0, 0.0, 0.0] }, weight: 1.0,
 };
 
+// Ground presets match openember_graph::GroundMaterial: colour A, colour B,
+// roughness (0 mirror to 1 matte) and checker contrast (0 plain to 1 checker).
+const GROUND_PRESETS = {
+  studio: { label: "Studio", color_a: [0.20, 0.20, 0.22], color_b: [0.07, 0.07, 0.08], roughness: 0.85, checker: 0.85 },
+  concrete: { label: "Concrete", color_a: [0.34, 0.33, 0.31], color_b: [0.20, 0.20, 0.19], roughness: 0.68, checker: 0.55 },
+  charred: { label: "Charred", color_a: [0.10, 0.085, 0.075], color_b: [0.035, 0.030, 0.028], roughness: 0.94, checker: 0.95 },
+};
+// Emission curve presets match openember_graph::EmissionPreset point for point.
+const EMITTER_CURVE_PRESETS = {
+  linear: [{ age: 0, value: 0 }, { age: 1, value: 1 }],
+  "ease-in": [0, 0.25, 0.5, 0.75, 1].map((t) => ({ age: t, value: t * t })),
+  "ease-out": [0, 0.25, 0.5, 0.75, 1].map((t) => ({ age: t, value: 1 - (1 - t) * (1 - t) })),
+  pulse: [0, 0.25, 0.5, 0.75, 1].map((t) => ({ age: t, value: 1 - Math.abs(2 * t - 1) })),
+};
+const FORCE_KIND_OPTIONS = [
+  { value: "wind", label: "Wind" }, { value: "vortex", label: "Vortex" }, { value: "drag", label: "Drag" },
+  { value: "turbulence", label: "Turbulence" }, { value: "line", label: "Line" }, { value: "toroidal", label: "Toroidal" },
+  { value: "point_push", label: "Point push" }, { value: "vector_field", label: "Vector field" }, { value: "vorticles", label: "Vorticles" },
+];
+const FORCE_SHAPE_OPTIONS = [{ value: "box", label: "Box" }, { value: "sphere", label: "Sphere" }, { value: "cylinder", label: "Cylinder" }];
+const FORCE_FALLOFF_OPTIONS = [{ value: "linear", label: "Linear" }, { value: "smooth", label: "Smooth" }, { value: "inverse_square", label: "Inverse square" }];
+const FORCE_MODE_OPTIONS = [{ value: "both", label: "Volume and particles" }, { value: "volume", label: "Volume" }, { value: "particles", label: "Particles" }];
+const COLLIDER_KIND_OPTIONS = [
+  { value: "box", label: "Box" }, { value: "sphere", label: "Sphere" }, { value: "plane", label: "Plane" },
+  { value: "cylinder", label: "Cylinder" }, { value: "mesh", label: "Mesh" },
+];
+const COLLIDER_SIDE_OPTIONS = [
+  { value: "0", label: "+X" }, { value: "1", label: "-X" }, { value: "2", label: "+Y" },
+  { value: "3", label: "-Y" }, { value: "4", label: "+Z" }, { value: "5", label: "-Z" },
+];
+const EMITTER_CURVES = [
+  { kind: "density", key: "density_curve", label: "Density curve" },
+  { kind: "temperature", key: "temperature_curve", label: "Temperature curve" },
+];
+
 const state = {
   engine: null,
   // Solver Web Worker (web/src/solver-worker.js). When enabled, step, seek,
@@ -145,7 +180,7 @@ const state = {
   solver: { enabled: false, client: null, payload: null, stats: null, error: null, stepPending: false, wrapPending: false, lastSolveMs: 0, lastStepDone: 0, domains: null },
   forceCalls: 0,
   renderer: null,
-  build: { version: "dev", coreVersion: "", commit: "", builtAt: "", wasmBytes: 0 },
+  build: { version: "dev", coreVersion: "", bridgeVersion: "", commit: "", builtAt: "", wasmBytes: 0 },
   checkReport: null,
   bench: null,
   presets: [],
@@ -182,6 +217,13 @@ const state = {
   loopDrag: null,
   keyClip: null,
   curveMenu: null,
+  emitterCurveClip: { density: null, temperature: null },
+  emitterCurveDrag: null,
+  colliderDrag: null,
+  gizmoLayout: null,
+  hdrSlot: { path: "", loading: false, error: "", bands: null },
+  hdrCache: {},
+  hdrToken: 0,
   lastReadout: 0,
   lastTick: 0,
   graphView: { tx: 0, ty: 0, k: 1 },
@@ -319,6 +361,50 @@ function colorRow(target, path, label) {
   return `<div class="oe-color-row"><label class="spectrum-FieldLabel" for="${id}">${esc(label)}</label><input id="${id}" class="oe-color spectrum-ColorSwatch" type="color" data-bind="${id}" value="${rgbToHex(cur)}"></div>`;
 }
 
+function paramNumber(node, path, fallback) {
+  const v = Number(getPath(node, path));
+  return Number.isFinite(v) ? v : fallback;
+}
+function paramRange(node, path, label, min, max, step, fallback, hint) {
+  const decimals = Math.max(0, Math.min(4, (String(step).split(".")[1] || "").length));
+  const fmt = (v) => String(+Number(v).toFixed(decimals));
+  const get = () => clamp(paramNumber(node, path, fallback), min, max);
+  const id = addBinding({ kind: "range", label, hint, min, max, step, decimals, get, set: (v) => setPath(node, path, v) });
+  const v = fmt(get());
+  return `<div class="oe-row spectrum-Slider spectrum-Slider--sizeM">
+    <div class="oe-row-head"><label class="spectrum-FieldLabel" for="${id}"${hint ? ` title="${esc(hint)}"` : ""}>${esc(label)}</label></div>
+    <div class="oe-row-inputs">
+      <input id="${id}" class="oe-range spectrum-Slider-input" type="range" data-bind="${id}" min="${min}" max="${max}" step="${step}" value="${v}" aria-label="${esc(label)}">
+      <span class="spectrum-NumberField spectrum-NumberField--sizeS"><input class="spectrum-NumberField-input oe-num" type="number" data-bind="${id}" min="${min}" max="${max}" step="${step}" value="${v}" aria-label="${esc(label)} value" inputmode="decimal"></span>
+    </div>
+  </div>`;
+}
+function paramSelect(node, path, label, options, fallback, hint, rerender = false, numeric = false) {
+  const get = () => String(getPath(node, path) ?? fallback);
+  const set = numeric ? (v) => setPath(node, path, Number(v)) : (v) => setPath(node, path, v);
+  const id = addBinding({ kind: "select", label, hint, rerender, get, set });
+  return selectHtml(id, label, options, get(), hint);
+}
+function paramToggle(node, path, label, fallback, hint, rerender = false) {
+  const get = () => { const v = getPath(node, path); return v === undefined ? fallback : Boolean(v); };
+  const id = addBinding({ kind: "toggle", label, hint, rerender, get, set: (v) => setPath(node, path, v) });
+  return `<div class="oe-row-toggle spectrum-Switch">
+    <label class="spectrum-Switch-label" for="${id}"${hint ? ` title="${esc(hint)}"` : ""}>${esc(label)}</label>
+    <span class="spectrum-Switch-control">
+      <input id="${id}" class="spectrum-Switch-input" type="checkbox" role="switch" data-bind="${id}"${get() ? " checked" : ""}>
+      <span class="spectrum-Switch-track" aria-hidden="true"></span>
+    </span>
+  </div>`;
+}
+function paramText(node, path, label, placeholder, hint) {
+  const get = () => String(getPath(node, path) ?? "");
+  const id = addBinding({ kind: "text", label, hint, get, set: (v) => setPath(node, path, v) });
+  return `<div class="oe-row spectrum-Text">
+    <div class="oe-row-head"><label class="spectrum-FieldLabel" for="${id}"${hint ? ` title="${esc(hint)}"` : ""}>${esc(label)}</label></div>
+    <input id="${id}" class="spectrum-Text-input oe-text" type="text" data-bind="${id}" value="${esc(get())}" placeholder="${esc(placeholder)}" aria-label="${esc(label)}" spellcheck="false" autocomplete="off">
+  </div>`;
+}
+
 function shapeKindRows(target, prefix, rerenderKind = true) {
   const kind = String(getPath(target, prefix + "kind") || "sphere");
   let html = selectRow(target, prefix + "kind", "Kind", SHAPE_KINDS.map((k) => ({ value: k, label: k.charAt(0).toUpperCase() + k.slice(1) })), "Primitive the emitter samples.", rerenderKind);
@@ -380,10 +466,348 @@ function detailsForSim(node) {
   h += `</div><div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Solver</div>`;
   h += rangeRow(node, "pressure_iterations", "Pressure iterations", 4, 40, 1, "Jacobi sweeps per pressure solve.");
   h += rangeRow(node, "substeps", "Substeps", 1, 8, 1, "Most solver substeps per output frame. Adaptive substeps stay within this limit.");
-  h += toggleRow(node, "mac_cormack", "MacCormack advection", "Second-order advection correction.");
+  const scheme = node.rk4 ? "rk4" : (node.mac_cormack ? "maccormack" : "semi-lagrangian");
+  const advId = addBinding({
+    kind: "select", label: "Advection",
+    get: () => (node.rk4 ? "rk4" : (node.mac_cormack ? "maccormack" : "semi-lagrangian")),
+    set: (v) => { node.rk4 = v === "rk4"; node.mac_cormack = v === "maccormack"; },
+  });
+  h += selectHtml(advId, "Advection", [
+    { value: "semi-lagrangian", label: "Semi-Lagrangian" },
+    { value: "maccormack", label: "MacCormack" },
+    { value: "rk4", label: "RK4" },
+  ], scheme, "Velocity backtrace scheme: Semi-Lagrangian is first order, MacCormack is second order with limiting, RK4 is four-stage Runge-Kutta with the step capped at 0.5 cells.");
   h += toggleRow(node, "adaptive_substeps", "Adaptive substeps", "Pick substeps from the flow speed, never above Substeps.");
   h += `</div>`;
   return h;
+}
+
+// ---------- emitter emission curves (render panel, v0.55.4 curve tools) ----------
+function ecKeyFor(kind) { return kind === "density" ? "density_curve" : "temperature_curve"; }
+function ecCurve(node, kind) {
+  const c = node?.[ecKeyFor(kind)];
+  return {
+    enabled: Boolean(c && c.enabled),
+    points: Array.isArray(c?.points) ? c.points.filter((p) => p && Number.isFinite(Number(p.age)) && Number.isFinite(Number(p.value))).map((p) => ({ age: clamp(Number(p.age), 0, 1), value: clamp(Number(p.value), 0, 2) })) : [],
+  };
+}
+function ecObj(node, kind) {
+  const key = ecKeyFor(kind);
+  if (!node[key] || typeof node[key] !== "object") node[key] = { enabled: false, points: [] };
+  if (!Array.isArray(node[key].points)) node[key].points = [];
+  return node[key];
+}
+function ecSort(points) {
+  points.sort((a, b) => Number(a.age) - Number(b.age) || Number(b.value) - Number(a.value));
+  return points;
+}
+function ecSample(points, age) {
+  if (!Array.isArray(points) || !points.length) return 1;
+  const pts = points.map((p) => ({ age: clamp(Number(p.age) || 0, 0, 1), value: Number(p.value) || 0 })).sort((a, b) => a.age - b.age);
+  const x = clamp(Number(age) || 0, 0, 1);
+  if (x <= pts[0].age) return pts[0].value;
+  if (x >= pts[pts.length - 1].age) return pts[pts.length - 1].value;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1];
+    if (x >= a.age && x <= b.age) {
+      if (b.age - a.age < 1e-6) return a.value;
+      return a.value + (b.value - a.value) * ((x - a.age) / (b.age - a.age));
+    }
+  }
+  return pts[pts.length - 1].value;
+}
+function ecReadout(curve) {
+  const n = curve.points.length;
+  return `${n} point${n === 1 ? "" : "s"} · ${curve.enabled && n > 0 ? "curve active" : "constant 1.0"}`;
+}
+function emitterCurvesHtml(node) {
+  const clip = state.emitterCurveClip || { density: null, temperature: null };
+  const anyClip = Boolean(clip.density || clip.temperature);
+  const presetDefs = [["linear", "Linear"], ["ease-in", "Ease in"], ["ease-out", "Ease out"], ["pulse", "Pulse"]];
+  let h = `<div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Emission curves</div>`;
+  h += `<p class="oe-section-note spectrum-HelpText">Drag a point to change age and multiplier · double-click the graph to add a point · right-click a point to delete it · 0 to 2 multiplier over age 0 to 1. The solver samples the saved curves.</p>`;
+  h += `<div class="oe-ecurve-top">`;
+  h += `<span class="oe-ecurve-clip-note spectrum-HelpText">${anyClip ? "Curve clipboard has a copied curve." : "Curve clipboard is empty."}</span>`;
+  h += `<div class="oe-ecurve-actions">`;
+  h += `<button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" type="button" data-ecurve-action="copy-both" title="Copy both curves of this emitter">Copy both curves</button>`;
+  h += `<button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" type="button" data-ecurve-action="paste-both" title="Paste both copied curves onto this emitter"${anyClip ? "" : " disabled"}>Paste both curves</button>`;
+  h += `</div></div>`;
+  for (const { kind, label } of EMITTER_CURVES) {
+    const curve = ecCurve(node, kind);
+    const enabledId = addBinding({
+      kind: "toggle", label: `${label} enabled`, rerender: true,
+      get: () => ecCurve(node, kind).enabled,
+      set: (v) => {
+        const c = ecObj(node, kind);
+        if (v && !c.points.length) { node[ecKeyFor(kind)] = { enabled: true, points: [{ age: 0, value: 1 }, { age: 1, value: 1 }] }; }
+        else c.enabled = Boolean(v);
+      },
+    });
+    const canPaste = Boolean(clip[kind]);
+    h += `<div class="oe-ecurve" data-ecurve-row="${kind}">`;
+    h += `<div class="oe-ecurve-head"><span class="oe-ecurve-name spectrum-FieldLabel">${esc(label)}</span><span class="oe-ecurve-read spectrum-HelpText" data-ecurve-read="${kind}">${esc(ecReadout(curve))}</span></div>`;
+    h += `<div class="oe-row-toggle spectrum-Switch oe-ecurve-switch">
+      <label class="spectrum-Switch-label" for="${enabledId}" title="Scale emission with this curve; off keeps a constant factor of 1">Enabled</label>
+      <span class="spectrum-Switch-control">
+        <input id="${enabledId}" class="spectrum-Switch-input" type="checkbox" role="switch" data-bind="${enabledId}"${curve.enabled ? " checked" : ""}>
+        <span class="spectrum-Switch-track" aria-hidden="true"></span>
+      </span>
+    </div>`;
+    h += `<div class="oe-ecurve-tools">`;
+    h += `<button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" type="button" data-ecurve-action="copy" data-ecurve-kind="${kind}" title="Copy this curve for another emitter or the other row">Copy</button>`;
+    h += `<button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" type="button" data-ecurve-action="paste" data-ecurve-kind="${kind}" title="Paste the copied curve here"${canPaste ? "" : " disabled"}>Paste</button>`;
+    h += `<button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" type="button" data-ecurve-action="mirror" data-ecurve-kind="${kind}" title="Mirror multipliers around 1.0: value becomes max(0, 2 - value)">Mirror</button>`;
+    h += `<button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" type="button" data-ecurve-action="reverse" data-ecurve-kind="${kind}" title="Reverse the curve over age: age becomes 1 - age">Reverse</button>`;
+    h += `<button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" type="button" data-ecurve-action="reset" data-ecurve-kind="${kind}" title="Replace this curve with a flat multiplier of 1">Reset to 1</button>`;
+    h += `<button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" type="button" data-ecurve-action="add" data-ecurve-kind="${kind}" title="Add a point at age 0.5">Add point</button>`;
+    h += `</div>`;
+    h += `<div class="oe-ecurve-presets"><span class="oe-ecurve-preset-label spectrum-HelpText">Presets</span>`;
+    for (const [key, text] of presetDefs) {
+      h += `<button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" type="button" data-ecurve-action="preset" data-ecurve-kind="${kind}" data-preset="${key}" title="Replace this curve with the ${esc(text)} preset and enable it">${esc(text)}</button>`;
+    }
+    h += `</div>`;
+    h += `<canvas class="oe-ecurve-canvas" data-ecurve-kind="${kind}" width="300" height="112" aria-label="${esc(label)}: 0 to 2 multiplier over age 0 to 1; drag points, double-click to add a point, right-click a point to delete it"></canvas>`;
+    h += `</div>`;
+  }
+  h += `</div>`;
+  return h;
+}
+function ecCanvasGeom(canvas) {
+  const w = Math.max(160, canvas.clientWidth || 300);
+  const h = Math.max(80, canvas.clientHeight || 112);
+  return { w, h, x0: 26, x1: w - 10, y0: 10, y1: h - 16, yMax: 2 };
+}
+function ecCanvasPoint(canvas, clientX, clientY) {
+  const r = canvas.getBoundingClientRect();
+  const g = ecCanvasGeom(canvas);
+  const x = clientX - r.left, y = clientY - r.top;
+  return { g, x, y, age: clamp((x - g.x0) / (g.x1 - g.x0), 0, 1), value: clamp(((g.y1 - y) / (g.y1 - g.y0)) * g.yMax, 0, g.yMax) };
+}
+function ecNearestPoint(points, g, x, y) {
+  let best = -1, bestD = 10;
+  for (let i = 0; i < points.length; i++) {
+    const px = g.x0 + clamp(Number(points[i].age) || 0, 0, 1) * (g.x1 - g.x0);
+    const py = g.y1 - (clamp(Number(points[i].value) || 0, 0, g.yMax) / g.yMax) * (g.y1 - g.y0);
+    const d = Math.hypot(px - x, py - y);
+    if (d <= bestD) { bestD = d; best = i; }
+  }
+  return best;
+}
+function drawEmitterCurveCanvas(canvas, curve, overridePoints) {
+  const g = ecCanvasGeom(canvas);
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const pw = Math.round(g.w * dpr), ph = Math.round(g.h * dpr);
+  if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const cs = getComputedStyle(canvas);
+  const token = (name, fallback) => cs.getPropertyValue(name).trim() || fallback;
+  const bg = token("--spectrum-background-layer-2-color", "Canvas");
+  const grid = token("--spectrum-gray-400", "GrayText");
+  const line = token("--spectrum-accent-content-color-default", "Highlight");
+  const text = token("--spectrum-neutral-subdued-content-color-default", "GrayText");
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, g.w, g.h);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, g.w, g.h);
+  const fontStack = cs.getPropertyValue("--spectrum-font-stack").trim() || "sans-serif";
+  const fontSize = cs.getPropertyValue("--spectrum-font-size-50").trim() || "10px";
+  ctx.font = `${fontSize} ${fontStack}`;
+  ctx.textBaseline = "middle";
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = grid;
+  ctx.globalAlpha = 0.55;
+  for (let v = 0; v <= 2; v++) {
+    const y = Math.round(g.y1 - (v / 2) * (g.y1 - g.y0)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(g.x0, y); ctx.lineTo(g.x1, y); ctx.stroke();
+    ctx.fillStyle = text; ctx.textAlign = "right";
+    ctx.fillText(String(v), g.x0 - 5, y);
+  }
+  for (const a of [0, 0.5, 1]) {
+    const x = Math.round(g.x0 + a * (g.x1 - g.x0)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(x, g.y0); ctx.lineTo(x, g.y1); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = text;
+  ctx.textAlign = "left"; ctx.fillText("age 0", g.x0, g.h - 7);
+  ctx.textAlign = "right"; ctx.fillText("age 1", g.x1, g.h - 7);
+  const pts = Array.isArray(overridePoints) ? overridePoints : curve.points;
+  const active = curve.enabled && pts.length > 0;
+  ctx.strokeStyle = line;
+  ctx.lineWidth = active ? 2 : 1.25;
+  ctx.globalAlpha = active ? 1 : 0.55;
+  ctx.beginPath();
+  for (let i = 0; i <= 64; i++) {
+    const a = i / 64;
+    const v = pts.length ? ecSample(pts, a) : 1;
+    const x = g.x0 + a * (g.x1 - g.x0);
+    const y = g.y1 - (clamp(v, 0, g.yMax) / g.yMax) * (g.y1 - g.y0);
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  for (const p of pts) {
+    const x = g.x0 + clamp(Number(p.age) || 0, 0, 1) * (g.x1 - g.x0);
+    const y = g.y1 - (clamp(Number(p.value) || 0, 0, g.yMax) / g.yMax) * (g.y1 - g.y0);
+    ctx.beginPath(); ctx.arc(x, y, 4.2, 0, Math.PI * 2);
+    ctx.fillStyle = line; ctx.fill();
+    ctx.lineWidth = 1; ctx.strokeStyle = bg; ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+function drawEmitterCurves(root = document) {
+  const node = selectedEmitterNode();
+  if (!node) return;
+  const drag = state.emitterCurveDrag && state.emitterCurveDrag.nodeId === node.id ? state.emitterCurveDrag : null;
+  root.querySelectorAll?.(".oe-ecurve-canvas").forEach((canvas) => {
+    const kind = canvas.dataset.ecurveKind;
+    if (!kind) return;
+    const curve = ecCurve(node, kind);
+    drawEmitterCurveCanvas(canvas, curve, drag && drag.kind === kind ? drag.points : null);
+  });
+}
+function selectedEmitterNode() {
+  if (state.selected?.kind !== "node") return null;
+  const node = nodeById(state.selected.id);
+  return node && (node.type === "emitter" || node.type === "particle_emitter") ? node : null;
+}
+function emitterCurveAction(action, kind, preset) {
+  const node = selectedEmitterNode();
+  if (!node) return false;
+  const clip = state.emitterCurveClip || (state.emitterCurveClip = { density: null, temperature: null });
+  const kinds = ["density", "temperature"];
+  if (action === "copy-both") {
+    for (const k of kinds) clip[k] = clone(ecCurve(node, k));
+    renderDetails();
+    showToast("Copied both emission curves.");
+    return true;
+  }
+  if (action === "paste-both") {
+    if (!clip.density && !clip.temperature) return false;
+    return applyEdit(() => {
+      for (const k of kinds) {
+        if (!clip[k]) continue;
+        const copy = clone(clip[k]);
+        copy.enabled = true;
+        node[ecKeyFor(k)] = copy;
+      }
+    }, { rerender: true });
+  }
+  const k = kind === "density" || kind === "temperature" ? kind : null;
+  if (!k) return false;
+  if (action === "copy") { clip[k] = clone(ecCurve(node, k)); renderDetails(); showToast(`Copied the ${k} curve.`); return true; }
+  if (action === "paste") {
+    if (!clip[k]) return false;
+    return applyEdit(() => { const copy = clone(clip[k]); copy.enabled = true; node[ecKeyFor(k)] = copy; }, { rerender: true });
+  }
+  if (action === "preset") {
+    const pts = EMITTER_CURVE_PRESETS[preset];
+    if (!pts) return false;
+    return applyEdit(() => { node[ecKeyFor(k)] = { enabled: true, points: clone(pts) }; }, { rerender: true });
+  }
+  if (action === "reset") {
+    return applyEdit(() => { node[ecKeyFor(k)] = { enabled: true, points: [{ age: 0, value: 1 }, { age: 1, value: 1 }] }; }, { rerender: true });
+  }
+  const current = ecCurve(node, k);
+  if (action === "add") {
+    const value = current.points.length ? ecSample(current.points, 0.5) : 1;
+    return applyEdit(() => {
+      const c = ecObj(node, k);
+      c.points.push({ age: 0.5, value: +clamp(value, 0, 2).toFixed(4) });
+      ecSort(c.points);
+    }, { rerender: true });
+  }
+  if (action === "mirror") {
+    if (!current.points.length) { showToast("Nothing to mirror: the curve has no points.", "error"); return false; }
+    return applyEdit(() => {
+      const c = ecObj(node, k);
+      c.points = c.points.map((p) => ({ age: Number(p.age), value: +Math.max(0, 2 - Number(p.value)).toFixed(4) }));
+      ecSort(c.points);
+    }, { rerender: true });
+  }
+  if (action === "reverse") {
+    if (!current.points.length) { showToast("Nothing to reverse: the curve has no points.", "error"); return false; }
+    return applyEdit(() => {
+      const c = ecObj(node, k);
+      c.points = ecSort(c.points.map((p) => ({ age: +(1 - clamp(Number(p.age) || 0, 0, 1)).toFixed(4), value: Number(p.value) })));
+    }, { rerender: true });
+  }
+  return false;
+}
+function onEmitterCurvePointerDown(e) {
+  const canvas = e.target?.closest?.(".oe-ecurve-canvas");
+  if (!canvas) return;
+  if (e.button !== undefined && e.button !== 0) return;
+  const node = selectedEmitterNode();
+  if (!node) return;
+  const kind = canvas.dataset.ecurveKind;
+  const curve = ecCurve(node, kind);
+  const at = ecCanvasPoint(canvas, e.clientX, e.clientY);
+  const index = ecNearestPoint(curve.points, at.g, at.x, at.y);
+  if (index < 0) return;
+  e.preventDefault();
+  state.emitterCurveDrag = {
+    kind, nodeId: node.id, index, pointerId: e.pointerId,
+    points: curve.points.map((p) => ({ age: p.age, value: p.value })), moved: false,
+  };
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
+}
+function onEmitterCurvePointerMove(e) {
+  const drag = state.emitterCurveDrag;
+  if (!drag || e.pointerId !== drag.pointerId) return;
+  const canvas = $(".oe-ecurve-canvas[data-ecurve-kind=\"" + drag.kind + "\"]");
+  if (!canvas) return;
+  const at = ecCanvasPoint(canvas, e.clientX, e.clientY);
+  const age = +at.age.toFixed(3);
+  const value = +at.value.toFixed(3);
+  const prev = drag.points[drag.index];
+  if (prev && prev.age === age && prev.value === value) return;
+  drag.points[drag.index] = { age, value };
+  drag.moved = true;
+  const node = nodeById(drag.nodeId);
+  if (node) drawEmitterCurveCanvas(canvas, ecCurve(node, drag.kind), drag.points);
+}
+function onEmitterCurvePointerUp(e) {
+  const drag = state.emitterCurveDrag;
+  if (!drag || e.pointerId !== drag.pointerId) return;
+  state.emitterCurveDrag = null;
+  if (!drag.moved) return;
+  const node = nodeById(drag.nodeId);
+  if (!node) return;
+  const points = ecSort(drag.points.map((p) => ({ age: +clamp(Number(p.age) || 0, 0, 1).toFixed(4), value: +clamp(Number(p.value) || 0, 0, 2).toFixed(4) })));
+  applyEdit(() => {
+    const c = ecObj(node, drag.kind);
+    c.points = points;
+  }, { rerender: true, coalesce: `ecurve:${drag.nodeId}:${drag.kind}` });
+}
+function onEmitterCurveDblClick(e) {
+  const canvas = e.target?.closest?.(".oe-ecurve-canvas");
+  if (!canvas) return;
+  const node = selectedEmitterNode();
+  if (!node) return;
+  const kind = canvas.dataset.ecurveKind;
+  const at = ecCanvasPoint(canvas, e.clientX, e.clientY);
+  e.preventDefault();
+  applyEdit(() => {
+    const c = ecObj(node, kind);
+    c.points.push({ age: +at.age.toFixed(3), value: +at.value.toFixed(3) });
+    ecSort(c.points);
+  }, { rerender: true });
+}
+function onEmitterCurveContextMenu(e) {
+  const canvas = e.target?.closest?.(".oe-ecurve-canvas");
+  if (!canvas) return;
+  const node = selectedEmitterNode();
+  if (!node) return;
+  const kind = canvas.dataset.ecurveKind;
+  const curve = ecCurve(node, kind);
+  const at = ecCanvasPoint(canvas, e.clientX, e.clientY);
+  const index = ecNearestPoint(curve.points, at.g, at.x, at.y);
+  if (index < 0) return;
+  e.preventDefault();
+  applyEdit(() => {
+    const c = ecObj(node, kind);
+    c.points.splice(index, 1);
+  }, { rerender: true });
 }
 
 function detailsForEmitter(node) {
@@ -416,6 +840,15 @@ function detailsForEmitter(node) {
     h += shapeTransformRows(node, "shape.");
   }
   h += `</div>`;
+  if (node.type === "emitter") {
+    h += emitterCurvesHtml(node);
+    h += `<div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Flame sheet and soot</div>`;
+  h += paramRange(node, "flame_sheet", "Flame sheet", 0, 1, 0.01, 0, "Thin reaction sheet above the emitter: 0 off, 1 full strength.");
+  h += paramRange(node, "sheet_speed", "Sheet speed", 0, 6, 0.01, 1, "Rise speed of the flame sheet along Y, in metres per second.");
+  h += paramRange(node, "sheet_height", "Sheet height", 0, 1.5, 0.01, 0.25, "Height of the flame sheet above the emitter base, in metres.");
+    h += paramRange(node, "soot", "Soot", 0, 2, 0.01, 0, "Soot made by the flame sheet: darkens the smoke and adds ember glow.");
+    h += `</div>`;
+  }
   return h;
 }
 
@@ -427,6 +860,189 @@ function detailsForShape(node) {
   h += shapeTransformRows(node, "");
   h += `</div>`;
   return h;
+}
+
+// ---------- Radiance sky HDR (JS port of openember-render/src/sky_hdr.rs) ----------
+function hdrUrlFor(path) {
+  const text = String(path || "").trim();
+  if (!text) return "";
+  if (/^(https?:|data:|blob:)/i.test(text)) return text;
+  if (text.startsWith("hdr/")) return text;
+  return "hdr/" + encodeURIComponent(text.replace(/\\/g, "/").split("/").pop());
+}
+function parseSkyHdr(bytes, path) {
+  const len = bytes.length;
+  let cursor = 0;
+  const decoder = new TextDecoder("utf-8");
+  const readLine = () => {
+    if (cursor >= len) return null;
+    let end = cursor;
+    while (end < len && bytes[end] !== 10) end++;
+    if (end >= len) return null;
+    const line = decoder.decode(bytes.subarray(cursor, end)).replace(/\r$/, "");
+    cursor = end + 1;
+    return line;
+  };
+  const formatError = (msg) => { throw new Error(`wrong sky HDR format for ${path}: ${msg}`); };
+  const dataError = (msg) => { throw new Error(`invalid sky HDR ${path}: ${msg}`); };
+  const first = readLine();
+  if (first === null) formatError("missing Radiance signature line");
+  if (first !== "#?RADIANCE" && first !== "#?RGBE") formatError(`first line is "${first}", not #?RADIANCE`);
+  let sawFormat = false;
+  let line;
+  while ((line = readLine()) !== null) {
+    if (!line) break;
+    if (line.startsWith("FORMAT=")) {
+      sawFormat = true;
+      const value = line.slice("FORMAT=".length).trim();
+      if (value !== "32-bit_rle_rgbe") formatError(`FORMAT is "${value}", not 32-bit_rle_rgbe`);
+    }
+  }
+  if (line === null) formatError("unterminated HDR header");
+  if (!sawFormat) formatError("no FORMAT=32-bit_rle_rgbe line");
+  const res = readLine();
+  if (res === null) formatError("missing resolution line");
+  const parts = res.trim().split(/\s+/);
+  if (parts.length !== 4 || parts[0] !== "-Y" || parts[2] !== "+X") formatError(`unsupported resolution line "${res.trim()}"; expected -Y height +X width`);
+  const height = Number(parts[1]);
+  const width = Number(parts[3]);
+  if (!Number.isInteger(height) || !Number.isInteger(width) || width <= 0 || height <= 0 || width > 16384 || height > 16384) formatError(`unsupported HDR size ${parts[3]}x${parts[1]}`);
+  const third = Math.max(1, Math.floor(height / 3));
+  const sums = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  const counts = [0, 0, 0];
+  const rgbeToFloat = (r, g, b, e) => {
+    if (e === 0) return [0, 0, 0];
+    const scale = Math.pow(2, e - 136);
+    return [r * scale, g * scale, b * scale];
+  };
+  for (let y = 0; y < height; y++) {
+    const w = width;
+    if (cursor + 4 > len) dataError("truncated scanline header");
+    const h0 = bytes[cursor], h1 = bytes[cursor + 1], h2 = bytes[cursor + 2], h3 = bytes[cursor + 3];
+    let row;
+    if (h0 === 2 && h1 === 2 && (h2 & 0x80) === 0) {
+      const scanWidth = (h2 << 8) | h3;
+      if (scanWidth !== w) dataError(`scanline width ${scanWidth} does not match ${w}`);
+      cursor += 4;
+      const channels = [new Uint8Array(w), new Uint8Array(w), new Uint8Array(w), new Uint8Array(w)];
+      for (const channel of channels) {
+        let x = 0;
+        while (x < w) {
+          if (cursor >= len) dataError("truncated RLE scanline");
+          const count = bytes[cursor++];
+          if (count > 128) {
+            const run = count - 128;
+            if (x + run > w || cursor >= len) dataError("bad RLE run");
+            const value = bytes[cursor++];
+            channel.fill(value, x, x + run);
+            x += run;
+          } else if (count > 0) {
+            if (x + count > w || cursor + count > len) dataError("bad RLE literal");
+            channel.set(bytes.subarray(cursor, cursor + count), x);
+            cursor += count;
+            x += count;
+          } else {
+            dataError("zero RLE count");
+          }
+        }
+      }
+      row = new Array(w);
+      for (let x = 0; x < w; x++) row[x] = rgbeToFloat(channels[0][x], channels[1][x], channels[2][x], channels[3][x]);
+    } else {
+      if (cursor + w * 4 > len) dataError("truncated flat scanline");
+      row = new Array(w);
+      for (let x = 0; x < w; x++) {
+        row[x] = rgbeToFloat(bytes[cursor], bytes[cursor + 1], bytes[cursor + 2], bytes[cursor + 3]);
+        cursor += 4;
+      }
+    }
+    const band = y < third ? 0 : (y >= height - third ? 2 : 1);
+    for (const pixel of row) {
+      sums[band][0] += pixel[0]; sums[band][1] += pixel[1]; sums[band][2] += pixel[2];
+    }
+    counts[band] += w;
+  }
+  const average = (band) => {
+    const n = Math.max(1, counts[band]);
+    return [sums[band][0] / n, sums[band][1] / n, sums[band][2] / n];
+  };
+  const nearest = (band) => {
+    if (counts[band] > 0) return average(band);
+    for (let d = 1; d < 3; d++) {
+      if (band - d >= 0 && counts[band - d] > 0) return average(band - d);
+      if (band + d < 3 && counts[band + d] > 0) return average(band + d);
+    }
+    return [0, 0, 0];
+  };
+  const bands = { top: nearest(0), horizon: nearest(1), bottom: nearest(2), width, height };
+  for (const key of ["top", "horizon", "bottom"]) {
+    if (!bands[key].every((v) => Number.isFinite(v))) dataError("non-finite radiance value");
+  }
+  return bands;
+}
+function hdrStatusText() {
+  const r = renderNode();
+  const path = String(r?.sky_hdr ?? "").trim();
+  if (!path) return "Sky HDR: empty. The gradient sky is used.";
+  const slot = state.hdrSlot;
+  if (slot.path !== path) return `Sky HDR: waiting to load ${path}`;
+  if (slot.loading) return `Sky HDR: loading ${path}...`;
+  if (slot.error) return `Sky HDR error: ${slot.error}`;
+  if (slot.bands) {
+    const b = slot.bands;
+    const f = (c) => `(${c.map((v) => v.toFixed(3)).join(", ")})`;
+    return `Sky HDR: loaded ${path} (${b.width}x${b.height}); top ${f(b.top)}, horizon ${f(b.horizon)}, bottom ${f(b.bottom)}.`;
+  }
+  return `Sky HDR: waiting to load ${path}`;
+}
+function refreshHdrStatus() {
+  const el = typeof document !== "undefined" ? document.getElementById("render-hdr-status") : null;
+  if (!el) return;
+  el.textContent = hdrStatusText();
+  const slot = state.hdrSlot;
+  el.classList.toggle("is-error", Boolean(slot.error));
+  el.classList.toggle("is-ok", Boolean(slot.bands) && !slot.loading && !slot.error);
+}
+function syncSkyHdr() {
+  const r = renderNode();
+  const path = String(r?.sky_hdr ?? "").trim();
+  if (state.hdrSlot.path === path) return;
+  const token = ++state.hdrToken;
+  if (!path) {
+    state.hdrSlot = { path: "", loading: false, error: "", bands: null };
+    state.renderDirty = true; state.lastRenderAt = 0;
+    refreshHdrStatus();
+    return;
+  }
+  const cached = state.hdrCache[path];
+  if (cached && !cached.loading) {
+    state.hdrSlot = { path, loading: false, error: cached.error || "", bands: cached.bands || null };
+    state.renderDirty = true; state.lastRenderAt = 0;
+    state.renderer?.resetHistory?.();
+    refreshHdrStatus();
+    return;
+  }
+  state.hdrSlot = { path, loading: true, error: "", bands: null };
+  refreshHdrStatus();
+  (async () => {
+    try {
+      const res = await fetch(hdrUrlFor(path), { cache: "no-cache" });
+      if (!res.ok) throw new Error(`sky HDR file is missing: ${path} (HTTP ${res.status})`);
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      const bands = parseSkyHdr(bytes, path);
+      state.hdrCache[path] = { bands, error: "" };
+      if (token !== state.hdrToken) return;
+      state.hdrSlot = { path, loading: false, error: "", bands };
+    } catch (err) {
+      const error = String((err && err.message) || err);
+      state.hdrCache[path] = { bands: null, error };
+      if (token !== state.hdrToken) return;
+      state.hdrSlot = { path, loading: false, error, bands: null };
+    }
+    state.renderDirty = true; state.lastRenderAt = 0;
+    state.renderer?.resetHistory?.();
+    refreshHdrStatus();
+  })();
 }
 
 function detailsForRender(node) {
@@ -444,6 +1060,11 @@ function detailsForRender(node) {
   h += `</div><div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Background</div>`;
   h += colorRow(node, "background_top", "Top colour");
   h += colorRow(node, "background_bottom", "Bottom colour");
+  h += `</div><div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Ground and sky</div>`;
+  h += paramSelect(node, "ground_material", "Ground material", Object.entries(GROUND_PRESETS).map(([value, p]) => ({ value, label: p.label })), "studio", "Studio is neutral grey, Concrete is cool cast concrete, Charred is dark ash. Colours, roughness and checker contrast match the desktop GroundMaterial presets.");
+  h += paramToggle(node, "shadow_catcher", "Shadow catcher", false, "Draw the floor only as a shadow catcher: the volume shadow darkens the sky and the floor itself is invisible.", false);
+  h += paramText(node, "sky_hdr", "Sky HDR", "assets/samples/sky_dusk.hdr", "Radiance .hdr file for the sky bands. A bare file name loads from the web build's hdr/ folder (sky_dusk.hdr is bundled); the project keeps the path you type.");
+  h += `<p id="render-hdr-status" class="oe-section-note spectrum-HelpText oe-hdr-status">${esc(hdrStatusText())}</p>`;
   h += `</div>`;
   h += `<div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Browser solver and render</div>`;
   h += `<p class="oe-section-note spectrum-HelpText">Web-only settings. This page runs the CPU reference solver in WebAssembly, not the desktop GPU solver. On software GL (no GPU) HDR bloom and temporal accumulation start off to keep the interactive frame budget; turn them on with the switches below.</p>`;
@@ -532,6 +1153,150 @@ function detailsForRender(node) {
   return h;
 }
 
+function detailsForForce(node) {
+  const kind = String(node.kind || "turbulence");
+  const mask = node.mask && typeof node.mask === "object" ? node.mask : {};
+  let h = "";
+  h += `<p class="oe-section-note spectrum-HelpText">Force nodes linked to the Simulation node run on the smoke volume: a volume force is applied on the CPU fields in every substep after advection when wired into the Simulation node (the GPU force pass runs in the same place). Falloff shape picks box, sphere or cylinder bounds. Particle mode shapes only CPU particle sprites.</p>`;
+  h += `<div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Force</div>`;
+  h += paramSelect(node, "kind", "Kind", FORCE_KIND_OPTIONS, "turbulence", "Force kind. The rows below change with the kind.", true);
+  h += paramSelect(node, "mode", "Mode", FORCE_MODE_OPTIONS, "both", "Volume runs in the solver, Particles on the CPU puffs, Volume and particles runs in both.");
+  h += paramRange(node, "strength", "Strength", -8, 8, 0.01, 1, "Force strength. Negative values push the other way.");
+  h += paramRange(node, "position.0", "Position X", -1.1, 1.1, 0.01, 0, "Centre of the force region in the 2.16 m box.");
+  h += paramRange(node, "position.1", "Position Y", -1.1, 1.1, 0.01, 0);
+  h += paramRange(node, "position.2", "Position Z", -1.1, 1.1, 0.01, 0);
+  h += paramRange(node, "size.0", "Size X", 0.02, 2.4, 0.01, 1, "Region size. A sphere uses Size X / 2 as its radius; a cylinder along Y uses Size X / 2 as radius and Size Y as height.");
+  h += paramRange(node, "size.1", "Size Y", 0.02, 2.4, 0.01, 1);
+  h += paramRange(node, "size.2", "Size Z", 0.02, 2.4, 0.01, 1);
+  h += paramRange(node, "falloff", "Falloff", 0, 1, 0.01, 0.5, "Soft edge of the force region.");
+  h += paramSelect(node, "falloff_shape", "Falloff shape", FORCE_SHAPE_OPTIONS, "box", "Box uses Size X/Y/Z; Sphere is a ball of radius Size X / 2; Cylinder is a cylinder along Y of radius Size X / 2 and height Size Y.");
+  h += paramSelect(node, "falloff_mode", "Inverse falloff", FORCE_FALLOFF_OPTIONS, "smooth", "How a swirl or pull fades with distance from its centre.");
+  h += `</div>`;
+  h += `<div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Kind settings</div>`;
+  if (kind === "wind") {
+    h += paramRange(node, "direction.0", "Direction X", -1, 1, 0.01, 1);
+    h += paramRange(node, "direction.1", "Direction Y", -1, 1, 0.01, 0);
+    h += paramRange(node, "direction.2", "Direction Z", -1, 1, 0.01, 0);
+  } else if (kind === "vortex") {
+    h += paramRange(node, "axis.0", "Axis X", -1, 1, 0.01, 0);
+    h += paramRange(node, "axis.1", "Axis Y", -1, 1, 0.01, 1);
+    h += paramRange(node, "axis.2", "Axis Z", -1, 1, 0.01, 0);
+    h += paramRange(node, "radius", "Radius", 0.02, 1.5, 0.01, 1, "Radius of the swirl, in metres.");
+    h += paramRange(node, "pull", "Pull", -3, 3, 0.01, 0, "Radial pull towards or away from the vortex axis.");
+  } else if (kind === "drag") {
+    h += `<p class="oe-section-note spectrum-HelpText">Drag damps the velocity inside the region; Strength sets how strongly it slows the smoke.</p>`;
+  } else if (kind === "turbulence") {
+    const freqGet = () => { const f = Number(node.frequency); return clamp(Number.isFinite(f) && f > 0 ? f : (Number.isFinite(Number(node.scale)) && Number(node.scale) > 0 ? Number(node.scale) : 0.3), 0.01, 4); };
+    const fid = addBinding({ kind: "range", label: "Frequency (1/m)", hint: "Curl-noise frequency in cycles per metre.", min: 0.01, max: 4, step: 0.01, decimals: 2, get: freqGet, set: (v) => { node.frequency = v; } });
+    const fv = freqGet().toFixed(2);
+    h += `<div class="oe-row spectrum-Slider spectrum-Slider--sizeM"><div class="oe-row-head"><label class="spectrum-FieldLabel" for="${fid}" title="Curl-noise frequency in cycles per metre.">Frequency (1/m)</label></div>
+      <div class="oe-row-inputs"><input id="${fid}" class="oe-range spectrum-Slider-input" type="range" data-bind="${fid}" min="0.01" max="4" step="0.01" value="${fv}" aria-label="Frequency (1/m)">
+      <span class="spectrum-NumberField spectrum-NumberField--sizeS"><input class="spectrum-NumberField-input oe-num" type="number" data-bind="${fid}" min="0.01" max="4" step="0.01" value="${fv}" aria-label="Frequency (1/m) value" inputmode="decimal"></span></div></div>`;
+    h += paramRange(node, "time_scale", "Time scale", 0, 4, 0.01, 1, "Multiplier on the noise time; the browser advances it by Speed each step.");
+    h += paramToggle(node, "animated", "Animated", true, "Evolve the turbulence field over time; off keeps a steady field.", false);
+    h += paramRange(node, "speed", "Speed", 0, 4, 0.01, 1, "How fast the noise pattern moves through the region.");
+    h += paramRange(node, "octaves", "Octaves", 1, 4, 1, 2, "Number of noise octaves the browser CPU force pass sums.");
+    h += paramRange(node, "seed", "Seed", 0, 999, 1, 0, "Seed of the turbulence field.");
+  } else if (kind === "line") {
+    h += paramRange(node, "direction.0", "Direction X", -1, 1, 0.01, 1);
+    h += paramRange(node, "direction.1", "Direction Y", -1, 1, 0.01, 0);
+    h += paramRange(node, "direction.2", "Direction Z", -1, 1, 0.01, 0);
+    h += paramRange(node, "length", "Segment length", 0.02, 2, 0.01, 0.6, "Half-length of the push line, in metres.");
+    h += paramRange(node, "radius", "Radius", 0.02, 1.5, 0.01, 1, "Radius around the line where the push applies.");
+  } else if (kind === "toroidal") {
+    h += paramRange(node, "axis.0", "Axis X", -1, 1, 0.01, 0);
+    h += paramRange(node, "axis.1", "Axis Y", -1, 1, 0.01, 1);
+    h += paramRange(node, "axis.2", "Axis Z", -1, 1, 0.01, 0);
+    h += paramRange(node, "radius", "Radius", 0.02, 1.5, 0.01, 1, "Radius of the swirl ring.");
+    h += paramRange(node, "swirl", "Swirl", -3, 3, 0.01, 0.6, "Tangential push around the ring.");
+    h += paramRange(node, "pull", "Pull", -3, 3, 0.01, 0, "Push towards or away from the ring.");
+  } else if (kind === "point_push") {
+    h += paramRange(node, "radius", "Radius", 0.02, 2, 0.01, 1, "Reach of the point push.");
+    h += paramRange(node, "pull", "Pull", -3, 3, 0.01, 1, "Positive pushes away from the point; negative pulls in.");
+  } else if (kind === "vector_field") {
+    h += paramRange(node, "scale", "Size", 0.01, 4, 0.01, 0.3, "Cell size of the fixed noise direction field, in metres.");
+    h += paramRange(node, "octaves", "Octaves", 1, 4, 1, 2);
+    h += paramRange(node, "seed", "Seed", 0, 999, 1, 0);
+  } else if (kind === "vorticles") {
+    h += paramRange(node, "vorticles", "Vorticles", 1, 32, 1, 12, "Number of small vortices; the browser CPU force pass caps it at 32.");
+    h += paramRange(node, "vorticle_size", "Size", 0.02, 0.8, 0.01, 0.18, "Radius of one vorticle, in metres.");
+    h += paramRange(node, "spin", "Spin", -1, 1, 0.01, 0.7);
+  }
+  h += `</div>`;
+  h += `<div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Mask</div>`;
+  h += paramToggle(mask, "velocity.0", "Velocity X", true, "Let the force change the X velocity.");
+  h += paramToggle(mask, "velocity.1", "Velocity Y", true, "Let the force change the Y velocity.");
+  h += paramToggle(mask, "velocity.2", "Velocity Z", true, "Let the force change the Z velocity.");
+  h += paramToggle(mask, "temperature", "Temperature", true, "Let the force change temperature.");
+  h += paramToggle(mask, "density", "Density", true, "Let the force change smoke density.");
+  h += `</div>`;
+  return h;
+}
+
+function colliderKindOf(node) {
+  const kind = String(node.kind || (node.type === "cylinder_collider" ? "cylinder" : "box"));
+  return COLLIDER_KIND_OPTIONS.some((o) => o.value === kind) ? kind : "box";
+}
+function detailsForCollider(node) {
+  const kind = colliderKindOf(node);
+  let h = "";
+  h += `<p class="oe-section-note spectrum-HelpText">Colliders clear their cells before every solver step. Drag the outline in the viewport to move the collider; drag the round handles to resize it.</p>`;
+  h += `<div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Collider</div>`;
+  h += paramSelect(node, "kind", "Kind", COLLIDER_KIND_OPTIONS, kind, "Solid shape. Box, Sphere and Cylinder have resize handles; Plane and Mesh only move.", true);
+  if (kind === "box") {
+    h += paramRange(node, "size.0", "Size X", 0.02, 4, 0.01, 0.4);
+    h += paramRange(node, "size.1", "Size Y", 0.02, 4, 0.01, 0.4);
+    h += paramRange(node, "size.2", "Size Z", 0.02, 4, 0.01, 0.4);
+  } else if (kind === "sphere") {
+    h += paramRange(node, "radius", "Radius", 0.01, 2, 0.01, 0.2);
+  } else if (kind === "plane") {
+    h += paramRange(node, "size.0", "Size X", 0.05, 4, 0.01, 0.4);
+    h += paramRange(node, "size.2", "Size Z", 0.05, 4, 0.01, 0.4);
+    h += paramRange(node, "radius", "Half thickness", 0.01, 0.5, 0.005, 0.2);
+    h += paramRange(node, "normal.0", "Normal X", -1, 1, 0.01, 0);
+    h += paramRange(node, "normal.1", "Normal Y", -1, 1, 0.01, 1);
+    h += paramRange(node, "normal.2", "Normal Z", -1, 1, 0.01, 0);
+  } else if (kind === "cylinder") {
+    h += paramRange(node, "radius", "Radius", 0.01, 2, 0.01, 0.2);
+    h += paramRange(node, "size.1", "Height", 0.02, 4, 0.01, 0.4);
+    h += paramRange(node, "axis.0", "Axis X", -1, 1, 0.01, 0);
+    h += paramRange(node, "axis.1", "Axis Y", -1, 1, 0.01, 1);
+    h += paramRange(node, "axis.2", "Axis Z", -1, 1, 0.01, 0);
+  } else {
+    h += `<p class="oe-section-note spectrum-HelpText">Mesh colliders take their shape from an OBJ file or primitive shape in the project. The browser clears their cells with the project compiler; the outline is a placeholder box of the saved size.</p>`;
+    h += paramRange(node, "size.0", "Size X", 0.02, 4, 0.01, 0.4);
+    h += paramRange(node, "size.1", "Size Y", 0.02, 4, 0.01, 0.4);
+    h += paramRange(node, "size.2", "Size Z", 0.02, 4, 0.01, 0.4);
+  }
+  h += `</div><div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Transform</div>`;
+  h += paramRange(node, "position.0", "Position X", -1.1, 1.1, 0.01, 0);
+  h += paramRange(node, "position.1", "Position Y", -1.1, 1.1, 0.01, 0);
+  h += paramRange(node, "position.2", "Position Z", -1.1, 1.1, 0.01, 0);
+  h += paramRange(node, "rotation.0", "Rotation X", -180, 180, 1, 0, "Degrees about X, applied before Y and Z.");
+  h += paramRange(node, "rotation.1", "Rotation Y", -180, 180, 1, 0);
+  h += paramRange(node, "rotation.2", "Rotation Z", -180, 180, 1, 0);
+  h += `</div><div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">General</div>`;
+  if (kind === "box") {
+    h += paramToggle(node, "open", "Open face", false, "Remove one side of the box so smoke can pass through.");
+    if (node.open) h += paramSelect(node, "side", "Open side", COLLIDER_SIDE_OPTIONS, "0", "Which box face is removed.", false, true);
+  }
+  h += paramRange(node, "thickness", "Thickness", 0, 0.3, 0.005, 0, "Wall thickness in metres; 0 is a solid body.");
+  h += paramRange(node, "gravity", "Gravity pull", -4, 4, 0.05, 0, "Extra downward pull near the collider surface for particle puffs.");
+  h += paramRange(node, "bounce", "Bounce", 0, 1, 0.01, 0);
+  h += paramRange(node, "friction", "Friction", 0, 1, 0.01, 0.2);
+  h += paramToggle(node, "kill_on_contact", "Kill on contact", false, "Remove particle puffs that touch the collider.");
+  h += paramToggle(node, "one_way", "One way", false, "Block particles only while they move against the collider normal.");
+  h += paramToggle(node, "preview", "Show outline", true, "Draw the outline and handles over the viewport.", false);
+  const colId = addBinding({
+    kind: "color", label: "Outline colour",
+    get: () => arr3(node.colour, [0.95, 0.47, 0.16]),
+    set: (rgb) => { node.colour = rgb.map((v) => +v.toFixed(4)); },
+  });
+  h += `<div class="oe-color-row"><label class="spectrum-FieldLabel" for="${colId}">Outline colour</label><input id="${colId}" class="oe-color spectrum-ColorSwatch" type="color" data-bind="${colId}" value="${rgbToHex(arr3(node.colour, [0.95, 0.47, 0.16]))}"></div>`;
+  h += `</div>`;
+  return h;
+}
+
 function detailsForOther(node) {
   const meta = nodeMeta(node.type);
   const supported = {
@@ -574,6 +1339,7 @@ function initDetailsControls(root) {
     title.addEventListener("click", toggle);
     title.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
   });
+  drawEmitterCurves(root);
 }
 function applyDetailsHtml(details, html) {
   state.detailsGen = (state.detailsGen || 0) + 1;
@@ -612,6 +1378,8 @@ function renderDetails() {
   else if (node.type === "emitter" || node.type === "particle_emitter") html = detailsForEmitter(node);
   else if (node.type === "shape") html = detailsForShape(node);
   else if (node.type === "render") html = detailsForRender(node);
+  else if (node.type === "force") html = detailsForForce(node);
+  else if (node.type === "collider" || node.type === "cylinder_collider") html = detailsForCollider(node);
   else html = detailsForOther(node);
   applyDetailsHtml(details, html);
 }
@@ -674,6 +1442,7 @@ function applyProject() {
     state.renderDirty = true;
     state.lastRenderAt = 0;
     state.sceneNote = "";
+    syncSkyHdr();
     if (state.solver.enabled) {
       if (resChanged) {
         state.solver.stats = zeroStats();
@@ -991,6 +1760,17 @@ function lookFromRender() {
     lightElevation: num(r.light_elevation, 46),
     bgTop: arr3(r.background_top, [0.1, 0.13, 0.17]),
     bgBottom: arr3(r.background_bottom, [0.03, 0.04, 0.055]),
+    // Scene material presets, shadow catcher and Radiance HDR bands (v0.55.4 parity).
+    groundMaterial: GROUND_PRESETS[String(r.ground_material)] ? String(r.ground_material) : "studio",
+    groundA: GROUND_PRESETS[String(r.ground_material)]?.color_a ?? GROUND_PRESETS.studio.color_a,
+    groundB: GROUND_PRESETS[String(r.ground_material)]?.color_b ?? GROUND_PRESETS.studio.color_b,
+    groundRoughness: GROUND_PRESETS[String(r.ground_material)]?.roughness ?? GROUND_PRESETS.studio.roughness,
+    groundChecker: GROUND_PRESETS[String(r.ground_material)]?.checker ?? GROUND_PRESETS.studio.checker,
+    shadowCatcher: r.shadow_catcher === true,
+    skyHdrOn: Boolean(state.hdrSlot.bands && String(r.sky_hdr ?? "").trim() === state.hdrSlot.path),
+    skyTop: state.hdrSlot.bands?.top ?? [0.1, 0.13, 0.17],
+    skyHorizon: state.hdrSlot.bands?.horizon ?? [0.12, 0.12, 0.14],
+    skyBottom: state.hdrSlot.bands?.bottom ?? [0.03, 0.04, 0.055],
     // Scene: checker floor, horizon sky, fog and shadows (Render node / web toggle).
     scene: state.web.scene !== false && state.web.domainView !== 255,
     detail: clamp(num(r.detail_warp, 1.0), 0, 2),
@@ -1121,6 +1901,7 @@ function drawNow(time) {
   }
   state.spriteCount = sprites ? sprites.count : 0;
   state.renderer.render({ camera: state.camera, look: lookFromRender(), view: aovView(), steps: q.steps, shadowSteps: q.shadow, time: t, sprites, toneMap: toneMapIndex() });
+  renderColliderGizmo();
   const ms = performance.now() - t0;
   state.renderMs = state.renderMs ? state.renderMs * 0.75 + ms * 0.25 : ms;
   state.lastFrame = { frameMs: +ms.toFixed(2), uploadMs: +uploadMs.toFixed(2), drawMs: +(ms - uploadMs).toFixed(2), stepMs: +(state.lastStepMs || 0).toFixed(2) };
@@ -1287,6 +2068,7 @@ function updateChrome() {
   if (delBtn) delBtn.disabled = !canDeleteSelection();
   updateReadout();
   updateTimelineUi();
+  renderColliderGizmo();
 }
 
 function canDeleteSelection() {
@@ -2373,22 +3155,316 @@ function resetCamera() {
   state.renderDirty = true; state.lastRenderAt = 0;
 }
 
+// ---------- collider gizmo overlay (outline and drag handles) ----------
+function gzSub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+function gzAdd(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
+function gzMul(a, s) { return [a[0] * s, a[1] * s, a[2] * s]; }
+function gzDot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+function gzCross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+function gzNorm(a) { const l = Math.hypot(a[0], a[1], a[2]); return l > 1e-8 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 0, 0]; }
+function gzRotXYZ(v, deg) {
+  const [rx, ry, rz] = deg.map((d) => (Number(d) || 0) * Math.PI / 180);
+  let [x, y, z] = v;
+  let c = Math.cos(rx), s = Math.sin(rx);
+  [y, z] = [y * c - z * s, y * s + z * c];
+  c = Math.cos(ry); s = Math.sin(ry);
+  [x, z] = [x * c + z * s, -x * s + z * c];
+  c = Math.cos(rz); s = Math.sin(rz);
+  [x, y] = [x * c - y * s, x * s + y * c];
+  return [x, y, z];
+}
+function gzCamera(cam) {
+  const yaw = Number(cam.yaw) || 0, pitch = Number(cam.pitch) || 0;
+  const zoom = Math.max(0.2, Number(cam.zoom) || 1);
+  const dist = 2.95 / zoom;
+  const target = [0, -0.22, 0];
+  const cp = Math.cos(pitch);
+  const eye = [
+    target[0] + dist * Math.sin(yaw) * cp,
+    target[1] + dist * Math.sin(pitch),
+    target[2] + dist * Math.cos(yaw) * cp,
+  ];
+  const fwd = gzNorm(gzSub(target, eye));
+  const right = gzNorm(gzCross(fwd, [0, 1, 0]));
+  const up = gzCross(right, fwd);
+  return { eye, fwd, right, up, f: 1 / Math.tan((42 * Math.PI / 180) / 2) };
+}
+function gzProject(point, cam, w, h) {
+  const d = gzSub(point, cam.eye);
+  const cz = gzDot(d, cam.fwd);
+  if (!(cz > 0.02)) return null;
+  const aspect = Math.max(0.01, w / Math.max(1, h));
+  const x = (gzDot(d, cam.right) * cam.f / aspect / cz) * 0.5 + 0.5;
+  const y = 0.5 - (gzDot(d, cam.up) * cam.f / cz) * 0.5;
+  if (!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 100 || Math.abs(y) > 100) return null;
+  return { x: x * w, y: y * h };
+}
+function gzRayDir(cam, rect, clientX, clientY) {
+  const nx = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+  const ny = 1 - ((clientY - rect.top) / Math.max(1, rect.height)) * 2;
+  const aspect = Math.max(0.01, rect.width / Math.max(1, rect.height));
+  return gzNorm(gzAdd(cam.fwd, gzAdd(gzMul(cam.right, nx * aspect / cam.f), gzMul(cam.up, ny / cam.f))));
+}
+function gzGroundPoint(cam, rect, clientX, clientY, height) {
+  const dir = gzRayDir(cam, rect, clientX, clientY);
+  if (Math.abs(dir[1]) < 1e-4) return null;
+  const t = (height - cam.eye[1]) / dir[1];
+  if (!(t > 0)) return null;
+  return gzAdd(cam.eye, gzMul(dir, t));
+}
+function gzAxisParam(cam, rect, clientX, clientY, origin, axis) {
+  const dir = gzRayDir(cam, rect, clientX, clientY);
+  const w0 = gzSub(cam.eye, origin);
+  const b = gzDot(dir, axis);
+  const d = gzDot(dir, w0);
+  const e = gzDot(axis, w0);
+  const denom = 1 - b * b;
+  if (Math.abs(denom) < 1e-5) return null;
+  const t = (e - b * d) / denom;
+  return Number.isFinite(t) ? t : null;
+}
+function colliderParamsOf(node) {
+  return {
+    kind: colliderKindOf(node),
+    size: arr3(node.size, [0.4, 0.4, 0.4]),
+    radius: num(node.radius, 0.2),
+    position: arr3(node.position, [0, 0, 0]),
+    rotation: arr3(node.rotation, [0, 0, 0]),
+    axis: arr3(node.axis, [0, 1, 0]),
+    normal: arr3(node.normal, [0, 1, 0]),
+    colour: arr3(node.colour, [0.95, 0.47, 0.16]),
+    preview: node.preview !== false,
+  };
+}
+function colliderOutline(p) {
+  const rot = (v) => gzRotXYZ(v, p.rotation);
+  const place = (v) => gzAdd(p.position, rot(v));
+  const lines = [];
+  const ringXZ = (radius, height) => {
+    let last = null;
+    for (let i = 0; i <= 24; i++) {
+      const a = i / 24 * Math.PI * 2;
+      const pt = place([radius * Math.cos(a), height, radius * Math.sin(a)]);
+      if (last) lines.push([last, pt]);
+      last = pt;
+    }
+  };
+  if (p.kind === "box" || p.kind === "mesh") {
+    const h = p.size.map((v) => v * 0.5);
+    const corner = (x, y, z) => place([x * h[0], y * h[1], z * h[2]]);
+    for (const [a, b] of [
+      [corner(-1, -1, -1), corner(1, -1, -1)], [corner(1, -1, -1), corner(1, -1, 1)], [corner(1, -1, 1), corner(-1, -1, 1)], [corner(-1, -1, 1), corner(-1, -1, -1)],
+      [corner(-1, 1, -1), corner(1, 1, -1)], [corner(1, 1, -1), corner(1, 1, 1)], [corner(1, 1, 1), corner(-1, 1, 1)], [corner(-1, 1, 1), corner(-1, 1, -1)],
+      [corner(-1, -1, -1), corner(-1, 1, -1)], [corner(1, -1, -1), corner(1, 1, -1)], [corner(1, -1, 1), corner(1, 1, 1)], [corner(-1, -1, 1), corner(-1, 1, 1)],
+    ]) lines.push([a, b]);
+  } else if (p.kind === "sphere") {
+    ringXZ(p.radius, 0);
+    let last = null;
+    for (let i = 0; i <= 24; i++) {
+      const a = i / 24 * Math.PI * 2;
+      const pt = place([p.radius * Math.cos(a), p.radius * Math.sin(a), 0]);
+      if (last) lines.push([last, pt]);
+      last = pt;
+    }
+  } else if (p.kind === "plane") {
+    const w = Math.max(0.05, p.size[0]) * 0.5, d = Math.max(0.05, p.size[2]) * 0.5;
+    const corner = (x, z) => place([x * w, 0, z * d]);
+    lines.push([corner(-1, -1), corner(1, -1)], [corner(1, -1), corner(1, 1)], [corner(1, 1), corner(-1, 1)], [corner(-1, 1), corner(-1, -1)]);
+    const n = gzNorm(p.normal);
+    lines.push([place([0, 0, 0]), gzAdd(place([0, 0, 0]), rot(gzMul(n, 0.12)))]);
+  } else if (p.kind === "cylinder") {
+    const half = Math.max(0.05, p.size[1]) * 0.5;
+    const axis = gzNorm(p.axis);
+    const helper = Math.abs(axis[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+    const u = gzNorm(gzCross(axis, helper));
+    const v = gzCross(axis, u);
+    for (const s of [-1, 1]) {
+      let last = null;
+      for (let i = 0; i <= 24; i++) {
+        const a = i / 24 * Math.PI * 2;
+        const local = gzAdd(gzAdd(gzMul(u, p.radius * Math.cos(a)), gzMul(v, p.radius * Math.sin(a))), gzMul(axis, s * half));
+        const pt = place(local);
+        if (last) lines.push([last, pt]);
+        last = pt;
+      }
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = i / 4 * Math.PI * 2;
+      const local = gzAdd(gzMul(u, p.radius * Math.cos(a)), gzMul(v, p.radius * Math.sin(a)));
+      lines.push([place(gzSub(local, gzMul(axis, half))), place(gzAdd(local, gzMul(axis, half)))]);
+    }
+  }
+  return lines;
+}
+function colliderHandlePoints(p) {
+  const c = p.position;
+  const out = [{ axis: null, at: c }];
+  if (p.kind === "box") {
+    out.push({ axis: 0, at: gzAdd(c, [Math.abs(p.size[0]) * 0.5, 0, 0]) });
+    out.push({ axis: 1, at: gzAdd(c, [0, Math.abs(p.size[1]) * 0.5, 0]) });
+    out.push({ axis: 2, at: gzAdd(c, [0, 0, Math.abs(p.size[2]) * 0.5]) });
+  } else if (p.kind === "sphere") {
+    out.push({ axis: 0, at: gzAdd(c, [Math.abs(p.radius), 0, 0]) });
+  } else if (p.kind === "cylinder") {
+    out.push({ axis: 0, at: gzAdd(c, [Math.abs(p.radius), 0, 0]) });
+    out.push({ axis: 1, at: gzAdd(c, [0, Math.abs(p.size[1]) * 0.5, 0]) });
+  }
+  return out;
+}
+function renderColliderGizmo() {
+  const svg = typeof document !== "undefined" ? document.getElementById("gizmo") : null;
+  const canvas = typeof document !== "undefined" ? document.getElementById("viewport") : null;
+  const wrap = typeof document !== "undefined" ? document.getElementById("canvas-wrap") : null;
+  if (!svg || !canvas || !wrap) return;
+  const w = wrap.clientWidth, h = wrap.clientHeight;
+  if (!w || !h) { state.gizmoLayout = null; return; }
+  svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+  const cam = gzCamera(state.camera);
+  const nodes = (graph()?.nodes || []).filter((n) => n.type === "collider" || n.type === "cylinder_collider");
+  const handles = [];
+  let lines = "", dots = "";
+  for (const node of nodes) {
+    const p = colliderParamsOf(node);
+    if (!p.preview) continue;
+    const selected = state.selected?.kind === "node" && state.selected.id === node.id;
+    const c = p.colour.map((v) => ((clamp(v, 0, 1) * 0.55 + 0.45)).toFixed(4));
+    const stroke = `color(srgb ${c.join(" ")})`;
+    const sw = selected ? 2.2 : 1.5;
+    for (const [a, b] of colliderOutline(p)) {
+      const pa = gzProject(a, cam, w, h), pb = gzProject(b, cam, w, h);
+      if (!pa || !pb) continue;
+      lines += `<line class="oe-gizmo-line${selected ? " is-selected" : ""}" x1="${pa.x.toFixed(1)}" y1="${pa.y.toFixed(1)}" x2="${pb.x.toFixed(1)}" y2="${pb.y.toFixed(1)}" style="stroke:${stroke};stroke-width:${sw}"/>`;
+    }
+    for (const hnd of colliderHandlePoints(p)) {
+      const pt = gzProject(hnd.at, cam, w, h);
+      if (!pt) continue;
+      const x = +pt.x.toFixed(1), y = +pt.y.toFixed(1);
+      if (hnd.axis === null) {
+        dots += `<circle class="oe-gizmo-move" cx="${x}" cy="${y}" r="5.6" style="stroke:${stroke};stroke-width:${selected ? 2.2 : 1.6}"/><circle cx="${x}" cy="${y}" r="1.8" fill="${stroke}"/>`;
+      } else {
+        dots += `<circle class="oe-gizmo-handle" cx="${x}" cy="${y}" r="4.8" fill="${stroke}" style="stroke-width:${selected ? 1.8 : 1.2}"/>`;
+      }
+      handles.push({ nodeId: node.id, axis: hnd.axis, x, y });
+    }
+  }
+  svg.innerHTML = lines + dots;
+  state.gizmoLayout = { w, h, handles };
+}
+function gizmoHit(clientX, clientY) {
+  const canvas = typeof document !== "undefined" ? document.getElementById("viewport") : null;
+  const layout = state.gizmoLayout;
+  if (!canvas || !layout || !layout.handles.length) return null;
+  const r = canvas.getBoundingClientRect();
+  const x = clientX - r.left, y = clientY - r.top;
+  let best = null;
+  for (const hnd of layout.handles) {
+    const d = Math.hypot(x - hnd.x, y - hnd.y);
+    const limit = hnd.axis === null ? 18 : 12;
+    if (d > limit) continue;
+    const score = d + (hnd.axis === null ? 6 : 0);
+    if (!best || score < best.score) best = { ...hnd, score };
+  }
+  return best;
+}
+function startColliderDrag(hit, e) {
+  const node = nodeById(hit.nodeId);
+  const canvas = $("#viewport");
+  if (!node || !canvas) return false;
+  if (!(state.selected?.kind === "node" && state.selected.id === node.id)) {
+    state.selected = { kind: "node", id: node.id };
+    renderGraph(); renderDetails(); updateChrome();
+  }
+  const p = colliderParamsOf(node);
+  const r = canvas.getBoundingClientRect();
+  const rect = { left: r.left, top: r.top, width: canvas.clientWidth, height: canvas.clientHeight };
+  const cam = gzCamera(state.camera);
+  const point = colliderHandlePoints(p).find((h) => h.axis === hit.axis);
+  if (!point) return false;
+  state.colliderDrag = {
+    nodeId: node.id, axis: hit.axis, pointerId: e.pointerId, cam, rect, screen: { x: hit.x, y: hit.y },
+    startX: e.clientX, startY: e.clientY, groundY: p.position[1],
+    origin: point.at, worldAxis: hit.axis === 0 ? [1, 0, 0] : hit.axis === 1 ? [0, 1, 0] : [0, 0, 1],
+    before: { position: [...p.position], size: [...p.size], radius: p.radius, kind: p.kind },
+    moved: false,
+  };
+  e.preventDefault();
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
+  return true;
+}
+function moveColliderDrag(e) {
+  const drag = state.colliderDrag;
+  if (!drag || e.pointerId !== drag.pointerId) return false;
+  const node = nodeById(drag.nodeId);
+  if (!node) return false;
+  if (drag.axis === null) {
+    const a = gzGroundPoint(drag.cam, drag.rect, drag.startX, drag.startY, drag.groundY);
+    const b = gzGroundPoint(drag.cam, drag.rect, e.clientX, e.clientY, drag.groundY);
+    if (!a || !b) return true;
+    const nx = +clamp(drag.before.position[0] + (b[0] - a[0]), -1.1, 1.1).toFixed(4);
+    const nz = +clamp(drag.before.position[2] + (b[2] - a[2]), -1.1, 1.1).toFixed(4);
+    const cur = arr3(node.position, [0, 0, 0]);
+    if (cur[0] === nx && cur[2] === nz) return true;
+    drag.moved = true;
+    applyEdit(() => { node.position = [nx, drag.before.position[1], nz]; }, { coalesce: `gizmo:${drag.nodeId}:move` });
+    return true;
+  }
+  const t0 = gzAxisParam(drag.cam, drag.rect, drag.startX, drag.startY, drag.origin, drag.worldAxis);
+  const t1 = gzAxisParam(drag.cam, drag.rect, e.clientX, e.clientY, drag.origin, drag.worldAxis);
+  if (t0 === null || t1 === null) return true;
+  const delta = t1 - t0;
+  const b = drag.before;
+  let nextSize = null, nextRadius = null;
+  if (b.kind === "box" && drag.axis >= 0 && drag.axis < 3) {
+    nextSize = [...b.size];
+    nextSize[drag.axis] = +clamp(b.size[drag.axis] + 2 * delta, 0.02, 4).toFixed(4);
+  } else if (b.kind === "sphere" && drag.axis === 0) {
+    nextRadius = +clamp(b.radius + delta, 0.01, 2).toFixed(4);
+  } else if (b.kind === "cylinder" && drag.axis === 0) {
+    nextRadius = +clamp(b.radius + delta, 0.01, 2).toFixed(4);
+  } else if (b.kind === "cylinder" && drag.axis === 1) {
+    nextSize = [...b.size];
+    nextSize[1] = +clamp(b.size[1] + 2 * delta, 0.02, 4).toFixed(4);
+  }
+  if (!nextSize && nextRadius === null) return true;
+  const curSize = arr3(node.size, [0.4, 0.4, 0.4]);
+  if (nextSize && nextSize.every((v, i) => curSize[i] === v)) return true;
+  if (nextRadius !== null && Number(node.radius) === nextRadius) return true;
+  drag.moved = true;
+  applyEdit(() => {
+    if (nextSize) node.size = nextSize;
+    if (nextRadius !== null) node.radius = nextRadius;
+  }, { coalesce: `gizmo:${drag.nodeId}:${drag.axis}` });
+  return true;
+}
+function endColliderDrag(e) {
+  const drag = state.colliderDrag;
+  if (!drag || (e && e.pointerId !== drag.pointerId)) return false;
+  state.colliderDrag = null;
+  if (drag.moved) renderDetails();
+  renderColliderGizmo();
+  return true;
+}
+
 function bindCanvas() {
   const canvas = $("#viewport");
   let drag = null;
   canvas.addEventListener("pointerdown", (e) => {
     if (e.button !== undefined && e.button !== 0) return;
+    const ghit = gizmoHit(e.clientX, e.clientY);
+    if (ghit && startColliderDrag(ghit, e)) return;
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, yaw: state.camera.yaw, pitch: state.camera.pitch };
     try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* older browsers */ }
   });
   canvas.addEventListener("pointermove", (e) => {
+    if (state.colliderDrag) { moveColliderDrag(e); return; }
     if (!drag || e.pointerId !== drag.id) return;
     const dx = e.clientX - drag.x; const dy = e.clientY - drag.y;
     state.camera.yaw = drag.yaw - dx * 0.0075;
     state.camera.pitch = clamp(drag.pitch + dy * 0.0055, -1.2, 1.25);
     state.renderDirty = true; state.lastRenderAt = 0;
+    renderColliderGizmo();
   });
-  const end = (e) => { if (drag && e.pointerId === drag.id) drag = null; };
+  const end = (e) => { if (state.colliderDrag) endColliderDrag(e); if (drag && e.pointerId === drag.id) drag = null; };
   canvas.addEventListener("pointerup", end);
   canvas.addEventListener("pointercancel", end);
   canvas.addEventListener("wheel", (e) => {
@@ -2396,10 +3472,11 @@ function bindCanvas() {
     const factor = Math.exp(-e.deltaY * 0.0011);
     state.camera.zoom = clamp(state.camera.zoom * factor, 0.35, 2.6);
     state.renderDirty = true; state.lastRenderAt = 0;
+    renderColliderGizmo();
   }, { passive: false });
   canvas.addEventListener("dblclick", () => resetCamera());
-  $("#btn-zoom-in")?.addEventListener("click", () => { state.camera.zoom = clamp(state.camera.zoom * 1.18, 0.35, 2.6); state.renderDirty = true; state.lastRenderAt = 0; });
-  $("#btn-zoom-out")?.addEventListener("click", () => { state.camera.zoom = clamp(state.camera.zoom / 1.18, 0.35, 2.6); state.renderDirty = true; state.lastRenderAt = 0; });
+  $("#btn-zoom-in")?.addEventListener("click", () => { state.camera.zoom = clamp(state.camera.zoom * 1.18, 0.35, 2.6); state.renderDirty = true; state.lastRenderAt = 0; renderColliderGizmo(); });
+  $("#btn-zoom-out")?.addEventListener("click", () => { state.camera.zoom = clamp(state.camera.zoom / 1.18, 0.35, 2.6); state.renderDirty = true; state.lastRenderAt = 0; renderColliderGizmo(); });
 }
 
 // ---------- toast, flash, modal ----------
@@ -2470,6 +3547,7 @@ async function adoptProject(project, { presetId = null, description = "", title 
     temporal: project.web?.temporal !== undefined ? project.web.temporal !== false : !state.renderer?.software,
   };
   syncWeb();
+  syncSkyHdr();
   state.view = AOV_TABS[state.web.aov] ?? 0;
   paintViewTabs();
   try { state.engine.setDomainView(state.web.domainView); } catch (err) { state.web.domainView = 0; }
@@ -2706,12 +3784,13 @@ function renderStatus() {
     <div class="oe-status-head">
       <span class="spectrum-Badge spectrum-Badge--sizeS spectrum-Badge--accent">Web build</span>
       <span class="spectrum-Badge spectrum-Badge--sizeS spectrum-Badge--neutral">v${esc(state.build.version)}</span>
+      <span class="spectrum-Badge spectrum-Badge--sizeS spectrum-Badge--neutral">WASM bridge ${esc(state.build.bridgeVersion || "unknown")}</span>
       <span class="spectrum-Badge spectrum-Badge--sizeS spectrum-Badge--neutral">${esc(state.build.commit || "local")}</span>
       <span class="spectrum-Badge spectrum-Badge--sizeS spectrum-Badge--neutral">${esc((state.build.builtAt || "").slice(0, 10))}</span>
       <span class="spectrum-Badge spectrum-Badge--sizeS ${st.software ? "spectrum-Badge--notice" : "spectrum-Badge--positive"}">${st.api === "webgl2" ? "WebGL 2" : "WebGL 1 fallback"}${st.software ? " · software GL" : ""}</span>
     </div>
     <dl class="oe-status-kv">
-      <dt>Solver</dt><dd>openember-core ${esc(state.build.coreVersion)} CPU reference solver + openember-graph ${esc(state.build.coreVersion)} compiler, Rust → WebAssembly (${Math.round((state.build.wasmBytes || 0) / 1024)} KB); ${st.solver.mode === "worker" ? "playback, scrubbing and field packing run in a Web Worker" : "stepping runs on the page's main thread"}${st.solver.error ? ` (worker fallback: ${esc(st.solver.error)})` : ""}</dd>
+      <dt>Solver</dt><dd>${esc(state.build.bridgeVersion || "openember-web")}; openember-core ${esc(state.build.coreVersion)} CPU reference solver + openember-graph ${esc(state.build.coreVersion)} compiler, Rust → WebAssembly (${Math.round((state.build.wasmBytes || 0) / 1024)} KB); ${st.solver.mode === "worker" ? "playback, scrubbing and field packing run in a Web Worker" : "stepping runs on the page's main thread"}${st.solver.error ? ` (worker fallback: ${esc(st.solver.error)})` : ""}</dd>
       <dt>Renderer</dt><dd>${st.api === "webgl2" ? "WebGL 2, RGBA16F 3D textures, raymarch with a real Planckian-locus blackbody curve, fuel-reaction-weighted emission, a blue base band, soot absorption, self-shadow, a curl-noise detail warp and a checker ground plane with horizon sky, fog and shadows" : "WebGL 1 fallback, 8-bit slice atlases, fixed 44 steps, two shadow taps"}${st.gpu ? ` · ${esc(st.gpu)}` : ""}</dd>
       <dt>Grid now</dt><dd>${st.res}³ = ${(st.cells || 0).toLocaleString("en-US")} cells (${st.res} × ${st.res} × ${st.res}) · quality ${esc(st.quality)} · scene ${state.web.scene !== false ? "on" : "off"} · bloom ${state.web.bloom !== false ? "on" : "off"} · temporal ${state.web.temporal !== false ? "on" : "off"}</dd>
       <dt>Grid ceiling</dt><dd>${st.limits ? `${st.limits.memoryBytes.toLocaleString("en-US")} bytes (${esc(st.limits.memoryRule)}), max 3D texture ${st.limits.maxTexture} cells/axis${st.limits.deviceMemoryGb ? `, navigator.deviceMemory ${st.limits.deviceMemoryGb} GB` : ", navigator.deviceMemory not reported"}` : "default 1 GiB until the renderer reports limits"}</dd>
@@ -2720,14 +3799,16 @@ function renderStatus() {
     <div class="oe-status-grid">
       <div class="oe-status-card"><h3>${icon("check-circle", 14)} What works here</h3><ul>
         <li>Real 3D grid fluid solver from this repo, compiled to WebAssembly: advection, buoyancy, gravity, wind, vorticity + confinement, turbulence, pressure projection, combustion, cooling, dissipation and open-top outflow.</li>
-        <li>Emitters, all seven shape primitives, falloff, surface noise, masks and colliders from the project.</li>
-        <li>Force nodes on the Simulation node act on the smoke volume on the CPU fields: all nine kinds with the channel mask, box falloff, Shape/Mask region cut and mask-chain strength scale, applied in every substep after advection (the GPU force pass runs in the same place). Particle Sparks' wind Force also shapes its sprites. This CPU cost is measured in the check.</li>
+        <li>Emitters, all seven shape primitives, falloff, surface noise, masks and colliders from the project. Emitter rows include the flame sheet (Flame sheet, Sheet speed, Sheet height) and Soot, and an Emission curves editor per emitter: drag points, double-click to add, right-click a point to delete, Copy both curves / Paste both curves, per-row Copy, Paste, Mirror, Reverse, Reset to 1, Add point and the Linear, Ease in, Ease out and Pulse presets. Curves save in .ember and the Rust solver samples them.</li>
+        <li>Force nodes on the Simulation node act on the smoke volume on the CPU fields: all nine kinds with the channel mask, box, sphere and cylinder falloff shapes, Shape/Mask region cut and mask-chain strength scale, applied in every substep after advection (the GPU force pass runs in the same place). The Force panel edits kind, mode, strength, position, size, falloff, falloff shape and the kind rows. Particle Sparks' wind Force also shapes its sprites. This CPU cost is measured in the check.</li>
+        <li>Colliders from the project: the Collider panel edits kind, size or radius, position, rotation, open face, thickness, bounce, friction, one-way, kill-on-contact, preview colour and the other General rows. Every preview collider draws an outline over the viewport in the same orbit camera; the centre ring moves a collider on its ground plane and the round handles resize a box, sphere or cylinder. A drag is one undo step and saves in .ember.</li>
+        <li>Advection: the Simulation panel chooses Semi-Lagrangian, MacCormack or RK4; all three run in the Rust CPU solver inside WebAssembly.</li>
         <li>Timeline: the scrub bar moves to any frame in the range. The Key menu groups Volume (Exposure, Emission, Buoyancy, Turbulence, Vorticity), every Emitter node (Fuel, Rate ×, Temperature, Blend weight) and every Shape node (x/y/z position, pitch/yaw/roll, scale, density, temperature, velocity); selecting an Emitter or Shape in the graph opens its parameters. Add key / Update key / Remove key, the Linear/Smooth/Bezier/Step menu, and the solver, injector and renderer read the keys every frame. Drag a key marker sideways to move its frame and up/down to change its value; click a key to select it, then Delete or Remove key deletes it, or type an exact frame in the Frame field. A tick rail above the lane shows one tick per key for every parameter in the selected group; click a tick to select that key. Emitter and Shape keys use the desktop's shared paths (one key drives that parameter on every Emitter or Shape node). Keys save and reopen with the project; playback stops at the range end and looping restarts at the loop-in frame when a loop area is set, or at frame 0 otherwise.</li>
         <li>Curve editor (button Curves or the backtick key): one curve panel under the timeline with one row per animated channel, the sampled curve from the real Rust timeline, frame grid, playhead and loop shading. Drag a key sideways for its frame and up or down for its value (snapped to the snap step), double-click a row to add a key there, and drag the round handles of Bezier keys on the selected parameter. Reset handles returns the selected Bezier key to automatic handles. The key list table edits the selected parameter's keys: frame, value, interpolation, Jump (Go) and Delete. Right-click a curve row (or a key) for Copy key, Paste at the playhead, Delete key and Linear, Smooth, Bezier or Step; the Copy and Paste buttons and Ctrl+C / Ctrl+V do the same, and Paste puts the copied key's value, interpolation and handles on the selected parameter at the playhead (replacing a key already there). Particle Emitter and Burst params are keyed too (Particle / Burst scope: particle.fuel, particle.rate, particle.heat, particle.weight; burst.fuel, burst.heat, burst.weight). Snap is on by default with an optional snap step in frames; Loop in, Loop out and Clear loop set the playback loop area. Every curve edit is one undo step and saves in .ember.</li>
         <li>Solver in a Web Worker: playback steps, timeline scrubs and field packing run the WebAssembly solver in a Web Worker, so the page stays responsive while it solves; grids above 64³ are offered (72³ to 256³) within the device ceiling. The ceiling is 192 bytes/cell capped at 12.5% of the memory the browser reports, and the grid must fit the WebGL max 3D texture size; a grid over it is refused before allocation with the bytes it would need. The page's WebGL upload and draw still run on the main thread. <code>?worker=0</code> forces the old main-thread stepping.</li>
         <li>Particle sprites: the CPU puff flight of <code>openember-graph</code> (emission, forces, colliders, bounds) places sprites each frame, and the WebGL 2 renderer draws them as camera-facing radial cards over the volume (blend modes translucent, additive and translucent additive). The <em>Particle Sparks</em> preset shows it; WebGL 1 does not draw the sprite pass.</li>
         <li>Dynamic simulation domains: every domain of the Simulation node (name, resolution, substeps, projection preset, blend mode, bounds) runs in its own grid, cheapest first, and blends into the composite. The Domain view picker in the Simulation node shows Composite, one domain alone or the Boxes; the choice saves in the project under <code>web.domainView</code>. The Twin Domain preset is a 32³ Main domain plus a 16³ Add Embers domain.</li>
-        <li>Render look: the WebGL 2 viewport shades fire with a Planckian-locus blackbody colour from gas temperature, emission weighted by the fuel reaction rate (the flame front), a blue chemiluminescence band at the base, dark soot absorption that occludes flame and light, self-shadowing, and a render-time curl-noise detail pass driven by the velocity field. The Scene switch draws a lit checker floor with real volume shadows, a horizon sky gradient, fog and fire glow. Grid size, Scene and Render quality (Auto/Low/Medium/High) are in the Render node panel and save under <code>web</code>; showcase presets open at 48³ on desktop (24³ on a phone).</li>\n        <li>Render settings and AOVs: tone map (ACES, Linear, Reinhard, Filmic) and Gamma in the Render tab; AOV passes Beauty, Emission, Density, Temperature, Velocity and Depth in the viewport and in PNG and flipbook exports. Fuel is not drawn: the page injects emitter fuel straight as temperature and density and has no separate fuel field. Normal, Motion Vector, Shadow and Scattering AOVs are not drawn in the browser either, and WebGL 1 falls back to Render for Emission and Depth. The settings save in the project under <code>web</code>.</li>
+        <li>Render look: the WebGL 2 viewport shades fire with a Planckian-locus blackbody colour from gas temperature, emission weighted by the fuel reaction rate (the flame front), a blue chemiluminescence band at the base, dark soot absorption that occludes flame and light, self-shadowing, and a render-time curl-noise detail pass driven by the velocity field. The Scene switch draws a lit floor with real volume shadows, a horizon sky gradient, fog and fire glow. Ground and sky rows on the Render node pick the Studio, Concrete or Charred ground material (colours, roughness and checker contrast from the desktop presets), the shadow-catcher floor (only the volume shadow darkens the sky) and a Radiance .hdr sky: bundled <code>sky_dusk.hdr</code> and <code>sky_ember.hdr</code> load from <code>hdr/</code>, the Radiance image is reduced to top, horizon and bottom bands with the same parser rules as the desktop, and a missing or wrong-format file shows a clear error with the gradient fallback. Grid size, Scene and Render quality (Auto/Low/Medium/High) are in the Render node panel and save under <code>web</code>; showcase presets open at 48³ on desktop (24³ on a phone).</li>\n        <li>Render settings and AOVs: tone map (ACES, Linear, Reinhard, Filmic) and Gamma in the Render tab; AOV passes Beauty, Emission, Density, Temperature, Velocity and Depth in the viewport and in PNG and flipbook exports. Fuel is not drawn: the page injects emitter fuel straight as temperature and density and has no separate fuel field. Normal, Motion Vector, Shadow and Scattering AOVs are not drawn in the browser either, and WebGL 1 falls back to Render for Emission and Depth. The settings save in the project under <code>web</code>.</li>
         <li>Nine sample scenes, the Particle Sparks CPU particle scene, the Twin Domain scene and the built-in new plume. Node graph: drag nodes, add a linked Shape + Emitter, draw a wire, select and delete. Parameter editing with undo and redo.</li>
         <li>Views: Render, Density, Temperature and Velocity, plus the Emission, Fuel and Depth AOV passes. Orbit and zoom camera. WebGL 2 first, WebGL 1 fallback.</li>
         <li>No GPU (software GL): Auto lowers the raymarch to 24 steps, one shadow tap and a half-resolution buffer, and shows solver milliseconds, frame milliseconds and frames per second in the status line. The 3D view still runs on the CPU.</li>
@@ -2737,7 +3818,7 @@ function renderStatus() {
         <li>The wgpu GPU solver: desktop grids run 128³ to 768³; this page runs the CPU reference solver at 24³ to 256³ where the device ceiling allows it (24³ to 48³ are practical; above 64³ is slow, and the upload + draw still happen on the page's main thread). No multi-grid. Particle sprites are computed on the page's main thread from the project, not in the worker.</li>
         <li>The CPU force pass runs once per substep with the substep dt, like the GPU solver. The desktop CPU fallback does not run graph forces on the volume at all; this is a web-side CPU port.</li>
         <li>The sprite card shader is simpler than the desktop render pass (radial falloff, approximate tone map, no depth occlusion against the volume), and WebGL 1 skips sprites.</li>
-        <li>Curve copy and paste handle one key at a time and use an in-page clipboard (not the OS clipboard); Paste replaces a key already on the target frame. No drag handles on the loop marks (loop in/out come from the buttons), and the key list shows the selected parameter's keys only. Emitter, Shape, Particle Emitter and Burst keys are shared paths, so one key drives that parameter on every node of that kind; for Particle Emitters only fuel, rate, heat and weight are keyed, and for Bursts only fuel, heat and weight (count, lifetime and burst time are not keyed). No curve zoom or pan (each row fits the timeline range and its key values).</li>
+        <li>Timeline curve copy and paste handle one key at a time and use an in-page clipboard (not the OS clipboard); Paste replaces a key already on the target frame. The key list shows the selected parameter's keys only. Emitter, Shape, Particle Emitter and Burst keys are shared paths, so one key drives that parameter on every node of that kind; for Particle Emitters only fuel, rate, heat and weight are keyed, and for Bursts only fuel, heat and weight (count, lifetime and burst time are not keyed). The timeline curve editor does zoom, pan and loop-handle drags; emission curves have their own session clipboard in the Emitter panel. Force region bounds and mesh-file wireframes are not drawn in the browser viewport; collider outlines are drawn from the saved primitive.</li>
         <li>Render AOVs: Fuel, Normal, Motion Vector, Shadow and Scattering are not drawn here. The page injects emitter fuel straight as temperature and density, so it has no separate fuel field, and the other four need the desktop GPU renderer. The browser renders one domain grid full-screen at 24³ to 64³ and steps the domains on the CPU; the desktop GPU solver runs 128³ to 768³.</li>
         <li>No EXR, OpenVDB, OBJ mesh import, MP4 through ffmpeg, zipped PNG sequence, Blender bridge, render farm, MCP server, keymap editor, project manager or the other 30-plus node kinds.</li>
       </ul></div>
@@ -2747,7 +3828,7 @@ function renderStatus() {
       </ul></div>
       <div class="oe-status-card"><h3>${icon("info", 14)} How it is checked</h3><ul>
         <li><code>node web/scripts/check-web.mjs</code> serves the built page and drives headless Chromium: loads all nine scenes, the Particle Sparks CPU particle scene, the Twin Domain scene and the new plume, edits solver and look parameters, switches render settings, AOV passes and domain views and checks the fields and pixels change, adds and deletes a node, undoes and redoes, plays and steps, saves and reopens a .ember project, exports a PNG frame, a flipbook and a clip, and checks layout at 1440 and 390 px, dark and light, console errors and the WebGL 1 fallback.</li>
-        <li>GitHub Actions runs the same check on every push, and the browser app is deployed to GitHub Pages from the same repo.</li>
+        <li>GitHub Actions runs the same check on every push and pull request, and the browser app is deployed to GitHub Pages from the same repo, with a PR preview channel under <code>/preview/pr-&lt;number&gt;/</code>.</li>
         <li id="status-guard-line">${esc(guardLineText())}</li>
       </ul></div>
       <div class="oe-status-card" id="status-solver-facts"><h3>${icon("info", 14)} Solver facts and benchmark (0.48.0)</h3><ul>
@@ -2855,7 +3936,13 @@ function onDetailsInput(e) {
     if (e.type !== "change") return;
     const value = Boolean(el.checked);
     if (spec.get() === value) return;
+    applyEdit(() => spec.set(value), { rerender: Boolean(spec.rerender) });
+  } else if (spec.kind === "text") {
+    if (e.type !== "change") return;
+    const value = el.value;
+    if (spec.get() === value) return;
     applyEdit(() => spec.set(value), {});
+    refreshHdrStatus();
   } else if (spec.kind === "color") {
     if (e.type !== "input") return;
     const rgb = hexToRgb01(el.value);
@@ -2865,6 +3952,11 @@ function onDetailsInput(e) {
   }
 }
 function onDetailsClick(e) {
+  const ebtn = e.target.closest("[data-ecurve-action]");
+  if (ebtn) {
+    emitterCurveAction(ebtn.dataset.ecurveAction, ebtn.dataset.ecurveKind, ebtn.dataset.preset);
+    return;
+  }
   const btn = e.target.closest("[data-action]");
   if (!btn) return;
   const action = btn.dataset.action;
@@ -2954,9 +4046,35 @@ const api = {
     theme: state.theme, camera: { ...state.camera }, build: state.build, sprites: state.spriteCount || 0, volumeForces: state.engine?.volumeForces?.() || 0, forceCalls: state.solver.enabled ? (state.forceCalls || 0) : (state.engine?.forceCalls?.() || 0),
     solver: { mode: state.solver.enabled ? "worker" : "main", error: state.solver.error || null, lastSolveMs: state.solver.lastSolveMs ? +state.solver.lastSolveMs.toFixed(2) : null, busy: Boolean(state.busy || state.solver.stepPending || state.solver.wrapPending) },
     guardLine: guardLineText(), checkReport: state.checkReport, solverFacts: SOLVER_FACTS, benchmark: state.bench,
-    sim: (() => { const s = simNode(); return s ? { buoyancy: s.buoyancy, turbulence: s.turbulence, vorticity: s.vorticity_confinement, gravity: s.gravity, wind: s.wind, pressure_iterations: s.pressure_iterations, substeps: s.substeps, adaptive_substeps: s.adaptive_substeps } : null; })(),
+    sim: (() => { const s = simNode(); return s ? { buoyancy: s.buoyancy, turbulence: s.turbulence, vorticity: s.vorticity_confinement, gravity: s.gravity, wind: s.wind, pressure_iterations: s.pressure_iterations, substeps: s.substeps, adaptive_substeps: s.adaptive_substeps, rk4: Boolean(s.rk4), mac_cormack: Boolean(s.mac_cormack) } : null; })(),
+    scene: (() => { const r = renderNode() || {}; const gm = GROUND_PRESETS[String(r.ground_material)] ? String(r.ground_material) : "studio"; return { groundMaterial: gm, shadowCatcher: r.shadow_catcher === true, skyHdr: String(r.sky_hdr ?? ""), hdrOn: Boolean(state.hdrSlot.bands), hdrError: state.hdrSlot.error || "", hdrBands: state.hdrSlot.bands ? clone(state.hdrSlot.bands) : null }; })(),
   }),
   probe: probeCanvas,
+  bridgeVersion: () => state.build.bridgeVersion,
+  node: (id) => { const n = nodeById(Number(id)); return n ? clone(n) : null; },
+  hdr: () => ({
+    path: state.hdrSlot.path, loading: state.hdrSlot.loading, error: state.hdrSlot.error,
+    bands: state.hdrSlot.bands ? clone(state.hdrSlot.bands) : null, status: hdrStatusText(),
+    url: hdrUrlFor(state.hdrSlot.path),
+  }),
+  emitterCurves: () => {
+    const node = selectedEmitterNode();
+    const clip = state.emitterCurveClip || {};
+    return {
+      nodeId: node?.id ?? null,
+      density: node ? ecCurve(node, "density") : null,
+      temperature: node ? ecCurve(node, "temperature") : null,
+      clip: { density: clip.density ? clone(clip.density) : null, temperature: clip.temperature ? clone(clip.temperature) : null },
+      presets: clone(EMITTER_CURVE_PRESETS),
+    };
+  },
+  gizmo: () => ({
+    handles: (state.gizmoLayout?.handles || []).map((h) => ({ nodeId: h.nodeId, axis: h.axis, x: h.x, y: h.y })),
+    colliders: (graph()?.nodes || []).filter((n) => n.type === "collider" || n.type === "cylinder_collider").map((n) => {
+      const p = colliderParamsOf(n);
+      return { id: n.id, kind: p.kind, position: p.position, size: p.size, radius: p.radius, preview: p.preview };
+    }),
+  }),
   fields: fieldStats,
   spritesAt: (time = 0) => { const s = state.engine.sprites(time); return { count: s.count, first: Array.from(s.data.slice(0, 11)) }; },
   timeline: () => {
@@ -3506,6 +4624,12 @@ function bindEvents() {
   details.addEventListener("input", onDetailsInput);
   details.addEventListener("change", onDetailsInput);
   details.addEventListener("click", onDetailsClick);
+  details.addEventListener("pointerdown", onEmitterCurvePointerDown);
+  details.addEventListener("pointermove", onEmitterCurvePointerMove);
+  details.addEventListener("pointerup", onEmitterCurvePointerUp);
+  details.addEventListener("pointercancel", onEmitterCurvePointerUp);
+  details.addEventListener("dblclick", onEmitterCurveDblClick);
+  details.addEventListener("contextmenu", onEmitterCurveContextMenu);
 
   $$(".oe-mobile-tab").forEach((b) => b.addEventListener("click", () => {
     state.mobilePanel = b.dataset.mobilePanel;
@@ -3667,7 +4791,7 @@ function bindEvents() {
     else if (["1", "2", "3", "4"].includes(e.key)) setView(Number(e.key) - 1);
   });
 
-  window.addEventListener("resize", () => { resizeCanvas(); state.renderDirty = true; if (state.curvesOpen) renderCurveEditor(); });
+  window.addEventListener("resize", () => { resizeCanvas(); state.renderDirty = true; renderColliderGizmo(); drawEmitterCurves(); if (state.curvesOpen) renderCurveEditor(); });
   if (window.ResizeObserver) new ResizeObserver(() => { resizeCanvas(); }).observe($("#canvas-wrap"));
   document.addEventListener("visibilitychange", () => { state.lastTick = performance.now(); state.fpsAccum = { frames: 0, ms: 0 }; });
 }
@@ -3697,6 +4821,7 @@ async function init() {
       loadEngine("openember_web.wasm"),
     ]);
     if (buildRes) state.build = { ...state.build, ...buildRes };
+    state.build.bridgeVersion = typeof engine.bridgeVersion === "function" ? engine.bridgeVersion() : "";
     state.checkReport = checkRes;
     state.presets = Array.isArray(presetsRes) ? presetsRes : [];
     state.engine = engine;

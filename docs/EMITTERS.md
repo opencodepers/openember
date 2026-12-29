@@ -168,3 +168,16 @@ and `--json`. Operations apply in a fixed order: copy, preset, mirror, reverse,
 so `--copy ... --reverse` copies first and then reverses. The JSON result
 prints both curves with their points and whether the project was saved; an
 unknown preset exits 1 with error code `usage`.
+
+## Browser emission curves and flame sheet (v0.56.0)
+
+The browser Emitter panel now edits the same `density_curve` and
+`temperature_curve` saved in `.ember`: draggable points, double-click to add a
+point, right-click a point to delete it, per-row and both-curve Copy/Paste,
+Mirror, Reverse, Reset to 1, Add point, an Enabled switch and the Linear,
+Ease in, Ease out and Pulse presets. The Rust solver behind WebAssembly samples
+the saved curves, so a Linear curve and a flat 1 curve give different browser
+field sums. The panel also exposes Flame sheet, Sheet speed, Sheet height and
+Soot, and the Simulation panel chooses Semi-Lagrangian, MacCormack or RK4.
+Scene materials, the shadow catcher and the Radiance HDR sky are covered in
+the README 0.56.0 section; check results are in `docs/releases/v0.56.0.md`.

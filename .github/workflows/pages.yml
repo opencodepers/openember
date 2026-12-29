@@ -1,8 +1,16 @@
 name: Pages
 
-# Builds the browser app from this repo and deploys it to
-# https://opencodepers.github.io/openember/ on every push to main that can
-# change it. The app is fully static: no server, no account.
+# Builds and checks the browser app, then deploys:
+#   https://opencodepers.github.io/openember/          stable main build (root)
+#   https://opencodepers.github.io/openember/preview/pr-<n>/  open PR preview
+#
+# Every build runs the Chromium check before anything is published. The
+# stable root always comes from main. PR previews come from the PR head and
+# are removed when the PR closes; fork PRs are skipped (read-only token).
+#
+# The github-pages environment allows the main branch and refs/pull/*/merge
+# so the pull_request deploy job can publish. Previews are stored on the
+# preview-store branch so a deploy keeps the other open previews.
 
 on:
   push:
@@ -16,57 +24,142 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - ".github/workflows/pages.yml"
+      - ".github/actions/web-check/**"
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
 concurrency:
-  group: pages-${{ github.ref }}
-  cancel-in-progress: true
+  group: pages
+  cancel-in-progress: false
 
 jobs:
-  build:
+  build-main:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: wasm32-unknown-unknown
+          ref: main
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/web-check
 
-      - uses: actions/setup-node@v4
+      - uses: actions/upload-artifact@v4
         with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-
-      - name: Build the WebAssembly solver
-        run: cargo build --release -p openember-web --target wasm32-unknown-unknown
-
-      - name: Install web dependencies
-        working-directory: web
-        run: npm ci --no-audit --no-fund
-
-      - name: Build the browser app
-        run: node web/scripts/build-web.mjs
-
-      - uses: actions/configure-pages@v5
-
-      - uses: actions/upload-pages-artifact@v3
-        with:
+          name: pages-main
           path: web/dist
+          if-no-files-found: error
+
+  build-pr:
+    if: github.event_name == 'pull_request' && github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - uses: ./.github/actions/web-check
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pages-pr
+          path: web/dist
+          if-no-files-found: error
 
   deploy:
-    needs: build
+    needs: [build-main, build-pr]
+    if: ${{ !cancelled() && needs.build-main.result == 'success' && (needs.build-pr.result == 'success' || needs.build-pr.result == 'skipped') }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Download the main build
+        uses: actions/download-artifact@v4
+        with:
+          name: pages-main
+          path: main-dist
+
+      - name: Download the PR build
+        if: needs.build-pr.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: pages-pr
+          path: pr-dist
+
+      - name: Check out the preview store
+        uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          ref: preview-store
+          path: store
+          fetch-depth: 0
+
+      - name: Assemble the site and update previews
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_ACTION: ${{ github.event.action }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p site
+          cp -R main-dist/. site/
+          if [ -d store/preview ]; then
+            mkdir -p site/preview
+            cp -R store/preview/. site/preview/
+          fi
+          store_changed=0
+          same_repo=1
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            if [ "$PR_SAME_REPO" != "true" ]; then same_repo=0; fi
+            if [ "$EVENT_ACTION" = "closed" ]; then
+              rm -rf "site/preview/pr-$PR_NUMBER"
+              store_changed=1
+            elif [ -d pr-dist ]; then
+              rm -rf "site/preview/pr-$PR_NUMBER"
+              mkdir -p "site/preview/pr-$PR_NUMBER"
+              cp -R pr-dist/. "site/preview/pr-$PR_NUMBER/"
+              store_changed=1
+            fi
+          fi
+          if [ "$store_changed" = "1" ] && [ "$same_repo" = "1" ]; then
+            if ! git -C store rev-parse --verify HEAD >/dev/null 2>&1; then
+              rm -rf store
+              mkdir -p store
+              git -C store init -q -b preview-store
+              git -C store remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+            fi
+            rm -rf store/preview
+            mkdir -p store/preview
+            if [ -d site/preview ]; then cp -R site/preview/. store/preview/; fi
+            git -C store add -A
+            if ! git -C store diff --cached --quiet; then
+              msg="Update PR previews (${EVENT_NAME} ${EVENT_ACTION})"
+              if [ -n "$PR_NUMBER" ]; then msg="PR #$PR_NUMBER preview (${EVENT_ACTION})"; fi
+              git -C store -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "$msg"
+              git -C store push -q origin HEAD:refs/heads/preview-store
+            fi
+          fi
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$EVENT_ACTION" != "closed" ] && [ -d "site/preview/pr-$PR_NUMBER" ]; then
+            {
+              echo "### Preview"
+              echo ""
+              echo "https://opencodepers.github.io/openember/preview/pr-$PR_NUMBER/"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
       - id: deployment
         uses: actions/deploy-pages@v4

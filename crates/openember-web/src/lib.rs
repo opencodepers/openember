@@ -958,6 +958,21 @@ pub extern "C" fn oe_output_len() -> u32 {
     SHARED.with(|shared| shared.borrow().output.len() as u32)
 }
 
+/// Version string of this WASM bridge, for the build envelope.
+static BRIDGE_VERSION: &str = concat!("openember-web ", env!("CARGO_PKG_VERSION"));
+
+/// Address of the bridge version string, as UTF-8 bytes.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_bridge_version_ptr() -> u32 {
+    BRIDGE_VERSION.as_ptr() as usize as u32
+}
+
+/// Byte length of the bridge version string.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_bridge_version_len() -> u32 {
+    BRIDGE_VERSION.len() as u32
+}
+
 /// Address of the last error message, as UTF-8 bytes.
 #[unsafe(no_mangle)]
 pub extern "C" fn oe_message_ptr() -> u32 {

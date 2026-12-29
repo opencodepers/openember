@@ -139,10 +139,33 @@ with WebGL.
   translucent-additive blends. WebGL 1 skips the sprite pass.
 - **Force nodes on the volume:** Force nodes wired to the Simulation node
   act on the smoke volume (mode `volume` or `both`): all nine kinds, channel
-  mask, box falloff, Shape/Mask region cut, mask-chain strength scale, drag
-  damping and scalar transport. The pass runs every substep after advection
-  with the substep dt, like the GPU solver. A `particles`-only force shapes
-  sprites only.
+  mask, box, sphere and cylinder falloff shapes, Shape/Mask region cut,
+  mask-chain strength scale, drag damping and scalar transport. The pass runs
+  every substep after advection with the substep dt, like the GPU solver. A
+  `particles`-only force shapes sprites only. The Force panel edits kind,
+  mode, strength, position, size, falloff, falloff shape, inverse falloff and
+  the kind rows.
+- **Colliders and handles (0.56.0):** the Collider panel edits kind, size or
+  radius, position, rotation, open face, thickness, bounce, friction, one-way,
+  kill-on-contact, preview colour and the rest of the General rows. Every
+  preview collider draws an outline in the shared orbit camera; the centre
+  ring moves it on its ground plane and the round handles resize a box (+X,
+  +Y, +Z), sphere (radius) or cylinder (radius and Y height). Each drag is one
+  undo step and saves in `.ember`.
+- **Emission curves and flame sheet (0.56.0):** an Emitter opens an Emission
+  curves editor with draggable points, double-click add, right-click delete,
+  Copy/Paste per row and both curves, Mirror, Reverse, Reset to 1, Add point
+  and Linear, Ease in, Ease out and Pulse presets; density and temperature
+  curves save in `.ember` and the Rust solver samples them. Emitters also have
+  Flame sheet, Sheet speed, Sheet height and Soot rows.
+- **Advection and scene (0.56.0):** the Simulation panel chooses
+  Semi-Lagrangian, MacCormack or RK4, all in the Rust CPU solver inside
+  WebAssembly. The Render panel picks a ground material (Studio, Concrete,
+  Charred), toggles the invisible shadow catcher, and loads a Radiance `.hdr`
+  sky by URL or bundled name (`sky_dusk.hdr`, copied to `hdr/`); missing or
+  wrong-format files show clear errors and fall back to the gradient sky.
+  Scene materials and HDR are real on WebGL 2; WebGL 1 keeps the old gradient
+  and floor.
 - **Keyframes:** the timeline writes real keys into the `.ember` document for
   the five volume parameters and for Emitter and Shape parameters; the solver,
   emitter injection and renderer read keyed values every frame.
@@ -182,8 +205,9 @@ with WebGL.
   an approximate tone map and no depth occlusion against the volume, and
   WebGL 1 skips it.
 - Curve zoom/pan and drag handles on the loop marks; the key list shows the
-  selected parameter's keys only; curve copy/paste handles one key at a time
-  and uses an in-page clipboard. Emitter, Shape, Particle Emitter and Burst
+  selected parameter's keys only; timeline key copy/paste handles one key at
+  a time and uses an in-page clipboard (emitter curve rows have their own
+  Clip/Copy/Paste tools). Emitter, Shape, Particle Emitter and Burst
   keys use the desktop's shared per-parameter paths, so one key drives that
   parameter on every node of that kind instead of one node alone; for
   Particle Emitters only fuel, rate, heat and weight are keyed, and for Bursts
@@ -399,9 +423,17 @@ check fails.
 - `.github/workflows/ci.yml`, job `web`: builds the WASM, installs the web
   dependencies and Chromium, builds `web/dist`, runs `check-web.mjs`, and
   uploads `web/checks/` as an artifact. A failure fails the workflow.
-- `.github/workflows/pages.yml`: on pushes to `main` that touch `web/`, the
-  WASM crates or the lockfile, builds the same way and deploys `web/dist` to
-  GitHub Pages (Settings → Pages → Source: GitHub Actions).
+- `.github/workflows/pages.yml` + `.github/actions/web-check`: every build
+  runs the WASM build, Spectrum 2 static checks, token and literal gates and
+  the Chromium check before publishing. Pushes to `main` that touch `web/`, the
+  WASM crates or the lockfile rebuild the stable root
+  (`https://opencodepers.github.io/openember/`). Same-repo pull requests build
+  the PR head at `/preview/pr-<n>/` (e.g.
+  `https://opencodepers.github.io/openember/preview/pr-59/`) beside the stable
+  main root; closing the PR rebuilds the root and removes its preview; fork PRs
+  are skipped. Open previews are stored on the `preview-store` branch; the
+  `github-pages` environment allows `main` and `refs/pull/*/merge` (add the
+  policy in Settings → Environments if the environment is recreated).
 
 ## Layout
 
