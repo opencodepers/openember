@@ -2741,7 +2741,8 @@ impl GpuSolver {
             self.encode_smooth(encoder, 0, self.sweeps.max(1));
             return;
         }
-        let coarse_first = self.buffers.levels.len() > 1;
+        let [nx, ny, nz] = self.grid.size;
+        let coarse_first = nx >= 256 && ny >= 256 && nz >= 256 && self.buffers.levels.len() > 1;
         if !coarse_first {
             if !self.pressure_warm_start {
                 for index in 0..self.buffers.levels[0].pressure[0].buffers().len() as u32 {

@@ -22,9 +22,10 @@ blocked and unclaimed.
   `crates/openember-core/tests/solver_tuning.rs`.
 - **Multigrid and #61.** Restricted residual is `applied + rhs` times 4 (h²)
   in the interior and boundary paths of the CPU and WGSL code; open-top
-  prolongation weight 0.75 when fine `ny` is even and `y + 1 == ny`; GPU
-  coarse-first for every grid with more than one level and one fixed schedule
-  per substep. Convergence on CPU 128³ 4 threads: residual 3.16e-2 at 1 cycle,
+  prolongation weight 0.75 when fine `ny` is even and `y + 1 == ny`; the GPU
+  keeps coarse-first at 256³ and above (its 32³–128³ full V-cycle stays at
+  CPU parity) and one fixed schedule per substep. Convergence on CPU 128³ 4 threads:
+  residual 3.16e-2 at 1 cycle,
   2.36e-3 at 4, 8.54e-4 at 8. Software-Vulkan `multigrid.wgsl` warm-started
   V-cycles now clear the coarse correction level after restriction; measured
   residual over 8 cycles fell from 3.205e-1 to 1.533e-2 with bounded pressure

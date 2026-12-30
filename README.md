@@ -599,8 +599,8 @@ sheet tune from 0.58.0 because a sharper variant measured worse.
   Golden hashes moved on purpose in `solver_tuning.rs`.
 - **Multigrid (issue #61).** Restricted residual is `(applied + rhs) * 4` in
   the interior and boundary paths of the CPU and WGSL code, open-top
-  prolongation weight 0.75, and the GPU uses coarse-first on every multi-level
-  grid with one fixed schedule per substep. Convergence on CPU 128³ 4 threads:
+  prolongation weight 0.75, and the GPU uses coarse-first on grids 256³ and above
+  with one fixed schedule per substep. Convergence on CPU 128³ 4 threads:
   residual 3.16e-2 at 1 cycle, 2.36e-3 at 4, 8.54e-4 at 8.
 - **Measured timings (same run, seeded field, no hardware GPU).** 128³
   1/2/4 threads: 160.6 / 113.4 / 86.9 ms fast vs 173.4 / 135.5 / 95.5 ms

@@ -244,7 +244,7 @@ here; no hardware-GPU render or timing was measured on this VM.
   (default 0.05): warm-started single-level fine-level Jacobi with early exit
   at the residual tolerance; old V-cycle kept when off. Issue #60 odd-sweep
   copy-back fixed. Issue #61: restricted residual `(applied + rhs) * 4`, open-top
-  prolongation weight 0.75, GPU coarse-first on all multi-level grids.
+  prolongation weight 0.75, GPU coarse-first at 256³ and above.
 - **Convergence (CPU 128³ 4 threads)**: residual 3.16e-2 (1 cycle), 2.36e-3
   (4), 8.54e-4 (8). Whole-step same-run timing 128³ 1/2/4 threads: 160.6 /
   113.4 / 86.9 ms fast vs 173.4 / 135.5 / 95.5 ms V-cycle; 256³: 1343.4 /
