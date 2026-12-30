@@ -1200,6 +1200,16 @@ function detailsForRender(node) {
   h += `<div class="oe-row spectrum-Slider spectrum-Slider--sizeM"><div class="oe-row-head"><label class="spectrum-FieldLabel" for="${ssid}" title="Extra density taps per shaded sample toward the key light; 0 or the switch above turns self-shadow off">Self-shadow steps</label></div>
     <div class="oe-row-inputs"><input id="${ssid}" class="oe-range spectrum-Slider-input" type="range" data-bind="${ssid}" min="0" max="16" step="1" value="${ssv}" aria-label="Self-shadow steps">
     <span class="spectrum-NumberField spectrum-NumberField--sizeS"><input class="spectrum-NumberField-input oe-num" type="number" data-bind="${ssid}" min="0" max="16" step="1" value="${ssv}" aria-label="Self-shadow steps value" inputmode="numeric"></span></div></div>`;
+  const motionSpec = {
+    kind: "range", label: "Motion blur shutter (frames)", min: 0, max: 2, step: 0.01, decimals: 2,
+    get: () => clamp(Number.isFinite(Number(state.web.motionShutter)) ? Number(state.web.motionShutter) : 0, 0, 4),
+    set: (v) => { state.web.motionShutter = clamp(Number(v) || 0, 0, 4); syncWeb(); state.renderer?.resetHistory?.(); state.renderDirty = true; state.lastRenderAt = 0; },
+  };
+  const mid = addBinding(motionSpec);
+  const mv = motionSpec.get().toFixed(2);
+  h += `<div class="oe-row spectrum-Slider spectrum-Slider--sizeM"><div class="oe-row-head"><label class="spectrum-FieldLabel" for="${mid}" title="Motion blur shutter length in frames for the WebGL 2 beauty pass: 0 is off and keeps the old image exactly; 0.5 blurs across half a frame using the velocity/depth pass. WebGL 1 is unchanged.">Motion blur shutter (frames)</label></div>
+    <div class="oe-row-inputs"><input id="${mid}" class="oe-range spectrum-Slider-input" type="range" data-bind="${mid}" min="0" max="2" step="0.01" value="${mv}" aria-label="Motion blur shutter (frames)">
+    <span class="spectrum-NumberField spectrum-NumberField--sizeS"><input class="spectrum-NumberField-input oe-num" type="number" data-bind="${mid}" min="0" max="2" step="0.01" value="${mv}" aria-label="Motion blur shutter (frames) value" inputmode="decimal"></span></div></div>`;
   const tid = addBinding({
     kind: "select", label: "Tone map", rerender: false,
     get: () => state.web.tonemap,
@@ -1551,7 +1561,7 @@ function renderDetails() {
 
 // ---------- state sync with the engine ----------
 function syncWeb() {
-  const web = { version: 1, resolution: state.web.resolution, quality: state.web.quality, tonemap: state.web.tonemap, aov: state.web.aov, domainView: state.web.domainView, scene: state.web.scene !== false, bloom: state.web.bloom !== false, temporal: state.web.temporal !== false, selfShadow: state.web.selfShadow !== false, selfShadowSteps: clamp(Number.isFinite(Number(state.web.selfShadowSteps)) ? Math.round(Number(state.web.selfShadowSteps)) : 4, 0, 16) };
+  const web = { version: 1, resolution: state.web.resolution, quality: state.web.quality, tonemap: state.web.tonemap, aov: state.web.aov, domainView: state.web.domainView, scene: state.web.scene !== false, bloom: state.web.bloom !== false, temporal: state.web.temporal !== false, selfShadow: state.web.selfShadow !== false, selfShadowSteps: clamp(Number.isFinite(Number(state.web.selfShadowSteps)) ? Math.round(Number(state.web.selfShadowSteps)) : 4, 0, 16), motionShutter: clamp(Number.isFinite(Number(state.web.motionShutter)) ? Number(state.web.motionShutter) : 0, 0, 4) };
   if (Number.isFinite(Number(state.web.gamma)) && state.web.gamma !== null) web.gamma = Number(state.web.gamma);
   state.project.web = web;
 }
@@ -1913,6 +1923,8 @@ function timelineShownValue(path, frame) {
 function lookFromRender() {
   const r = renderNode() || {};
   const frame = state.frame || 0;
+  const baseDt = 1 / Math.max(1, num(simNode()?.frame_rate, 60) || 60);
+  const keyedDt = state.engine?.timelineValue ? state.engine.timelineValue("sim.dt", frame) : NaN;
   return {
     exposure: clamp(keyedValue("render.exposure", num(r.exposure, 1.5), frame), 0.02, 20),
     emissionStrength: Math.max(0, keyedValue("render.emission", num(r.emission_strength, 0.175), frame)),
@@ -1947,6 +1959,8 @@ function lookFromRender() {
     selfShadowSteps: clamp(Number.isFinite(Number(state.web.selfShadowSteps)) ? Math.round(Number(state.web.selfShadowSteps)) : 4, 0, 16),
     selfShadowDistance: 0.65,
     selfShadowStrength: 1.0,
+    motionShutter: clamp(Number.isFinite(Number(state.web.motionShutter)) ? Number(state.web.motionShutter) : 0, 0, 4),
+    frameSeconds: Number.isFinite(keyedDt) && keyedDt > 0 ? keyedDt : baseDt,
     volumeLights: webVolumeLights(),
   };
 }
@@ -3851,6 +3865,7 @@ async function adoptProject(project, { presetId = null, description = "", title 
     temporal: project.web?.temporal !== undefined ? project.web.temporal !== false : !state.renderer?.software,
     selfShadow: project.web?.selfShadow !== undefined ? project.web.selfShadow !== false : true,
     selfShadowSteps: Number.isFinite(Number(project.web?.selfShadowSteps)) ? clamp(Math.round(Number(project.web.selfShadowSteps)), 0, 16) : 4,
+    motionShutter: Number.isFinite(Number(project.web?.motionShutter)) ? clamp(Number(project.web.motionShutter), 0, 4) : 0,
   };
   syncWeb();
   syncSkyHdr();
@@ -4516,6 +4531,7 @@ async function saveProject() {
     domainView: state.web.domainView, scene: state.web.scene !== false,
     bloom: state.web.bloom !== false, temporal: state.web.temporal !== false,
     selfShadow: state.web.selfShadow !== false, selfShadowSteps: state.web.selfShadowSteps,
+    motionShutter: state.web.motionShutter,
     app: "openember-web", appVersion: state.build.version,
   };
   const canonical = state.engine.normalizeProject(JSON.stringify({ ...p, web }));

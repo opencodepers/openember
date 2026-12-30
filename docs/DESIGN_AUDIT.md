@@ -561,3 +561,17 @@ hardware GPU or Vulkan adapter on this VM; the CI `workbench-shots` job builds
 the desktop app and uploads `workbench-desktop-shots` for the owner to view),
 and hardware-GPU / Safari / Firefox / phone rendering. The owner must check the
 desktop app and CI desktop artifact by eye.
+
+
+## v0.61.0 motion blur controls workbench pass (2026-12-30)
+
+The v0.61.0 Render node panel adds **Motion blur shutter (frames)** (0..2,
+default 0) using the shared Spectrum 2 slider row and tokens only; no colour,
+font-size, spacing or radius literal was added. The workbench "Motion blur
+controls" card uses the same Render-panel slider markup (`oe-row
+spectrum-Slider spectrum-Slider--sizeM`, `oe-row-inputs`,
+`oe-range spectrum-Slider-input`, `spectrum-NumberField`) in shutter 0.5,
+shutter 0 (off), disabled and error (out-of-range 2.5) states, captured in
+`docs/measurements/v0.61.0-item2-workbench-{dark,light}-{comfortable,compact}-1440x900.png`.
+No visual defect was found in the slider states. Desktop opencodepers-ui
+before/after screenshots remain unverified (no display/Vulkan on this VM).
