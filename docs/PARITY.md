@@ -45,11 +45,11 @@ and the 32³ sums stay the same.
 | Collider | General, Transform, Physics, Visuals | General, Transform, Physics, Visuals | Exact | Closed in 0.31.0: all four tabs have wired rows, including Open face/Open side, Normal X/Y/Z, Thickness, Gravity, Mesh file/Mesh scale/Solid inside beside Repulsion, Friction, Ignore collisions, Show collider and Collider color (`v031_parity.rs` `collider_remaining_rows_survive_a_save`, `collider_family.rs`, `collider_shapes.rs`; screenshot `ui_primer_collider_physics_{dark,light}_1440x900.png`). Labels kept as named here. |
 | Cylinder Collider | General, Physics, Visuals | General, Physics, Visuals | Exact | Subset; General carries position and rotation like the reference. |
 | Mask | Visual, Particles | Simulation Mask: Visual, Particles | Exact | Visual holds mask shape, position, size, distance and cut; Particles holds mask intensity and keep side. Labels renamed: Mask shape, Mask distance, Mask intensity. |
-| Colour Ramp | none | Color Gradient (no tabs) | Exact | No tabs. Section renamed Color Gradient. |
-| Gradient Map | none | no matching Gradient Map node | Closed in 0.34.0 | Closed in 0.34.0: OpenEmber-only post-process node with no EmberGen counterpart; it has no tabs and its rows drive the look in the renderer. |
-| Colour Adjust | none | no matching Colour Adjust node; Scene Colors is the closest | Closed in 0.34.0 | Closed in 0.34.0: OpenEmber-only colour node; EmberGen keeps these rows in Scene Colors, which OpenEmber also has, so no EmberGen node or tab is missing. |
-| Color | none | Color (no tabs) | Exact | No tabs. Row: Color, with Enabled. |
-| Color: Selector | none | Color Selector (no tabs) | Exact | No tabs. Rows: Position, Picked, Enabled. |
+| Colour Ramp | none | Color Gradient (no tabs) | Exact | No tabs. Section renamed Color Gradient. Web v0.62.0: graph value and chain effect evaluated with desktop maths (`colourLook`, `window.__openember.colourValue`); renderer feed still open. |
+| Gradient Map | none | no matching Gradient Map node | Closed in 0.34.0 | Closed in 0.34.0: OpenEmber-only post-process node with no EmberGen counterpart; it has no tabs and its rows drive the look in the renderer. Web v0.62.0: graph value and chain effect evaluated with desktop maths (`colourLook`, `window.__openember.colourValue`); renderer feed still open. |
+| Colour Adjust | none | no matching Colour Adjust node; Scene Colors is the closest | Closed in 0.34.0 | Closed in 0.34.0: OpenEmber-only colour node; EmberGen keeps these rows in Scene Colors, which OpenEmber also has, so no EmberGen node or tab is missing. Web v0.62.0: graph value and chain effect evaluated with desktop maths (`colourLook`, `window.__openember.colourValue`); renderer feed still open. |
+| Color | none | Color (no tabs) | Exact | No tabs. Row: Color, with Enabled. Web v0.62.0: graph value and chain effect evaluated with desktop maths (`colourLook`, `window.__openember.colourValue`); renderer feed still open. |
+| Color: Selector | none | Color Selector (no tabs) | Exact | No tabs. Rows: Position, Picked, Enabled. Web v0.62.0: graph value and chain effect evaluated with desktop maths (`colourLook`, `window.__openember.colourValue`); renderer feed still open. |
 | Point Light | none | Point (no tabs) | Exact | No tabs. Labels renamed: Light color, Light intensity, Bulb size. |
 | Spot Light | none | Spot (no tabs) | Exact | No tabs. Labels renamed: Light color, Light intensity, Target position, Cone angle, Penumbra angle, Bulb size. |
 | Directional Light | none | Directional (no tabs) | Exact | No tabs. Labels renamed: Light color, Light intensity, Azimuth, Elevation. |
@@ -150,10 +150,28 @@ Limits and kinds deliberately left out this round:
   shows the write but does not yet feed generic writes into its live solver
   step or compiled force/emitter list; no legacy `WriteTarget` picker (the old
   fixed Force/Emitter list) is exposed in the browser.
-- Colour graph kinds (`colour`, `colour_selector`, `colour_ramp`,
-  `gradient_map`, `colour_adjust`) are edited and saved, but the web renderer
-  still reads the Render node look, not a colour node graph, so they are left
-  out.
+- Colour graph kinds (v0.62.0): the browser evaluates all five reachable kinds
+  with the desktop maths from `params/colour.rs` and `colour_map.rs`, using
+  desktop JSON field names. `web/src/node-math.js` has `colourRampOrdered`,
+  `colourRampSample`, `colourRampPacked`, `colourRampSourceCode`,
+  `colourSelectorSample`, `colourAdjustApply`, `turnHue`, `colourChain` and
+  `colourLook` (a pure `LookSettings` port: ramp packing, gradient map gain and
+  invert, adjust on ramp and background, flat colour on/off, selector fixed
+  ramp or wired Colour Ramp gradient). The inspector shows the evaluated value
+  and `window.__openember.colourValue(nodeId)` returns it. Cross-check
+  fixtures are pinned in `crates/openember-app/src/colour_map.rs`
+  (`v062_colour_fixtures_match_the_web_check`) and
+  `web/scripts/check-node-kinds.mjs`: ramp samples 0.25 = [0.5, 0.25, 0.5],
+  0.75 = [0.9, 0.55, 0.2]; selector fixed 0.5 = [0.9142857, 0.3457143, 0.08],
+  wired ramp 0.25 = [0.5, 0.25, 0.5]; adjust saturation 0 gives luma
+  [0.53662, 0.53662, 0.53662], hue 90 gives [0.9, 0.3943, 0.8728]; chain ramp
+  -> adjust -> map strength 0.5 ends at grey [0.31404, 0.31404, 0.31404].
+  Limits: the browser renderer still reads the Render node look, not a wired
+  colour graph, so `colourLook` is not yet fed into the WebGL shader; the
+  `OPENEMBER_AGE` environment override and node `strength` on a ramp are not
+  applied (desktop `colour_map::apply` also does not use ramp `strength`);
+  colour-chain links are followed by `colour` pin input only, and no colour
+  editor UI beyond the existing node rows is added.
 - Import kinds (`import`, `mesh_import`, `vdb_import`, `camera_import`,
   `midi_import`) need local files the browser does not read; they stay
   edit/save only.
