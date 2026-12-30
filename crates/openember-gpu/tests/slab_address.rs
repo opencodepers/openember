@@ -111,9 +111,10 @@ fn the_three_passes_keep_the_density_of_the_unsplit_path() {
     for _ in 0..12 {
         solver.step(&mut volume, &params).expect("step");
     }
-    // The checksum of the run before the slab address helper was introduced.
-    // It is captured from this same seeded box at 32³, twelve steps.
-    let expected = 2392.1367f32;
+    // The checksum of the run before the slab address helper was introduced,
+    // updated after the v0.59.0 issue #61 pressure fix moved the default flow
+    // (was 2392.1367).
+    let expected = 2333.6265f32;
     let mut sum = 0.0f32;
     for value in &volume.density {
         sum += value;
@@ -161,14 +162,16 @@ fn the_run_keeps_its_density_and_velocity_sums() {
         velocity += cell[0] + cell[1] + cell[2];
     }
     // The sums of the same seeded run before the forces, masks, inject,
-    // collider and multigrid transfers read through their slab helper.
+    // collider and multigrid transfers read through their slab helper,
+    // pinned after the v0.59.0 issue #61 pressure fix (were 2392.1367 and
+    // -44307.55).
     println!("seed sums: density {density} velocity {velocity}");
     assert!(
-        (density - 2392.1367).abs() < 1.0e-2,
+        (density - 2333.6265).abs() < 1.0e-2,
         "the density sum moved to {density}"
     );
     assert!(
-        (velocity + 44307.55).abs() < 1.0e-1,
+        (velocity + 10817.96).abs() < 1.0e-1,
         "the velocity sum moved to {velocity}"
     );
 }
