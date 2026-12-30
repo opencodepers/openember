@@ -126,8 +126,8 @@ with WebGL.
   key actions; Escape closes it. **Particle Emitter and Burst keys:** the
   Particle / Burst scope adds `particle.fuel`, `particle.rate`,
   `particle.heat`, `particle.weight`, `burst.fuel`, `burst.heat` and
-  `burst.weight`. Limits: one key at a time, in-page clipboard (not the OS
-  clipboard, not the OS clipboard); Bezier handles only for the selected
+  `burst.weight`. Limits: one key at a time, in-page clipboard (not the OS clipboard);
+  Bezier handles only for the selected
   parameter's Bezier keys; the key list covers the selected timeline node group
   plus Preset keys paths.
 
