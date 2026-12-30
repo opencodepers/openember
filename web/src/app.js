@@ -13,7 +13,7 @@ import { WorkerRenderer } from "./render-client.js";
 import { createSolverClient } from "./solver-client.js";
 import { makeZip, encodeExrRgba, encodeExrLayers, encodeGif, srgbChannelToLinear, validateVdbHeader } from "./export-formats.js";
 import { NODE_SCHEMAS, ADD_MENU_GROUPS, NODE_TYPE_LABELS } from "./node-schemas.js";
-import { modulatorNodeValue, isEvaluatedNode } from "./node-math.js";
+import { modulatorNodeValue, isEvaluatedNode, genericWrites } from "./node-math.js";
 
 const NODE_W = 156;
 const NODE_H = 56;
@@ -159,16 +159,81 @@ const BROWSER_NODE_NOTES = {
   volume_mask: "The browser solver compiles this node: it scales emitted density, temperature or fuel where the mask shape covers the emitter.",
   export_particles: "Used by the Particle stream export in the Export dialog. Its parameters edit and save with the project; the solver does not run it.",
 };
+// Numeric parameter paths of a web node, using the desktop field names.
+function numericPathsForNode(node) {
+  if (!node) return [];
+  const schema = NODE_SCHEMAS[node.type];
+  const out = new Set();
+  const walk = (value, prefix) => {
+    if (typeof value === "number" && Number.isFinite(value) && prefix) out.add(prefix);
+    else if (Array.isArray(value)) value.forEach((item, i) => walk(item, prefix ? `${prefix}.${i}` : String(i)));
+    else if (value && typeof value === "object") for (const [k, item] of Object.entries(value)) walk(item, prefix ? `${prefix}.${k}` : k);
+  };
+  const base = schema?.defaults ? schema.defaults : Object.fromEntries(Object.entries(node).filter(([k]) => !["id", "name", "type", "canvas", "target", "target_param"].includes(k)));
+  walk(base, "");
+  return [...out].sort();
+}
+function targetChoicesFor(node) {
+  const g = graph();
+  if (!g) return [];
+  const skip = new Set(["oscillator", "modulator", "mod_constant", "mod_cycle", "mod_combine", "mod_adsr"]);
+  return (g.nodes || []).filter((n) => Number(n.id) !== Number(node.id) && !skip.has(n.type)).map((n) => {
+    const paths = numericPathsForNode(n);
+    return paths.length ? { id: Number(n.id), name: n.name || nodeMeta(n.type).label, paths } : null;
+  }).filter(Boolean).sort((a, b) => a.id - b.id);
+}
+function paramTargetOf(node) {
+  if (node.type === "oscillator") return node.target && typeof node.target === "object" ? node.target : null;
+  return node.target_param && typeof node.target_param === "object" ? node.target_param : null;
+}
+function targetWiringHtml(node) {
+  if (!(node.type === "oscillator" || node.type === "modulator" || node.type.startsWith("mod_") && node.type !== "mod_combine" || node.type === "mod_combine")) return "";
+  if (node.type === "oscillator" || node.type === "modulator" || node.type.startsWith("mod_")) {
+    const choices = targetChoicesFor(node);
+    if (!choices.length) return `<div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Output</div><p class="oe-section-note spectrum-HelpText">No other node with a numeric parameter yet.</p></div>`;
+    const current = paramTargetOf(node);
+    const selected = current && choices.some((c) => c.id === Number(current.node)) ? String(current.node) : "none";
+    const nodeOpts = [{ value: "none", label: "None" }, ...choices.map((c) => ({ value: String(c.id), label: `${c.name} (#${c.id})` }))];
+    const setNode = (v) => {
+      if (v === "none") { if (node.type === "oscillator") delete node.target; else delete node.target_param; return; }
+      const id = Number(v);
+      const choice = choices.find((c) => c.id === id);
+      if (!choice) return;
+      const target = { node: id, param: choice.paths[0] };
+      if (node.type === "oscillator") node.target = target; else node.target_param = target;
+    };
+    const nodeId = addBinding({ kind: "select", label: "Target node", rerender: true, get: () => selected, set: setNode });
+    let h = `<div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Output</div>`;
+    h += `<p class="oe-section-note spectrum-HelpText">Write this node's value onto another node's parameter (desktop ParamTarget naming).</p>`;
+    h += selectHtml(nodeId, "Target node", nodeOpts, selected, "Node whose numeric parameter this modulator writes.");
+    if (selected !== "none") {
+      const choice = choices.find((c) => c.id === Number(selected));
+      if (choice) {
+        const path = current && choice.paths.includes(current.param) ? current.param : choice.paths[0];
+        const paramId = addBinding({ kind: "select", label: "Target parameter", rerender: false, get: () => path, set: (v) => {
+          const target = paramTargetOf(node);
+          if (target) target.param = v;
+        } });
+        h += selectHtml(paramId, "Target parameter", choice.paths.map((p) => ({ value: p, label: p })), path, "Numeric field name of the target node, as desktop ParamTarget stores it.");
+        const writes = genericWrites(graph(), state.frame || 0, nodeValueFps()).filter((w) => Number(w.node) === Number(selected));
+        if (writes.length) h += `<p class="oe-section-note spectrum-HelpText oe-node-write" id="oe-node-write">Writes at frame ${Math.round(state.frame || 0)}: #${writes[0].node} ${esc(writes[0].param)} = ${writes[0].value.toFixed(4)}</p>`;
+      }
+    }
+    h += `</div>`;
+    return h;
+  }
+  return "";
+}
 function genericNodeNote(type) {
   if (BROWSER_NODE_NOTES[type]) return BROWSER_NODE_NOTES[type];
   if (type === "import" || type === "mesh_import" || type === "vdb_import" || type === "camera_import" || type === "midi_import") {
     return "Parameters edit and save in the project. The browser build does not read local OBJ, VDB, camera or MIDI files; the desktop app runs the import.";
   }
   if (type === "mod_constant" || type === "oscillator") {
-    return "The browser evaluates this node with the same maths and parameter names as the desktop: Modulator: Constant gives its clamped value, and Oscillator gives offset + wave(shape, seconds * rate + phase) * amplitude at the project timeline frame rate. The desktop app can also wire the value into another node's parameter; the browser shows the value on the node card and here.";
+    return "The browser evaluates this node with the same maths and parameter names as the desktop: Modulator: Constant gives its clamped value, and Oscillator gives offset + wave(shape, seconds * rate + phase) * amplitude at the project timeline frame rate. The Output rows set a target node and parameter with desktop parameter names; the browser evaluates the write shown below the rows and exposes it through window.__openember.modulatorWrites.";
   }
   if (type === "mod_combine") {
-    return "The browser evaluates this node with the same maths and parameter names as the desktop: its sorted wired Modulator inputs are blended with mix, add, multiply or max and the node's Weight. The desktop app can also wire the value into another node's parameter; the browser shows the value on the node card and here.";
+    return "The browser evaluates this node with the same maths and parameter names as the desktop: its sorted wired Modulator inputs are blended with mix, add, multiply or max and the node's Weight. The Output rows set a target node and parameter with desktop parameter names; the browser evaluates the write shown below the rows.";
   }
   if (type === "modulator") {
     return "The browser evaluates the Math and Time shift modes with the same maths and parameter names as the desktop, reading sorted wired Modulator inputs (fallback value when an input is missing). Other modes edit and save only in the browser.";
@@ -1409,6 +1474,7 @@ function detailsForGeneric(node) {
   const fallbackAt = (path, fallback) => { const v = getPath(defaults, path); return v === undefined ? fallback : v; };
   let h = `<p class="oe-section-note spectrum-HelpText">${esc(schema.description || "")}</p>`;
   h += `<p class="oe-info">${esc(genericNodeNote(node.type))}</p>`;
+  h += targetWiringHtml(node);
   if (isEvaluatedNode(node)) {
     const value = nodeMathValue(node);
     const frame = Math.round(state.frame || 0);
@@ -4988,6 +5054,7 @@ const api = {
     return { type: node.type, frame: state.frame || 0, fps: nodeValueFps(), value: nodeMathValue(node) };
   },
   linkList: () => (graph()?.links || []).map((l) => ({ from: l.from?.node, kind: l.from?.pin?.kind || "", to: l.to?.node })),
+  modulatorWrites: () => genericWrites(graph(), state.frame || 0, nodeValueFps()).map((w) => ({ node: w.node, param: w.param, value: w.value })),
   benchmarkSolver,
   hardwareReport,
   loadPreset,
