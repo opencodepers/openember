@@ -255,9 +255,15 @@ with WebGL.
   and reuses matching frames from a previous ZIP through
   `exportParticlesRangeZip({ previousZip })` or the same-session cache (real
   file test deleted `spark.4.json`: 2 frames reused, 1 encoded, ZIP 221,981
-  bytes; STORE archives only; the real folder picker is still not
-  browser-driven). See `docs/PARITY.md` for the full web export table and
-  remaining gaps.
+  bytes; STORE archives only). v0.64.0 keeps the last particle ZIP in
+  IndexedDB (`web/src/particle-zip-store.js`): after a page reload the Export
+  dialog offers it back with its manifest fields (name, format, stream, frames,
+  step, file_count, resumed) and **Use saved ZIP** / **Forget saved ZIP**
+  buttons; the reload probe reused all 3 frames (manifest `resumed: 3`) from the
+  saved 221,981-byte ZIP. If IndexedDB is unavailable the ZIP still downloads
+  and the status line says saved-ZIP resume after reload is off. The real
+  native folder picker is still not browser-driven. See `docs/PARITY.md` for
+  the full web export table and remaining gaps.
 - All 50 remaining node kinds are present in the Add node dialog with real
   panels and `.ember` save. The browser solver compiles Shape Transform, Blend,
   Modifier, Noise, Volume Mask and the particle stream export; the web graph
