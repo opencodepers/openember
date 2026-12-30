@@ -129,6 +129,14 @@ uniform vec3 uSkyTop;
 uniform vec3 uSkyHorizon;
 uniform vec3 uSkyBottom;
 uniform float uSkyHdrOn;
+// 0.60.0 volumetric lights: up to four VolumeLight nodes, packed like the
+// desktop look.vol_light block (position/directional, travel/intensity,
+// colour/falloff, cone angle/shadow density).
+uniform int uVolLightCount;
+uniform vec4 uVolLightPos[4];
+uniform vec4 uVolLightDir[4];
+uniform vec4 uVolLightCol[4];
+uniform vec4 uVolLightShape[4];
 out vec4 outColor;
 
 float hash12(vec2 p) {
@@ -260,6 +268,74 @@ float shadowAt(vec3 p, vec3 ld) {
   return exp(-tau * 4.6);
 }
 
+// The light a VolumeLight node puts into a smoke sample, ported from the
+// desktop raymarch.wgsl volume_light_at: a point light falls off with
+// distance, a directional light crosses the box, an optional cone shapes the
+// beam, and smoke between the light and the sample shadows it.
+vec3 volumeLightAt(vec3 point, vec3 viewDir, float jitter) {
+  if (uVolLightCount <= 0) return vec3(0.0);
+  vec3 sum = vec3(0.0);
+  vec3 center = vec3(0.0);
+  float extent = WORLD * 1.7320508;
+  int steps = 4;
+  for (int i = 0; i < 4; i++) {
+    if (i >= uVolLightCount) break;
+    vec4 place = uVolLightPos[i];
+    vec4 travel = uVolLightDir[i];
+    vec4 tint = uVolLightCol[i];
+    vec4 shape = uVolLightShape[i];
+    bool directional = place.w > 0.5;
+    vec3 dir = normalize(travel.xyz + vec3(0.0, -1.0e-6, 0.0));
+    vec3 toLight = vec3(0.0, 1.0, 0.0);
+    float reach = 1.0;
+    float march = extent / float(steps);
+    if (directional) {
+      toLight = -dir;
+    } else {
+      vec3 delta = place.xyz - point;
+      float distance = length(delta);
+      if (distance < 1.0e-4) continue;
+      toLight = delta / distance;
+      float scaled = distance / max(tint.w, 1.0e-3);
+      reach = 1.0 / (1.0 + scaled * scaled);
+      march = min(distance, extent) / float(steps);
+    }
+    float cone = 1.0;
+    if (shape.x > 0.01) {
+      float angle = radians(clamp(shape.x, 0.0, 89.0));
+      if (directional) {
+        vec3 apex = center - toLight * extent * 0.65;
+        vec3 off = point - apex;
+        float along = max(dot(off, toLight), 0.0);
+        float perp = length(off - toLight * dot(off, toLight));
+        float radius = along * tan(angle) + extent * 0.035;
+        cone = (1.0 - smoothstep(radius * 0.55, radius, perp))
+          * smoothstep(0.0, extent * 0.08, along);
+      } else {
+        float cosCone = cos(angle);
+        float facing = dot(toLight, -dir);
+        cone = smoothstep(cosCone, cosCone + (1.0 - cosCone) * 0.35, facing);
+      }
+      if (cone <= 0.0) continue;
+    }
+    float shadow = 1.0;
+    float densityScale = clamp(shape.y, 0.0, 4.0);
+    if (densityScale > 0.0) {
+      vec3 p = point + toLight * march * (0.25 + 0.5 * jitter);
+      float optical = 0.0;
+      for (int s = 0; s < 4; s++) {
+        if (any(lessThan(p, vec3(-HALF_BOX))) || any(greaterThan(p, vec3(HALF_BOX)))) break;
+        optical += max(texture(uFields, p / WORLD + 0.5).r, 0.0) * (1.0 + uAbsorb * 0.35);
+        p += toLight * march;
+      }
+      shadow = exp(-optical * march * densityScale * 1.35);
+    }
+    float phase = 0.55 + 0.45 * max(dot(viewDir, toLight), 0.0);
+    sum += tint.rgb * (travel.w * reach * cone * shadow * phase);
+  }
+  return sum;
+}
+
 vec3 aces(vec3 x) {
   return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
@@ -336,7 +412,8 @@ void main() {
           float a = 1.0 - exp(-ext * uAbsorb * dt * 2.2);
           float lit = shadowAt(p, uLightDir);
           vec3 smoke = vec3(0.82, 0.83, 0.86) * (1.0 - 0.85 * clamp(soot, 0.0, 1.0))
-            * (ambCol + keyCol * uScatter * (0.02 + 0.98 * lit) * 0.28);
+            * (ambCol + keyCol * uScatter * (0.02 + 0.98 * lit) * 0.28
+              + volumeLightAt(p, rd, jitter) * 0.28);
           smoke += fire * 0.07;
           acc += T * (fire * uEmission * 13.0 * dt + smoke * a);
           T *= 1.0 - a;
@@ -555,7 +632,8 @@ void main() {
           optical += weight;
           float lit = shadowAt(p, uLightDir);
           vec3 smoke = vec3(0.82, 0.83, 0.86) * (1.0 - 0.85 * clamp(soot, 0.0, 1.0))
-            * (ambCol + keyCol * uScatter * (0.02 + 0.98 * lit) * 0.28);
+            * (ambCol + keyCol * uScatter * (0.02 + 0.98 * lit) * 0.28
+              + volumeLightAt(p, rd, jitter) * 0.28);
           dataScatter += weight * smoke;
           T *= segment;
           if (T < 0.012) break;
@@ -931,7 +1009,11 @@ export class VolumeRenderer {
       const count = gl.getProgramParameter(this.program, gl.ACTIVE_UNIFORMS);
       for (let i = 0; i < count; i++) {
         const info = gl.getActiveUniform(this.program, i);
-        this.uniforms[info.name] = gl.getUniformLocation(this.program, info.name);
+        const loc = gl.getUniformLocation(this.program, info.name);
+        this.uniforms[info.name] = loc;
+        // Array uniforms report names like "uVolLightPos[0]"; keep the base
+        // name too so the render path can set them without the suffix.
+        this.uniforms[info.name.replace(/\[0\]$/, "")] = loc;
       }
       this.spriteProgram = buildProgram(gl, SPRITE_VS, SPRITE_FS);
       this.spriteUniforms = {};
@@ -1357,6 +1439,7 @@ export class VolumeRenderer {
       ...(look.bgTop || []), ...(look.bgBottom || []), look.scene, look.detail, look.soot,
       ...(look.groundA || []), ...(look.groundB || []), look.groundChecker, look.groundRoughness, look.shadowCatcher,
       look.skyHdrOn, ...(look.skyTop || []), ...(look.skyHorizon || []), ...(look.skyBottom || []), toneMap,
+      JSON.stringify(look.volumeLights || []),
     ].join(",");
     if (postOn) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.postTargets.scene.fbo);
@@ -1397,6 +1480,23 @@ export class VolumeRenderer {
       gl.uniform3fv(u.uSkyHorizon, look.skyHorizon ?? [0.12, 0.12, 0.14]);
       gl.uniform3fv(u.uSkyBottom, look.skyBottom ?? [0.03, 0.04, 0.055]);
       gl.uniform1f(u.uSkyHdrOn, look.skyHdrOn ? 1.0 : 0.0);
+      const lights = (Array.isArray(look.volumeLights) ? look.volumeLights : []).slice(0, 4);
+      const lp = new Float32Array(16), ld = new Float32Array(16), lc = new Float32Array(16), ls = new Float32Array(16);
+      lights.forEach((l, i) => {
+        const p = l.position || [0, 0, 0];
+        const d = l.direction || [0, -1, 0];
+        const dl = Math.hypot(d[0] || 0, d[1] || 0, d[2] || 0) || 1;
+        const c = l.color || [1, 1, 1];
+        lp.set([Number(p[0]) || 0, Number(p[1]) || 0, Number(p[2]) || 0, l.directional ? 1 : 0], i * 4);
+        ld.set([(d[0] || 0) / dl, (d[1] || 0) / dl, (d[2] || 0) / dl, Math.max(0, Number(l.intensity) || 0)], i * 4);
+        lc.set([Math.max(0, Math.min(1, Number(c[0]) || 0)), Math.max(0, Math.min(1, Number(c[1]) || 0)), Math.max(0, Math.min(1, Number(c[2]) || 0)), Math.max(1.0e-3, Number(l.falloff) || 1)], i * 4);
+        ls.set([Math.max(0, Math.min(89, Number(l.angle) || 0)), Math.max(0, Math.min(4, Number(l.shadowDensity) || 0)), 0, 0], i * 4);
+      });
+      if (u.uVolLightCount) gl.uniform1i(u.uVolLightCount, lights.length);
+      if (u.uVolLightPos) gl.uniform4fv(u.uVolLightPos, lp);
+      if (u.uVolLightDir) gl.uniform4fv(u.uVolLightDir, ld);
+      if (u.uVolLightCol) gl.uniform4fv(u.uVolLightCol, lc);
+      if (u.uVolLightShape) gl.uniform4fv(u.uVolLightShape, ls);
     }
     gl.uniform3fv(u.uLightDir, light);
     gl.uniform3fv(u.uBgTop, look.bgTop ?? [0.1, 0.13, 0.17]);

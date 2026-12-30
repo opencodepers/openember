@@ -1906,7 +1906,32 @@ function lookFromRender() {
     soot: clamp(num(r.soot_density, 1.0), 0, 4),
     bloom: state.web.bloom !== false,
     temporal: state.web.temporal !== false,
+    volumeLights: webVolumeLights(),
   };
+}
+// VolumeLight nodes in the project graph, in the desktop scene order: up to
+// four enabled lights with positive intensity, packed for the WebGL shader.
+function webVolumeLights() {
+  const nodes = graph()?.nodes || [];
+  const out = [];
+  for (const n of nodes) {
+    if (n.type !== "volume_light" || n.enabled === false) continue;
+    const intensity = num(n.intensity, 2.5);
+    if (!(intensity > 0)) continue;
+    const color = arr3(n.color, [1.0, 0.72, 0.42]);
+    out.push({
+      directional: String(n.kind || "point") === "directional",
+      position: arr3(n.position, [0, 0.1, 0]),
+      direction: arr3(n.direction, [0.35, -1, 0.2]),
+      intensity,
+      color,
+      falloff: Math.max(1.0e-3, num(n.falloff, 2.0)),
+      angle: Math.max(0, Math.min(89, num(n.angle, 0))),
+      shadowDensity: Math.max(0, Math.min(4, num(n.shadow_density, 1.0))),
+    });
+    if (out.length >= 4) break;
+  }
+  return out;
 }
 function qualityFor() {
   const narrow = $("#canvas-wrap")?.clientWidth < 700 || window.innerWidth < 700;
