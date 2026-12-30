@@ -2,6 +2,78 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.62.0] — 2026-12-30
+
+OpenEmber 0.62.0 closes the v0.62.0 web parity round: multi-frame particle
+range export with a shared Rust manifest and folder resume, generic math /
+combine / time-shift modulator evaluation, modulator parameter wiring in the
+web node inspector, the five reachable colour graph kinds evaluated with the
+desktop maths, and an opt-in half-resolution density shadow volume. All web
+numbers are software GL (SwiftShader) on a cloud VM; no hardware GPU, display,
+Vulkan adapter, Houdini, Safari, Firefox or phone check was done.
+
+- **Web particle range export (PR #84).** The web Export dialog now has
+  Particle stream range controls: first/last frame, frame step, base name, one
+  file per frame (`<name>.<frame>.<ext>`) or one combined file, spawn frame per
+  particle, JSON/CSV, full/points stream, resume and folder/ZIP export. Files
+  and the shared `<name>.manifest.json` come from the shared Rust
+  `ParticleManifest` used by desktop; folder export reuses only files whose
+  manifest settings, frame, byte size and FNV-1a 64 checksum still match.
+  Desktop resume and manifest pin test `particle_manifest_and_resume_format_are_pinned`
+  (5 tests in `particle_export`); real-file web test in
+  `web/scripts/check-export-formats.mjs` (frames 2,4,6 at step 2:
+  `spark.2.json` 73,613 bytes, `spark.4.json` 73,609 bytes, `spark.6.json`
+  73,606 bytes; combined CSV 78,245 bytes, 1,440 data rows). Range bounds reject
+  non-finite/non-integer/above-4294967295 values and folder export aborts if the
+  scene identity changes before a sample or the manifest. Workbench case and
+  1440×900 screenshots in `docs/measurements/v0.62.0-item1*.png`.
+  `docs/measurements/v0.62.0-item1.md`.
+- **Generic modulators (PR #86).** `web/src/node-math.js` evaluates the generic
+  `modulator` Math and Time shift modes and `mod_combine` with the desktop
+  maths; generic Oscillator/Cycle/ADSR internals are evaluated and source remap
+  is supported; `mod_constant` and `oscillator` stay as before. Desktop pin
+  test `crates/openember-graph/tests/v062_web_node_math.rs` (3 passed); web
+  fixtures in `web/scripts/check-node-kinds.mjs` (26 checks passed).
+  `docs/measurements/v0.62.0-item2.md`.
+- **Modulator parameter wiring (PR #89; supersedes closed #87).** The web inspector Output section for
+  `oscillator`, `modulator`, `mod_constant`, `mod_cycle`, `mod_combine` and
+  `mod_adsr` picks a Target node and Target parameter with desktop
+  `ParamTarget` names (`strength`, `fuel`, `gravity.1`), stored as `target` or
+  `target_param`. `genericWrites`/`applyGenericWrites` port desktop
+  `generic_writes`/`apply_generic`; the panel shows the write at the current
+  frame and `window.__openember.modulatorWrites` returns it. Worked example:
+  sine oscillator rate 1 amplitude 2 -> emitter `fuel` = 2.0 and constant 3 ->
+  force `strength` = 3.0 at frame 15; repeated frame stable. Desktop
+  `v062_modulator_wiring` (2 passed), web 34 checks passed. Limit: the browser
+  evaluates and shows the write but does not feed it into the live solver step.
+  `docs/measurements/v0.62.0-item3.md`.
+- **Colour graph kinds (PR #90; supersedes closed #88).** The browser evaluates the five reachable
+  kinds with the desktop maths from `params/colour.rs` and `colour_map.rs`:
+  `colour`, `colour_selector` (fixed ember ramp or wired gradient),
+  `colour_ramp` (ordered/sample/packed/source codes), `gradient_map`
+  (gain/invert), `colour_adjust` (hue/saturation/contrast/brightness/strength)
+  plus `colourLook` chain apply. Cross-check fixtures desktop
+  (`crates/openember-app/src/colour_map.rs`, 8 colour_map tests passed) and
+  web (60 checks passed): ramp sample 0.25 = [0.5, 0.25, 0.5]; selector fixed
+  0.5 = [0.9142857, 0.3457143, 0.08]; adjust saturation 0 = [0.53662, 0.53662,
+  0.53662]; chain ramp -> adjust -> map 0.5 ends at grey [0.31404, 0.31404,
+  0.31404]. Honest limit left open and recorded in `docs/PARITY.md` and
+  `docs/ROADMAP.md`: the web renderer still reads the Render node look and does
+  not consume the wired colour graph yet. `docs/measurements/v0.62.0-item4.md`.
+- **Half-res density shadow option (PR #85).** Opt-in Render switch **Half-res
+  density shadow** (default off: full-resolution 4-step density self-shadow is
+  the quality default). Worker bakes a half-resolution transmittance volume
+  (CPU, `shadowBuildMs` reported), uploads R16F 3D texture (RGBA16F/32F
+  fallback, off on WebGL 1); `densitySelfShadow` takes one texture tap when on.
+  Software GL at 48³, 13 frames per mode: off 300.8 ms, full 318.9 ms, half
+  314.8 ms median (half 4.1 ms / 1.3% faster than full; first bake 6.0 ms);
+  pixel probe mean 45.75 full vs 45.77 half. Stills and four workbench captures
+  in `docs/measurements/v0.62.0-item5*.png`; `docs/measurements/v0.62.0-item5.md`.
+- **Docs and design audit (this PR).** README, web README, ROADMAP and
+  `docs/DESIGN_AUDIT.md` updated for the new export and node UI and the open
+  limits; desktop opencodepers-ui before/after screenshots were not taken (no
+  display/Vulkan on this VM) and hardware-GPU / Houdini boxes stay unticked.
+
 ## [0.61.0] — 2026-12-30
 
 OpenEmber 0.61.0 closes the remaining v0.60.0 web gaps that are reachable on

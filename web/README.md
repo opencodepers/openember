@@ -248,16 +248,26 @@ with WebGL.
   writes all selected grids. Browser exports now include an animated GIF
   (256-colour median-cut palette, infinite loop), a multi-layer EXR with every
   web-drawable AOV pass as `<layer>.A/B/G/R` channels, and single-frame EXR in
-  float32 or half-float; particle streams still export the current frame only.
-  See `docs/PARITY.md` for the full web export table and remaining gaps.
+  float32 or half-float. Particle stream export now has a multi-frame range
+  (`<name>.<frame>.<ext>` or one combined file) and the shared
+  `<name>.manifest.json` with folder resume (frames 2,4,6 at step 2 wrote
+  73,613 / 73,609 / 73,606 bytes; ZIP downloads do not resume). See
+  `docs/PARITY.md` for the full web export table and remaining gaps.
 - All 50 remaining node kinds are present in the Add node dialog with real
   panels and `.ember` save. The browser solver compiles Shape Transform, Blend,
-  Modifier, Noise, Volume Mask and the particle stream export; `mod_constant`
-  and `oscillator` evaluate their value with the desktop maths and parameter
-  names in `web/src/node-math.js` (shown on the node card and panel), while the
-  remaining kinds edit/save only and each panel states this. Modulator value
-  wiring into another node's parameter is still desktop only; see
-  `docs/PARITY.md` for the left-out kinds and why.
+  Modifier, Noise, Volume Mask and the particle stream export; the web graph
+  evaluates `mod_constant`, `oscillator`, generic Math and Time-shift
+  `modulator`, `mod_combine`, and the five reachable colour graph kinds
+  (`colour`, `colour_selector`, `colour_ramp`, `gradient_map`,
+  `colour_adjust`) with the desktop maths and parameter names in
+  `web/src/node-math.js` (shown on the node card and panel). Modulator nodes
+  have an Output section storing desktop `ParamTarget` `target`/`target_param`
+  values and show the evaluated write (`window.__openember.modulatorWrites`),
+  but generic writes are not fed into the live solver step. The colour graph
+  is evaluated as a pure look (`colourLook`) and is not yet consumed by the web
+  renderer, which still reads the Render node look. Generic Modulator
+  Oscillator/Cycle/ADSR modes, `mod_cycle`/`mod_adsr` and import kinds remain
+  edit/save only; see `docs/PARITY.md` for the left-out kinds and why.
 - Not tested on a hardware GPU, iOS Safari, Firefox or a physical phone. The
   check runs in headless Chromium with SwiftShader (software GL). Module
   workers are covered in Chromium only; the main-thread fallbacks are covered
@@ -269,11 +279,17 @@ with WebGL.
   self-shadow or motion blur.
 - Density self-shadow is WebGL 2 only, switchable in Render Settings with
   0..16 extra taps (default 4; desktop default 8), and affects the beauty and
-  Scattering passes. Motion blur is WebGL 2 only, shutter 0..2 frames (default
-  0 keeps the old image), uses a velocity/depth pass and eight fixed
+  Scattering passes. An opt-in **Half-res density shadow** switch (default off,
+  full resolution stays the quality default) bakes a half-resolution
+  transmittance volume on the worker CPU for one tap in the shadow march;
+  software GL at 48³ measured off 300.8 ms, full 318.9 ms, half 314.8 ms median
+  (half 4.1 ms / 1.3% faster than full; first bake 6.0 ms), and the switch is
+  off on WebGL 1. Motion blur is WebGL 2 only, shutter 0..2 frames (default 0
+  keeps the old image), uses a velocity/depth pass and eight fixed
   reconstruction taps; it does not blur particle sprites. Measurements are
-  software-GL only: `docs/measurements/v0.61.0-item1.md` and
-  `docs/measurements/v0.61.0-item2.md`.
+  software-GL only: `docs/measurements/v0.61.0-item1.md`,
+  `docs/measurements/v0.61.0-item2.md` and
+  `docs/measurements/v0.62.0-item5.md`.
 
 ## What the browser build does not do
 
