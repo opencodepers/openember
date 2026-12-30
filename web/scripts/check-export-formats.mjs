@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { crc32, makeZip, encodeExrRgba, encodeExrLayers, encodeGif, toHalf, srgbChannelToLinear, validateVdbHeader, fnv1a64Hex, particleFrameList, particleFileName, particleManifestPath, particleExpectedFiles, particleManifestCompatible, particleResumePlan, combineParticleFrames } from "../src/export-formats.js";
+import { crc32, makeZip, readZip, encodeExrRgba, encodeExrLayers, encodeGif, toHalf, srgbChannelToLinear, validateVdbHeader, fnv1a64Hex, particleFrameList, particleFileName, particleManifestPath, particleExpectedFiles, particleManifestCompatible, particleResumePlan, buildParticleRangeZip, particleZipResumePlan, combineParticleFrames } from "../src/export-formats.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "..", "..");
@@ -474,6 +474,90 @@ print("zipfile ok", len(want))
     const changed = { ...baseSpec, step: 1 };
     ok("a changed particle setting refuses the old manifest",
       particleManifestCompatible(manifest, changed) === false && particleResumePlan(manifest, changed, disk).reusable.size === 0);
+
+    // ZIP resume: manifest entry first, delete one frame from a real ZIP file,
+    // rerun and keep the two remaining frames without calling the sampler.
+    const zipFirstPath = path.join(tmp, "particle-range-first.zip");
+    const zipResumedPath = path.join(tmp, "particle-range-resumed.zip");
+    const zipEncode = (spec) => (want) => particleFrameText(want.frame, spec);
+    const zipManifest = (spec) => (entries, resumed) => buildParticleManifest({ ...spec, cancelled: false, resumed, files: entries });
+    const zipFirst = buildParticleRangeZip(baseSpec, { encodeFrame: zipEncode(baseSpec), buildManifest: zipManifest(baseSpec) });
+    fs.writeFileSync(zipFirstPath, zipFirst.zip);
+    const firstZipEntries = readZip(fs.readFileSync(zipFirstPath));
+    const firstZipNames = [...firstZipEntries.keys()];
+    const firstZipRows = JSON.parse(new TextDecoder().decode(firstZipEntries.get("spark.4.json")));
+    // Delete spark.4.json from the real ZIP file and write the damaged archive back.
+    firstZipEntries.delete("spark.4.json");
+    const damagedZip = makeZip([...firstZipEntries.entries()].map(([name, data]) => ({ name, data })));
+    fs.writeFileSync(zipFirstPath, damagedZip);
+    const damagedNames = [...readZip(fs.readFileSync(zipFirstPath)).keys()];
+    const zipEncoded = [];
+    const zipResumed = buildParticleRangeZip(baseSpec, {
+      previousZip: new Uint8Array(fs.readFileSync(zipFirstPath)),
+      encodeFrame: (want) => { zipEncoded.push(want.frame); return zipEncode(baseSpec)(want); },
+      buildManifest: zipManifest(baseSpec),
+    });
+    fs.writeFileSync(zipResumedPath, zipResumed.zip);
+    const resumedZipEntries = readZip(fs.readFileSync(zipResumedPath));
+    const resumedZipNames = [...resumedZipEntries.keys()];
+    const originalFrame = readZip(zipFirst.zip).get("spark.4.json");
+    const originalFrameFromFirst = zipFirst.entries.find((entry) => entry.path === "spark.4.json");
+    const zipChecksumsOk = zipResumed.manifest.files.every((entry) => {
+      const bytes = resumedZipEntries.get(entry.path);
+      return Boolean(bytes) && bytes.length === entry.bytes && fnv1a64Hex(bytes) === entry.checksum;
+    });
+    const zipRowsOk = JSON.parse(new TextDecoder().decode(resumedZipEntries.get("spark.4.json"))).length > 0;
+    let zipUnzipOk = false, zipUnzipOut = "";
+    try { zipUnzipOut = execFileSync("unzip", ["-t", zipResumedPath], { encoding: "utf8" }); zipUnzipOk = true; }
+    catch (err) { zipUnzipOut = String(err.stdout || err.message); }
+    ok("particle ZIP resume writes the manifest first, deletes one frame in a real file and reuses the other two without sampling them",
+      firstZipNames.join(",") === "spark.manifest.json,spark.2.json,spark.4.json,spark.6.json"
+        && firstZipRows.length > 0 && zipFirst.encoded.length === 3 && zipFirst.resumed === 0
+        && damagedNames.join(",") === "spark.manifest.json,spark.2.json,spark.6.json"
+        && zipResumed.manifest.resumed === 2 && zipResumed.manifest.file_count === 3
+        && zipResumed.reused.join(",") === "spark.2.json,spark.6.json"
+        && zipEncoded.join(",") === "4" && zipResumed.encoded.join(",") === "spark.4.json"
+        && resumedZipNames.join(",") === "spark.manifest.json,spark.2.json,spark.4.json,spark.6.json"
+        && zipChecksumsOk && zipRowsOk && zipUnzipOk
+        && resumedZipEntries.get("spark.2.json").length === zipFirst.entries.find((e) => e.path === "spark.2.json").bytes
+        && resumedZipEntries.get("spark.6.json").length === zipFirst.entries.find((e) => e.path === "spark.6.json").bytes
+        && originalFrame.length === originalFrameFromFirst.bytes && fnv1a64Hex(originalFrame) === originalFrameFromFirst.checksum,
+      `first ${zipFirst.zip.length} bytes, damaged ${damagedZip.length} bytes, resumed ${zipResumed.zip.length} bytes; reused ${zipResumed.reused.join("+")}; encoded frames ${zipEncoded.join(",")}; manifest.resumed ${zipResumed.manifest.resumed}; frame 4 ${originalFrame.length} bytes checksum ${originalFrameFromFirst.checksum}; unzip: ${zipUnzipOut.trim().split(/\r?\n/).pop()}`);
+    // Corrupt frame 6 in the damaged ZIP: both missing 4 and corrupt 6 are rewritten.
+    const corruptMap = readZip(fs.readFileSync(zipFirstPath));
+    const frame6 = corruptMap.get("spark.6.json").slice();
+    frame6[0] = frame6[0] === 0x5b ? 0x20 : 0x5b;
+    corruptMap.set("spark.6.json", frame6);
+    const corruptZip = makeZip([...corruptMap.entries()].map(([name, data]) => ({ name, data })));
+    const corruptEncoded = [];
+    const corruptResumed = buildParticleRangeZip(baseSpec, {
+      previousZip: corruptZip,
+      encodeFrame: (want) => { corruptEncoded.push(want.frame); return zipEncode(baseSpec)(want); },
+      buildManifest: zipManifest(baseSpec),
+    });
+    ok("particle ZIP resume rewrites a corrupt frame and keeps the good one",
+      corruptResumed.reused.join(",") === "spark.2.json" && corruptEncoded.join(",") === "4,6"
+        && corruptResumed.manifest.resumed === 1 && corruptResumed.encoded.join(",") === "spark.4.json,spark.6.json",
+      `reused ${corruptResumed.reused.join(",")}; encoded ${corruptEncoded.join(",")}`);
+    const changedZip = buildParticleRangeZip(changed, {
+      previousZip: zipFirst.zip,
+      encodeFrame: zipEncode(changed), buildManifest: zipManifest(changed),
+    });
+    ok("a changed particle setting refuses the ZIP manifest and rewrites every frame",
+      changedZip.resumed === 0 && changedZip.reused.length === 0 && changedZip.encoded.length === 5
+        && changedZip.manifest.resumed === 0 && changedZip.manifest.files.every((entry) => Number.isInteger(entry.frame)),
+      `changed step 1 -> frames ${changedZip.manifest.frames.join(",")}, encoded ${changedZip.encoded.length}`);
+    const planOnly = particleZipResumePlan(zipFirst.zip, baseSpec);
+    ok("particleZipResumePlan reports reusable frames from a ZIP",
+      planOnly.compatible === true && planOnly.reusable.size === 3 && planOnly.reusable.has("spark.2.json"));
+    const unsupportedZip = makeZip([{ name: "only.txt", data: "x" }]);
+    const uv = new DataView(unsupportedZip.buffer, unsupportedZip.byteOffset, unsupportedZip.byteLength);
+    let centralAt = -1;
+    for (let i = 0; i + 4 <= unsupportedZip.length; i++) if (uv.getUint32(i, true) === 0x02014b50) { centralAt = i; break; }
+    uv.setUint16(centralAt + 10, 8, true);
+    let compressedRejected = false;
+    try { readZip(unsupportedZip); } catch (err) { compressedRejected = /compression method 8/.test(String(err && err.message || err)); }
+    ok("readZip rejects compressed entries instead of resuming them", compressedRejected);
     // Combined single-file CSV mode.
     const combinedSpec = { ...baseSpec, name: "joined", format: "csv", stream: "points", start: 2, end: 4, step: 1, one_file_per_frame: false, spawn_per_frame: false };
     const combinedFolder = path.join(tmp, "particle-combined");
