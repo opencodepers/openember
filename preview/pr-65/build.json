@@ -2,10 +2,10 @@
   "name": "openember-web",
   "version": "0.57.0-web.1",
   "coreVersion": "0.57.0",
-  "commit": "ac5b6c7",
-  "builtAt": "2026-12-30T00:24:21.571Z",
-  "wasmBytes": 2391715,
-  "wasmSha256": "4ca3b7890ab371c4a6bc20f0532fcb7666f58a5e8b4e5cd6a43a0cea303f6731",
+  "commit": "37cfff4",
+  "builtAt": "2026-12-30T00:30:48.586Z",
+  "wasmBytes": 2393172,
+  "wasmSha256": "c405c20395dc6e2bbbb145691bc3bbe145a66cc54e1cb630fb06b1e0183c8619",
   "presets": 10,
   "hdrs": [
     "sky_dusk.hdr"

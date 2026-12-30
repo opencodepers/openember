@@ -8,6 +8,7 @@
 import { icon } from "./icons.js";
 import { loadEngine } from "./wasm.js";
 import { VolumeRenderer } from "./renderer.js";
+import { effectiveCamera, projectPoint } from "./camera.js";
 import { WorkerRenderer } from "./render-client.js";
 import { createSolverClient } from "./solver-client.js";
 import { makeZip, encodeExrRgba, srgbChannelToLinear, validateVdbHeader } from "./export-formats.js";
@@ -3350,7 +3351,12 @@ function cameraFromProject(project) {
   const yaw = Number.isFinite(Number(r.yaw)) ? Number(r.yaw) : 0.62;
   const pitch = Number.isFinite(Number(r.pitch)) ? clamp(Number(r.pitch), -1.2, 1.25) : 0.36;
   const zoom = Number.isFinite(Number(r.zoom)) && Number(r.zoom) > 0.2 ? clamp(Number(r.zoom), 0.35, 2.6) : 0.95;
-  return { yaw, pitch, zoom };
+  // Effective lens: a project may carry its own field of view, roll and lens
+  // distance scale; the renderer and the gizmo projection both use them.
+  const fov = Number.isFinite(Number(r.camera_fov ?? r.fov)) && Number(r.camera_fov ?? r.fov) > 0 ? Number(r.camera_fov ?? r.fov) : undefined;
+  const roll = Number.isFinite(Number(r.camera_roll ?? r.roll)) ? Number(r.camera_roll ?? r.roll) : 0;
+  const lensZoom = Number.isFinite(Number(r.lens_zoom)) && Number(r.lens_zoom) > 0 ? Number(r.lens_zoom) : 1;
+  return fov === undefined ? { yaw, pitch, zoom, roll, lensZoom } : { yaw, pitch, zoom, fov, roll, lensZoom };
 }
 function resetCamera() {
   state.camera = cameraFromProject(state.project);
@@ -3375,31 +3381,11 @@ function gzRotXYZ(v, deg) {
   [x, y] = [x * c - y * s, x * s + y * c];
   return [x, y, z];
 }
-function gzCamera(cam) {
-  const yaw = Number(cam.yaw) || 0, pitch = Number(cam.pitch) || 0;
-  const zoom = Math.max(0.2, Number(cam.zoom) || 1);
-  const dist = 2.95 / zoom;
-  const target = [0, -0.22, 0];
-  const cp = Math.cos(pitch);
-  const eye = [
-    target[0] + dist * Math.sin(yaw) * cp,
-    target[1] + dist * Math.sin(pitch),
-    target[2] + dist * Math.cos(yaw) * cp,
-  ];
-  const fwd = gzNorm(gzSub(target, eye));
-  const right = gzNorm(gzCross(fwd, [0, 1, 0]));
-  const up = gzCross(right, fwd);
-  return { eye, fwd, right, up, f: 1 / Math.tan((42 * Math.PI / 180) / 2) };
+function gzCamera(cam, w, h) {
+  return effectiveCamera(cam, w, h);
 }
 function gzProject(point, cam, w, h) {
-  const d = gzSub(point, cam.eye);
-  const cz = gzDot(d, cam.fwd);
-  if (!(cz > 0.02)) return null;
-  const aspect = Math.max(0.01, w / Math.max(1, h));
-  const x = (gzDot(d, cam.right) * cam.f / aspect / cz) * 0.5 + 0.5;
-  const y = 0.5 - (gzDot(d, cam.up) * cam.f / cz) * 0.5;
-  if (!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 100 || Math.abs(y) > 100) return null;
-  return { x: x * w, y: y * h };
+  return projectPoint(point, cam, w, h);
 }
 function gzRayDir(cam, rect, clientX, clientY) {
   const nx = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
@@ -3521,7 +3507,7 @@ function renderColliderGizmo() {
   const w = wrap.clientWidth, h = wrap.clientHeight;
   if (!w || !h) { state.gizmoLayout = null; return; }
   svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
-  const cam = gzCamera(state.camera);
+  const cam = gzCamera(state.camera, w, h);
   const nodes = (graph()?.nodes || []).filter((n) => n.type === "collider" || n.type === "cylinder_collider");
   const handles = [];
   let lines = "", dots = "";
@@ -3579,7 +3565,7 @@ function startColliderDrag(hit, e) {
   const p = colliderParamsOf(node);
   const r = canvas.getBoundingClientRect();
   const rect = { left: r.left, top: r.top, width: canvas.clientWidth, height: canvas.clientHeight };
-  const cam = gzCamera(state.camera);
+  const cam = gzCamera(state.camera, canvas.clientWidth, canvas.clientHeight);
   const point = colliderHandlePoints(p).find((h) => h.axis === hit.axis);
   if (!point) return false;
   state.colliderDrag = {
@@ -3831,6 +3817,14 @@ async function openProjectFromFile(file) {
     const canonical = state.engine.normalizeProject(text);
     const project = JSON.parse(canonical);
     if (raw && raw.web && typeof raw.web === "object") project.web = raw.web;
+    // Normalization has no rows for the optional lens settings; carry them
+    // from the opened file so the camera and a later save keep them.
+    if (raw && raw.render && typeof raw.render === "object") {
+      project.render = project.render || {};
+      for (const key of ["camera_fov", "fov", "camera_roll", "roll", "lens_zoom"]) {
+        if (raw.render[key] !== undefined) project.render[key] = raw.render[key];
+      }
+    }
     await adoptProject(project, { presetId: null, title: project.document.name || file.name, description: project.document.description || "" });
     showToast(`Opened ${file.name}.`);
   } catch (err) {
@@ -3952,6 +3946,15 @@ async function exportExrFrame(width, height) {
 }
 // ---------- frame sequence export (PNG / half-float EXR, shared exporter) ----------
 const SEQUENCE_PATTERN = "{name}_{frame:04}.{ext}";
+function sequenceFolderSupported() { return typeof window.showDirectoryPicker === "function"; }
+function setSequenceBusy(busy) {
+  const folder = $("#btn-export-seq-folder");
+  const zip = $("#btn-export-seq-zip");
+  const cancel = $("#btn-export-seq-cancel");
+  if (folder) folder.disabled = busy || !sequenceFolderSupported();
+  if (zip) zip.disabled = busy;
+  if (cancel) cancel.disabled = !busy;
+}
 function fnv1a64(bytes) {
   let hash = 0xcbf29ce484222325n;
   for (let i = 0; i < bytes.length; i++) {
@@ -3994,9 +3997,17 @@ function sequenceFrameBytes(canvasEl, width, height, enc) {
   }
   return state.engine.exportSequenceFrame(width, height, 1, enc.bitDepth, new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength));
 }
+async function settlePlayback() {
+  pause();
+  // An already-sent worker step can still resolve; let it settle before the
+  // start frame is captured so filenames and pixels agree.
+  for (let i = 0; i < 600 && (state.solver.stepPending || state.solver.busy || state.solver.wrapPending); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
 function sequenceManifest(spec) {
   return state.engine.exportSequenceManifest({
-    name: sequenceBaseName(), pattern: SEQUENCE_PATTERN,
+    name: sequenceBaseName(), pattern: SEQUENCE_PATTERN, pass: state.web.aov || "beauty",
     start: spec.start, end: spec.end, step: spec.step, width: spec.width, height: spec.height,
     format: spec.enc.format, bit_depth: spec.enc.bitDepth, cancelled: Boolean(spec.cancelled), resumed: spec.resumed || 0,
     files: spec.entries,
@@ -4006,7 +4017,7 @@ async function exportSequenceZip(width, height, count, enc) {
   if (state.busy) throw new Error("another export is running");
   if (!state.renderer) throw new Error("no renderer");
   if (!state.engine.exportSequenceFrame) throw new Error("the exporter bridge is not loaded");
-  pause();
+  await settlePlayback();
   state.busy = true;
   state.sequenceCancel = false;
   const startFrame = state.frame;
@@ -4016,19 +4027,21 @@ async function exportSequenceZip(width, height, count, enc) {
   try {
     for (let i = 0; i < count; i++) {
       if (state.sequenceCancel) { cancelled = true; break; }
+      const frameNumber = startFrame + i;
       const canvasEl = await renderStill(width, height, i === 0 ? 120 : 96);
       const bytes = sequenceFrameBytes(canvasEl, width, height, enc);
-      const name = state.engine.exportFrameName(SEQUENCE_PATTERN, sequenceBaseName(), state.frame, enc.ext);
+      const name = state.engine.exportFrameName(SEQUENCE_PATTERN, sequenceBaseName(), frameNumber, enc.ext);
       files.push({ name, data: bytes });
-      entries.push({ path: name, frame: state.frame, bytes: bytes.length, checksum: fnv1a64(bytes) });
+      entries.push({ path: name, frame: frameNumber, bytes: bytes.length, checksum: fnv1a64(bytes) });
       setSequenceProgress(`frame ${entries.length} of ${count} (${name})`);
       if (i < count - 1) await stepSim(1);
     }
-    const manifestText = sequenceManifest({ start: startFrame, end: state.frame, step: 1, width, height, enc, cancelled, resumed: 0, entries });
+    const endFrame = entries.length ? entries[entries.length - 1].frame : startFrame;
+    const manifestText = sequenceManifest({ start: startFrame, end: endFrame, step: 1, width, height, enc, cancelled, resumed: 0, entries });
     files.push({ name: "manifest.json", data: new TextEncoder().encode(manifestText) });
     const zip = makeZip(files);
     const blob = new Blob([zip], { type: "application/zip" });
-    downloadBlob(blob, `${sequenceBaseName()}-${enc.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-f${String(startFrame).padStart(4, "0")}-to-f${String(state.frame).padStart(4, "0")}-${width}x${height}.zip`);
+    downloadBlob(blob, `${sequenceBaseName()}-${enc.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-f${String(startFrame).padStart(4, "0")}-to-f${String(endFrame).padStart(4, "0")}-${width}x${height}.zip`);
     return { blob, manifest: JSON.parse(manifestText), frameCount: entries.length, cancelled };
   } finally {
     state.busy = false;
@@ -4043,11 +4056,11 @@ async function exportSequenceFolder(width, height, count, enc) {
   if (state.busy) throw new Error("another export is running");
   if (!state.renderer) throw new Error("no renderer");
   if (!state.engine.exportSequenceFrame) throw new Error("the exporter bridge is not loaded");
-  if (typeof window.showDirectoryPicker !== "function") {
+  if (!sequenceFolderSupported()) {
     throw new Error("this browser has no folder picker; use Download ZIP or a browser with the File System Access API");
   }
   const dir = await window.showDirectoryPicker({ mode: "readwrite" });
-  pause();
+  await settlePlayback();
   state.busy = true;
   state.sequenceCancel = false;
   const startFrame = state.frame;
@@ -4056,40 +4069,66 @@ async function exportSequenceFolder(width, height, count, enc) {
   let cancelled = false;
   const ext = enc.ext;
   try {
-    // Resume: keep a leading run of frames already in the chosen folder.
+    const expectedFormat = enc.format === 0 ? "png" : "exr";
+    const expectedDepth = enc.format === 1 ? enc.bitDepth : 0;
+    let previous = null;
+    try {
+      const handle = await dir.getFileHandle("manifest.json");
+      const file = await handle.getFile();
+      if (file.size > 0) previous = JSON.parse(await file.text());
+    } catch (err) { previous = null; }
+    const compatible = Boolean(previous) && previous.name === sequenceBaseName() && previous.pattern === SEQUENCE_PATTERN
+      && previous.width === width && previous.height === height && previous.start === startFrame
+      && previous.end === startFrame + count - 1 && previous.step === 1
+      && previous.format === expectedFormat && previous.bit_depth === expectedDepth;
+    const byPath = new Map();
+    if (compatible && Array.isArray(previous.files)) {
+      for (const item of previous.files) if (item && typeof item.path === "string") byPath.set(item.path, item);
+    }
+    // Resume: keep a leading run of frames whose bytes still match the
+    // previous manifest's size and checksum.
     for (let i = 0; i < count; i++) {
+      if (state.sequenceCancel) { cancelled = true; break; }
       const frame = startFrame + i;
       const name = state.engine.exportFrameName(SEQUENCE_PATTERN, sequenceBaseName(), frame, ext);
+      const recorded = compatible ? byPath.get(name) : null;
+      if (!recorded || recorded.frame !== frame) break;
       try {
         const handle = await dir.getFileHandle(name);
         const file = await handle.getFile();
-        if (file.size > 0) {
-          const bytes = new Uint8Array(await file.arrayBuffer());
-          entries.push({ path: name, frame, bytes: bytes.length, checksum: fnv1a64(bytes) });
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (bytes.length === Number(recorded.bytes) && fnv1a64(bytes) === recorded.checksum) {
+          entries.push({ path: name, frame, bytes: bytes.length, checksum: recorded.checksum });
           resumed++;
           continue;
         }
-      } catch (err) { /* the file does not exist yet */ }
+      } catch (err) { /* missing or unreadable: render fresh */ }
       break;
     }
-    // Catch the solver up to the first missing frame.
-    const target = startFrame + resumed;
-    while (state.frame < target) await stepSim(1);
-    setSequenceProgress(resumed ? `resuming after frame ${target - 1} (${resumed} kept)` : "starting");
-    for (let i = resumed; i < count; i++) {
-      if (state.sequenceCancel) { cancelled = true; break; }
-      const canvasEl = await renderStill(width, height, i === 0 ? 120 : 96);
-      const bytes = sequenceFrameBytes(canvasEl, width, height, enc);
-      const name = state.engine.exportFrameName(SEQUENCE_PATTERN, sequenceBaseName(), state.frame, ext);
-      const handle = await dir.getFileHandle(name, { create: true });
-      const writable = await handle.createWritable();
-      await writable.write(bytes);
-      await writable.close();
-      entries.push({ path: name, frame: state.frame, bytes: bytes.length, checksum: fnv1a64(bytes) });
-      setSequenceProgress(`frame ${entries.length} of ${count} (${name})`);
-      if (i < count - 1) await stepSim(1);
+    if (!cancelled) {
+      const target = startFrame + resumed;
+      while (state.frame < target && !state.sequenceCancel) await stepSim(1);
+      if (state.sequenceCancel) cancelled = true;
     }
-    const manifestText = sequenceManifest({ start: startFrame, end: startFrame + count - 1, step: 1, width, height, enc, cancelled, resumed, entries });
+    setSequenceProgress(resumed ? `resuming after frame ${startFrame + resumed - 1} (${resumed} kept)` : "starting");
+    if (!cancelled) {
+      for (let i = resumed; i < count; i++) {
+        if (state.sequenceCancel) { cancelled = true; break; }
+        const frameNumber = startFrame + i;
+        const canvasEl = await renderStill(width, height, i === 0 ? 120 : 96);
+        const bytes = sequenceFrameBytes(canvasEl, width, height, enc);
+        const name = state.engine.exportFrameName(SEQUENCE_PATTERN, sequenceBaseName(), frameNumber, ext);
+        const handle = await dir.getFileHandle(name, { create: true });
+        const writable = await handle.createWritable();
+        await writable.write(bytes);
+        await writable.close();
+        entries.push({ path: name, frame: frameNumber, bytes: bytes.length, checksum: fnv1a64(bytes) });
+        setSequenceProgress(`frame ${entries.length} of ${count} (${name})`);
+        if (i < count - 1) await stepSim(1);
+      }
+    }
+    const endFrame = startFrame + count - 1;
+    const manifestText = sequenceManifest({ start: startFrame, end: endFrame, step: 1, width, height, enc, cancelled, resumed, entries });
     const manifestHandle = await dir.getFileHandle("manifest.json", { create: true });
     const manifestWritable = await manifestHandle.createWritable();
     await manifestWritable.write(manifestText);
@@ -4215,6 +4254,11 @@ async function saveProject() {
   const canonical = state.engine.normalizeProject(JSON.stringify({ ...p, web }));
   const out = JSON.parse(canonical);
   out.render = { ...(out.render || {}), yaw: p.render.yaw, pitch: p.render.pitch, zoom: p.render.zoom };
+  // Keep the optional lens settings the loader accepts; the canonical render
+  // struct has no rows for them, so restore what the project carried.
+  for (const key of ["camera_fov", "fov", "camera_roll", "roll", "lens_zoom"]) {
+    if (p.render?.[key] !== undefined) out.render[key] = p.render[key];
+  }
   out.web = web;
   const text = JSON.stringify(out, null, 2) + "\n";
   downloadBlob(new Blob([text], { type: "application/json" }), `${docName()}.ember`);
@@ -5254,12 +5298,10 @@ function bindEvents() {
     finally { btn.disabled = false; }
   });
   $("#btn-export-seq-folder").addEventListener("click", async () => {
-    const btn = $("#btn-export-seq-folder");
-    const cancelBtn = $("#btn-export-seq-cancel");
     const [w, h] = String($("#export-seq-size").value).split("x").map(Number);
     const count = Number($("#export-seq-frames").value) || 3;
     const enc = sequenceEncoding();
-    btn.disabled = true; cancelBtn.disabled = false;
+    setSequenceBusy(true);
     setSequenceProgress("Wait for the folder choice…");
     setFlash(`Rendering ${count} ${enc.label} frames to a folder…`, "warn");
     try {
@@ -5269,15 +5311,13 @@ function bindEvents() {
     } catch (err) {
       setFlash("Sequence export failed: " + shortError(err.message), "error");
       setSequenceProgress("Failed");
-    } finally { btn.disabled = false; cancelBtn.disabled = true; }
+    } finally { setSequenceBusy(false); }
   });
   $("#btn-export-seq-zip").addEventListener("click", async () => {
-    const btn = $("#btn-export-seq-zip");
-    const cancelBtn = $("#btn-export-seq-cancel");
     const [w, h] = String($("#export-seq-size").value).split("x").map(Number);
     const count = Number($("#export-seq-frames").value) || 3;
     const enc = sequenceEncoding();
-    btn.disabled = true; cancelBtn.disabled = false;
+    setSequenceBusy(true);
     setFlash(`Rendering ${count} ${enc.label} frames…`, "warn");
     try {
       const out = await exportSequenceZip(w, h, count, enc);
@@ -5286,13 +5326,13 @@ function bindEvents() {
     } catch (err) {
       setFlash("Sequence export failed: " + shortError(err.message), "error");
       setSequenceProgress("Failed");
-    } finally { btn.disabled = false; cancelBtn.disabled = true; }
+    } finally { setSequenceBusy(false); }
   });
   $("#btn-export-seq-cancel").addEventListener("click", () => {
     state.sequenceCancel = true;
     setSequenceProgress("Cancelling after the current frame…");
   });
-  if (typeof window.showDirectoryPicker !== "function") {
+  if (!sequenceFolderSupported()) {
     const folderBtn = $("#btn-export-seq-folder");
     if (folderBtn) {
       folderBtn.disabled = true;
