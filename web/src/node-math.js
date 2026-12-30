@@ -433,7 +433,7 @@ export function colourRampSourceCode(params) {
 export function colourSelectorSample(params, gradientStops = null) {
   const p = params || {};
   const position = Number.isFinite(Number(p.position)) ? Number(p.position) : 0.5;
-  if (Array.isArray(gradientStops)) {
+  if (Array.isArray(gradientStops) && gradientStops.length) {
     return colourRampSample({ stops: gradientStops }, position);
   }
   const t = clamp(position, 0, 1);

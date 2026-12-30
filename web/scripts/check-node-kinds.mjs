@@ -194,7 +194,7 @@ for (const [blend, weight, expected] of combineCases) {
   check("colour_selector wired ramp without stops uses desktop default ramp", defaultSel && tripleNear(defaultSel.color, [0.5, 0.485, 0.465]), JSON.stringify(defaultSel));
   defaultRampGraph.nodes[0].stops = [];
   const emptySel = colourNodeValue(defaultRampGraph, 2);
-  check("colour_selector wired ramp with empty stops stays black", emptySel && tripleNear(emptySel.color, [0, 0, 0]), JSON.stringify(emptySel));
+  check("colour_selector wired empty stops falls back to fixed ember ramp", emptySel && tripleNear(emptySel.color, [0.9142857, 0.3457143, 0.08]), JSON.stringify(emptySel));
   const mapBase = { ...base, ramp: [[0, 0.2, 0.4, 0.6], [1000, 0.3, 0.5, 0.7], [2000, 0.4, 0.6, 0.8], [3000, 0.5, 0.7, 0.9]] };
   const mapNoStrength = colourLook({ nodes: [{ id: 1, type: "gradient_map" }, { id: 2, type: "render" }], links: [wire(1, 2)] }, 2, mapBase).look;
   check("gradient_map missing strength defaults to 1", tripleNear(mapNoStrength.ramp[0].slice(1), [0.2, 0.4, 0.6]) && tripleNear(mapNoStrength.ramp[3].slice(1), [0.5, 0.7, 0.9]), JSON.stringify(mapNoStrength.ramp));
