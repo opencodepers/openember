@@ -478,7 +478,7 @@ try {
   // layer must equal a plain Beauty render; each named AOV layer must differ.
   const layerStart = [];
   for (const [view, name] of [[1, "density"], [2, "temperature"], [3, "velocity"]]) {
-    await page.click(`.oe-view-tab[data-view="${view}"]`);
+    await page.evaluate((v) => document.querySelector(`.oe-view-tab[data-view="${v}"]`)?.click(), view);
     await page.waitForTimeout(60);
     const layered = await grabDownload(page, () => page.evaluate(() => { window.__openember.exportExrLayersFrame(64, 36, ["beauty", "density", "temperature", "velocity"]); }), 180000);
     await pause(page);
@@ -486,7 +486,7 @@ try {
     const a = exrLayerData(layered.buf, 64, 36, name);
     layerStart.push({ name, bytes: layered.buf.length, b, a });
   }
-  await page.click('.oe-view-tab[data-view="0"]');
+  await page.evaluate(() => document.querySelector('.oe-view-tab[data-view="0"]')?.click());
   await page.waitForTimeout(60);
   const beautyRef = await grabDownload(page, () => page.evaluate(() => { window.__openember.exportExrFrame(64, 36, 32); }), 180000);
   await pause(page);
