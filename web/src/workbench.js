@@ -369,6 +369,18 @@ import { ICONS } from "./icons.js";
       ))
   ));
 
+  const nodeValueLine = (id, text) => {
+    const p = el("p", "oe-section-note spectrum-HelpText oe-node-value");
+    p.id = id;
+    p.textContent = text;
+    return p;
+  };
+  specs.push(card("Colour graph evaluated value",
+    row("gradient map", nodeValueLine("wb-colour-value", 'Evaluated colour graph value: {"kind":"gradient_map","strength":0.5,"invert":true}')),
+    row("long ramp output", nodeValueLine("wb-colour-value-long", 'Evaluated colour graph value: {"kind":"colour_ramp","source":2,"packed":[[0,0.02,0.02,0.03],[333.3333,0.34,0.33,0.32],[666.6667,0.66,0.64,0.61],[1000,0.98,0.95,0.9]],"ordered":[{"at":0,"color":[0.02,0.02,0.03]},{"at":1,"color":[0.98,0.95,0.9]}]}')),
+    row("empty", nodeValueLine("wb-colour-value-empty", "Evaluated colour graph value: null"))
+  ));
+
   specs.push(card("Density self-shadow controls",
     ssSwitch("wb-self-shadow-on", "Density self-shadow", true, false),
     ssSwitch("wb-self-shadow-off", "Density self-shadow (off)", false, false),

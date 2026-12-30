@@ -602,6 +602,18 @@ before/after screenshots remain unverified (no display/Vulkan on this VM).
   inspector was syntax and helper tested, not clicked through in a browser this
   turn; the owner should check the two selects and the wrapped value line in
   the narrow Details panel.
+- **Colour evaluated value follow-up (PR #92).** Late CodeRabbit comments on
+  the merged #90 found that the evaluated line did not refresh after a colour
+  parameter edit and had no workbench case. `applyEdit` now refreshes
+  `#oe-colour-value` in place; a Chromium SwiftShader probe set the selector
+  Position slider to 0.9 and saw the line match `colourValue` on the same DOM
+  element. Workbench case `Colour graph evaluated value` covers the default
+  gradient-map line, a long ramp output and the empty `null` state; fresh
+  1440×900 captures are committed as
+  `docs/measurements/v0.62.0-item4-workbench-{dark,light}-{comfortable,compact}-1440x900.png`
+  (20 cards; `#wb-colour-value` and `#wb-colour-value-long` present once each;
+  I did not view them by eye, so the owner should check long-output wrapping in
+  the narrow workbench card).
 - **Half-res density self-shadow switch (item 5, PR #85).** Render Settings
   adds a Spectrum 2 switch row **Half-res density shadow** (default off,
   full-resolution full quality default) beside the existing Density
