@@ -81,6 +81,13 @@ pub struct SimParams {
     /// Temperature width of the reaction sheet, in simulation temperature
     /// units. Smaller values make a thinner, sharper flame sheet.
     pub sheet_thickness: f32,
+    /// Fast pressure projection: single-level warm-started Jacobi with an
+    /// early exit at `pressure_tolerance`, no coarse levels. Off keeps the
+    /// recursive V-cycle path every earlier release used.
+    pub fast_projection: bool,
+    /// Largest pressure residual that stops the fast projection and the
+    /// multi-cycle solve, in grid divergence units. Zero never stops early.
+    pub pressure_tolerance: f32,
 }
 
 impl Default for SimParams {
@@ -117,6 +124,8 @@ impl Default for SimParams {
             turbulence_time_scale: 1.0,
             reaction_sheet: 0.0,
             sheet_thickness: 0.25,
+            fast_projection: false,
+            pressure_tolerance: 0.05,
         }
     }
 }

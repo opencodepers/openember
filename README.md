@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.58.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.58.0)
+[![Release](https://img.shields.io/badge/release-v0.59.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.58.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -581,6 +581,55 @@ checks with zero page errors; fresh web and desktop workbench captures
 [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md),
 [docs/PERFORMANCE.md](docs/PERFORMANCE.md) and
 [docs/releases/v0.58.0.md](docs/releases/v0.58.0.md).
+
+## Solver speed and column preset (0.59.0)
+
+Version 0.59.0 fixes issues #60 and #61 in the pressure solver, adds a fast
+single-level projection switch with a pressure tolerance, adds the
+`scene_column` preset with beauty and density AOV proofs, and leaves the flame
+sheet tune from 0.58.0 because a sharper variant measured worse.
+
+- **Fast projection (issue #60).** `smooth` copies `next` back after an odd
+  sweep count, so the 1-sweep Fast preset and odd custom counts keep their last
+  sweep. New `SimParams.fast_projection` (default false, old V-cycle path) and
+  `pressure_tolerance` (default 0.05, clamp 0..10, UI 0..1): warm-started
+  single-level fine-level Jacobi with early exit at the residual tolerance; the
+  GPU smooths level 0 only. **Fast projection** and **Pressure tolerance** rows
+  sit in the desktop Solver tab, the web Solver section and both workbenches.
+  Golden hashes moved on purpose in `solver_tuning.rs`.
+- **Multigrid (issue #61).** Restricted residual is `(applied + rhs) * 4` in
+  the interior and boundary paths of the CPU and WGSL code, open-top
+  prolongation weight 0.75, and the GPU uses coarse-first on every multi-level
+  grid with one fixed schedule per substep. Convergence on CPU 128³ 4 threads:
+  residual 3.16e-2 at 1 cycle, 2.36e-3 at 4, 8.54e-4 at 8.
+- **Measured timings (same run, seeded field, no hardware GPU).** 128³
+  1/2/4 threads: 160.6 / 113.4 / 86.9 ms fast vs 173.4 / 135.5 / 95.5 ms
+  V-cycle; 256³: 1343.4 / 777.0 / 721.9 ms vs 1473.8 / 902.7 / 719.6 ms
+  (no gain at 4 threads). `openember bench --steps 2 --runs 5` on
+  `rh0l6v20ah` (llvmpipe): 256³ 1256.049 / 899.018 / 553.960 ms/step at
+  1/2/4 threads, sparse 72.548, dense 75.897, VDB write 6.966 / read 4.324
+  ms/frame, viewport skipped. The difference against the 0.58.0 report is a
+  shared-VM measurement and is not claimed as a pure solver speedup.
+- **Flame sheets: tried and rejected.** A thinner reaction sheet (18 / 0.07,
+  cooling 0.70, turbulence 4.8, detail_warp 4.0) was rendered at 128³ and cut
+  the edge-gradient mean to 116.0 (bright variant) and 91.9 (preset) against
+  164.1, with edge max 330.8 / 263.4 against 448.5. The 0.58.0 tune ships
+  unchanged; no sharpness win is claimed.
+- **`scene_column`.** New 64³ preset: dense cylinder emitter (fuel 8, temp
+  1.15, upward 6.0 at rate 2.0), buoyancy 5, turbulence 0.9, wind 0.95, floor
+  and dusk sky. Frame 30 at 1280x720:
+
+![v0.59.0 column and density AOV, with 0.58.0 campfire proofs](docs/measurements/v0.59.0-comparison-sheet.png)
+
+The beauty still shows a dense tapering column to the top edge (edge mean
+85.2, max 166.0, p99 core 190, 170, 135, 0 clipped pixels); the stem is
+straight to slightly leaning, not clearly bent. The density AOV differs from
+the empty sky by more than 12/255 in 9.6% of upper-65% rows and 7.4% of
+top-15% rows. Campfire proof numbers are unchanged from 0.58.0: edge mean
+164.1 (128³) and 229.5 (256³), core p99 236, 220, 175 / 229, 227, 188, 0 / 0
+clips. **Not reached:** razor-thin curling sheets, a clearly bending column
+stem, hardware-GPU timings, Houdini; 128³ is still softer than the EmberGen
+288³ reference. Details: [docs/releases/v0.59.0.md](docs/releases/v0.59.0.md).
 
 ## Flame sheets and smoke column (0.58.0)
 

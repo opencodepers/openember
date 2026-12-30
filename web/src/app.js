@@ -530,6 +530,8 @@ function detailsForSim(node) {
     { value: "rk4", label: "RK4" },
   ], scheme, "Velocity backtrace scheme: Semi-Lagrangian is first order, MacCormack is second order with limiting, RK4 is four-stage Runge-Kutta with the step capped at 0.5 cells.");
   h += toggleRow(node, "adaptive_substeps", "Adaptive substeps", "Pick substeps from the flow speed, never above Substeps.");
+  h += toggleRow(node, "fast_projection", "Fast projection", "Warm-started single-level pressure solve with an early exit at the pressure tolerance. Off keeps the recursive multigrid V-cycle.");
+  h += rangeRow(node, "pressure_tolerance", "Pressure tolerance", 0, 1, 0.005, "Largest pressure residual that stops the fast projection and multi-cycle solve, in grid divergence units; 0 never stops early.");
   h += rangeRow(node, "reaction_sheet", "Reaction sheet", 0, 32, 0.1, "Thin reaction-sheet burn boost around ignition + 0.75; 0 keeps the old flame front.");
   h += rangeRow(node, "sheet_thickness", "Sheet thickness", 0.02, 2, 0.01, "Temperature width of the reaction sheet band.");
   h += `</div>`;

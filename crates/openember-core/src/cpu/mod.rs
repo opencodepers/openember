@@ -483,6 +483,17 @@ impl CpuSolver {
         apply_velocity_boundaries(&mut vol.velocity, &dims);
 
         let started = now();
+        let mut opts = self.pressure;
+        opts.fast = p.fast_projection;
+        if opts.tolerance <= 0.0
+            && (p.fast_projection || p.pressure_tolerance > 0.0 && opts.max_cycles > 1)
+        {
+            opts.tolerance = p.pressure_tolerance.max(0.0);
+        }
+        if p.fast_projection {
+            // The fast path always warm-starts from the previous pressure.
+            opts.warm_start = true;
+        }
         let outcome: PressureOutcome = pressure::project_with_relax(
             &mut vol.velocity,
             &mut self.scratch.grid_velocity,
@@ -493,11 +504,11 @@ impl CpuSolver {
             p.projection_relax,
             k,
             &self.pool,
-            self.pressure,
+            opts,
         );
         apply_velocity_boundaries(&mut vol.velocity, &dims);
         self.last_pressure_cycles += outcome.cycles;
-        if self.pressure.tolerance > 0.0 {
+        if opts.tolerance > 0.0 {
             self.last_pressure_residual = outcome.residual;
         }
         self.pass_ms

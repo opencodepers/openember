@@ -94,6 +94,16 @@ pub struct SimulationParams {
     /// Temperature width of the reaction sheet, 0.02 to 2.0.
     #[serde(default = "default_sheet_thickness")]
     pub sheet_thickness: f32,
+    /// Fast single-level pressure projection path.
+    #[serde(default)]
+    pub fast_projection: bool,
+    /// Pressure residual threshold for the fast and multi-cycle solves.
+    #[serde(default = "default_pressure_tolerance")]
+    pub pressure_tolerance: f32,
+}
+
+fn default_pressure_tolerance() -> f32 {
+    0.05
 }
 
 fn default_sheet_thickness() -> f32 {
@@ -161,6 +171,8 @@ impl SimulationParams {
             )],
             reaction_sheet: params.reaction_sheet,
             sheet_thickness: params.sheet_thickness,
+            fast_projection: params.fast_projection,
+            pressure_tolerance: params.pressure_tolerance,
         }
     }
 
@@ -316,6 +328,12 @@ impl SimulationParams {
                 self.sheet_thickness.clamp(0.02, 2.0)
             } else {
                 0.25
+            },
+            fast_projection: self.fast_projection,
+            pressure_tolerance: if self.pressure_tolerance.is_finite() {
+                self.pressure_tolerance.clamp(0.0, 10.0)
+            } else {
+                0.05
             },
             turbulence_seed: self.turbulence_seed,
             adaptive_substeps: self.adaptive_substeps,
