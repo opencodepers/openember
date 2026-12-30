@@ -13,6 +13,7 @@ import { WorkerRenderer } from "./render-client.js";
 import { createSolverClient } from "./solver-client.js";
 import { makeZip, encodeExrRgba, srgbChannelToLinear, validateVdbHeader } from "./export-formats.js";
 import { NODE_SCHEMAS, ADD_MENU_GROUPS, NODE_TYPE_LABELS } from "./node-schemas.js";
+import { modulatorNodeValue } from "./node-math.js";
 
 const NODE_W = 156;
 const NODE_H = 56;
@@ -163,8 +164,11 @@ function genericNodeNote(type) {
   if (type === "import" || type === "mesh_import" || type === "vdb_import" || type === "camera_import" || type === "midi_import") {
     return "Parameters edit and save in the project. The browser build does not read local OBJ, VDB, camera or MIDI files; the desktop app runs the import.";
   }
+  if (type === "mod_constant" || type === "oscillator") {
+    return "The browser evaluates this node with the same maths and parameter names as the desktop: Modulator: Constant gives its clamped value, and Oscillator gives offset + wave(shape, seconds * rate + phase) * amplitude at the project timeline frame rate. The desktop app can also wire the value into another node's parameter; the browser shows the value on the node card and here.";
+  }
   if (type === "modulator" || type.startsWith("mod_") || type === "oscillator") {
-    return "Parameters edit and save in the project. The browser build does not evaluate modulator nodes; the desktop app drives keyed parameters with them.";
+    return "Parameters edit and save in the project. The browser build does not evaluate this modulator kind yet; the desktop app drives keyed parameters with it.";
   }
   if (type === "colour_ramp" || type === "gradient_map" || type === "colour_adjust" || type === "colour" || type === "colour_selector") {
     return `Parameters edit and save in the project. The browser viewport uses the Render node's look controls, not a Colour node graph.`;
@@ -1399,6 +1403,17 @@ function detailsForGeneric(node) {
   const fallbackAt = (path, fallback) => { const v = getPath(defaults, path); return v === undefined ? fallback : v; };
   let h = `<p class="oe-section-note spectrum-HelpText">${esc(schema.description || "")}</p>`;
   h += `<p class="oe-info">${esc(genericNodeNote(node.type))}</p>`;
+  if (node.type === "mod_constant" || node.type === "oscillator") {
+    const value = nodeMathValue(node);
+    const frame = Math.round(state.frame || 0);
+    h += `<p class="oe-section-note spectrum-HelpText oe-node-value" id="oe-node-value">Evaluated value at frame ${frame} (${nodeValueFps()} fps): ${value === null ? "–" : value.toFixed(4)}</p>`;
+    const sec = schema.sections.find((x) => x.title === "Source remap");
+    if (sec) {
+      // Source remap is listed for parameter parity with the desktop schema,
+      // but the browser does not wire a source parameter into a node value.
+      h += `<p class="oe-section-note spectrum-HelpText">Source remap rows edit and save with the project. The browser evaluates the value without a source input; the desktop app applies the remap.</p>`;
+    }
+  }
   for (const sec of schema.sections || []) {
     if (!sec.fields || !sec.fields.length) continue;
     h += `<div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">${esc(sec.title || "Parameters")}</div>`;
@@ -2286,6 +2301,15 @@ function portPos(node, side) {
   const [x, y] = node.canvas || [0, 0];
   return side === "out" ? [x + NODE_W, y + NODE_H / 2] : [x, y + NODE_H / 2];
 }
+// The timeline frame rate used by the desktop modulator value (frame / fps).
+function nodeValueFps() {
+  const tl = timelineOf();
+  const fps = tl ? Number(tl.fps) : Number(simNode()?.frame_rate);
+  return Number.isFinite(fps) && fps > 0 ? fps : 60;
+}
+function nodeMathValue(node) {
+  return modulatorNodeValue(node, state.frame || 0, nodeValueFps());
+}
 function nodeSubtitle(node, meta) {
   if (node.type === "simulation") {
     const n = linksForSim().length;
@@ -2298,6 +2322,10 @@ function nodeSubtitle(node, meta) {
   if (node.type === "shape") return `shape · ${String(node.kind || "sphere")}`;
   if (node.type === "render") return "render · look";
   if (node.type === "force") return `force · ${String(node.kind || "force")}`;
+  if (node.type === "mod_constant" || node.type === "oscillator") {
+    const value = nodeMathValue(node);
+    return `${node.type === "oscillator" ? "oscillator" : "constant"} · ${value === null ? "–" : value.toFixed(2)}`;
+  }
   const schema = NODE_SCHEMAS[node.type];
   if (schema) return `${String(schema.category || "node").toLowerCase()} · ${String(node.kind || node.type).replace(/_/g, " ")}`;
   return String(node.type || "node").replace(/_/g, " ");
@@ -4855,6 +4883,11 @@ const api = {
   linkNodes: (fromId, toId) => linkNodes(fromId, toId),
   unlinkNodes: (fromId, toId) => unlinkNodes(fromId, toId),
   nodeList: () => (graph()?.nodes || []).map((n) => ({ id: n.id, type: n.type, name: n.name || "" })),
+  nodeValue: (id) => {
+    const node = nodeById(Number(id));
+    if (!node) return null;
+    return { type: node.type, frame: state.frame || 0, fps: nodeValueFps(), value: nodeMathValue(node) };
+  },
   linkList: () => (graph()?.links || []).map((l) => ({ from: l.from?.node, kind: l.from?.pin?.kind || "", to: l.to?.node })),
   benchmarkSolver,
   hardwareReport,

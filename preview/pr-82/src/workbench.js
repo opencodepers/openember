@@ -218,49 +218,87 @@
   klEmpty.appendChild(klEmptyBody);
   specs.push(card("Curve editor key list", kl, row("empty", klEmpty), row("default / selected / preset", "Pointer selects a row; Up/Down moves, Enter jumps, Delete removes.")));
 
-  // 0.61.0 density self-shadow controls: Render node switch and steps slider.
-  const ssSwitch = (label, checked, disabled) => {
-    const l = el("label", "oe-switch");
-    const c = el("input");
-    c.type = "checkbox";
+  // 0.61.0 density self-shadow controls: the same Spectrum 2 switch and
+  // slider markup and shared styles that the Render panel uses.
+  const ssSwitch = (id, label, checked, disabled) => {
+    const row = el("div", "oe-row-toggle spectrum-Switch");
+    const lab = el("label", "spectrum-Switch-label", label);
+    lab.setAttribute("for", id);
+    const control = el("span", "spectrum-Switch-control");
+    const c = el("input", "spectrum-Switch-input");
+    c.type = "checkbox"; c.id = id; c.setAttribute("role", "switch");
     c.checked = checked;
     if (disabled) c.disabled = true;
-    c.setAttribute("aria-label", label);
-    l.appendChild(c);
-    l.appendChild(el("span", null, label));
-    return l;
+    control.appendChild(c);
+    const track = el("span", "spectrum-Switch-track");
+    track.setAttribute("aria-hidden", "true");
+    control.appendChild(track);
+    row.appendChild(lab); row.appendChild(control);
+    return row;
   };
-  const ssSlider = (() => {
-    const d = el("div", "oe-slider");
-    const r = el("input"); r.type = "range"; r.min = "0"; r.max = "16"; r.step = "1"; r.value = "4"; r.setAttribute("aria-label", "Self-shadow steps");
-    const n = el("input", "oe-input oe-input--num"); n.type = "number"; n.min = "0"; n.max = "16"; n.step = "1"; n.value = "4"; n.setAttribute("aria-label", "Self-shadow steps value");
-    d.appendChild(r); d.appendChild(n);
-    return d;
-  })();
-  const ssErr = el("input", "oe-input oe-input--num oe-input--error");
+  const ssSlider = (id, label, value, min, max, step) => {
+    const rowEl = el("div", "oe-row spectrum-Slider spectrum-Slider--sizeM");
+    const head = el("div", "oe-row-head");
+    const lab = el("label", "spectrum-FieldLabel", label);
+    lab.setAttribute("for", id);
+    head.appendChild(lab); rowEl.appendChild(head);
+    const inputs = el("div", "oe-row-inputs");
+    const r = el("input", "oe-range spectrum-Slider-input");
+    r.type = "range"; r.id = id; r.min = String(min); r.max = String(max); r.step = String(step); r.value = String(value);
+    r.setAttribute("aria-label", label);
+    inputs.appendChild(r);
+    const nf = el("span", "spectrum-NumberField spectrum-NumberField--sizeS");
+    const n = el("input", "spectrum-NumberField-input oe-num");
+    n.type = "number"; n.min = String(min); n.max = String(max); n.step = String(step); n.value = String(value);
+    n.setAttribute("aria-label", label + " value"); n.setAttribute("inputmode", "numeric");
+    nf.appendChild(n); inputs.appendChild(nf);
+    rowEl.appendChild(inputs);
+    return rowEl;
+  };
+  const ssErr = el("input", "spectrum-NumberField-input oe-input--error");
   ssErr.type = "number"; ssErr.min = "0"; ssErr.max = "16"; ssErr.value = "24"; ssErr.setAttribute("aria-invalid", "true"); ssErr.setAttribute("aria-label", "Self-shadow steps (error)");
+  const ssErrField = el("span", "spectrum-NumberField spectrum-NumberField--sizeS");
+  ssErrField.appendChild(ssErr);
   specs.push(card("Density self-shadow controls",
-    row("on", ssSwitch("Density self-shadow", true, false)),
-    row("off", ssSwitch("Density self-shadow (off)", false, false)),
-    row("disabled", ssSwitch("Density self-shadow (disabled)", true, true)),
-    field("Self-shadow steps (0-16, 4 extra taps)", ssSlider),
-    row("error (range 0-16)", ssErr)
+    ssSwitch("wb-self-shadow-on", "Density self-shadow", true, false),
+    ssSwitch("wb-self-shadow-off", "Density self-shadow (off)", false, false),
+    ssSwitch("wb-self-shadow-dis", "Density self-shadow (disabled)", true, true),
+    ssSlider("wb-self-shadow-steps", "Self-shadow steps (0-16, 4 extra taps)", 4, 0, 16, 1),
+    row("error (range 0-16)", ssErrField)
   ));
 
-  // 0.61.0 motion blur controls: Render node shutter slider and states.
-  const mbSlider = (label, min, max, value, error) => {
-    const d = el("div", "oe-slider");
-    const r = el("input"); r.type = "range"; r.min = String(min); r.max = String(max); r.step = "0.01"; r.value = String(value); r.setAttribute("aria-label", label);
-    const n = el("input", "oe-input oe-input--num" + (error ? " oe-input--error" : "")); n.type = "number"; n.min = String(min); n.max = String(max); n.step = "0.01"; n.value = String(value); n.setAttribute("aria-label", label + " value");
-    if (error) n.setAttribute("aria-invalid", "true");
-    d.appendChild(r); d.appendChild(n);
-    return d;
+  // 0.61.0 motion blur controls: the same Spectrum 2 slider markup and
+  // shared styles that the Render panel uses.
+  const mbSlider = (id, label, value, disabled) => {
+    const rowEl = el("div", "oe-row spectrum-Slider spectrum-Slider--sizeM");
+    const head = el("div", "oe-row-head");
+    const lab = el("label", "spectrum-FieldLabel", label);
+    lab.setAttribute("for", id);
+    head.appendChild(lab); rowEl.appendChild(head);
+    const inputs = el("div", "oe-row-inputs");
+    const r = el("input", "oe-range spectrum-Slider-input");
+    r.type = "range"; r.id = id; r.min = "0"; r.max = "2"; r.step = "0.01"; r.value = String(value);
+    r.setAttribute("aria-label", label);
+    if (disabled) r.disabled = true;
+    inputs.appendChild(r);
+    const nf = el("span", "spectrum-NumberField spectrum-NumberField--sizeS");
+    const n = el("input", "spectrum-NumberField-input oe-num");
+    n.type = "number"; n.min = "0"; n.max = "2"; n.step = "0.01"; n.value = String(value);
+    n.setAttribute("aria-label", label + " value"); n.setAttribute("inputmode", "decimal");
+    if (disabled) n.disabled = true;
+    nf.appendChild(n); inputs.appendChild(nf);
+    rowEl.appendChild(inputs);
+    return rowEl;
   };
+  const mbErr = el("input", "spectrum-NumberField-input oe-input--error");
+  mbErr.type = "number"; mbErr.min = "0"; mbErr.max = "2"; mbErr.step = "0.01"; mbErr.value = "2.5"; mbErr.setAttribute("aria-invalid", "true"); mbErr.setAttribute("aria-label", "Motion blur shutter (error)");
+  const mbErrField = el("span", "spectrum-NumberField spectrum-NumberField--sizeS");
+  mbErrField.appendChild(mbErr);
   specs.push(card("Motion blur controls",
-    field("Motion blur shutter (frames, 0 is off)", mbSlider("Motion blur shutter (frames)", 0, 2, 0.5, false)),
-    field("Shutter 0 (off, old image)", mbSlider("Motion blur shutter off", 0, 2, 0, false)),
-    row("disabled", (() => { const l = el("label", "oe-switch"); const c = el("input"); c.type = "checkbox"; c.checked = true; c.disabled = true; c.setAttribute("aria-label", "Motion blur shutter (disabled)"); l.appendChild(c); l.appendChild(el("span", null, "Motion blur shutter (disabled)")); return l; })()),
-    row("error (range 0-2)", (() => { const n = el("input", "oe-input oe-input--num oe-input--error"); n.type = "number"; n.min = "0"; n.max = "2"; n.step = "0.01"; n.value = "2.5"; n.setAttribute("aria-invalid", "true"); n.setAttribute("aria-label", "Motion blur shutter (error)"); return n; })())
+    mbSlider("wb-motion-shutter", "Motion blur shutter (frames, 0 is off)", 0.5, false),
+    mbSlider("wb-motion-shutter-off", "Motion blur shutter 0 (off, old image)", 0, false),
+    mbSlider("wb-motion-shutter-dis", "Motion blur shutter (disabled)", 0.5, true),
+    row("error (range 0-2)", mbErrField)
   ));
 
   specs.push(card("Toast, status bar, toolbar",
