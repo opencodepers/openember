@@ -69,3 +69,39 @@ and the 32³ sums stay the same.
 | Camera Import | Asset, Transform, Display | no Camera Import node listed | Closed in 0.34.0 | Closed in 0.34.0: OpenEmber-only camera file node; EmberGen's Camera has no import tab in the reference, so this is an extra node with its wired Asset, Transform and Display tabs, not a missing tab. |
 | MIDI Import | MIDI, Output | MIDI (Modulators; rows inline; Output tab documented) | Closed in 0.34.0 | Closed in 0.34.0: the EmberGen reference lists MIDI rows inline under Modulators and names only Output, so the MIDI tab is the node name and all MIDI and Output rows are wired. |
 | Render | Render Passes, Export, Render Settings | Render Passes, Export, Render Settings | Exact | Order fixed to EmberGen. Render Passes holds pass rows; Export holds exposure, glow, grade and layer rows; Render Settings holds the volume look. Labels renamed: Exposure adjustment, Gamma adjustment, Shadowing intensity, Particles Occlude Volume, Volume Occlude Particles, Smoke range min/max, Flames range min/max, Fuel density min limit/scale. |
+
+## Web node parity: evaluated kinds (v0.61.0)
+
+The web graph lists all 50 desktop node kinds with the desktop parameter names
+and defaults (`web/src/node-schemas.js`, `web/scripts/check-node-schemas.mjs`:
+41 schemas plus 9 handled kinds, 50 menu entries, 540 fields). The browser
+compiles the five shape/volume-mask kinds in the solver. In v0.61.0 the
+browser also evaluates two more desktop node kinds with the same maths and the
+same parameter names, in `web/src/node-math.js`, and shows the value on the
+node card and in the node panel:
+
+| Web node kind | Desktop source | Parameter names | Web maths | Fixed-input proof |
+| --- | --- | --- | --- | --- |
+| Modulator: Constant (`mod_constant`) | `NodeKind::ModConstant`, `ModulatorParams::value`, `crates/openember-graph/src/params/modulator.rs` | `value`, `range_min`, `range_max`, `amount`, `offset` | `constantModulatorValue`: raw `value` clamped to `min(range_min, range_max)..max(range_min, range_max)`, the same clamp as desktop `modulator_value` when no source input is set. | `crates/openember-graph/tests/v061_web_node_math.rs` and `web/scripts/check-node-kinds.mjs`: 2.75 -> 2.75 at frames 0 and 42; 250 -> 100; -5 with range -2..3 -> -2. |
+| Oscillator (`oscillator`) | `NodeKind::Oscillator`, `OscillatorParams::value`, `wave`, `deterministic_noise` | `shape`, `rate`, `amplitude`, `phase`, `offset` | `oscillatorValue`: `offset + wave(shape, seconds * rate + phase) * amplitude`, with seconds = frame / fps and the six desktop waves including the 64-bit deterministic noise hash. | Same two tests: triangle, rate 2.5, amplitude 3, phase 0.1, offset 0.25 at frame 18, 60 fps -> 1.45; sine, rate 0.5, amplitude 2, phase 0, offset 0.5 at frame 15, 60 fps -> 1.91421356; wave fixtures sine 0.125 -> 0.70710677, triangle 0.125 -> 0.5, saw 0.125 -> -0.75, square 0.125 -> 1, square 0.875 -> -1, constant 0.37 -> 1, noise cycle 3 -> 0.72539854. |
+
+Limits and kinds deliberately left out this round:
+
+- `mod_constant` and `oscillator` evaluate their value only; the browser does
+  not wire the value into another node's parameter (desktop `WriteTarget` /
+  `ParamTarget` modulation is not implemented in the web graph), and the
+  desktop `Source remap` input (a parameter read from another node) is edited
+  and saved but not applied in the browser. The node panel says so.
+- `modulator` (generic), `mod_cycle`, `mod_combine`, `mod_adsr`, math, time
+  shift and the input wiring of Cycle/Math/Combine/ADSR have no browser
+  evaluation yet; they stay edit/save only with the panel note unchanged.
+- Colour graph kinds (`colour`, `colour_selector`, `colour_ramp`,
+  `gradient_map`, `colour_adjust`) are edited and saved, but the web renderer
+  still reads the Render node look, not a colour node graph, so they are left
+  out.
+- Import kinds (`import`, `mesh_import`, `vdb_import`, `camera_import`,
+  `midi_import`) need local files the browser does not read; they stay
+  edit/save only.
+- `render`, `simulation`, `emitter`, `particle_emitter`, `burst`, `shape`,
+  `force`, `collider` and `cylinder_collider` are handled by the web app's own
+  panels and solver path; they are not duplicated here.
