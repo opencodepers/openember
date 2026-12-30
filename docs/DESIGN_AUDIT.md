@@ -524,3 +524,40 @@ No visual defect was found in the switch and slider states; the workbench
 static gates (`gen-tokens --check`, `check-literals`, `check-spectrum`) pass.
 Desktop opencodepers-ui before/after screenshots remain unverified (no display
 or Vulkan adapter on this VM).
+
+## Twelfth pass: curve key list, volumetric light controls and workbench line height (v0.61.0, 2026-12-30)
+
+Audit of the v0.60.0 curve-editor per-node/Preset key list and web volumetric
+light controls found four real defects, all fixed in this branch:
+
+1. `design/gen-tokens.mjs` wrote Tier 1 line-height tokens with a `px` suffix
+   (`--oe-t1-line-tight: 1.3px`, `--oe-t1-line-body: 1.5px`), collapsing line
+   boxes and overprinting text. The generator now emits line tokens unitless
+   (`1.3`, `1.5`); `web/vendor/openember-tokens.css` was regenerated and the
+   generated Rust token values are unchanged.
+2. Key-list CSS lived only in `app.css`; the workbench loads `primitives.css`,
+   so its key-list card was unstyled. Shared `.oe-key-list` rules moved to
+   `primitives.css` with `flex: 0 0 auto` for the flex card.
+3. `workbench.js` built key-list body rows but never appended the body to the
+   table. The body is appended; a disabled row and real Go and Octicon trash
+   action buttons were added, matching the app; column widths keep the
+   interpolation picker and actions unclipped.
+4. The focus outline matched only `tr[data-frame]:focus-visible`, missing
+   workbench rows and any row without `data-frame`; it now matches
+   `tr[tabindex]:focus-visible`, and non-selected rows have a hover state.
+
+The workbench gains a "Volumetric light controls" card (Intensity, Falloff,
+Shadow density, Angle, Position X, disabled, error and long-label states).
+All UI changes use existing Spectrum 2 tokens and primitives only;
+`node design/gen-tokens.mjs --check`, `node design/check-literals.mjs` and
+`node web/scripts/check-spectrum.mjs` pass. Fresh Playwright Chromium 1260
+(software GL) captures at 1440x900 in dark/light and comfortable/compact are
+committed as `docs/measurements/v0.61.0-item5-workbench-*.png` and were viewed:
+the key list and volumetric light cards are legible with no overlapping rows.
+See `docs/measurements/v0.61.0-item5.md`.
+
+Not verified: desktop opencodepers-ui before/after screenshots (no display,
+hardware GPU or Vulkan adapter on this VM; the CI `workbench-shots` job builds
+the desktop app and uploads `workbench-desktop-shots` for the owner to view),
+and hardware-GPU / Safari / Firefox / phone rendering. The owner must check the
+desktop app and CI desktop artifact by eye.
