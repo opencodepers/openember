@@ -1213,10 +1213,16 @@ pub extern "C" fn oe_export_sequence_manifest(len: u32) -> i32 {
             step: integer("step")?,
             width: integer("width")?,
             height: integer("height")?,
+            fps: integer("fps").unwrap_or(60).max(1),
             format,
             bit_depth: integer("bit_depth")?,
             ..openember_io::export::ExportSettings::default()
         };
+        let identity = value
+            .get("identity")
+            .and_then(|item| item.as_str())
+            .unwrap_or("")
+            .to_string();
         let cancelled = value
             .get("cancelled")
             .and_then(|item| item.as_bool())
@@ -1228,6 +1234,7 @@ pub extern "C" fn oe_export_sequence_manifest(len: u32) -> i32 {
         let mut manifest =
             openember_io::export::manifest::Manifest::new(&settings, &files, cancelled, false);
         manifest.resumed = resumed;
+        manifest.source_identity = identity;
         let text = serde_json::to_string_pretty(&manifest)
             .map_err(|error| format!("manifest: {error}"))?;
         SHARED.with(|shared| {

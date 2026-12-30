@@ -371,7 +371,7 @@
       <div class="oe-export-item">
         <div class="oe-export-text">
           <h3>Frame sequence (PNG or EXR)</h3>
-          <p id="export-seq-note">PNG or half-float EXR frames encoded by the shared exporter, with progress, cancel, deterministic <code>{name}_{frame:04}.{ext}</code> names and a manifest. Choose a folder to write files there; an existing frame is kept and the run resumes after it. Download ZIP works everywhere.</p>
+          <p id="export-seq-note">PNG or half-float EXR frames encoded by the shared exporter, with progress, cancel, deterministic <code>{name}_{frame:04}.{ext}</code> names and a manifest. Choose a folder to write files there. Resume keeps an existing frame only when the folder's manifest matches the scene, settings and range and the file still matches its recorded size and checksum; other frames are rendered again. Download ZIP works everywhere.</p>
           <p id="export-seq-progress" class="oe-export-foot" role="status">Ready</p>
         </div>
         <div class="oe-export-controls">

@@ -83,6 +83,9 @@ pub struct Manifest {
     /// Frames skipped because an earlier run already wrote them.
     #[serde(default)]
     pub resumed: u32,
+    /// Identity of the scene and render inputs (web bridge; empty on desktop).
+    #[serde(default)]
+    pub source_identity: String,
     /// Every file, in write order.
     pub files: Vec<ManifestFile>,
     /// AOV sequences written beside the beauty pass. Empty when none were asked.
@@ -123,6 +126,7 @@ impl Manifest {
                 _ => 0,
             },
             resumed: 0,
+            source_identity: String::new(),
             files: files.to_vec(),
             aovs: Vec::new(),
         }

@@ -58,6 +58,9 @@ pub fn export(
             && old.fps == settings.fps
         {
             for file in old.files {
+                if cancel.load(Ordering::Relaxed) {
+                    break;
+                }
                 let Some(frame) = file.frame else { continue };
                 if !numbers.contains(&frame) {
                     continue;
