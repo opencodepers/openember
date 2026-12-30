@@ -284,9 +284,12 @@ with WebGL.
   JS probe helper and fixes the node notes. The evaluated colour graph drives
   the viewport look and, when wired into Render Colour, the flame shader's
   colour ramp; the gas-temperature blackbody curve stays the fallback when
-  nothing is wired. Numbers and limits for the v0.64.0 changes are in
-  `docs/measurements/v0.64.0-item1.md`, `v0.64.0-item2.md` and
-  `v0.64.0-item6.md`. Generic Modulator Oscillator/Cycle/ADSR modes,
+  nothing is wired (probe: 0 -> 763 changed flame pixels after a ramp edit;
+  WebGL 1 925). IndexedDB keeps the last particle range ZIP across reload
+  (221,981-byte ZIP reused 3 frames, manifest `resumed: 3`; the native folder
+  picker is still not browser-driven). Numbers and limits for the v0.64.0
+  changes are in `docs/measurements/v0.64.0-item1.md`, `v0.64.0-item2.md`,
+  `v0.64.0-item5.md` and `v0.64.0-item6.md`. Generic Modulator Oscillator/Cycle/ADSR modes,
   `mod_cycle`/`mod_adsr` and import kinds remain edit/save only; see
   `docs/PARITY.md` for the left-out kinds and why.
 - Not tested on a hardware GPU, iOS Safari, Firefox or a physical phone. The

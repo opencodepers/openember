@@ -12,30 +12,58 @@ simulation rate. Software GL/Vulkan only; no hardware GPU, hardware Vulkan
 adapter, display server, Houdini, Safari, Firefox or phone check was done.
 
 - **PR #93 review follow-ups (PR #99).** Engine-test assertions now read
-  `engine.project`, the JS probe helper rejects non-integer writes to integer
-  targets, stale node notes distinguish display evaluation from live Rust
-  evaluation, runtime collider geometry is voxelised for each modulated step,
-  and runtime domain configurations feed `step_domains()`. Measured numbers and
-  commands: `docs/measurements/v0.64.0-item1.md`.
+  `engine.project`; the JS display/probe helper rejects writes to Rust integer
+  targets just like `write_param`; stale node notes distinguish browser display
+  evaluation from live Rust evaluation; runtime collider geometry is voxelised
+  and cached for each modulated step; runtime domain configurations feed
+  `step_domains()`. Collider radius 0.2 -> 0.8: solid cells 8 -> 912, post-step
+  density sum 4088 -> 3184, stored radius stays 0.2, second frame reuses the
+  cached mask pointer; domain `step_scale` 1.0 -> 0.05: composite density sum
+  99.19378 -> 99.735535, stored `step_scale` stays 1.0. Tests: `openember-web`
+  13 passed, `openember-graph` param tests 3 passed, node-kind checks 74 ok.
+  `docs/measurements/v0.64.0-item1.md`.
 - **Colour ramp drives flame pixels (PR #100).** The wired colour graph's
-  evaluated ramp drives flame colour in the web shader, with the
+  evaluated ramp drives flame colour in WebGL 2 and WebGL 1, with the
   gas-temperature blackbody curve as the fallback when nothing is wired.
-  Before/after 1440x900 stills, flame-region pixel probe and desktop
-  cross-check fixtures: `docs/measurements/v0.64.0-item2.md`.
-- **GPU residual early exit for `pressure_tolerance` (PR #101).** The GPU path
-  reads the pressure residual back and exits at the same tolerance as the
-  unchanged CPU path; the GPU no longer runs every configured sweep. 128³
-  step times for both paths, 13 interleaved frames per mode with medians plus
-  min and max: `docs/measurements/v0.64.0-item3.md`.
+  Chromium flame probe (Campfire Night 24³, frame 30): red->blue vs
+  green->yellow ramp changed 0 pixels before and 763 pixels after (meanAbs 0 ->
+  0.00458, maxDelta 0 -> 0.4235); fallback warm-pixel RGB stayed
+  `[0.6597, 0.4327, 0.3207]`; WebGL 1 changed 925 pixels (meanAbs 0.00627);
+  `colour_map` tests 9 passed, node-kind checks 75 ok. 12 before/after 1440x900
+  dark/light stills and desktop cross-check fixtures are in
+  `docs/measurements/v0.64.0-item2.md`.
+- **GPU residual early exit for `pressure_tolerance` (PR #101).** The GPU fast
+  single-level projection reads the pressure residual back and exits at the
+  same tolerance as the unchanged CPU path; tolerance 0 still runs the full
+  8-sweep budget, tolerance 1e30 stops at 1 sweep. 128³ software-Vulkan
+  timings, 13 interleaved frames per mode, median / min / max: CPU fast
+  tolerance 73.505 / 61.892 / 88.093 ms, CPU full 78.289 / 65.463 / 85.332 ms,
+  GPU fast tolerance 1727.663 / 1533.459 / 1860.365 ms, GPU full 2168.687 /
+  1986.007 / 2267.341 ms. Four new GPU tests passed; existing sums unchanged.
+  `docs/measurements/v0.64.0-item3.md`.
 - **Anisotropic restriction factor for thin grids (PR #102).** Restriction uses
-  a per-axis factor instead of `h² × 4` on every axis; a thin-grid regression
-  test covers the 32×1×1 / 128×8×128 case. Standard 3D grids are bit-identical;
-  the golden hash result is recorded in `docs/measurements/v0.64.0-item4.md`.
+  each axis's own `(fine/coarse)²` factor instead of `h² × 4` on every axis,
+  and thin grids keep coarsening their long axes. Residuals over 1 -> 8
+  cycles: 32x1x1 4.506853e-2 -> 3.151444e-2, 128x8x128 2.771182e-1 ->
+  1.829803e-2, 256x16x16 4.193427e-1 -> 3.496419e-1 (the old blanket ×4 run
+  diverged to 9.861909e3 / 4.434307e3 / 4.477741e3). Standard cubic grids stay
+  bit-identical: golden hash `0x6847f2ecfced4c1b` unchanged; the existing
+  `solver_tuning` golden hash test passes. `docs/measurements/v0.64.0-item4.md`.
 - **ZIP resume survives a reload (PR #103).** The last particle range ZIP is
   kept in IndexedDB and offered back after a reload with its manifest, reusing
-  frames it already holds. The real-file test reloads the page; numbers:
-  `docs/measurements/v0.64.0-item5.md`. The real native folder picker is still
-  not browser-driven.
+  frames it already holds. Real Chromium reload test 8/8 checks: first ZIP
+  221,981 bytes with manifest first; after reload the IndexedDB record returned
+  221,981 bytes and the offer showed frames [2, 4, 6], step 2, file_count 3,
+  resumed 0; re-export 221,981 bytes with manifest `resumed: 3` (3 reused, 0
+  encoded); Forget cleared storage and the next export wrote fresh
+  (`resumed: 0`); without IndexedDB the ZIP still downloaded fresh (221,981
+  bytes). The real native folder picker is still not browser-driven.
+  `docs/measurements/v0.64.0-item5.md`.
+- **Generic modulator writes at the simulation rate (PR #104).** Desktop
+  stepping, the CLI profile and the Rust web engine use
+  `document.timeline.fps` instead of fixed 60 fps. At frame 5 a sine oscillator
+  targeting `emitter.fuel` gives fuel 1 at 60 fps, 1.7320509 at 30 fps and
+  1.9318516 at 24 fps; `openember-web` 12 tests passed. `docs/measurements/v0.64.0-item6.md`.
 - **Generic modulator writes at the simulation rate (PR #104).** Desktop
   stepping, the CLI profile and the Rust web engine use
   `document.timeline.fps` instead of fixed 60 fps. At frame 5 a sine oscillator
@@ -43,6 +71,7 @@ adapter, display server, Houdini, Safari, Firefox or phone check was done.
   1.9318516 at 24 fps; `openember-web` 12 tests passed. `docs/measurements/v0.64.0-item6.md`.
 - **Docs batch (PR #104).** README, web/README.md, ROADMAP, PARITY rows for
   items 1-6, CHANGELOG and measurement notes updated.
+- **Generic modulator writes at the simulation rate (PR #104).** Desktop
 
 ## [0.63.0] — 2026-12-30
 

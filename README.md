@@ -134,14 +134,19 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > The v0.64.0 round closes the v0.63.0 open limits: the PR #93 review
 > follow-ups (engine-test assertions, typed probe validation, node-note wording,
 > runtime collider geometry and domain configs in the live web solver), the
-> evaluated colour ramp driving flame pixels with blackbody fallback, GPU
-> residual early exit for `pressure_tolerance`, anisotropic restriction for
-> thin grids with standard 3D grids bit-identical, IndexedDB-backed particle ZIP
-> resume across a page reload, and generic modulator writes at the timeline
-> simulation rate instead of fixed 60 fps. The native folder picker is still
-> not browser-driven, and no hardware-GPU, hardware Vulkan adapter, display
-> server, Houdini, Safari, Firefox or phone check is made. Measurements and
-> commands are under `docs/measurements/v0.64.0-item*.md`.
+> evaluated colour ramp driving flame pixels (Chromium probe: 763 changed pixels
+> after a ramp edit, 0 before; blackbody fallback kept), GPU residual early exit
+> for `pressure_tolerance` (128³ software-Vulkan medians: CPU tolerance
+> 73.505 ms vs full 78.289 ms; GPU tolerance 1727.663 ms vs full 2168.687 ms),
+> anisotropic restriction for thin grids with standard 3D grids bit-identical
+> (golden hash `0x6847f2ecfced4c1b`; 32×1×1 residual 4.506853e-2 -> 3.151444e-2
+> over 8 cycles), IndexedDB-backed particle ZIP resume across a page reload
+> (221,981-byte ZIP reused all 3 frames after reload), and generic modulator
+> writes at the timeline simulation rate (30 fps fuel 1.7320509 vs 60 fps fuel
+> 1 at frame 5). The native folder picker is still not browser-driven, and no
+> hardware-GPU, hardware Vulkan adapter, display server, Houdini, Safari,
+> Firefox or phone check is made. Measurements and commands are under
+> `docs/measurements/v0.64.0-item*.md`.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window in the Adobe Spectrum 2 dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_spectrum2_dark_1600x1200.png)
