@@ -51,6 +51,20 @@ blocked and unclaimed.
   `docs/measurements/v0.59.0-column-density-f30.png` differs from the empty
   sky above 12/255 in 9.6% of upper-65% pixels (7.4% of top-15%). The stem is
   straight to slightly leaning, not clearly bent; the bend target stays open.
+- **Frame-sequence resume identity (PR #69).** `SceneSource::source_identity()`
+  hashes the scene document and the desktop export manifest stores it in
+  `source_identity`; resume requires a match in addition to the existing export
+  settings, so a changed scene re-renders. Warm-up and `SceneSource::advance`
+  apply every keyed parameter and step the grids per frame, so a resumed run has
+  warm-up parity with an uninterrupted run. Pixel-identity test
+  `resume_checks_the_scene_hash_and_matches_uninterrupted_pixels` passes on
+  software Vulkan; proof `docs/measurements/v0.59.0-item3.md`.
+- **Web keyed FOV and Camera node lens (PR #70).** `web/src/camera.js` resolves
+  keyed `camera.fov`, the enabled Camera node lens FOV and distance scale, and
+  saved roll for the renderer, stills, flipbook, status and collider gizmo
+  projection, with the same formulas as the desktop camera; values survive
+  project save and load. `node web/scripts/check-camera.mjs`: 13/13;
+  proof `docs/measurements/v0.59.0-item4.md`.
 - **Docs and design gate.** README, ROADMAP, RENDER-QUALITY, `docs/releases/
   v0.59.0.md`, `docs/measurements/v0.59.0-metrics.json`, four-panel sheet
   `v0.59.0-comparison-sheet.png`; token, literal and Spectrum gates pass;

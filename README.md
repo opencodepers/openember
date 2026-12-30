@@ -16,9 +16,9 @@ EXR frame sequence with a manifest to a folder.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.58.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.59.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
-> large one fits, eleven render passes, 66 presets, eight sample scenes, export
+> large one fits, eleven render passes, 69 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
 > Project manager, an editable keymap with preferences, a headless render farm
 > CLI, a Blender bridge, a turbulence and noise library, one example for every
@@ -191,7 +191,9 @@ slice atlases (`?gl=1` forces it).
   loop shading on the timeline.
 - **Forces, particles and views:** all nine Force kinds on the volume and
   particle sprites on WebGL 2; Render, Density, Temperature and Velocity views
-  plus the Emission and Depth AOV passes; orbit and zoom camera.
+  plus the Emission and Depth AOV passes; orbit and zoom camera with keyed
+  `camera.fov`, the enabled Camera node lens field of view and distance scale,
+  and the saved camera roll, all shared by the renderer and collider gizmo.
 - **Dynamic simulation domains:** every domain of the Simulation node runs in
   its own grid, cheapest first, and blends into the composite; the **Domain
   view** picker shows Composite, one domain alone or Boxes (Twin Domain is the
@@ -202,9 +204,11 @@ slice atlases (`?gl=1` forces it).
   and save in `.ember` under `web`.
 - **Export:** PNG frame (up to 1920 × 1080), PNG / half-float EXR (16-bit) /
   float EXR (32-bit) frame sequences to a chosen folder with deterministic
-  `{name}_{frame:04}.{ext}` names, a `manifest.json` with FNV-1a checksums,
-  progress, Cancel and resume after already written frames, using the same
-  shared exporter path as the desktop app; 4 × 4 flipbook PNG, viewport clip
+  `{name}_{frame:04}.{ext}` names, a `manifest.json` with FNV-1a checksums and
+  the desktop scene-document hash, progress, Cancel and resume after already
+  written frames (a changed scene re-renders instead of reusing old frames and
+  resumed warm-up matches an uninterrupted run), using the same shared exporter
+  path as the desktop app; 4 × 4 flipbook PNG, viewport clip
   through MediaRecorder, and `.ember` project save and open checked by the
   repository's project reader.
 - **Solver facts and benchmark (0.48.0):** the **Status** dialog shows the
@@ -602,6 +606,15 @@ sheet tune from 0.58.0 because a sharper variant measured worse.
   prolongation weight 0.75, and the GPU uses coarse-first on grids 256³ and above
   with one fixed schedule per substep. Convergence on CPU 128³ 4 threads:
   residual 3.16e-2 at 1 cycle, 2.36e-3 at 4, 8.54e-4 at 8.
+- **Resume identity and pixel parity.** The desktop export manifest stores the
+  scene-document hash; resume rejects a changed scene. A resumed run applies
+  every keyed parameter during warm-up, so its PNG frames are byte-identical to
+  an uninterrupted run (`resume_checks_the_scene_hash_and_matches_uninterrupted_pixels`,
+  `docs/measurements/v0.59.0-item3.md`).
+- **Web keyed FOV and Camera node lens.** Keyed `camera.fov`, the enabled Camera
+  node lens FOV and distance scale, and saved roll drive both the web renderer
+  and collider gizmo and survive project save/load (`web/scripts/check-camera.mjs`
+  13/13, `docs/measurements/v0.59.0-item4.md`).
 - **Measured timings (same run, seeded field, no hardware GPU).** 128³
   1/2/4 threads: 160.6 / 113.4 / 86.9 ms fast vs 173.4 / 135.5 / 95.5 ms
   V-cycle; 256³: 1343.4 / 777.0 / 721.9 ms vs 1473.8 / 902.7 / 719.6 ms
