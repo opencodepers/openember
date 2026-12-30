@@ -3,9 +3,7 @@
 //! are asserted by web/scripts/check-node-kinds.mjs.
 
 use openember_graph::params::{ModulatorParams, OscillatorParams, WaveShape};
-use openember_graph::{
-    Document, Graph, NodeKind, Pin, PinKind, PinRef, modulator_value, wave,
-};
+use openember_graph::{Document, Graph, NodeKind, Pin, PinKind, PinRef, modulator_value, wave};
 
 fn near(a: f32, b: f32) -> bool {
     (a - b).abs() < 1.0e-4
