@@ -167,7 +167,8 @@ fn pack_ramp(params: &openember_graph::ColourRampParams) -> [[f32; 4]; 4] {
 mod tests {
     use super::*;
     use openember_graph::{
-        ColourAdjustParams, ColourRampParams, GradientMapParams, Graph, Pin, PinRef, RampStop,
+        ColourAdjustParams, ColourRampParams, ColourSelectorParams, GradientMapParams, Graph, Pin,
+        PinRef, RampStop,
     };
 
     fn scene() -> (Graph, NodeId, NodeId) {
@@ -381,6 +382,244 @@ mod tests {
             look.shade_colour_on, 0,
             "disabled selector leaves the shading alone"
         );
+    }
+
+    #[test]
+    fn v062_colour_fixtures_match_the_web_check() {
+        fn triple(a: [f32; 3], b: [f32; 3]) -> bool {
+            (0..3).all(|i| (a[i] - b[i]).abs() < 2.0e-4)
+        }
+        fn ramp_fixture() -> ColourRampParams {
+            ColourRampParams {
+                stops: vec![
+                    RampStop::new(0.0, [0.0, 0.0, 1.0]),
+                    RampStop::new(1.0, [0.8, 0.6, 0.4]),
+                    RampStop::new(0.5, [1.0, 0.5, 0.0]),
+                ],
+                channel: RampChannel::Age,
+                age_field: false,
+                strength: 1.0,
+            }
+        }
+        let ramp = ramp_fixture();
+        assert!(triple(ramp.sample(0.25), [0.5, 0.25, 0.5]));
+        assert!(triple(ramp.sample(0.75), [0.9, 0.55, 0.2]));
+        assert!(triple(ramp.sample(-0.1), [0.0, 0.0, 1.0]));
+        assert!(triple(ramp.sample(2.0), [0.8, 0.6, 0.4]));
+        let packed = ramp.packed();
+        assert!(triple(
+            [packed[1][1], packed[1][2], packed[1][3]],
+            [0.6666667, 0.33333334, 0.33333334]
+        ));
+        assert!(triple(
+            [packed[2][1], packed[2][2], packed[2][3]],
+            [0.93333334, 0.53333336, 0.13333334]
+        ));
+        assert_eq!(ramp.source_code(), 2);
+        assert_eq!(
+            ColourRampParams {
+                age_field: true,
+                ..ramp.clone()
+            }
+            .source_code(),
+            4
+        );
+        assert_eq!(
+            ColourRampParams {
+                channel: RampChannel::Temperature,
+                ..ramp.clone()
+            }
+            .source_code(),
+            0
+        );
+        assert!(triple(
+            ColourSelectorParams {
+                position: 0.5,
+                enabled: true
+            }
+            .sample(),
+            [0.9142857, 0.3457143, 0.08]
+        ));
+        assert!(triple(
+            ColourSelectorParams {
+                position: 0.85,
+                enabled: true
+            }
+            .sample(),
+            [1.0, 0.79, 0.47]
+        ));
+        assert!(triple(
+            ColourSelectorParams {
+                position: 0.25,
+                enabled: true
+            }
+            .sample_with(Some(&ramp.stops)),
+            [0.5, 0.25, 0.5]
+        ));
+        let grey = ColourAdjustParams {
+            saturation: 0.0,
+            ..ColourAdjustParams::default()
+        };
+        assert!(triple(
+            grey.apply([0.2, 0.6, 0.9]),
+            [0.53662, 0.53662, 0.53662]
+        ));
+        let identity = ColourAdjustParams::default();
+        assert!(identity.is_identity());
+        assert!(triple(identity.apply([0.2, 0.6, 0.9]), [0.2, 0.6, 0.9]));
+        let hue90 = ColourAdjustParams {
+            hue: 90.0,
+            ..ColourAdjustParams::default()
+        };
+        assert!(triple(hue90.apply([0.2, 0.6, 0.9]), [0.9, 0.3943, 0.8728]));
+        let contrast0 = ColourAdjustParams {
+            contrast: 0.0,
+            ..ColourAdjustParams::default()
+        };
+        assert!(triple(contrast0.apply([0.2, 0.6, 0.9]), [0.5, 0.5, 0.5]));
+
+        // Chain ramp -> adjust(grey) -> map(0.5) -> render, far end first.
+        let mut graph = Graph::default();
+        let render = graph
+            .add_node(NodeKind::Render(Default::default()))
+            .unwrap();
+        let ramp_node = graph.add_node(NodeKind::ColourRamp(ramp.clone())).unwrap();
+        let adjust = graph
+            .add_node(NodeKind::ColourAdjust(ColourAdjustParams {
+                saturation: 0.0,
+                ..Default::default()
+            }))
+            .unwrap();
+        let map = graph
+            .add_node(NodeKind::GradientMap(GradientMapParams {
+                strength: 0.5,
+                invert: false,
+            }))
+            .unwrap();
+        for (from, to) in [(ramp_node, adjust), (adjust, map), (map, render)] {
+            graph
+                .add_link(
+                    PinRef::new(from, Pin::output(PinKind::Colour)),
+                    PinRef::new(to, Pin::input(PinKind::Colour)),
+                )
+                .unwrap();
+        }
+        assert_eq!(chain(&graph, render), vec![map, adjust, ramp_node]);
+        let mut look = LookSettings::fire();
+        look.ramp = [
+            [0.0, 0.0, 0.0, 0.0],
+            [1000.0, 0.0, 0.0, 0.0],
+            [2000.0, 0.0, 0.0, 0.0],
+            [3000.0, 0.0, 0.0, 0.0],
+        ];
+        look.ramp_blackbody = 1;
+        look.ramp_source = 0;
+        look.ramp_scale = 1.0;
+        assert!(apply(&graph, render, &mut look));
+        assert_eq!(look.ramp_blackbody, 0);
+        assert_eq!(look.ramp_source, 2);
+        assert!((look.ramp_scale - 1000.0).abs() < 1.0e-4);
+        assert!(triple(
+            [look.ramp[0][1], look.ramp[0][2], look.ramp[0][3]],
+            [0.0361, 0.0361, 0.0361]
+        ));
+        assert!(triple(
+            [look.ramp[3][1], look.ramp[3][2], look.ramp[3][3]],
+            [0.31404, 0.31404, 0.31404]
+        ));
+        assert!((look.ramp[3][0] - 1000.0).abs() < 1.0e-3);
+
+        // Map invert swaps the end positions.
+        let mut graph = Graph::default();
+        let render = graph
+            .add_node(NodeKind::Render(Default::default()))
+            .unwrap();
+        let ramp_node = graph.add_node(NodeKind::ColourRamp(ramp.clone())).unwrap();
+        let map = graph
+            .add_node(NodeKind::GradientMap(GradientMapParams {
+                strength: 1.0,
+                invert: true,
+            }))
+            .unwrap();
+        for (from, to) in [(ramp_node, map), (map, render)] {
+            graph
+                .add_link(
+                    PinRef::new(from, Pin::output(PinKind::Colour)),
+                    PinRef::new(to, Pin::input(PinKind::Colour)),
+                )
+                .unwrap();
+        }
+        let mut look = LookSettings::fire();
+        apply(&graph, render, &mut look);
+        assert!(triple(
+            [look.ramp[0][1], look.ramp[0][2], look.ramp[0][3]],
+            [0.8, 0.6, 0.4]
+        ));
+        assert!((look.ramp[3][0] - 1000.0).abs() < 1.0e-3);
+        assert!(triple(
+            [look.ramp[3][1], look.ramp[3][2], look.ramp[3][3]],
+            [0.0, 0.0, 1.0]
+        ));
+
+        // Flat colour on/off and selector wired to the ramp.
+        let mut graph = Graph::default();
+        let render = graph
+            .add_node(NodeKind::Render(Default::default()))
+            .unwrap();
+        let color = graph
+            .add_node(NodeKind::Colour(openember_graph::ColourParams {
+                color: [0.2, 0.6, 0.9],
+                enabled: true,
+            }))
+            .unwrap();
+        graph
+            .add_link(
+                PinRef::new(color, Pin::output(PinKind::Colour)),
+                PinRef::new(render, Pin::input(PinKind::Colour)),
+            )
+            .unwrap();
+        let mut look = LookSettings::fire();
+        assert!(apply(&graph, render, &mut look));
+        assert_eq!(look.shade_colour_on, 1);
+        assert!(triple(look.shade_colour, [0.2, 0.6, 0.9]));
+        if let Some(node) = graph.node_mut(color)
+            && let NodeKind::Colour(params) = &mut node.kind
+        {
+            params.enabled = false;
+        }
+        assert!(apply(&graph, render, &mut look));
+        assert_eq!(look.shade_colour_on, 0);
+
+        let mut graph = Graph::default();
+        let render = graph
+            .add_node(NodeKind::Render(Default::default()))
+            .unwrap();
+        let ramp_node = graph.add_node(NodeKind::ColourRamp(ramp.clone())).unwrap();
+        let selector = graph
+            .add_node(NodeKind::ColourSelector(
+                openember_graph::ColourSelectorParams {
+                    position: 0.25,
+                    enabled: true,
+                },
+            ))
+            .unwrap();
+        graph
+            .add_link(
+                PinRef::new(ramp_node, Pin::output(PinKind::Gradient)),
+                PinRef::new(selector, Pin::input(PinKind::Gradient)),
+            )
+            .unwrap();
+        graph
+            .add_link(
+                PinRef::new(selector, Pin::output(PinKind::Colour)),
+                PinRef::new(render, Pin::input(PinKind::Colour)),
+            )
+            .unwrap();
+        assert_eq!(chain(&graph, render), vec![selector]);
+        let mut look = LookSettings::fire();
+        assert!(apply(&graph, render, &mut look));
+        assert_eq!(look.shade_colour_on, 1);
+        assert!(triple(look.shade_colour, [0.5, 0.25, 0.5]));
     }
 
     #[test]

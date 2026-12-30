@@ -13,7 +13,7 @@ import { WorkerRenderer } from "./render-client.js";
 import { createSolverClient } from "./solver-client.js";
 import { makeZip, encodeExrRgba, encodeExrLayers, encodeGif, srgbChannelToLinear, validateVdbHeader, fnv1a64Hex, particleFrameList, particleExpectedFiles, particleManifestPath, particleResumePlan, combineParticleFrames } from "./export-formats.js";
 import { NODE_SCHEMAS, ADD_MENU_GROUPS, NODE_TYPE_LABELS } from "./node-schemas.js";
-import { modulatorNodeValue, isEvaluatedNode, genericWrites } from "./node-math.js";
+import { modulatorNodeValue, isEvaluatedNode, genericWrites, colourNodeValue, isColourNode } from "./node-math.js";
 
 const NODE_W = 156;
 const NODE_H = 56;
@@ -242,7 +242,7 @@ function genericNodeNote(type) {
     return "Parameters edit and save in the project. The browser build does not evaluate this modulator kind yet; the desktop app drives keyed parameters with it.";
   }
   if (type === "colour_ramp" || type === "gradient_map" || type === "colour_adjust" || type === "colour" || type === "colour_selector") {
-    return `Parameters edit and save in the project. The browser viewport uses the Render node's look controls, not a Colour node graph.`;
+    return "The browser evaluates this colour node with the desktop maths and parameter names (ramp sampling/packing, selector, gradient map, hue/saturation/brightness/contrast adjust, flat colour) and shows the value here and through window.__openember.colourValue. The browser viewport still uses the Render node's look controls instead of the wired colour graph.";
   }
   return `Parameters edit and save in the project. The browser viewport and CPU solver do not run a ${NODE_TYPE_LABELS[type] || type} node; the desktop app does.`;
 }
@@ -1487,6 +1487,10 @@ function detailsForGeneric(node) {
   let h = `<p class="oe-section-note spectrum-HelpText">${esc(schema.description || "")}</p>`;
   h += `<p class="oe-info">${esc(genericNodeNote(node.type))}</p>`;
   h += targetWiringHtml(node);
+  if (isColourNode(node)) {
+    const value = colourNodeValue(graph(), node);
+    h += `<p class="oe-section-note spectrum-HelpText oe-node-value" id="oe-colour-value">Evaluated colour graph value: ${esc(JSON.stringify(value))}</p>`;
+  }
   if (isEvaluatedNode(node)) {
     const value = nodeMathValue(node);
     const frame = Math.round(state.frame || 0);
@@ -5216,6 +5220,7 @@ const api = {
   },
   linkList: () => (graph()?.links || []).map((l) => ({ from: l.from?.node, kind: l.from?.pin?.kind || "", to: l.to?.node })),
   modulatorWrites: () => genericWrites(graph(), state.frame || 0, nodeValueFps()).map((w) => ({ node: w.node, param: w.param, value: w.value })),
+  colourValue: (id) => colourNodeValue(graph(), Number(id)),
   benchmarkSolver,
   hardwareReport,
   loadPreset,
