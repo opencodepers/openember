@@ -272,7 +272,7 @@ C("   Run: node design/gen-tokens.mjs");
 C("   Tiers: 1 core scales, 2 semantic roles + density, 3 component values. */");
 C("");
 C(":root {");
-for (const [n, v] of tier1_scale) C(`  --oe-t1-${n}: ${v}px;`);
+for (const [n, v] of tier1_scale) C(`  --oe-t1-${n}: ${n.startsWith("line-") ? v : `${v}px`};`);
 for (const [n, v] of tier1_z) C(`  --oe-t1-${n}: ${v};`);
 for (const [n, v] of tier1_motion) C(`  --oe-t1-${n}: ${v}ms;`);
 for (const [n, v] of tier1_curve) C(`  --oe-t1-${n}: ${v};`);
