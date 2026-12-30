@@ -53,8 +53,8 @@ fn column_preset_ships_and_keeps_the_old_pressure_path_by_default() {
             .iter()
             .find(|node| node["type"] == "simulation")
             .expect("simulation node");
-        assert_eq!(
-            sim["fast_projection"], false,
+        assert!(
+            !sim["fast_projection"].as_bool().unwrap(),
             "{name} keeps the V-cycle by default"
         );
         assert!(sim["pressure_tolerance"].as_f64().unwrap() > 0.0);

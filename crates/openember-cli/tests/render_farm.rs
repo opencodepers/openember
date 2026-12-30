@@ -604,12 +604,14 @@ fn the_cpu_fallback_applies_graph_force_nodes() {
     let root = temp_root("cpu-force");
     write_project(&root);
     write_forced_project(&root);
-    let plain = render_cpu(&root, "small.ember", "2", "plain");
-    let forced = render_cpu(&root, "force.ember", "2", "forced");
+    // Frame 15: with the corrected v0.59.0 pressure projection the 24^3 plume
+    // has not reached the frame by frame 2, so both frames were empty there.
+    let plain = render_cpu(&root, "small.ember", "15", "plain");
+    let forced = render_cpu(&root, "force.ember", "15", "forced");
     assert_eq!(plain.status.code(), Some(0), "plain render");
     assert_eq!(forced.status.code(), Some(0), "forced render");
-    let plain_png = std::fs::read(root.join("plain/farm_0002.png")).expect("plain png");
-    let forced_png = std::fs::read(root.join("forced/forge_0002.png")).expect("forced png");
+    let plain_png = std::fs::read(root.join("plain/farm_0015.png")).expect("plain png");
+    let forced_png = std::fs::read(root.join("forced/forge_0015.png")).expect("forced png");
     assert!(
         plain_png != forced_png,
         "a Wind Force node must change the CPU fallback frame"
