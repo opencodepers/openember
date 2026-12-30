@@ -95,6 +95,16 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > thread → 274.4 ms worker on software GL). Measurement files are under
 > `docs/measurements/v0.60.0-item*.md`; the hardware GPU and Houdini boxes stay
 > open.
+> The v0.61.0 round adds density self-shadow (4 extra taps by default; software
+> GL frame 281.0 → 330.3 ms) and velocity-based motion blur with shutter in
+> frames (default 0; software GL 204.4 → 308.2 ms at shutter 0.5) to the web
+> WebGL 2 beauty path; closes three reachable web export gaps (animated GIF,
+> multi-layer AOV EXR, half-float EXR); evaluates Modulator: Constant and
+> Oscillator in the web graph with the desktop maths; and fixes Spectrum 2
+> workbench defects in the curve key list and volumetric light controls.
+> Desktop opencodepers-ui before/after screenshots are still not taken (no
+> display on this VM). Measurements are under `docs/measurements/v0.61.0-item*.md`;
+> no hardware-GPU claim.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window in the Adobe Spectrum 2 dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_spectrum2_dark_1600x1200.png)
