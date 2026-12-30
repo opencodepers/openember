@@ -86,6 +86,15 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > Radiance HDR sky; adds the PR preview channel beside the stable Pages root
 > with Chromium checks in every Pages run; and records the merged-tree
 > benchmark and fresh desktop screenshots.
+> The v0.60.0 round fixes anisotropic restriction on thin grids, measures the
+> browser CPU solver in its Web Worker at 32³/48³/64³ (main-thread gap 22 → 4.5
+> ms, 168 → 9 ms, 351 → 5.9 ms; software GL VM, no hardware-GPU claim), adds
+> web volumetric light from `VolumeLight` nodes with 1440×900 before/after
+> stills, adds per-node and preset-key lists to the desktop and web curve
+> editors, and re-measures the OffscreenCanvas worker draw (336.4 ms main
+> thread → 274.4 ms worker on software GL). Measurement files are under
+> `docs/measurements/v0.60.0-item*.md`; the hardware GPU and Houdini boxes stay
+> open.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window in the Adobe Spectrum 2 dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_spectrum2_dark_1600x1200.png)

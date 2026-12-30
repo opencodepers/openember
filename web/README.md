@@ -107,9 +107,13 @@ with WebGL.
   and loop shading. Drag a key sideways (frame) or up/down (value) as one
   undo step, double-click a row to add a key at the pointer frame and value,
   and drag the round handles of Bezier keys on the selected parameter; **Reset
-  handles** returns them to automatic. A key list table edits frame, value and
-  interpolation of the selected parameter's keys with **Go** (jump) and
-  delete. **Snap** (on by default) with a snap step in frames; **Loop in**,
+  handles** returns them to automatic. The key list table lists every keyed
+  channel of the selected timeline node group (Volume, Emitter, Shape,
+  Particle/Burst) plus a **Preset keys** group for arbitrary keyed paths; a
+  row shows its path, pointer click selects it, Up/Down moves, Enter jumps and
+  Delete/Backspace removes; the table also edits frame, value and
+  interpolation with **Go** (jump) and delete. **Snap** (on by default) with a
+  snap step in frames; **Loop in**,
   **Loop out** and **Clear loop** set a shaded loop area and looping playback
   wraps from loop out to loop in. Bezier handles, snap step and loop area save
   and reopen in `.ember`; every edit is one undo step. **Copy** and **Paste**
@@ -123,8 +127,9 @@ with WebGL.
   Particle / Burst scope adds `particle.fuel`, `particle.rate`,
   `particle.heat`, `particle.weight`, `burst.fuel`, `burst.heat` and
   `burst.weight`. Limits: one key at a time, in-page clipboard (not the OS
-  clipboard), no curve zoom/pan, no drag handles on the loop marks, key list
-  covers the selected parameter only.
+  clipboard, not the OS clipboard); Bezier handles only for the selected
+  parameter's Bezier keys; the key list covers the selected timeline node group
+  plus Preset keys paths.
 
 ## What works
 
@@ -197,7 +202,16 @@ with WebGL.
 - **OffscreenCanvas worker draw (0.57.0):** the viewport renderer runs in a
   module Web Worker with an OffscreenCanvas by default and the page draws the
   returned ImageBitmap; `?offscreen=0` or a missing OffscreenCanvas falls back
-  to the main-thread renderer with the reason shown.
+  to the main-thread renderer with the reason shown. Re-measured on software GL
+  in v0.60.0: 336.4 ms/frame on the main-thread fallback vs 274.4 ms/frame with
+  the worker (`docs/measurements/v0.60.0-item5.md`); the visible canvas 2D blit,
+  UI, probes, captures and exports stay on the main thread.
+- **Volumetric light (0.60.0):** the WebGL 2 beauty and Scattering passes add
+  the desktop `volume_light_at` port for up to four enabled `VolumeLight`
+  graph nodes (point or directional, cone angle, falloff, colour and four
+  density shadow taps); bloom remains in the WebGL 2 post chain. WebGL 1 and
+  the other desktop light node kinds do not feed this path; before/after stills
+  and limits are in `docs/measurements/v0.60.0-item3.md`.
 - PNG frame (up to 1920 × 1080), 4 × 4 flipbook PNG (16 tiles, 1920 × 1080,
   simulation steps between tiles), viewport clip through `MediaRecorder`,
   PNG sequence ZIP (real PNGs + `manifest.json`), single-frame float32 EXR
@@ -218,10 +232,10 @@ with WebGL.
 - The desktop sprite card shader's full look: this pass uses radial falloff,
   an approximate tone map and no depth occlusion against the volume, and
   WebGL 1 skips it.
-- Curve zoom/pan and drag handles on the loop marks; the key list shows the
-  selected parameter's keys only; timeline key copy/paste handles one key at
-  a time and uses an in-page clipboard (emitter curve rows have their own
-  Clip/Copy/Paste tools). Emitter, Shape, Particle Emitter and Burst
+- Timeline key copy/paste handles one key at a time and uses an in-page
+  clipboard (emitter curve rows have their own Clip/Copy/Paste tools); the key
+  list covers the selected timeline node group and Preset keys paths, not every
+  key at once. Emitter, Shape, Particle Emitter and Burst
   keys use the desktop's shared per-parameter paths, so one key drives that
   parameter on every node of that kind instead of one node alone; for
   Particle Emitters only fuel, rate, heat and weight are keyed, and for Bursts
@@ -242,6 +256,9 @@ with WebGL.
   workers are covered in Chromium only; the main-thread fallbacks are covered
   with `?worker=0` and `?offscreen=0`, and the missing-OffscreenCanvas path is
   covered by removing the API before boot.
+- Volumetric light is WebGL 2 only, packs at most four `VolumeLight` nodes
+  with four shadow taps each, and ignores the other desktop light node kinds;
+  WebGL 1 has no volumetric light, bloom or temporal accumulation.
 
 ## What the browser build does not do
 
@@ -251,10 +268,10 @@ with WebGL.
   and sprites).
 - It does not run graph forces in the desktop CPU fallback. The browser CPU
   force port is web-side only.
-- It does not have curve zoom/pan or loop-mark drag handles; the curve editor
-  and key list cover the selected timeline group / parameter only, and it has
-  no preset-key UI; Shape, Emitter, Particle Emitter and Burst keys drive every
-  node of that kind because they use the desktop's shared paths.
+- It does not use the OS clipboard for keys (in-page clipboard only); the key
+  list covers the selected timeline node group plus Preset keys paths, not every
+  key at once; Shape, Emitter, Particle Emitter and Burst keys drive every node
+  of that kind because they use the desktop's shared paths.
 - It edits and saves all node kinds but compiles only the original kinds plus
   Shape Transform, Blend, Modifier and Noise and Volume Mask in its solver; it
   does not do OBJ import, MP4 through ffmpeg, render farm, MCP server or a
@@ -262,28 +279,30 @@ with WebGL.
 - It does not draw particle sprites on WebGL 1, and it does not claim a
   hardware-GPU frame rate, iOS Safari, Firefox or phone results.
 
-## Worker solver (0.40.0-web.1, measured in the check)
+## Worker solver (0.40.0-web.1; re-measured in v0.60.0)
 
 The check opens the same page twice: `?worker=0` steps the WASM solver on the
-main thread (the old behaviour) and the default page uses the Web Worker. A
-2 ms timer probe records the longest gap between timer ticks, i.e. the longest
-time the page's main thread was blocked, with a flush of any pending upload +
-draw first. Final run (report checkedAt 2026-12-26T20:31:23.875Z, 123/123):
+main thread and the default page uses the Web Worker. A 2 ms timer probe
+records the longest gap between timer ticks, i.e. the longest time the page's
+main thread was blocked, with a flush of any pending upload + draw first. Clean
+v0.60.0 software-GL run (166/166 checks, headless Chromium 161.0.8219.4,
+SwiftShader on a cloud VM; numbers in `docs/measurements/v0.60.0-item2.md`):
 
-| Operation | Main thread (`?worker=0`) | Worker | Wall time |
-| --- | --- | --- | --- |
-| Scrub to frame 48 at 32³ (48 frames) | 377.9 ms block | 9.9 ms block | 377.9 → 352.4 ms |
-| Scrub to frame 60 at 48³ (60 frames) | 1933.2 ms block | 6.5 ms block | 1933.2 → 1841.0 ms |
-| One step at 32³ | 8.8 ms solve, 8.9 ms block | 7.1 ms solve, 4.7 ms block | 8.9 → 8.8 ms |
-| One step at 64³ | 123.8 ms solve, 123.9 ms block | 98.3 ms solve, 4.5 ms block | 123.9 → 103.5 ms |
+| Operation | Main thread (`?worker=0`) | Worker |
+| --- | --- | --- |
+| One step at 32³ | 21.6 ms solve, 22.0 ms gap | 22.1 ms solve, 4.5 ms gap |
+| One step at 48³ | 167.8 ms solve, 167.9 ms gap | 143.4 ms solve, 9.0 ms gap |
+| One step at 64³ | 350.6 ms solve, 350.6 ms gap | 367.0 ms solve, 5.9 ms gap |
+| Scrub 48 frames at 32³ | 1714 ms gap | 8.7 ms gap (wall 1205.7 ms) |
+| Scrub to frame 60 at 48³ | 6703.4 ms gap | 42.9 ms gap (wall 8400.6 ms) |
 
-The grid picker offers 24³, 32³, 40³, 48³, 56³ and 64³ (0.39 offered 24³–48³).
-The solver cost is the same in both modes (the worker's own clock via
-`stepTimed`). The renderer stays on the main thread: on software GL one 32³
-frame is 6.59 ms solve + 140.64 ms upload + draw = 147.2 ms, and playing shows
-frame 134 ms, step 11 ms, 7 fps at auto quality. The worker removes the solver
-and packing block from scrubbing and stepping, not the draw block, and a
-hardware GPU is not tested here.
+The solver cost is the same code path in both modes (the worker's own clock via
+`stepTimed`); the worker removes the solver and packing block from scrubbing and
+stepping. The renderer draw runs in the OffscreenCanvas render worker by
+default; software GL frame 316.4 ms/frame wall = 21.73 ms step + 1.38 ms upload
++ 293.24 ms worker draw, longest main-thread timer gap 19.2 ms over 10 frames
+(best of 1 attempt; no hardware-GPU claim, the 250 ms software-GL gate is
+unchanged).
 
 ## Solver step cost (measured in the check)
 
