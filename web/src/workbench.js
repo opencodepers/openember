@@ -302,6 +302,40 @@ import { ICONS } from "./icons.js";
     row("error (range 0-16)", ssErrField)
   ));
 
+  // 0.61.0 motion blur controls: the same Spectrum 2 slider markup and
+  // shared styles that the Render panel uses.
+  const mbSlider = (id, label, value, disabled) => {
+    const rowEl = el("div", "oe-row spectrum-Slider spectrum-Slider--sizeM");
+    const head = el("div", "oe-row-head");
+    const lab = el("label", "spectrum-FieldLabel", label);
+    lab.setAttribute("for", id);
+    head.appendChild(lab); rowEl.appendChild(head);
+    const inputs = el("div", "oe-row-inputs");
+    const r = el("input", "oe-range spectrum-Slider-input");
+    r.type = "range"; r.id = id; r.min = "0"; r.max = "2"; r.step = "0.01"; r.value = String(value);
+    r.setAttribute("aria-label", label);
+    if (disabled) r.disabled = true;
+    inputs.appendChild(r);
+    const nf = el("span", "spectrum-NumberField spectrum-NumberField--sizeS");
+    const n = el("input", "spectrum-NumberField-input oe-num");
+    n.type = "number"; n.min = "0"; n.max = "2"; n.step = "0.01"; n.value = String(value);
+    n.setAttribute("aria-label", label + " value"); n.setAttribute("inputmode", "decimal");
+    if (disabled) n.disabled = true;
+    nf.appendChild(n); inputs.appendChild(nf);
+    rowEl.appendChild(inputs);
+    return rowEl;
+  };
+  const mbErr = el("input", "spectrum-NumberField-input oe-input--error");
+  mbErr.type = "number"; mbErr.min = "0"; mbErr.max = "2"; mbErr.step = "0.01"; mbErr.value = "2.5"; mbErr.setAttribute("aria-invalid", "true"); mbErr.setAttribute("aria-label", "Motion blur shutter (error)");
+  const mbErrField = el("span", "spectrum-NumberField spectrum-NumberField--sizeS");
+  mbErrField.appendChild(mbErr);
+  specs.push(card("Motion blur controls",
+    mbSlider("wb-motion-shutter", "Motion blur shutter (frames, 0 is off)", 0.5, false),
+    mbSlider("wb-motion-shutter-off", "Motion blur shutter 0 (off, old image)", 0, false),
+    mbSlider("wb-motion-shutter-dis", "Motion blur shutter (disabled)", 0.5, true),
+    row("error (range 0-2)", mbErrField)
+  ));
+
   specs.push(card("Toast, status bar, toolbar",
     el("div", "oe-toast oe-toast--positive", "Export finished: 120 frames"),
     el("div", "oe-toast oe-toast--negative", "Export failed: no ffmpeg"),
