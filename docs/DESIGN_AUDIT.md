@@ -575,3 +575,44 @@ shutter 0 (off), disabled and error (out-of-range 2.5) states, captured in
 `docs/measurements/v0.61.0-item2-workbench-{dark,light}-{comfortable,compact}-1440x900.png`.
 No visual defect was found in the slider states. Desktop opencodepers-ui
 before/after screenshots remain unverified (no display/Vulkan on this VM).
+
+
+## v0.62.0 export controls, modulator target wiring, colour node values and half-res shadow workbench pass (2026-12-30)
+
+- **Particle export range controls (item 1, PR #84).** The Export dialog
+  Particle stream item adds first frame, last frame, step, base name, one file
+  per frame, spawn frame, format, stream and resume pickers plus Choose folder
+  and Download range ZIP buttons. They use the existing `.oe-export-controls`
+  layout, `.oe-export-text` copy and Spectrum 2 picker and button classes; no
+  literal colour, size, spacing or radius was added. Workbench case
+  `Particle export range controls` covers the default row with all nine
+  controls and both buttons, a combined-file row, an out-of-range error field
+  (4294967296, `aria-invalid`) and a disabled state. Fresh 1440×900 captures
+  (Chromium SwiftShader, dark/light × comfortable/compact) are committed as
+  `docs/measurements/v0.62.0-item1-workbench-{dark,light}-{comfortable,compact}-1440x900.png`
+  (19 cards; `#wb-pf-format` present in each); I did not view them by eye, so
+  the owner should check wrapping of the export row on narrow panels.
+- **Modulator target wiring and colour node values (items 3 and 4, PRs #89
+  and #90).** The web node inspector adds an Output section with Target node
+  and Target parameter selects using existing `.oe-section`,
+  `.spectrum-Disclosure` and help-text rows, and a read-only evaluated line
+  (`#oe-node-write`, `#oe-colour-value`) in the node panel; APIs are
+  `window.__openember.modulatorWrites` and `colourValue`. No literal colour or
+  spacing was added; design token, literal and spectrum gates pass. The
+  inspector was syntax and helper tested, not clicked through in a browser this
+  turn; the owner should check the two selects and the wrapped value line in
+  the narrow Details panel.
+- **Half-res density self-shadow switch (item 5, PR #85).** Render Settings
+  adds a Spectrum 2 switch row **Half-res density shadow** (default off,
+  full-resolution full quality default) beside the existing Density
+  self-shadow switches. Workbench case `Density self-shadow controls` adds
+  `wb-self-shadow-half` and `wb-self-shadow-half-off`; fresh 1440×900 captures
+  `docs/measurements/v0.62.0-item5-workbench-{dark,light}-{comfortable,compact}-1440x900.png`
+  (18 cards; `#wb-self-shadow-half` present in each); I did not view them by
+  eye.
+- **Not verified.** Desktop opencodepers-ui before/after screenshots were not
+  taken (no display, hardware GPU or Vulkan adapter on this VM); CI
+  `workbench-shots` uploads `workbench-desktop-shots` for the owner to check.
+  No hardware GPU, Safari, Firefox, phone or Houdini check was done. The
+  workbench image files for items 1 and 5 were generated and their DOM control
+  counts checked, but not reviewed visually this turn.

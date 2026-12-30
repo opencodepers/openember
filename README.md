@@ -105,6 +105,18 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > Desktop opencodepers-ui before/after screenshots are still not taken (no
 > display on this VM). Measurements are under `docs/measurements/v0.61.0-item*.md`;
 > no hardware-GPU claim.
+> The v0.62.0 round adds multi-frame particle range export with the shared Rust
+> manifest and folder resume (real-file fixture frames 2,4,6 at step 2, 73,613
+> / 73,609 / 73,606 bytes), evaluates generic Math/Combine/Time-shift
+> modulators and the five reachable colour graph kinds with the desktop maths,
+> adds modulator target parameter wiring in the web inspector, and adds an
+> opt-in half-resolution density shadow volume (software GL 48³ median: full
+> 318.9 ms, half 314.8 ms, off 300.8 ms; default stays full quality). The web
+> viewport still does not consume the wired colour graph and generic modulator
+> writes are not fed into the live solver step; those limits stay open in
+> `docs/PARITY.md` and `docs/ROADMAP.md`. Measurements are under
+> `docs/measurements/v0.62.0-item*.md`; the hardware-GPU and Houdini boxes stay
+> open and no hardware-GPU claim is made.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window in the Adobe Spectrum 2 dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_spectrum2_dark_1600x1200.png)
