@@ -8,7 +8,7 @@
 import { icon } from "./icons.js";
 import { loadEngine } from "./wasm.js";
 import { VolumeRenderer } from "./renderer.js";
-import { effectiveCamera, projectPoint } from "./camera.js";
+import { cameraLens, effectiveCamera, projectPoint } from "./camera.js";
 import { WorkerRenderer } from "./render-client.js";
 import { createSolverClient } from "./solver-client.js";
 import { makeZip, encodeExrRgba, srgbChannelToLinear, validateVdbHeader } from "./export-formats.js";
@@ -74,6 +74,7 @@ const THEMES = ["dark", "light", "auto"];
 // per-parameter paths (``emitter.fuel``, ``shape.scale``...), so one key drives
 // that parameter on every Emitter or Shape node in the scene.
 const TIMELINE_VOLUME_PARAMS = [
+  { path: "camera.fov", label: "Camera FOV", target: "camera", min: 2, max: 150, step: 0.5 },
   { path: "render.exposure", label: "Exposure", target: "render", min: 0.05, max: 8, step: 0.01 },
   { path: "render.emission", label: "Emission", target: "render", min: 0, max: 8, step: 0.01 },
   { path: "sim.buoyancy", label: "Buoyancy", target: "sim", min: -4, max: 20, step: 0.01 },
@@ -334,6 +335,7 @@ function graph() { return state.project?.document?.graph || null; }
 function nodeById(id) { return graph()?.nodes.find((n) => n.id === id) || null; }
 function simNode() { return graph()?.nodes.find((n) => n.type === "simulation") || null; }
 function renderNode() { return graph()?.nodes.find((n) => n.type === "render") || null; }
+function cameraNode() { return (graph()?.nodes || []).find((n) => n.type === "camera" && n.enabled !== false) || null; }
 function emitterNodes() { return (graph()?.nodes || []).filter((n) => n.type === "emitter" || n.type === "particle_emitter" || n.type === "burst"); }
 function nodeMeta(type) { return NODE_META[type] || { label: String(type || "node").replace(/_/g, " "), accepts: [], out: null }; }
 function shapeNodeFor(emitter) {
@@ -530,6 +532,8 @@ function detailsForSim(node) {
     { value: "rk4", label: "RK4" },
   ], scheme, "Velocity backtrace scheme: Semi-Lagrangian is first order, MacCormack is second order with limiting, RK4 is four-stage Runge-Kutta with the step capped at 0.5 cells.");
   h += toggleRow(node, "adaptive_substeps", "Adaptive substeps", "Pick substeps from the flow speed, never above Substeps.");
+  h += toggleRow(node, "fast_projection", "Fast projection", "Warm-started single-level pressure solve with an early exit at the pressure tolerance. Off keeps the recursive multigrid V-cycle.");
+  h += rangeRow(node, "pressure_tolerance", "Pressure tolerance", 0, 1, 0.005, "Largest pressure residual that stops the fast projection and multi-cycle solve, in grid divergence units; 0 never stops early.");
   h += rangeRow(node, "reaction_sheet", "Reaction sheet", 0, 32, 0.1, "Thin reaction-sheet burn boost around ignition + 0.75; 0 keeps the old flame front.");
   h += rangeRow(node, "sheet_thickness", "Sheet thickness", 0.02, 2, 0.01, "Temperature width of the reaction sheet band.");
   h += `</div>`;
@@ -1826,6 +1830,7 @@ function timelineSetLoopRange(which, frame) {
   return true;
 }
 function timelineBaseValue(path) {
+  if (path === "camera.fov") return cameraLens(state.camera, cameraNode(), NaN).fov;
   if (path === "render.exposure") return num(renderNode()?.exposure, 1.5);
   if (path === "render.emission") return num(renderNode()?.emission_strength, 0.175);
   if (path === "sim.buoyancy") return num(simNode()?.buoyancy, 1.0);
@@ -2025,7 +2030,7 @@ async function drawNow(time) {
     try { sprites = state.engine.sprites(t); } catch (err) { sprites = null; }
   }
   state.spriteCount = sprites ? sprites.count : 0;
-  await state.renderer.render({ camera: state.camera, look: lookFromRender(), view: aovView(), steps: q.steps, shadowSteps: q.shadow, time: t, sprites, toneMap: toneMapIndex() });
+  await state.renderer.render({ camera: effectiveFrameCamera(), look: lookFromRender(), view: aovView(), steps: q.steps, shadowSteps: q.shadow, time: t, sprites, toneMap: toneMapIndex() });
   renderColliderGizmo();
   const ms = performance.now() - t0;
   state.renderMs = state.renderMs ? state.renderMs * 0.75 + ms * 0.25 : ms;
@@ -3364,6 +3369,13 @@ function resetCamera() {
   state.camera = cameraFromProject(state.project);
   state.renderDirty = true; state.lastRenderAt = 0;
 }
+// The camera one frame looks through: the orbit state plus the keyed FOV, the
+// enabled Camera node lens distance scale and the roll. Both the volume
+// renderer and the gizmo projection use this same object.
+function effectiveFrameCamera(frame = state.frame || 0) {
+  const keyedFov = state.engine?.timelineValue ? state.engine.timelineValue("camera.fov", frame) : NaN;
+  return cameraLens(state.camera, cameraNode(), keyedFov);
+}
 
 // ---------- collider gizmo overlay (outline and drag handles) ----------
 function gzSub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
@@ -3509,7 +3521,7 @@ function renderColliderGizmo() {
   const w = wrap.clientWidth, h = wrap.clientHeight;
   if (!w || !h) { state.gizmoLayout = null; return; }
   svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
-  const cam = gzCamera(state.camera, w, h);
+  const cam = gzCamera(effectiveFrameCamera(), w, h);
   const nodes = (graph()?.nodes || []).filter((n) => n.type === "collider" || n.type === "cylinder_collider");
   const handles = [];
   let lines = "", dots = "";
@@ -3567,7 +3579,7 @@ function startColliderDrag(hit, e) {
   const p = colliderParamsOf(node);
   const r = canvas.getBoundingClientRect();
   const rect = { left: r.left, top: r.top, width: canvas.clientWidth, height: canvas.clientHeight };
-  const cam = gzCamera(state.camera, canvas.clientWidth, canvas.clientHeight);
+  const cam = gzCamera(effectiveFrameCamera(), canvas.clientWidth, canvas.clientHeight);
   const point = colliderHandlePoints(p).find((h) => h.axis === hit.axis);
   if (!point) return false;
   state.colliderDrag = {
@@ -3855,7 +3867,7 @@ async function renderStill(width, height, steps = 120) {
   await state.renderer.upload(fieldPayload());
   state.fieldsDirty = false;
   await state.renderer.resetHistory?.();
-  await state.renderer.render({ camera: state.camera, look: lookFromRender(), view: aovView(), steps, shadowSteps: 4, time: 0, toneMap: toneMapIndex() });
+  await state.renderer.render({ camera: effectiveFrameCamera(), look: lookFromRender(), view: aovView(), steps, shadowSteps: 4, time: 0, toneMap: toneMapIndex() });
   return $("#viewport");
 }
 function exportPassSuffix() {
@@ -4235,7 +4247,7 @@ async function exportFlipbook(stride) {
       await state.renderer.resize(tileW, tileH);
       await state.renderer.upload(fieldPayload());
       await state.renderer.resetHistory?.();
-      await state.renderer.render({ camera: state.camera, look: lookFromRender(), view: aovView(), steps: 96, shadowSteps: 3, time: 0, toneMap: toneMapIndex() });
+      await state.renderer.render({ camera: effectiveFrameCamera(), look: lookFromRender(), view: aovView(), steps: 96, shadowSteps: 3, time: 0, toneMap: toneMapIndex() });
       ctx.drawImage(canvasEl, (i % cols) * tileW, Math.floor(i / cols) * tileH, tileW, tileH);
       if (i < cols * rows - 1) {
         if (state.solver.enabled) {
@@ -4300,7 +4312,9 @@ async function exportClip(seconds) {
 async function saveProject() {
   const p = clone(state.project);
   p.history = { undo: [], redo: [] };
+  const roll = Number(state.camera.roll) || 0;
   p.render = { ...(p.render || {}), yaw: +state.camera.yaw.toFixed(5), pitch: +state.camera.pitch.toFixed(5), zoom: +state.camera.zoom.toFixed(5) };
+  if (roll) p.render.camera_roll = roll;
   const web = {
     version: 1, resolution: state.web.resolution, quality: state.web.quality,
     tonemap: state.web.tonemap, gamma: state.web.gamma, aov: state.web.aov,
@@ -4602,7 +4616,7 @@ const api = {
         order: worker?.order ?? engine?.domainOrder?.() ?? [],
       };
     })(),
-    theme: state.theme, camera: { ...state.camera }, build: state.build, sprites: state.spriteCount || 0, volumeForces: state.engine?.volumeForces?.() || 0, forceCalls: state.solver.enabled ? (state.forceCalls || 0) : (state.engine?.forceCalls?.() || 0),
+    theme: state.theme, camera: { ...effectiveFrameCamera() }, build: state.build, sprites: state.spriteCount || 0, volumeForces: state.engine?.volumeForces?.() || 0, forceCalls: state.solver.enabled ? (state.forceCalls || 0) : (state.engine?.forceCalls?.() || 0),
     solver: { mode: state.solver.enabled ? "worker" : "main", error: state.solver.error || null, lastSolveMs: state.solver.lastSolveMs ? +state.solver.lastSolveMs.toFixed(2) : null, busy: Boolean(state.busy || state.solver.stepPending || state.solver.wrapPending) },
     guardLine: guardLineText(), checkReport: state.checkReport, solverFacts: SOLVER_FACTS, benchmark: state.bench,
     sim: (() => { const s = simNode(); return s ? { buoyancy: s.buoyancy, turbulence: s.turbulence, vorticity: s.vorticity_confinement, gravity: s.gravity, wind: s.wind, pressure_iterations: s.pressure_iterations, substeps: s.substeps, adaptive_substeps: s.adaptive_substeps, rk4: Boolean(s.rk4), mac_cormack: Boolean(s.mac_cormack) } : null; })(),
