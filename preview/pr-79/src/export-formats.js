@@ -1,0 +1,601 @@
+// File encoders for OpenEmber Web exports.
+//
+// Pure ES module, no dependencies and no DOM: the browser uses it for PNG
+// sequences in a ZIP and OpenEXR frames, and the Node check script verifies the
+// bytes against unzip, Python's zipfile and the EXR layout the repo's Rust
+// reader expects (crates/openember-io/src/export/exr/).
+
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+/** Standard IEEE CRC-32 over a byte array. */
+export function crc32(bytes) {
+  const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let c = 0xffffffff;
+  for (let i = 0; i < data.length; i++) c = CRC_TABLE[(c ^ data[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+const utf8 = new TextEncoder();
+
+// Fixed DOS timestamp: 2026-12-29 00:00:00. A fixed valid date keeps the bytes
+// reproducible for the same input.
+const DOS_TIME = 0;
+const DOS_DATE = ((2026 - 1980) << 9) | (12 << 5) | 29;
+
+function zipNameBytes(name) {
+  if (typeof name !== "string" || !name.length) throw new Error("ZIP entry name must not be empty");
+  if (name.startsWith("/") || name.includes("\\") || name.includes("\0")) {
+    throw new Error(`ZIP entry name "${name}" must be a relative path with forward slashes`);
+  }
+  if (name.split("/").some((part) => part === ".." || part === ".")) {
+    throw new Error(`ZIP entry name "${name}" must not contain "." or ".." segments`);
+  }
+  return utf8.encode(name);
+}
+
+function fileBytes(data, name) {
+  if (data instanceof Uint8Array) return data;
+  if (typeof data === "string") return utf8.encode(data);
+  if (data instanceof ArrayBuffer) return new Uint8Array(data);
+  if (ArrayBuffer.isView(data)) return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+  throw new Error(`ZIP entry "${name}" needs Uint8Array, ArrayBuffer or string data`);
+}
+
+/**
+ * Builds a ZIP archive with STORE (method 0) entries. Every name is written
+ * with the UTF-8 flag. Returns the complete archive as a Uint8Array.
+ */
+export function makeZip(files) {
+  if (!Array.isArray(files)) throw new Error("makeZip needs an array of { name, data }");
+  if (files.length > 0xffff) throw new Error("a ZIP archive holds at most 65535 entries");
+  const entries = [];
+  const seen = new Set();
+  let localSize = 0;
+  let centralSize = 0;
+  for (const file of files) {
+    if (!file || typeof file !== "object") throw new Error("every ZIP entry needs a name and data");
+    const nameBytes = zipNameBytes(file.name);
+    const key = file.name;
+    if (seen.has(key)) throw new Error(`duplicate ZIP entry name "${key}"`);
+    seen.add(key);
+    const data = fileBytes(file.data, key);
+    if (data.length > 0xfffffffe) throw new Error(`ZIP entry "${key}" is too large for a ZIP32 archive`);
+    const entry = {
+      name: key,
+      nameBytes,
+      data,
+      crc: crc32(data),
+      offset: localSize,
+    };
+    entries.push(entry);
+    localSize += 30 + nameBytes.length + data.length;
+    centralSize += 46 + nameBytes.length;
+  }
+  const total = localSize + centralSize + 22;
+  if (localSize > 0xfffffffe || total > 0xfffffffe) throw new Error("archive is too large for ZIP32");
+  const out = new Uint8Array(total);
+  const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
+  let at = 0;
+  for (const entry of entries) {
+    view.setUint32(at, 0x04034b50, true);
+    view.setUint16(at + 4, 20, true); // version needed to extract
+    view.setUint16(at + 6, 0x0800, true); // UTF-8 names
+    view.setUint16(at + 8, 0, true); // STORE
+    view.setUint16(at + 10, DOS_TIME, true);
+    view.setUint16(at + 12, DOS_DATE, true);
+    view.setUint32(at + 14, entry.crc, true);
+    view.setUint32(at + 18, entry.data.length, true);
+    view.setUint32(at + 22, entry.data.length, true);
+    view.setUint16(at + 26, entry.nameBytes.length, true);
+    view.setUint16(at + 28, 0, true);
+    out.set(entry.nameBytes, at + 30);
+    out.set(entry.data, at + 30 + entry.nameBytes.length);
+    at += 30 + entry.nameBytes.length + entry.data.length;
+  }
+  const centralStart = at;
+  for (const entry of entries) {
+    view.setUint32(at, 0x02014b50, true);
+    view.setUint16(at + 4, 20, true); // version made by
+    view.setUint16(at + 6, 20, true); // version needed
+    view.setUint16(at + 8, 0x0800, true);
+    view.setUint16(at + 10, 0, true);
+    view.setUint16(at + 12, DOS_TIME, true);
+    view.setUint16(at + 14, DOS_DATE, true);
+    view.setUint32(at + 16, entry.crc, true);
+    view.setUint32(at + 20, entry.data.length, true);
+    view.setUint32(at + 24, entry.data.length, true);
+    view.setUint16(at + 28, entry.nameBytes.length, true);
+    view.setUint16(at + 30, 0, true); // extra
+    view.setUint16(at + 32, 0, true); // comment
+    view.setUint16(at + 34, 0, true); // disk start
+    view.setUint16(at + 36, 0, true); // internal attributes
+    view.setUint32(at + 38, 0, true); // external attributes
+    view.setUint32(at + 42, entry.offset, true);
+    out.set(entry.nameBytes, at + 46);
+    at += 46 + entry.nameBytes.length;
+  }
+  const centralEnd = at;
+  view.setUint32(at, 0x06054b50, true);
+  view.setUint16(at + 4, 0, true);
+  view.setUint16(at + 6, 0, true);
+  view.setUint16(at + 8, entries.length, true);
+  view.setUint16(at + 10, entries.length, true);
+  view.setUint32(at + 12, centralEnd - centralStart, true);
+  view.setUint32(at + 16, centralStart, true);
+  view.setUint16(at + 20, 0, true);
+  return out;
+}
+
+/** Alias with the archive method in the name. */
+export const zipStore = makeZip;
+
+/** Converts one 0..1 sRGB channel value to linear light. */
+export function srgbChannelToLinear(v) {
+  const x = Math.max(0, Math.min(1, Number(v) || 0));
+  return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+}
+
+const EXR_MAGIC = 0x01312f76;
+const EXR_VERSION = 2;
+const EXR_PIXEL_FLOAT = 2;
+const EXR_PIXEL_HALF = 1;
+const EXR_CHANNELS = ["A", "B", "G", "R"];
+
+function exrAttribute(out, name, kind, data) {
+  out.push(...utf8.encode(name), 0);
+  out.push(...utf8.encode(kind), 0);
+  const size = data.length;
+  out.push(size & 0xff, (size >>> 8) & 0xff, (size >>> 16) & 0xff, (size >>> 24) & 0xff);
+  out.push(...data);
+}
+
+function i32le(value) {
+  return [value & 0xff, (value >>> 8) & 0xff, (value >>> 16) & 0xff, (value >>> 24) & 0xff];
+}
+
+function f32le(value) {
+  const bytes = new Uint8Array(4);
+  new DataView(bytes.buffer).setFloat32(0, value, true);
+  return Array.from(bytes);
+}
+
+function exrChannelList(names, pixelType) {
+  const channels = [];
+  for (const name of names) {
+    channels.push(...utf8.encode(name), 0);
+    channels.push(...i32le(pixelType));
+    channels.push(0, 0, 0, 0);
+    channels.push(...i32le(1), ...i32le(1));
+  }
+  channels.push(0);
+  return channels;
+}
+
+function exrHeaderWithChannels(width, height, names, pixelType) {
+  const out = [];
+  exrAttribute(out, "channels", "chlist", exrChannelList(names, pixelType));
+  exrAttribute(out, "compression", "compression", [0]); // NO_COMPRESSION
+  const window = [...i32le(0), ...i32le(0), ...i32le(width - 1), ...i32le(height - 1)];
+  exrAttribute(out, "dataWindow", "box2i", window);
+  exrAttribute(out, "displayWindow", "box2i", window);
+  exrAttribute(out, "lineOrder", "lineOrder", [0]); // INCREASING_Y
+  exrAttribute(out, "pixelAspectRatio", "float", f32le(1));
+  exrAttribute(out, "screenWindowCenter", "v2f", [...f32le(0), ...f32le(0)]);
+  exrAttribute(out, "screenWindowWidth", "float", f32le(1));
+  out.push(0); // end of header
+  return new Uint8Array(out);
+}
+
+/** The nearest IEEE 754 binary16 bit pattern of a float, ties to even. */
+export function toHalf(value) {
+  const f = new Float32Array(1);
+  f[0] = Number(value) || 0;
+  const bits = new DataView(f.buffer).getUint32(0, true);
+  const sign = (bits >>> 16) & 0x8000;
+  const exp = (bits >>> 23) & 0xff;
+  const mant = bits & 0x7fffff;
+  if (exp === 0xff) return sign | (mant ? 0x7e00 : 0x7c00);
+  let e = exp - 127 + 15;
+  if (e >= 31) return sign | 0x7c00;
+  if (e <= 0) {
+    if (e < -10) return sign;
+    const m = mant | 0x800000;
+    const shift = 14 - e;
+    let half = m >>> shift;
+    const rem = m & ((1 << shift) - 1);
+    const mid = 1 << (shift - 1);
+    if (rem > mid || (rem === mid && (half & 1))) half++;
+    return sign | half;
+  }
+  let half = mant >>> 13;
+  const rem = mant & 0x1fff;
+  if (rem > 0x1000 || (rem === 0x1000 && (half & 1))) {
+    half++;
+    if (half === 0x400) {
+      half = 0;
+      e++;
+      if (e >= 31) return sign | 0x7c00;
+    }
+  }
+  return sign | ((e << 10) | half);
+}
+
+/**
+ * Encodes one linear RGBA float image as an OpenEXR 2 single-part scanline
+ * file with A, B, G, R channels and no compression, the same layout as
+ * crates/openember-io/src/export/exr/mod.rs. `options.bitDepth` is 32
+ * (FLOAT, default) or 16 (HALF, rounded with toHalf).
+ */
+export function encodeExrRgba(width, height, rgba, options = {}) {
+  const w = Number(width);
+  const h = Number(height);
+  if (!Number.isInteger(w) || !Number.isInteger(h) || w <= 0 || h <= 0) {
+    throw new Error("EXR width and height must be positive integers");
+  }
+  const bitDepth = Number(options && options.bitDepth) === 16 ? 16 : 32;
+  const values = rgba instanceof Float32Array ? rgba : Float32Array.from(rgba || []);
+  const expected = w * h * 4;
+  if (values.length !== expected) {
+    throw new Error(`EXR needs ${expected} RGBA floats for ${w} x ${h}, got ${values.length}`);
+  }
+  const pixelBytes = bitDepth === 16 ? 2 : 4;
+  const pixelType = bitDepth === 16 ? EXR_PIXEL_HALF : EXR_PIXEL_FLOAT;
+  if (w * EXR_CHANNELS.length * pixelBytes > 0x7fffffff) throw new Error("the image is too wide for an EXR file");
+  const header = exrHeaderWithChannels(w, h, EXR_CHANNELS, pixelType);
+  const scanlineBytes = w * EXR_CHANNELS.length * pixelBytes;
+  const tableStart = 8 + header.length;
+  const blockStart = tableStart + h * 8;
+  const blockSize = 8 + scanlineBytes;
+  const total = blockStart + h * blockSize;
+  const out = new Uint8Array(total);
+  const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
+  view.setUint32(0, EXR_MAGIC, true);
+  view.setUint32(4, EXR_VERSION, true);
+  out.set(header, 8);
+  for (let y = 0; y < h; y++) view.setBigUint64(tableStart + y * 8, BigInt(blockStart + y * blockSize), true);
+  const slots = { R: 0, G: 1, B: 2, A: 3 };
+  for (let y = 0; y < h; y++) {
+    const block = blockStart + y * blockSize;
+    view.setInt32(block, y, true);
+    view.setInt32(block + 4, scanlineBytes, true);
+    let at = block + 8;
+    for (const channel of EXR_CHANNELS) {
+      const slot = slots[channel];
+      for (let x = 0; x < w; x++) {
+        const value = values[(y * w + x) * 4 + slot];
+        if (bitDepth === 16) view.setUint16(at, toHalf(value), true);
+        else view.setFloat32(at, value, true);
+        at += pixelBytes;
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Encodes a multi-layer OpenEXR 2 scanline file, matching
+ * crates/openember-io/src/export/exr/layers.rs: one group of four FLOAT
+ * channels `<layer>.A`, `<layer>.B`, `<layer>.G`, `<layer>.R` per layer,
+ * sorted by channel name, no compression. `layers` is an array of
+ * `{ name, rgba }` with RGBA Float32Array values (row-major).
+ */
+export function encodeExrLayers(width, height, layers) {
+  const w = Number(width);
+  const h = Number(height);
+  if (!Number.isInteger(w) || !Number.isInteger(h) || w <= 0 || h <= 0) {
+    throw new Error("EXR width and height must be positive integers");
+  }
+  if (!Array.isArray(layers) || layers.length === 0) throw new Error("no layers to write");
+  const expected = w * h * 4;
+  const seen = new Set();
+  const prepared = layers.map((layer) => {
+    if (!layer || typeof layer.name !== "string" || !layer.name.length || layer.name.includes(".")) {
+      throw new Error("every EXR layer needs a name without dots");
+    }
+    if (seen.has(layer.name)) throw new Error(`two layers have the name ${layer.name}`);
+    seen.add(layer.name);
+    const values = layer.rgba instanceof Float32Array ? layer.rgba : Float32Array.from(layer.rgba || []);
+    if (values.length !== expected) {
+      throw new Error(`EXR layer ${layer.name} needs ${expected} RGBA floats for ${w} x ${h}, got ${values.length}`);
+    }
+    return { name: layer.name, rgba: values };
+  });
+  const slots = { A: 3, B: 2, G: 1, R: 0 };
+  const channels = [];
+  for (const layer of prepared) {
+    for (const suffix of ["A", "B", "G", "R"]) channels.push({ name: `${layer.name}.${suffix}`, layer, slot: slots[suffix] });
+  }
+  channels.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const names = channels.map((channel) => channel.name);
+  if (w * names.length * 4 > 0x7fffffff) throw new Error("the image is too wide for an EXR file");
+  const header = exrHeaderWithChannels(w, h, names, EXR_PIXEL_FLOAT);
+  const scanlineBytes = w * names.length * 4;
+  const tableStart = 8 + header.length;
+  const blockStart = tableStart + h * 8;
+  const blockSize = 8 + scanlineBytes;
+  const out = new Uint8Array(blockStart + h * blockSize);
+  const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
+  view.setUint32(0, EXR_MAGIC, true);
+  view.setUint32(4, EXR_VERSION, true);
+  out.set(header, 8);
+  for (let y = 0; y < h; y++) view.setBigUint64(tableStart + y * 8, BigInt(blockStart + y * blockSize), true);
+  for (let y = 0; y < h; y++) {
+    const block = blockStart + y * blockSize;
+    view.setInt32(block, y, true);
+    view.setInt32(block + 4, scanlineBytes, true);
+    let at = block + 8;
+    for (const channel of channels) {
+      for (let x = 0; x < w; x++) {
+        view.setFloat32(at, channel.layer.rgba[(y * w + x) * 4 + channel.slot], true);
+        at += 4;
+      }
+    }
+  }
+  return out;
+}
+
+// Magic, file version and header layout of the OpenVDB files this repo writes
+// (crates/openember-io/src/vdb.rs and tests/vdb.rs):
+//   0..8   magic [0x20, 0x42, 0x44, 0x56, 0, 0, 0, 0]
+//   8..12  file version (224)
+//   12..16 library major, 16..20 library minor
+//   20     has-grid-offsets byte
+//   21..57 36-byte ASCII UUID
+//   57..61 file metadata entry count
+//   61..65 grid count
+const VDB_MAGIC = [0x20, 0x42, 0x44, 0x56, 0, 0, 0, 0];
+
+/**
+ * Checks the OpenVDB header the repo writer produces. Never throws on a short
+ * or wrong buffer: `ok` is false and `note` says why.
+ */
+export function validateVdbHeader(input) {
+  const bytes = input instanceof Uint8Array
+    ? input
+    : input instanceof ArrayBuffer
+      ? new Uint8Array(input)
+      : ArrayBuffer.isView(input)
+        ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+        : null;
+  const empty = {
+    ok: false, version: null, gridCount: null, byteLength: bytes ? bytes.length : 0,
+    magicOk: false, versionOk: false, libraryVersion: null, uuid: null, hasGridOffsets: null,
+    note: "not a byte buffer",
+  };
+  if (!bytes) return empty;
+  if (bytes.length < 65) {
+    return { ...empty, magicOk: false, note: `truncated header: ${bytes.length} bytes, need at least 65` };
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const magicOk = VDB_MAGIC.every((b, i) => bytes[i] === b);
+  const version = view.getUint32(8, true);
+  const versionOk = version === 224;
+  const libMajor = view.getUint32(12, true);
+  const libMinor = view.getUint32(16, true);
+  const hasGridOffsets = bytes[20];
+  let uuid = "";
+  for (let i = 21; i < 57; i++) uuid += String.fromCharCode(bytes[i]);
+  const metadataCount = view.getUint32(57, true);
+  const gridCount = view.getUint32(61, true);
+  const printable = /^[\x20-\x7e]{36}$/.test(uuid);
+  const ok = magicOk && versionOk && gridCount > 0 && printable;
+  let note = "OpenVDB header";
+  if (!magicOk) note = "bad magic bytes: not an OpenVDB file";
+  else if (!versionOk) note = `unsupported file version ${version}: expected 224`;
+  else if (!printable) note = "the 36-byte UUID field is not ASCII text";
+  else if (gridCount === 0) note = "the header says there are no grids";
+  else note = `${gridCount} grid(s), library ${libMajor}.${libMinor}, ${hasGridOffsets ? "grid offsets" : "no grid offsets"}, ${metadataCount} file metadata entries`;
+  return {
+    ok, version, gridCount, byteLength: bytes.length, magicOk, versionOk,
+    libraryVersion: `${libMajor}.${libMinor}`, uuid, hasGridOffsets, metadataCount, note,
+  };
+}
+
+
+// ------------------------------------------------------------------ GIF
+// Animated GIF encoder matching crates/openember-io/src/export/gif.rs:
+// GIF89a, one shared 256-colour median-cut palette built from every frame,
+// no dithering, infinite loop, frame delay (100 / fps).clamp(2, 100) cs.
+
+function gifChannel(key, axis) {
+  return axis === 0 ? (key >> 10) & 31 : axis === 1 ? (key >> 5) & 31 : key & 31;
+}
+
+function gifWidestAxis(group) {
+  let best = 0, bestSpread = 0;
+  for (let axis = 0; axis < 3; axis++) {
+    let low = 32, high = -1;
+    for (const bin of group) {
+      const c = gifChannel(bin.key, axis);
+      if (c < low) low = c;
+      if (c > high) high = c;
+    }
+    if (high - low > bestSpread) { best = axis; bestSpread = high - low; }
+  }
+  return best;
+}
+
+/** 256-colour median-cut palette as 768 RGB bytes, from RGBA frames. */
+export function gifPalette(frames) {
+  const bins = new Map();
+  for (const rgba of frames) {
+    for (let i = 0; i < rgba.length; i += 4) {
+      const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+      const key = ((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3);
+      let bin = bins.get(key);
+      if (!bin) { bin = { key, count: 0, r: 0, g: 0, b: 0 }; bins.set(key, bin); }
+      bin.count++; bin.r += r; bin.g += g; bin.b += b;
+    }
+  }
+  const items = Array.from(bins.values()).sort((a, b) => a.key - b.key);
+  let boxes = items.length ? [items] : [];
+  while (boxes.length < 256) {
+    let index = -1, spread = 0;
+    for (let i = 0; i < boxes.length; i++) {
+      const group = boxes[i];
+      if (group.length < 2) continue;
+      const axis = gifWidestAxis(group);
+      let low = 32, high = -1;
+      for (const bin of group) {
+        const c = gifChannel(bin.key, axis);
+        if (c < low) low = c;
+        if (c > high) high = c;
+      }
+      if (high - low > spread) { index = i; spread = high - low; }
+    }
+    if (index < 0) break;
+    const split = boxes[index].slice();
+    const axis = gifWidestAxis(split);
+    split.sort((a, b) => gifChannel(a.key, axis) - gifChannel(b.key, axis) || a.key - b.key);
+    const total = split.reduce((sum, bin) => sum + bin.count, 0);
+    let seen = 0, cut = Math.floor(split.length / 2);
+    for (let p = 0; p < split.length; p++) {
+      seen += split[p].count;
+      if (seen * 2 >= total) { cut = Math.min(p + 1, split.length - 1); if (cut < 1) cut = 1; break; }
+    }
+    const right = split.splice(cut);
+    if (!split.length || !right.length) break;
+    boxes.splice(index, 1, split, right);
+  }
+  const out = [];
+  for (const group of boxes) {
+    let count = 0, r = 0, g = 0, b = 0;
+    for (const bin of group) { count += bin.count; r += bin.r; g += bin.g; b += bin.b; }
+    if (!count) continue;
+    out.push(Math.floor(r / count), Math.floor(g / count), Math.floor(b / count));
+  }
+  let level = 0;
+  while (out.length < 256 * 3) { out.push(level, level, level); level++; }
+  return new Uint8Array(out.slice(0, 256 * 3));
+}
+
+function gifLookup(palette) {
+  const count = Math.min(256, Math.floor(palette.length / 3));
+  const table = new Uint8Array(32 * 32 * 32);
+  for (let r = 0; r < 32; r++) {
+    const pr = Math.floor((r * 255) / 31);
+    for (let g = 0; g < 32; g++) {
+      const pg = Math.floor((g * 255) / 31);
+      for (let b = 0; b < 32; b++) {
+        const pb = Math.floor((b * 255) / 31);
+        let best = 0, bestD = 0x7fffffff;
+        for (let i = 0; i < count; i++) {
+          const dr = palette[i * 3] - pr, dg = palette[i * 3 + 1] - pg, db = palette[i * 3 + 2] - pb;
+          const d = dr * dr + dg * dg + db * db;
+          if (d < bestD) { best = i; bestD = d; }
+        }
+        table[r * 1024 + g * 32 + b] = best;
+      }
+    }
+  }
+  return table;
+}
+
+function gifIndices(rgba, table) {
+  const out = new Uint8Array(rgba.length / 4);
+  for (let i = 0, p = 0; i < rgba.length; i += 4, p++) {
+    out[p] = table[((rgba[i] >> 3) << 10) | ((rgba[i + 1] >> 3) << 5) | (rgba[i + 2] >> 3)];
+  }
+  return out;
+}
+
+function gifLzw(indices, minCodeSize = 8) {
+  const clear = 1 << minCodeSize, eoi = clear + 1;
+  let next = eoi + 1, codeSize = minCodeSize + 1;
+  let dict = new Map();
+  const bytes = [];
+  let bitBuf = 0, bitCount = 0;
+  const emit = (code) => {
+    bitBuf |= code << bitCount;
+    bitCount += codeSize;
+    while (bitCount >= 8) { bytes.push(bitBuf & 0xff); bitBuf >>>= 8; bitCount -= 8; }
+  };
+  emit(clear);
+  if (indices.length) {
+    let prefix = indices[0];
+    for (let i = 1; i < indices.length; i++) {
+      const k = indices[i];
+      const key = (prefix << 8) | k;
+      if (dict.has(key)) {
+        prefix = dict.get(key);
+      } else {
+        emit(prefix);
+        if (next < 4096) {
+          dict.set(key, next++);
+          if (next > (1 << codeSize) && codeSize < 12) codeSize++;
+        } else {
+          emit(clear);
+          dict = new Map();
+          next = eoi + 1;
+          codeSize = minCodeSize + 1;
+        }
+        prefix = k;
+      }
+    }
+    emit(prefix);
+  }
+  emit(eoi);
+  if (bitCount > 0) bytes.push(bitBuf & 0xff);
+  const out = [];
+  for (let i = 0; i < bytes.length; i += 255) {
+    const chunk = bytes.slice(i, i + 255);
+    out.push(chunk.length);
+    for (let j = 0; j < chunk.length; j++) out.push(chunk[j]);
+  }
+  out.push(0);
+  return out;
+}
+
+/**
+ * Encodes RGBA frames as one looping animated GIF89a. `frames` is an array of
+ * Uint8Array RGBA buffers. Returns the complete file as a Uint8Array.
+ */
+export function encodeGif(width, height, frames, fps = 12, options = {}) {
+  const w = Number(width), h = Number(height);
+  if (!Number.isInteger(w) || !Number.isInteger(h) || w <= 0 || h <= 0 || w > 65535 || h > 65535) {
+    throw new Error("GIF width and height must be positive integers up to 65535");
+  }
+  if (!Array.isArray(frames) || frames.length === 0) throw new Error("a GIF needs at least one frame");
+  const expected = w * h * 4;
+  for (let i = 0; i < frames.length; i++) {
+    if (!frames[i] || frames[i].length !== expected) throw new Error(`GIF frame ${i} needs ${expected} RGBA bytes`);
+  }
+  const rate = Math.max(1, Math.round(Number(fps) || 12));
+  const delay = Math.max(2, Math.min(100, Math.floor(100 / rate)));
+  const loop = options && options.loop !== undefined ? Number(options.loop) & 0xffff : 0;
+  const palette = gifPalette(frames);
+  const table = gifLookup(palette);
+  const out = [];
+  const pushLE16 = (v) => { out.push(v & 0xff, (v >> 8) & 0xff); };
+  out.push(...utf8.encode("GIF89a"));
+  pushLE16(w); pushLE16(h);
+  out.push(0xf7, 0, 0); // global table, 256 colours, colour resolution 8 bits
+  for (let i = 0; i < palette.length; i++) out.push(palette[i]);
+  // NETSCAPE2.0 application extension with the loop count (0 = forever).
+  out.push(0x21, 0xff, 0x0b, ...utf8.encode("NETSCAPE2.0"), 0x03, 0x01);
+  pushLE16(loop);
+  out.push(0x00);
+  for (const rgba of frames) {
+    const indices = gifIndices(rgba, table);
+    out.push(0x21, 0xf9, 0x04, 0x00);
+    pushLE16(delay);
+    out.push(0x00, 0x00);
+    out.push(0x2c);
+    pushLE16(0); pushLE16(0);
+    pushLE16(w); pushLE16(h);
+    out.push(0x00);
+    out.push(8);
+    const lzw = gifLzw(indices, 8);
+    for (let i = 0; i < lzw.length; i++) out.push(lzw[i]);
+  }
+  out.push(0x3b);
+  return new Uint8Array(out);
+}
