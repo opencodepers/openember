@@ -10,12 +10,13 @@
 
 use egui::{ClippedPrimitive, Rect, Shape, Stroke};
 use glam::Vec3;
-use openember_core::Grid;
 use openember_graph::params::ForceParams;
 use openember_graph::{ForceFalloffShape, ForceKind, Graph, NodeId};
 use openember_ui::theme;
 
-use crate::collider_gizmo::{frame_camera, project};
+use openember_render::ViewCamera;
+
+use crate::collider_gizmo::project;
 
 /// A vector turned by the force's Euler degrees, the same way the compiler
 /// turns the wind direction and the vortex axis.
@@ -207,13 +208,9 @@ pub(crate) fn jobs(
     ctx: &egui::Context,
     graph: &Graph,
     selected: Option<NodeId>,
-    grid: Grid,
-    yaw: f32,
-    pitch: f32,
-    zoom: f32,
+    camera: &ViewCamera,
     rect: Rect,
 ) -> Vec<ClippedPrimitive> {
-    let (_eye, view) = frame_camera(grid, yaw, pitch, zoom);
     let mut shapes = Vec::new();
     for node in graph.nodes() {
         let openember_graph::NodeKind::Force(force) = &node.kind else {
@@ -232,7 +229,7 @@ pub(crate) fn jobs(
         for line in bounds(force) {
             let points: Vec<_> = line
                 .iter()
-                .filter_map(|point| project(*point, view, rect))
+                .filter_map(|point| project(*point, camera, rect))
                 .collect();
             if points.len() >= 2 {
                 shapes.push(Shape::line(points, bounds_stroke));
@@ -241,7 +238,7 @@ pub(crate) fn jobs(
         for line in polylines(force) {
             let points: Vec<_> = line
                 .iter()
-                .filter_map(|point| project(*point, view, rect))
+                .filter_map(|point| project(*point, camera, rect))
                 .collect();
             if points.len() >= 2 {
                 shapes.push(Shape::line(points, bounds_stroke));
@@ -250,7 +247,7 @@ pub(crate) fn jobs(
         for line in guides(force) {
             let points: Vec<_> = line
                 .iter()
-                .filter_map(|point| project(*point, view, rect))
+                .filter_map(|point| project(*point, camera, rect))
                 .collect();
             if points.len() >= 2 {
                 shapes.push(Shape::line(points, guide_stroke));

@@ -12,11 +12,12 @@ use std::collections::HashMap;
 
 use egui::{ClippedPrimitive, Color32, Rect, Shape, Stroke};
 use glam::Vec3;
-use openember_core::Grid;
 use openember_graph::{Graph, NodeKind};
 use openember_ui::theme;
 
-use crate::collider_gizmo::{frame_camera, project};
+use openember_render::ViewCamera;
+
+use crate::collider_gizmo::project;
 
 /// Edges drawn at most, so a dense file cannot slow the viewport down.
 const MAX_SEGMENTS: usize = 4_000;
@@ -149,15 +150,15 @@ fn filled_triangle(
     a: Vec3,
     b: Vec3,
     c: Vec3,
-    view: glam::Mat4,
+    camera: &ViewCamera,
     rect: Rect,
     look: Look,
 ) -> Option<Shape> {
     let normal = (b - a).cross(c - a).normalize_or_zero();
     let (Some(a), Some(b), Some(c)) = (
-        project(a, view, rect),
-        project(b, view, rect),
-        project(c, view, rect),
+        project(a, camera, rect),
+        project(b, camera, rect),
+        project(c, camera, rect),
     ) else {
         return None;
     };
@@ -186,17 +187,13 @@ fn filled_triangle(
 pub(crate) fn jobs(
     ctx: &egui::Context,
     graph: &Graph,
-    grid: Grid,
-    yaw: f32,
-    pitch: f32,
-    zoom: f32,
+    camera: &ViewCamera,
     rect: Rect,
 ) -> Vec<ClippedPrimitive> {
     let meshes = placed(graph);
     if meshes.is_empty() {
         return Vec::new();
     }
-    let (_eye, view) = frame_camera(grid, yaw, pitch, zoom);
     let mut shapes: Vec<Shape> = Vec::new();
     let mut drawn = 0usize;
     let mut filled = 0usize;
@@ -215,7 +212,7 @@ pub(crate) fn jobs(
                     let from = place(triangle[a], mesh.offset, mesh.scale, centre);
                     let to = place(triangle[b], mesh.offset, mesh.scale, centre);
                     let (Some(from), Some(to)) =
-                        (project(from, view, rect), project(to, view, rect))
+                        (project(from, camera, rect), project(to, camera, rect))
                     else {
                         continue;
                     };
@@ -238,7 +235,7 @@ pub(crate) fn jobs(
                 let a = place(triangle[0], mesh.offset, mesh.scale, centre);
                 let b = place(triangle[1], mesh.offset, mesh.scale, centre);
                 let c = place(triangle[2], mesh.offset, mesh.scale, centre);
-                if let Some(shape) = filled_triangle(a, b, c, view, rect, mesh.look) {
+                if let Some(shape) = filled_triangle(a, b, c, camera, rect, mesh.look) {
                     shapes.push(shape);
                     filled += 1;
                 }

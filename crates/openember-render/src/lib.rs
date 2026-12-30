@@ -16,9 +16,11 @@ mod noise;
 mod pass;
 mod pressure;
 mod sky_hdr;
+mod view_camera;
 
 pub use blend::{Blend, BlendMode, BlendSettings, blended};
 pub use buffer::{render_frame_to_buffer, render_to_buffer};
+pub use view_camera::{DEFAULT_FOV_DEGREES, ViewCamera, ViewCameraParams};
 pub mod sprites;
 pub use look::{
     EMISSION_RAMP_MAX, LOOK_FLOATS, LOOK_FLOATS_V046, LOOK_FLOATS_V052, LookLight, LookSettings,
@@ -40,7 +42,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
 use bytemuck::{Pod, Zeroable};
-use glam::{Mat4, Vec3};
+use glam::Vec3;
 use openember_core::{Grid, Volume};
 use thiserror::Error;
 
@@ -49,8 +51,8 @@ pub const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 const BLUE_NOISE_SIZE: u32 = 32;
 const FIELD_OF_VIEW_DEGREES: f32 = 42.0;
-const NEAR_PLANE: f32 = 0.02;
-const FAR_PLANE: f32 = 100.0;
+pub(crate) const NEAR_PLANE: f32 = 0.02;
+pub(crate) const FAR_PLANE: f32 = 100.0;
 
 /// A failure while building or using the renderer.
 #[derive(Debug, Error)]
@@ -2213,55 +2215,25 @@ impl VolumeRenderer {
         size: [u32; 2],
     ) {
         let aspect = if aspect > 0.0 { aspect } else { 1.0 };
-        let offset = (self.camera_position - self.camera_target) * settings.zoom.clamp(0.1, 10.0);
-        let rotation =
-            Mat4::from_rotation_y(self.orbit_yaw) * Mat4::from_rotation_x(self.orbit_pitch);
-        let mut eye = self.camera_target + rotation.transform_vector3(offset);
-        let mut target = self.camera_target;
-        // A Camera: Look At aims the camera at the focus point.
+        let cam = ViewCamera::resolve(
+            ViewCameraParams {
+                grid: self.grid,
+                yaw: self.orbit_yaw,
+                pitch: self.orbit_pitch,
+                roll: self.orbit_roll,
+                zoom: settings.zoom,
+                fov_degrees: self.fov_degrees,
+                target: self.camera_target.to_array(),
+                look: &self.look,
+            },
+            aspect,
+        );
+        let eye = cam.eye;
+        let target = cam.target;
+        let view = cam.view;
+        let projection = cam.projection;
         let [nx, ny, nz] = self.grid.size;
         let cell = self.grid.cell_size;
-        if self.look.camera_look_on > 0 {
-            let center = Vec3::new(
-                (nx as f32 - 1.0) * 0.5 * cell,
-                (ny as f32 - 1.0) * 0.5 * cell,
-                (nz as f32 - 1.0) * 0.5 * cell,
-            );
-            let metres = Vec3::from_array(self.look.camera_look_at);
-            let look_at = center + metres;
-            if self.look.camera_look_space == 1 {
-                let yaw = self.look.camera_look_yaw.to_radians();
-                let pitch = self.look.camera_look_pitch.clamp(-89.0, 89.0).to_radians();
-                let radius = self.look.camera_look_radius.max(0.05);
-                let horizontal = pitch.cos() * radius;
-                eye = look_at
-                    + Vec3::new(
-                        yaw.sin() * horizontal,
-                        pitch.sin() * radius,
-                        yaw.cos() * horizontal,
-                    );
-            } else if self.look.camera_look_position[0] != 0.0
-                || self.look.camera_look_position[1] != 0.0
-                || self.look.camera_look_position[2] != 0.0
-            {
-                eye = center + Vec3::from_array(self.look.camera_look_position);
-            }
-            if (look_at - eye).length_squared() > 1.0e-6 {
-                target = look_at;
-            }
-        }
-        let view = Mat4::from_rotation_z(self.orbit_roll) * Mat4::look_at_rh(eye, target, Vec3::Y);
-        let fov = if self.look.camera_look_on > 0 && self.look.camera_look_fov > 0.0 {
-            self.look.camera_look_fov
-        } else {
-            self.fov_degrees
-        };
-        let projection = Mat4::perspective_rh(
-            fov.clamp(2.0, 150.0).to_radians(),
-            aspect,
-            NEAR_PLANE,
-            FAR_PLANE,
-        );
         let bounds_min = Vec3::splat(-0.5 * cell);
         let bounds_max = Vec3::new(
             (nx as f32 - 0.5) * cell,

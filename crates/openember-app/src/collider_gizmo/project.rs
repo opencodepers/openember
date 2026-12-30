@@ -1,74 +1,58 @@
-//! The viewport camera the outlines are drawn in, and the screen maths the
-//! drag needs.
+//! The viewport camera the overlays are drawn in, and the screen maths the
+//! drags need. The camera is [`openember_render::ViewCamera`], the same one
+//! the volume renderer uses, so the effective field of view, lens zoom and
+//! orbit roll line up with the volume.
 
 use egui::{Pos2, Rect, pos2};
-use glam::{Mat4, Vec2, Vec3};
+use glam::{Vec2, Vec3};
 use openember_core::Grid;
+use openember_render::{LookSettings, ViewCamera, ViewCameraParams};
 
-/// Camera constants that match `openember_render`'s viewport camera.
-const FIELD_OF_VIEW_DEGREES: f32 = 42.0;
-const NEAR_PLANE: f32 = 0.02;
-const FAR_PLANE: f32 = 100.0;
-
-/// Camera eye and view matrix for one frame of the viewport.
-pub(crate) fn frame_camera(grid: Grid, yaw: f32, pitch: f32, zoom: f32) -> (Vec3, Mat4) {
-    let cell = grid.cell_size;
-    let [nx, ny, nz] = grid.size;
-    let bounds_min = Vec3::splat(-0.5 * cell);
-    let bounds_max = Vec3::new(
-        (nx as f32 - 0.5) * cell,
-        (ny as f32 - 0.5) * cell,
-        (nz as f32 - 0.5) * cell,
-    );
-    let extent = (bounds_max - bounds_min).max_element();
-    let target = (bounds_min + bounds_max) * 0.5;
-    let mut position = target + Vec3::new(0.85, 0.55, 1.05) * extent;
-    position.y = position.y.max(bounds_min.y + 0.2 * extent);
-    let offset = (position - target) * zoom.clamp(0.1, 10.0);
-    let rotation = Mat4::from_rotation_y(yaw) * Mat4::from_rotation_x(pitch);
-    let eye = target + rotation.transform_vector3(offset);
-    (eye, Mat4::look_at_rh(eye, target, Vec3::Y))
+/// The viewport camera for one rectangle.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn view_camera(
+    grid: Grid,
+    yaw: f32,
+    pitch: f32,
+    roll: f32,
+    zoom: f32,
+    fov_degrees: f32,
+    target: [f32; 3],
+    look: &LookSettings,
+    rect: Rect,
+) -> ViewCamera {
+    let aspect = (rect.width() / rect.height().max(1.0)).max(0.01);
+    ViewCamera::resolve(
+        ViewCameraParams {
+            grid,
+            yaw,
+            pitch,
+            roll,
+            zoom,
+            fov_degrees,
+            target,
+            look,
+        },
+        aspect,
+    )
 }
 
 /// A world point on the viewport, or `None` when it is behind the camera.
-pub(crate) fn project(point: Vec3, view: Mat4, rect: Rect) -> Option<Pos2> {
-    let (projection, _) = matrices(view, rect);
-    let clip = projection * view * point.extend(1.0);
-    if !clip.is_finite() || clip.w <= 0.0 {
-        return None;
-    }
-    let ndc = clip.truncate() / clip.w;
-    if !ndc.is_finite() || ndc.x.abs() > 100.0 || ndc.y.abs() > 100.0 {
-        return None;
-    }
-    Some(pos2(
-        rect.min.x + (ndc.x * 0.5 + 0.5) * rect.width(),
-        rect.min.y + (0.5 - ndc.y * 0.5) * rect.height(),
-    ))
-}
-
-/// Projection and inverse view-projection for a viewport rectangle.
-fn matrices(view: Mat4, rect: Rect) -> (Mat4, Mat4) {
-    let aspect = (rect.width() / rect.height().max(1.0)).max(0.01);
-    let projection = Mat4::perspective_rh(
-        FIELD_OF_VIEW_DEGREES.to_radians(),
-        aspect,
-        NEAR_PLANE,
-        FAR_PLANE,
-    );
-    (projection, (projection * view).inverse())
+pub(crate) fn project(point: Vec3, camera: &ViewCamera, rect: Rect) -> Option<Pos2> {
+    let (x, y) = camera.project(point, rect.width(), rect.height())?;
+    Some(pos2(rect.min.x + x, rect.min.y + y))
 }
 
 /// World movement of a pointer drag, projected onto the horizontal plane that
 /// passes through `height`.
 pub(crate) fn drag_delta(
-    camera: super::Camera,
+    camera: &ViewCamera,
     rect: Rect,
     from: Pos2,
     to: Pos2,
     height: f32,
 ) -> Option<Vec2> {
-    let (_, inverse) = matrices(camera.view, rect);
+    let inverse = camera.view_projection().inverse();
     let ground = |pointer: Pos2| -> Option<Vec3> {
         let ndc = Vec3::new(
             (pointer.x - rect.min.x) / rect.width() * 2.0 - 1.0,
@@ -93,14 +77,14 @@ pub(crate) fn drag_delta(
 /// The pointer ray is intersected with the axis line for both positions; the
 /// difference of the two line parameters is the world distance dragged.
 pub(crate) fn drag_axis(
-    camera: super::Camera,
+    camera: &ViewCamera,
     rect: Rect,
     from: Pos2,
     to: Pos2,
     origin: Vec3,
     axis: Vec3,
 ) -> Option<f32> {
-    let (_, inverse) = matrices(camera.view, rect);
+    let inverse = camera.view_projection().inverse();
     let direction = axis.normalize_or_zero();
     if direction.length_squared() < 0.5 {
         return None;
@@ -129,4 +113,30 @@ pub(crate) fn drag_axis(
         t.is_finite().then_some(t)
     };
     Some(along(to)? - along(from)?)
+}
+
+/// The effective camera of the app's document, for the overlays.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn effective_camera(
+    grid: Grid,
+    yaw: f32,
+    pitch: f32,
+    roll: f32,
+    zoom: f32,
+    fov_degrees: f32,
+    target: [f32; 3],
+    look: &LookSettings,
+    rect: Rect,
+) -> ViewCamera {
+    view_camera(
+        grid,
+        yaw,
+        pitch,
+        roll,
+        zoom,
+        fov_degrees,
+        target,
+        look,
+        rect,
+    )
 }

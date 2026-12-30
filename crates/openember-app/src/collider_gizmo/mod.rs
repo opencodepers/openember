@@ -11,12 +11,12 @@ mod shapes;
 use std::path::Path;
 
 use egui::{ClippedPrimitive, Pos2, Rect, Shape, Stroke};
-use glam::{Mat4, Vec3};
-use openember_core::Grid;
+use glam::Vec3;
 use openember_graph::{ColliderKind, ColliderParams, Graph, NodeId, NodeKind};
+use openember_render::ViewCamera;
 use openember_ui::theme;
 
-pub(crate) use project::{drag_axis, drag_delta, frame_camera, project};
+pub(crate) use project::{drag_axis, drag_delta, effective_camera, project};
 use shapes::outline;
 
 /// One draggable handle of a collider gizmo.
@@ -114,24 +114,13 @@ pub(crate) fn shapes(graph: &Graph) -> Vec<(NodeId, ColliderParams)> {
         .collect()
 }
 
-/// The viewport camera, shared by the outlines and the drag.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Camera {
-    /// Eye position in world space, kept for the drag maths.
-    #[allow(dead_code)]
-    pub eye: Vec3,
-    /// View matrix that looks at the box centre.
-    pub view: Mat4,
-}
-
 /// Shapes for every collider, clipped to the viewport, in points.
 pub(crate) fn shapes_to_draw(
     colliders: &[(NodeId, ColliderParams)],
-    cam: Camera,
+    camera: &ViewCamera,
     rect: Rect,
     root: Option<&Path>,
 ) -> Vec<Shape> {
-    let view = cam.view;
     let mut out = Vec::new();
     for (_, params) in colliders {
         // The preview toggle and the collider's own colour.
@@ -141,7 +130,8 @@ pub(crate) fn shapes_to_draw(
         let colour = colour_of(params);
         let stroke = Stroke::new(1.6, colour);
         for (from, to) in outline(params, root) {
-            let (Some(a), Some(b)) = (project(from, view, rect), project(to, view, rect)) else {
+            let (Some(a), Some(b)) = (project(from, camera, rect), project(to, camera, rect))
+            else {
                 continue;
             };
             if !rect.contains(a) || !rect.contains(b) {
@@ -150,7 +140,7 @@ pub(crate) fn shapes_to_draw(
             out.push(Shape::line_segment([a, b], stroke));
         }
         for (handle, at) in handles(params) {
-            let Some(point) = project(at, view, rect) else {
+            let Some(point) = project(at, camera, rect) else {
                 continue;
             };
             if !rect.contains(point) {
@@ -186,19 +176,14 @@ fn colour_of(params: &ColliderParams) -> egui::Color32 {
 }
 
 /// Tessellates the outlines into paint jobs that go on top of the volume.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn jobs(
     ctx: &egui::Context,
     colliders: &[(NodeId, ColliderParams)],
-    grid: Grid,
-    yaw: f32,
-    pitch: f32,
-    zoom: f32,
+    camera: &ViewCamera,
     rect: Rect,
     root: Option<&Path>,
 ) -> Vec<ClippedPrimitive> {
-    let (eye, view) = frame_camera(grid, yaw, pitch, zoom);
-    let shapes = shapes_to_draw(colliders, Camera { eye, view }, rect, root);
+    let shapes = shapes_to_draw(colliders, camera, rect, root);
     if shapes.is_empty() {
         return Vec::new();
     }
@@ -217,21 +202,17 @@ pub(crate) fn jobs(
 /// owns it. Resize handles win over the centre move ring when both are close.
 pub(crate) fn grab(
     colliders: &[(NodeId, ColliderParams)],
-    grid: Grid,
-    yaw: f32,
-    pitch: f32,
-    zoom: f32,
+    camera: &ViewCamera,
     rect: Rect,
     pointer: Pos2,
 ) -> Option<(NodeId, ColliderHandle)> {
-    let (_eye, view) = frame_camera(grid, yaw, pitch, zoom);
     let mut best: Option<(f32, NodeId, ColliderHandle)> = None;
     for (id, params) in colliders {
         if !params.preview {
             continue;
         }
         for (handle, at) in handles(params) {
-            let Some(point) = project(at, view, rect) else {
+            let Some(point) = project(at, camera, rect) else {
                 continue;
             };
             let distance = point.distance(pointer);

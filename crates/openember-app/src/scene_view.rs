@@ -14,7 +14,9 @@ use openember_graph::{NodeId, ShapeParams};
 use openember_library::settings::ViewSettings;
 use openember_ui::theme;
 
-use crate::collider_gizmo::{frame_camera, project};
+use openember_render::ViewCamera;
+
+use crate::collider_gizmo::project;
 use crate::shortcuts::{Command, KeyMap};
 
 /// The three transform tools, one at a time.
@@ -518,19 +520,90 @@ pub fn mask_stride(grid: Grid) -> u32 {
 /// Every overlay shape of the Scene view, in points.
 pub fn shapes_to_draw(
     view: &ViewSettings,
-    cam: crate::collider_gizmo::Camera,
+    cam: &ViewCamera,
     rect: Rect,
     scene: &Scene<'_>,
 ) -> Vec<Shape> {
     let mut out = Vec::new();
+    // A segment with one endpoint outside the viewport can still cross it;
+    // clip it to the viewport rect instead of dropping the whole segment.
+    let clip = |a: Pos2, b: Pos2| -> Option<(Pos2, Pos2)> {
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let mut t0 = 0.0f32;
+        let mut t1 = 1.0f32;
+        for (p, q) in [
+            (-dx, a.x - rect.min.x),
+            (dx, rect.max.x - a.x),
+            (-dy, a.y - rect.min.y),
+            (dy, rect.max.y - a.y),
+        ] {
+            if p.abs() < f32::EPSILON {
+                if q < 0.0 {
+                    return None;
+                }
+                continue;
+            }
+            let r = q / p;
+            if p < 0.0 {
+                if r > t1 {
+                    return None;
+                }
+                t0 = t0.max(r);
+            } else {
+                if r < t0 {
+                    return None;
+                }
+                t1 = t1.min(r);
+            }
+        }
+        if t0 > t1 {
+            return None;
+        }
+        Some((
+            Pos2::new(a.x + dx * t0, a.y + dy * t0),
+            Pos2::new(a.x + dx * t1, a.y + dy * t1),
+        ))
+    };
+    // Clip the segment to the near plane in clip space before projecting, so a
+    // segment with one endpoint behind the eye still draws its visible part.
+    let project_clip = |clip: glam::Vec4| -> Option<Pos2> {
+        if !clip.is_finite() || clip.w <= 0.0 {
+            return None;
+        }
+        let ndc = clip.truncate() / clip.w;
+        if !ndc.is_finite() {
+            return None;
+        }
+        Some(Pos2::new(
+            rect.min.x + (ndc.x * 0.5 + 0.5) * rect.width(),
+            rect.min.y + (0.5 - ndc.y * 0.5) * rect.height(),
+        ))
+    };
+    let plot = |from: Vec3, to: Vec3| -> Option<(Pos2, Pos2)> {
+        let vp = cam.view_projection();
+        let mut a = vp * from.extend(1.0);
+        let mut b = vp * to.extend(1.0);
+        for plane in 0..2 {
+            let distance = |clip: glam::Vec4| if plane == 0 { clip.z } else { clip.w - 1e-4 };
+            let (da, db) = (distance(a), distance(b));
+            if da < 0.0 && db < 0.0 {
+                return None;
+            }
+            if da < 0.0 {
+                a = a.lerp(b, da / (da - db));
+            } else if db < 0.0 {
+                b = a.lerp(b, da / (da - db));
+            }
+        }
+        Some((project_clip(a)?, project_clip(b)?))
+    };
     let line = |from: Vec3, to: Vec3, stroke: Stroke, out: &mut Vec<Shape>| {
-        let (Some(a), Some(b)) = (project(from, cam.view, rect), project(to, cam.view, rect))
-        else {
+        let Some((a, b)) = plot(from, to) else {
             return;
         };
-        if !rect.contains(a) || !rect.contains(b) {
+        let Some((a, b)) = clip(a, b) else {
             return;
-        }
+        };
         out.push(Shape::line_segment([a, b], stroke));
     };
     if view.bounds {
@@ -669,7 +742,7 @@ pub fn shapes_to_draw(
     }
     if view.entity_icons {
         for (_, position, colour) in scene.entities {
-            let Some(at) = project(Vec3::from(*position), cam.view, rect) else {
+            let Some(at) = project(Vec3::from(*position), cam, rect) else {
                 continue;
             };
             if !rect.contains(at) {
@@ -696,24 +769,14 @@ pub fn shapes_to_draw(
 pub fn jobs(
     ctx: &egui::Context,
     view: &ViewSettings,
-    grid: Grid,
-    orbit: [f32; 3],
+    camera: &ViewCamera,
     rect: Rect,
     scene: &Scene<'_>,
 ) -> Vec<ClippedPrimitive> {
     if rect.width() < 1.0 || rect.height() < 1.0 {
         return Vec::new();
     }
-    let (eye, view_matrix) = frame_camera(grid, orbit[0], orbit[1], orbit[2]);
-    let shapes = shapes_to_draw(
-        view,
-        crate::collider_gizmo::Camera {
-            eye,
-            view: view_matrix,
-        },
-        rect,
-        scene,
-    );
+    let shapes = shapes_to_draw(view, camera, rect, scene);
     if shapes.is_empty() {
         return Vec::new();
     }
@@ -820,17 +883,13 @@ pub fn bare() -> ViewSettings {
 /// The node whose dot is under the pointer, if any.
 pub fn pick_icon(
     scene: &Scene<'_>,
-    grid: Grid,
-    yaw: f32,
-    pitch: f32,
-    zoom: f32,
+    camera: &ViewCamera,
     rect: Rect,
     pointer: Pos2,
 ) -> Option<NodeId> {
-    let (_, view) = frame_camera(grid, yaw, pitch, zoom);
     let mut best: Option<(f32, NodeId)> = None;
     for (id, position, _) in scene.entities {
-        let Some(at) = project(Vec3::from(*position), view, rect) else {
+        let Some(at) = project(Vec3::from(*position), camera, rect) else {
             continue;
         };
         let distance = at.distance(pointer);

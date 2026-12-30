@@ -7,11 +7,11 @@
 
 use egui::{ClippedPrimitive, Rect, Shape, Stroke};
 use glam::Vec3;
-use openember_core::Grid;
 use openember_graph::{Graph, NodeId, NodeKind};
+use openember_render::ViewCamera;
 use openember_ui::theme;
 
-use crate::collider_gizmo::{frame_camera, project};
+use crate::collider_gizmo::project;
 
 /// Points on one circle of `radius`, in the plane of two axes.
 fn circle(centre: Vec3, radius: f32, first: usize, second: usize) -> Vec<Vec3> {
@@ -87,15 +87,9 @@ fn outline(graph: &Graph, id: NodeId) -> Option<(Vec<Vec<Vec3>>, bool)> {
 
 /// Where the viewport is looking, for the wire shape.
 #[derive(Clone, Copy)]
-pub(crate) struct View {
-    /// Grid the volume is solved on.
-    pub grid: Grid,
-    /// Camera yaw, in radians.
-    pub yaw: f32,
-    /// Camera pitch, in radians.
-    pub pitch: f32,
-    /// Camera zoom.
-    pub zoom: f32,
+pub(crate) struct View<'a> {
+    /// Effective viewport camera.
+    pub camera: &'a ViewCamera,
     /// Viewport rectangle, in points.
     pub rect: Rect,
 }
@@ -105,7 +99,7 @@ pub(crate) fn jobs(
     ctx: &egui::Context,
     graph: &Graph,
     selected: Option<NodeId>,
-    view: View,
+    view: View<'_>,
 ) -> Vec<ClippedPrimitive> {
     let Some(id) = selected else {
         return Vec::new();
@@ -114,13 +108,12 @@ pub(crate) fn jobs(
         return Vec::new();
     };
     let rect = view.rect;
-    let (_eye, view) = frame_camera(view.grid, view.yaw, view.pitch, view.zoom);
     let stroke = Stroke::new(1.5, theme::positive());
     let mut shapes = Vec::new();
     for line in &lines {
         let points: Vec<_> = line
             .iter()
-            .filter_map(|point| project(*point, view, rect))
+            .filter_map(|point| project(*point, view.camera, rect))
             .collect();
         if points.len() < 2 {
             continue;
