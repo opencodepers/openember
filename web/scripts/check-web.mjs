@@ -1777,7 +1777,7 @@ try {
     return { c, hidden: panel.hidden, expanded: document.querySelector("#tl-curves-toggle").getAttribute("aria-expanded"), read: document.querySelector("#tl-curve-read").textContent, listRows: c.listRows, snapChecked: document.querySelector("#tl-snap").checked, stepValue: document.querySelector("#tl-snap-step").value };
   });
   numbers.curves = { initial: curveInit, open: { rows: curveOpen.c.rows, drawMs: curveOpen.c.drawMs, samples: curveOpen.c.samples, w: curveOpen.c.w, h: curveOpen.c.h, listRows: curveOpen.listRows, read: curveOpen.read, hidden: curveOpen.hidden, expanded: curveOpen.expanded } };
-  ok("the Curves button opens the curve editor with one row per animated channel and the curve sampled from the real timeline", curveOpen.hidden === false && curveOpen.expanded === "true" && curveOpen.c.open && curveOpen.c.rows.length === 2 && curveOpen.c.rows[0].path === "render.exposure" && curveOpen.c.rows[1].path === "sim.turbulence" && curveOpen.c.rows[0].keys.length === 3 && curveOpen.c.hits.filter((h) => h.kind === "key").length === 6 && curveOpen.c.samples > 100 && curveOpen.c.drawMs > 0 && curveOpen.c.w > 300 && curveOpen.c.h >= 120 && curveOpen.listRows.join(",") === "45,80,110" && curveOpen.snapChecked === true && curveOpen.stepValue === "1" && /2 channels/.test(curveOpen.read),
+  ok("the Curves button opens the curve editor with one row per animated channel and the curve sampled from the real timeline", curveOpen.hidden === false && curveOpen.expanded === "true" && curveOpen.c.open && curveOpen.c.rows.length === 2 && curveOpen.c.rows[0].path === "render.exposure" && curveOpen.c.rows[1].path === "sim.turbulence" && curveOpen.c.rows[0].keys.length === 3 && curveOpen.c.hits.filter((h) => h.kind === "key").length === 6 && curveOpen.c.samples > 100 && curveOpen.c.drawMs > 0 && curveOpen.c.w > 300 && curveOpen.c.h >= 120 && curveOpen.listRows.join(",") === "45,80,110,45,70,110" && curveOpen.snapChecked === true && curveOpen.stepValue === "1" && /2 channels/.test(curveOpen.read),
     `panel hidden=${curveOpen.hidden}, expanded=${curveOpen.expanded}; rows ${curveOpen.c.rows.map((r) => `${r.path}(${r.keys.length} keys, ${r.yMin}..${r.yMax})`).join(", ")}; key hits ${curveOpen.c.hits.filter((h) => h.kind === "key").length}; ${curveOpen.c.samples} samples in ${curveOpen.c.drawMs} ms on ${curveOpen.c.w}×${curveOpen.c.h}; key list rows ${curveOpen.listRows.join(", ")}; "${curveOpen.read}"`);
   const curveScan = await layoutScan(page);
   ok("the curve editor at 1440 px has no sideways scroll and no clipped text", curveScan.scrollWidth <= 1440 && curveScan.bodyScrollWidth <= 1440 && curveScan.bad.length === 0,
@@ -1964,7 +1964,11 @@ try {
   await page.click("#btn-undo");
   await page.waitForTimeout(160);
   const presetUndo = await page.evaluate(() => ({ has: window.__openember.timeline().keys.some((k) => k.path === "preset.custom.shaft"), keys: window.__openember.timeline().keys.length }));
-  numbers.curves.nodeKeyList = { added: nodeListAdded, picked: nodeListPicked, arrow: nodeListArrow, enter: nodeListEnter, keyDelete: nodeListKeyDelete, undo: nodeListUndo, presetOptions, presetList, presetDeleted, presetUndo };
+  // Clean up the keys this check added so later curve checks start from candle-study's six keys.
+  await page.evaluate(() => { const a = window.__openember; a.removeKey("render.exposure", 60); a.removeKey("preset.custom.shaft", 63); });
+  await page.waitForTimeout(180);
+  const presetCleaned = await page.evaluate(() => { const a = window.__openember; const k = a.timeline().keys; return { keys: k.length, exposure: k.filter((x) => x.path === "render.exposure").map((x) => x.frame), turbulence: k.filter((x) => x.path === "sim.turbulence").map((x) => x.frame), preset: k.some((x) => x.path === "preset.custom.shaft") }; });
+  numbers.curves.nodeKeyList = { added: nodeListAdded, picked: nodeListPicked, arrow: nodeListArrow, enter: nodeListEnter, keyDelete: nodeListKeyDelete, undo: nodeListUndo, presetOptions, presetList, presetDeleted, presetUndo, presetCleaned };
   ok("the key list lists every keyed channel of the selected node, selects by pointer, moves by arrow keys, jumps with Enter and deletes with Delete",
     nodeListAdded.scope === "volume" && nodeListAdded.label.includes("selected node or preset keys") && nodeListAdded.keys.some((k) => k.path === "render.exposure" && k.frame === 60) && nodeListAdded.keys.some((k) => k.path === "sim.turbulence" && k.frame === 70) &&
     nodeListPicked.selected?.path === "render.exposure" && nodeListPicked.selected?.frame === 60 && nodeListPicked.path === "render.exposure" && nodeListPicked.selectedClass && nodeListPicked.focused && nodeListPicked.tabindex === "0" &&
@@ -1975,8 +1979,8 @@ try {
   ok("preset keys outside the fixed menus appear in a Preset keys group and can be selected and deleted from the list",
     presetOptions.length === 1 && presetOptions[0].value === "preset|preset.custom.shaft" && presetOptions[0].group === "Preset keys" &&
     presetList.scope === "preset" && presetList.keys.length === 1 && presetList.keys[0].path === "preset.custom.shaft" && presetList.keys[0].frame === 63 && presetList.rows[0].text.includes("preset.custom.shaft") &&
-    !presetDeleted.has && presetDeleted.keys === 7 && presetUndo.has && presetUndo.keys === 8,
-    `options ${JSON.stringify(presetOptions)}; scope ${presetList.scope} keys ${JSON.stringify(presetList.keys)}; row "${presetList.rows[0]?.text}"; delete chevron → has ${presetDeleted.has} (${presetDeleted.keys} keys); undo → has ${presetUndo.has} (${presetUndo.keys} keys)`);
+    !presetDeleted.has && presetDeleted.keys === 7 && presetUndo.has && presetUndo.keys === 8 && !presetCleaned.preset && presetCleaned.keys === 6 && presetCleaned.exposure.join(",") === "45,80,110" && presetCleaned.turbulence.join(",") === "45,70,110",
+    `options ${JSON.stringify(presetOptions)}; scope ${presetList.scope} keys ${JSON.stringify(presetList.keys)}; row "${presetList.rows[0]?.text}"; delete chevron → has ${presetDeleted.has} (${presetDeleted.keys} keys); undo → has ${presetUndo.has} (${presetUndo.keys} keys); cleanup → exposure ${presetCleaned.exposure.join("/")} turbulence ${presetCleaned.turbulence.join("/")} preset ${presetCleaned.preset}`);
 
   // Loop area from the buttons, shaded on the timeline, and playback wraps inside it.
   await page.evaluate(() => window.__openember.seek(60));
