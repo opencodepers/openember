@@ -123,7 +123,11 @@ pub fn step_selection(
 ) -> Option<(String, u32)> {
     let flat: Vec<(&str, u32)> = rows
         .iter()
-        .flat_map(|row| row.keys.iter().map(move |key| (row.path.as_str(), key.frame)))
+        .flat_map(|row| {
+            row.keys
+                .iter()
+                .map(move |key| (row.path.as_str(), key.frame))
+        })
         .collect();
     if flat.is_empty() {
         return selected.cloned();
@@ -140,10 +144,7 @@ pub fn step_selection(
 
 /// Removes the selected key from the timeline. Clears the selection when the
 /// key was there. The pointer cross and the Delete/Backspace keys both use it.
-pub fn remove_selected(
-    timeline: &mut Timeline,
-    selected: &mut Option<(String, u32)>,
-) -> bool {
+pub fn remove_selected(timeline: &mut Timeline, selected: &mut Option<(String, u32)>) -> bool {
     let Some((path, frame)) = selected.clone() else {
         return false;
     };
@@ -414,7 +415,13 @@ pub fn panel(ui: &mut Ui, timeline: &mut Timeline, frame: u32) -> bool {
         }
         if let Some((path, target)) = selected.clone() {
             if remove {
-                ask(ui.ctx(), Request::Remove { path, frame: target });
+                ask(
+                    ui.ctx(),
+                    Request::Remove {
+                        path,
+                        frame: target,
+                    },
+                );
                 selected = None;
             } else if seek {
                 ask(ui.ctx(), Request::Seek(target));
