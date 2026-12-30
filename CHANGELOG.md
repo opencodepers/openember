@@ -78,7 +78,7 @@ Firefox or phone check was done.
   in `docs/measurements/v0.63.0-item5-*.png`; `docs/DESIGN_AUDIT.md` updated.
   Limit: local captures used software Vulkan (Lavapipe); other materials after
   states are refreshed by CI `workbench-shots` after merge.
-- **Docs batch (this PR).** README, web/README.md, ROADMAP, PARITY rows for
+- **Docs batch (PR #98).** README, web/README.md, ROADMAP, PARITY rows for
   items 1-3 and CHANGELOG updated; hardware-GPU, Houdini, Safari, Firefox and
   phone boxes stay open.
 
