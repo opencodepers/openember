@@ -167,6 +167,57 @@
   for (let i = 0; i < 7; i++) { const li = el("li", null, "Key " + (i + 1)); if (i === 1) li.setAttribute("aria-selected", "true"); list.appendChild(li); }
   specs.push(card("Scrollable list", list, row("empty", (() => { const e = el("div", "oe-empty", "No rows match the filter"); return e; })())));
 
+  // Curve editor key list: normal, selected and preset-key rows, with the
+  // keyboard focus outline and the path sub-label states.
+  const kl = el("table", "oe-key-list");
+  const klHead = el("thead");
+  const klHeadRow = el("tr");
+  for (const title of ["Key", "Frame", "Value", "Interp", "Actions"]) klHeadRow.appendChild(el("th", null, title));
+  klHead.appendChild(klHeadRow);
+  kl.appendChild(klHead);
+  const klBody = el("tbody");
+  const klRow = (label, value, selected, preset) => {
+    const tr = el("tr", selected ? "selected" : null);
+    if (selected) tr.setAttribute("aria-selected", "true");
+    tr.setAttribute("tabindex", "0");
+    const name = el("td", "oe-kl-name", label);
+    if (preset) name.appendChild(el("span", "oe-kl-path", "preset.custom.shaft"));
+    tr.appendChild(name);
+    for (const [cls, val] of [["oe-kl-frame", "30"], ["oe-kl-value", value]]) {
+      const td = el("td");
+      const span = el("span", "spectrum-NumberField spectrum-NumberField--sizeS");
+      const input = el("input", "spectrum-NumberField-input " + cls);
+      input.value = val;
+      span.appendChild(input);
+      td.appendChild(span);
+      tr.appendChild(td);
+    }
+    const td = el("td");
+    const picker = el("span", "spectrum-Picker spectrum-Picker--sizeS");
+    const sel = el("select", "spectrum-Picker-input oe-kl-interp");
+    for (const kind of ["linear", "smooth", "bezier", "step"]) {
+      const o = el("option", null, kind);
+      o.value = kind;
+      sel.appendChild(o);
+    }
+    picker.appendChild(sel);
+    td.appendChild(picker);
+    tr.appendChild(td);
+    tr.appendChild(el("td", "oe-kl-actions", "Go · Delete"));
+    klBody.appendChild(tr);
+  };
+  klRow("Exposure", "3", false, false);
+  klRow("Preset key", "1.25", true, true);
+  const klEmpty = el("table", "oe-key-list");
+  const klEmptyBody = el("tbody");
+  const emptyRow = el("tr");
+  const emptyCell = el("td", "oe-kl-empty", "No keys for Preset keys yet. Add a key below or double-click a curve row.");
+  emptyCell.colSpan = 5;
+  emptyRow.appendChild(emptyCell);
+  klEmptyBody.appendChild(emptyRow);
+  klEmpty.appendChild(klEmptyBody);
+  specs.push(card("Curve editor key list", kl, row("empty", klEmpty), row("default / selected / preset", "Pointer selects a row; Up/Down moves, Enter jumps, Delete removes.")));
+
   specs.push(card("Toast, status bar, toolbar",
     el("div", "oe-toast oe-toast--positive", "Export finished: 120 frames"),
     el("div", "oe-toast oe-toast--negative", "Export failed: no ffmpeg"),
