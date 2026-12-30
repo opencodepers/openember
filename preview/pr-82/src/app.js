@@ -1923,6 +1923,8 @@ function timelineShownValue(path, frame) {
 function lookFromRender() {
   const r = renderNode() || {};
   const frame = state.frame || 0;
+  const baseDt = 1 / Math.max(1, num(simNode()?.frame_rate, 60) || 60);
+  const keyedDt = state.engine?.timelineValue ? state.engine.timelineValue("sim.dt", frame) : NaN;
   return {
     exposure: clamp(keyedValue("render.exposure", num(r.exposure, 1.5), frame), 0.02, 20),
     emissionStrength: Math.max(0, keyedValue("render.emission", num(r.emission_strength, 0.175), frame)),
@@ -1958,7 +1960,7 @@ function lookFromRender() {
     selfShadowDistance: 0.65,
     selfShadowStrength: 1.0,
     motionShutter: clamp(Number.isFinite(Number(state.web.motionShutter)) ? Number(state.web.motionShutter) : 0, 0, 4),
-    frameSeconds: 1 / Math.max(1, num(simNode()?.frame_rate, 60) || 60),
+    frameSeconds: Number.isFinite(keyedDt) && keyedDt > 0 ? keyedDt : baseDt,
     volumeLights: webVolumeLights(),
   };
 }
