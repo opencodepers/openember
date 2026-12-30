@@ -89,7 +89,7 @@ real files to a temp folder and checks their bytes) and the evidence in
 | Half-float single-frame EXR | Single-frame EXR was 32-bit float only (half-float existed only in the shared sequence exporter). | `encodeExrRgba(..., { bitDepth: 16 })` + **Float 32-bit / Half-float 16-bit** picker on OpenEXR frame: A/B/G/R HALF channels (pixel type 1), round-to-nearest-even `toHalf`, half the bytes of float32. | Single-part scanline EXR, channel order A/B/G/R, pixel type 1 for 16-bit, no compression, dataWindow/displayWindow, half conversion rounding ties to even (`exr/mod.rs` `encode_half` / `to_half`). | Still one frame of the current AOV only; no frame sequence, folder picker, resume or manifest from this control (use Frame sequence for those); values are linearised from 8-bit sRGB pixels, not scene-linear HDR; no zip-like layer options. |
 | Multi-frame particle range (JSON/CSV) | Current frame only as one JSON or CSV download. | Export dialog **Particle stream** range controls: first frame, last frame, frame step, base name, one file per frame (`<name>.<frame>.<ext>`) or one combined file, spawn frame per particle, format JSON/CSV, stream full/points, resume and folder/ZIP export. Writes a `<name>.manifest.json` from the shared Rust `ParticleManifest` type through the WASM bridge; resume keeps only files whose manifest settings, frame, byte size and FNV-1a 64 checksum still match. Real-file test in `web/scripts/check-export-formats.mjs` (frames 2,4,6 at step 2; JSON file bytes 73613+73609+73606; combined CSV 78245 bytes, 1440 rows) and desktop pin test `particle_manifest_and_resume_format_are_pinned` in `crates/openember-app/src/particle_export.rs`. | Frame list (`start..=end` by `step`, reversed range walked from the lower value, step 0 acts as 1), `rows_for_frame` row stream, `<name>.<frame>.<ext>` / `<name>.<ext>` naming, manifest fields and order, FNV-1a 64 file checksums, resume rule, JSON and CSV text (`crates/openember-io/src/export/particle.rs`, `crates/openember-graph/src/particle_stream.rs`). | Web places the controls in the Export dialog instead of the saved Export: Particles node, keeps `spawn_range` at the desktop default 0..60 (no control for it yet), and writes to a chosen folder or a ZIP download; v0.63.0 ZIP resume (`buildParticleRangeZip`/`particleZipResumePlan`/`readZip`, `exportParticlesRangeZip({ previousZip })`) puts the manifest first and reuses matching frames from a previous ZIP (real-file test deleted `spark.4.json`: 2 reused, 1 encoded, ZIP 221,981 bytes, manifest `resumed: 2`); v0.64.0 stores the last ZIP in IndexedDB (`web/src/particle-zip-store.js`), offers it after reload with its manifest fields and Use/Forget saved ZIP controls, and a reload probe reused all 3 frames (221,981-byte ZIP, manifest `resumed: 3`) while IndexedDB-unavailable still writes a fresh ZIP. The real native folder picker still has no browser-driven test. Desktop writes relative to `assets/exports` or its absolute node filename. |
 
-Still different after v0.63.0 (honest open web export gaps):
+Still different after v0.64.0 (honest open web export gaps):
 
 - MP4 through ffmpeg is desktop only; the web viewport clip records WebM or
   MP4 with the browser `MediaRecorder` and has no ffmpeg fallback.
@@ -159,25 +159,24 @@ Limits and kinds deliberately left out this round:
   `strength` gives 3.0; applying both sets force `strength` 3.0 and emitter
   `fuel` 2.0 and a repeated frame is stable. v0.63.0 live solver feed: the Rust
   web engine `Engine::step_once` compiles a per-frame runtime graph copy with
-  `apply_modulation` (60 fps desktop rule), so writes reach real solver
-  parameters (`emitter.fuel`, `emitter.temperature`, `force.strength`) each
-  step without mutating the stored project. Desktop-pinned tests:
+  `apply_modulation` at the project timeline simulation rate
+  (`document.timeline.fps` in v0.64.0; it was fixed 60 fps in v0.63.0), so
+  writes reach real solver parameters (`emitter.fuel`, `emitter.temperature`,
+  `force.strength`) each step without mutating the stored project. Desktop-pinned tests:
   `crates/openember-graph/tests/v063_modulator_live.rs` (1 passed: compiled
   fuel 0.25 -> 2.0, force strength 0.5 -> 3.0, stored graph unchanged) and
   `openember-web` 11 passed (fuel/strength 0 -> 2.0/3.0, density > 0 after 8
   steps, stored values 0). Chromium probe: constant 3 -> 0.2 and oscillator
   amplitude 2 -> 6 changed `solverProject()` fuel 3 -> 0.2 and temperature
   2 -> 6; 12-step density sum 372.28 -> 276.28, temperature sum 1015.12 ->
-  1159.28; stored project stayed 0.75/2.4. Limits: generic writes use 60 fps;
-  particle sprite flight still reads stored compiled emitters/forces; the
-  collider-derived solids used for smoke clearing and domain configurations
-  still come from the stored graph (a runtime collider radius or
-  `domains.0.step_scale` write does not change voxelisation/stepping yet);
-  the JS display/probe helper `applyGenericWrites` does not type-check integer
-  targets such as `simulation.substeps` (the Rust runtime rejects failed
-  deserialization and keeps the stored value); no legacy `WriteTarget` picker
-  (the old fixed Force/Emitter list) is exposed in the browser.
-  `docs/measurements/v0.63.0-item1.md`.
+  1159.28; stored project stayed 0.75/2.4. v0.64.0 closes the review limits:
+  engine tests assert `engine.project`, the JS probe helper rejects
+  non-integer writes to integer targets, node notes separate display from live
+  Rust evaluation, runtime collider geometry is voxelised each modulated step
+  and runtime domain configurations feed `step_domains()`. Limitation left:
+  particle sprite flight still reads stored compiled emitters/forces; no legacy
+  `WriteTarget` picker is exposed in the browser. Measurements and commands:
+  `docs/measurements/v0.63.0-item1.md` and `docs/measurements/v0.64.0-item1.md`.
 - Colour graph kinds (v0.62.0): the browser evaluates all five reachable kinds
   with the desktop maths from `params/colour.rs` and `colour_map.rs`, using
   desktop JSON field names. `web/src/node-math.js` has `colourRampOrdered`,
@@ -204,16 +203,30 @@ Limits and kinds deliberately left out this round:
   changed `look.colourGraph.ramp` to `[[0,1,0,0],[333.3333,0.6667,0,0.3333],
   [666.6667,0.3333,0,0.6667],[1000,0,0,1]]`; `renderNow()` ran WebGL 2 worker
   with no page errors (first frame 458.7 ms); 68 web node-kind checks passed.
-  Limits: the flame shader still uses the gas-temperature Planckian curve
-  rather than sampling the four ramp control points (a ramp-only stop edit
-  changes the exposed look value, not flame pixels); the `OPENEMBER_AGE`
-  environment override and node `strength` on a ramp are not applied (desktop
-  `colour_map::apply` also does not use ramp `strength`); colour-chain links
-  are followed by `colour` pin input only, and no colour editor UI beyond the
-  existing node rows is added. `docs/measurements/v0.63.0-item2.md`.
+  v0.64.0 flame pixels: when a colour graph is wired into Render Colour, the
+  evaluated ramp drives flame colour in the web shader, and the
+  gas-temperature blackbody curve remains the fallback when nothing is wired.
+  Before/after 1440x900 stills, flame-region pixel probe and desktop
+  cross-check fixtures are in `docs/measurements/v0.64.0-item2.md`. Limits:
+  the `OPENEMBER_AGE` environment override and node `strength` on a ramp are
+  not applied (desktop `colour_map::apply` also does not use ramp `strength`);
+  colour-chain links are followed by `colour` pin input only, and no colour
+  editor UI beyond the existing node rows is added.
+  `docs/measurements/v0.63.0-item2.md`.
 - Import kinds (`import`, `mesh_import`, `vdb_import`, `camera_import`,
   `midi_import`) need local files the browser does not read; they stay
   edit/save only.
 - `render`, `simulation`, `emitter`, `particle_emitter`, `burst`, `shape`,
   `force`, `collider` and `cylinder_collider` are handled by the web app's own
   panels and solver path; they are not duplicated here.
+
+
+## v0.64.0 parity rows
+
+| Area | Web before v0.64.0 | Web now | Desktop parity | Still differs / limits | Proof |
+| --- | --- | --- | --- | --- | --- |
+| Modulator writes, rate and follow-ups | Fixed 60 fps; stored collider solids/domain configs; probe accepted 1.5 for integer targets; test read caller project | Timeline simulation rate `document.timeline.fps`; runtime collider voxelisation and domain configs feed each step; typed JS probe validation; engine test reads `engine.project`; notes separate display and live Rust evaluation | Same `apply_modulation` maths and timeline fps on desktop stepping and CLI profile; desktop-pinned tests | Sprite flight still reads stored compiled emitters/forces; normal UI keeps Simulation `frame_rate` and timeline `fps` in sync | `crates/openember-graph/tests/v064_modulator_rate.rs`, `openember-web` 12 tests, `docs/measurements/v0.64.0-item1.md`, `v0.64.0-item6.md` |
+| Flame colour ramp | Flame shader used only gas-temperature blackbody; ramp changed exposed look only | Wired colour graph's evaluated ramp drives flame colour; blackbody fallback when unwired | Desktop cross-check fixtures for ramp colour sampling | No hardware GPU claim | `web/src/renderer.js`, `docs/measurements/v0.64.0-item2.md` (1440x900 before/after stills and flame pixel probe) |
+| `pressure_tolerance` on GPU | CPU-only early exit; GPU ran every configured sweep | GPU residual readback and early exit with the same tolerance semantics; CPU unchanged | Same tolerance rule as CPU | Software Vulkan only; no hardware Vulkan adapter claim | `docs/measurements/v0.64.0-item3.md` (128³ both paths, 13 interleaved frames per mode, medians plus min and max) |
+| Restriction on thin grids | Issue #61 factor `h² × 4` on all axes diverges for one-cell axes | Per-axis restriction factor with thin-grid regression test | Standard 3D grids bit-identical; golden hash result in measurement | Thin shaped grids covered by regression test, not a visual production claim | `docs/measurements/v0.64.0-item4.md` |
+| Particle ZIP resume after reload | Session-only `previousZip` cache; reload lost the archive | Last particle ZIP kept in IndexedDB, offered back after reload with manifest, existing frames reused; real-file reload test | Same ZIP/manifest format and resume rule as desktop folder export | Real native folder picker still not browser-driven; STORE archives only; no persisted-file picker beyond IndexedDB | `docs/measurements/v0.64.0-item5.md` |

@@ -595,7 +595,11 @@ fn runtime_compiled(
         return Ok(None);
     }
     let mut graph = project.document.graph.clone();
-    openember_graph::apply_modulation(&mut graph, frame as f32, 60.0);
+    // Generic modulator seconds use the project's timeline simulation rate,
+    // the same rate the timeline keys and the web inspector value use, not a
+    // fixed 60 fps.
+    let fps = project.document.timeline.fps.max(1) as f32;
+    openember_graph::apply_modulation(&mut graph, frame as f32, fps);
     let compiled = openember_graph::compile(&graph).map_err(|error| format!("compile: {error}"))?;
     Ok(Some((graph, compiled)))
 }
@@ -2077,6 +2081,62 @@ mod tests {
             .expect("stored domain")
             .bounds_max[0];
         assert!((stored - 1.0).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn generic_modulation_uses_the_timeline_simulation_rate() {
+        let mut graph = openember_graph::Graph::default();
+        let sim = graph
+            .add_node(NodeKind::Simulation(Default::default()))
+            .unwrap();
+        let emitter = graph
+            .add_node(NodeKind::Emitter(openember_graph::params::EmitterParams {
+                fuel: 0.25,
+                rate: 1.0,
+                ..openember_graph::params::EmitterParams::default()
+            }))
+            .unwrap();
+        graph
+            .add_link(
+                openember_graph::PinRef::new(
+                    emitter,
+                    openember_graph::Pin::output(openember_graph::PinKind::Emitter),
+                ),
+                openember_graph::PinRef::new(
+                    sim,
+                    openember_graph::Pin::input(openember_graph::PinKind::Emitter),
+                ),
+            )
+            .unwrap();
+        graph
+            .add_node(NodeKind::Oscillator(
+                openember_graph::params::OscillatorParams::new(
+                    openember_graph::params::WaveShape::Sine,
+                    1.0,
+                    2.0,
+                )
+                .driving(openember_graph::ParamTarget::new(emitter, "fuel")),
+            ))
+            .unwrap();
+        let mut project = Project::new(openember_graph::Document::new("rate", graph));
+        let fuel_at = |project: &Project, frame: u32| {
+            runtime_compiled(project, frame)
+                .expect("compile")
+                .expect("generic modulation")
+                .1
+                .emitters[0]
+                .fuel
+        };
+        project.document.timeline.fps = 60;
+        let at_60 = fuel_at(&project, 5);
+        project.document.timeline.fps = 30;
+        let at_30 = fuel_at(&project, 5);
+        assert!((at_60 - 1.0).abs() < 1.0e-5, "60 fps fuel {at_60}");
+        assert!(
+            (at_30 - 3.0_f32.sqrt()).abs() < 1.0e-5,
+            "30 fps fuel {at_30}"
+        );
+        println!("timeline fps 60 fuel {at_60}; timeline fps 30 fuel {at_30}");
     }
 
     #[test]

@@ -2,6 +2,48 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.64.0] — 2026-12-30
+
+OpenEmber 0.64.0 closes the open v0.63.0 limits and the two remaining solver
+"Next" rows: PR #93 review follow-ups, colour ramp flame pixels, GPU residual
+early exit for `pressure_tolerance`, anisotropic restriction on thin grids,
+ZIP resume across a page reload, and generic modulator writes at the timeline
+simulation rate. Software GL/Vulkan only; no hardware GPU, hardware Vulkan
+adapter, display server, Houdini, Safari, Firefox or phone check was done.
+
+- **PR #93 review follow-ups (PR #99).** Engine-test assertions now read
+  `engine.project`, the JS probe helper rejects non-integer writes to integer
+  targets, stale node notes distinguish display evaluation from live Rust
+  evaluation, runtime collider geometry is voxelised for each modulated step,
+  and runtime domain configurations feed `step_domains()`. Measured numbers and
+  commands: `docs/measurements/v0.64.0-item1.md`.
+- **Colour ramp drives flame pixels (PR #100).** The wired colour graph's
+  evaluated ramp drives flame colour in the web shader, with the
+  gas-temperature blackbody curve as the fallback when nothing is wired.
+  Before/after 1440x900 stills, flame-region pixel probe and desktop
+  cross-check fixtures: `docs/measurements/v0.64.0-item2.md`.
+- **GPU residual early exit for `pressure_tolerance` (PR #101).** The GPU path
+  reads the pressure residual back and exits at the same tolerance as the
+  unchanged CPU path; the GPU no longer runs every configured sweep. 128³
+  step times for both paths, 13 interleaved frames per mode with medians plus
+  min and max: `docs/measurements/v0.64.0-item3.md`.
+- **Anisotropic restriction factor for thin grids (PR #102).** Restriction uses
+  a per-axis factor instead of `h² × 4` on every axis; a thin-grid regression
+  test covers the 32×1×1 / 128×8×128 case. Standard 3D grids are bit-identical;
+  the golden hash result is recorded in `docs/measurements/v0.64.0-item4.md`.
+- **ZIP resume survives a reload (PR #103).** The last particle range ZIP is
+  kept in IndexedDB and offered back after a reload with its manifest, reusing
+  frames it already holds. The real-file test reloads the page; numbers:
+  `docs/measurements/v0.64.0-item5.md`. The real native folder picker is still
+  not browser-driven.
+- **Generic modulator writes at the simulation rate (PR #104).** Desktop
+  stepping, the CLI profile and the Rust web engine use
+  `document.timeline.fps` instead of fixed 60 fps. At frame 5 a sine oscillator
+  targeting `emitter.fuel` gives fuel 1 at 60 fps, 1.7320509 at 30 fps and
+  1.9318516 at 24 fps; `openember-web` 12 tests passed. `docs/measurements/v0.64.0-item6.md`.
+- **Docs batch (PR #104).** README, web/README.md, ROADMAP, PARITY rows for
+  items 1-6, CHANGELOG and measurement notes updated.
+
 ## [0.63.0] — 2026-12-30
 
 OpenEmber 0.63.0 closes the v0.62.0 "not verified" web and UI list: generic

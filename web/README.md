@@ -274,23 +274,21 @@ with WebGL.
   `web/src/node-math.js` (shown on the node card and panel). Modulator nodes
   have an Output section storing desktop `ParamTarget` `target`/`target_param`
   values and show the evaluated write (`window.__openember.modulatorWrites`).
-  v0.63.0 feeds generic writes into the live solver: the Rust web engine
-  compiles a per-frame runtime graph copy with `apply_modulation` (60 fps),
-  changing real parameters such as `emitter.fuel`, `emitter.temperature` and
-  `force.strength` each step without changing the stored project (probe:
-  density sum 372.28 -> 276.28 after a modulator edit; desktop graph test 1,
-  `openember-web` 11 tests). The colour graph is evaluated as `colourLook` and
-  now drives the viewport look when wired into the Render Colour pin:
-  background and smoke shade colour reach the WebGL shaders and the evaluated
-  ramp is exposed as `look.colourGraph`; without a wired colour node the plain
-  Render look is the fallback. Limit: the flame shader still uses the
-  gas-temperature blackbody curve rather than the ramp control points.
-  Generic-write limits: collider solids and domain configurations still come
-  from the stored graph; the JS probe helper does not type-check integer
-  targets (the Rust runtime does).
-  Generic Modulator Oscillator/Cycle/ADSR modes, `mod_cycle`/`mod_adsr` and
-  import kinds remain edit/save only; see `docs/PARITY.md` for the left-out
-  kinds and why.
+  Generic writes feed the live solver: the Rust web engine compiles a
+  per-frame runtime graph copy with `apply_modulation` at the project timeline
+  simulation rate (`document.timeline.fps`, not fixed 60 fps), changing real
+  parameters such as `emitter.fuel`, `emitter.temperature` and
+  `force.strength` each step without changing the stored project. v0.64.0 also
+  feeds runtime collider geometry and domain configurations into the step,
+  checks the engine-owned project in tests, validates integer targets in the
+  JS probe helper and fixes the node notes. The evaluated colour graph drives
+  the viewport look and, when wired into Render Colour, the flame shader's
+  colour ramp; the gas-temperature blackbody curve stays the fallback when
+  nothing is wired. Numbers and limits for the v0.64.0 changes are in
+  `docs/measurements/v0.64.0-item1.md`, `v0.64.0-item2.md` and
+  `v0.64.0-item6.md`. Generic Modulator Oscillator/Cycle/ADSR modes,
+  `mod_cycle`/`mod_adsr` and import kinds remain edit/save only; see
+  `docs/PARITY.md` for the left-out kinds and why.
 - Not tested on a hardware GPU, iOS Safari, Firefox or a physical phone. The
   check runs in headless Chromium with SwiftShader (software GL). Module
   workers are covered in Chromium only; the main-thread fallbacks are covered
