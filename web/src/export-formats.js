@@ -137,6 +137,59 @@ export function makeZip(files) {
 /** Alias with the archive method in the name. */
 export const zipStore = makeZip;
 
+/**
+ * Reads a STORE ZIP archive (the kind `makeZip` writes) into a Map of name to
+ * bytes. Checks the central directory, every local header, the CRC-32 and the
+ * byte lengths. Throws on compressed entries so a resume never works from
+ * bytes it cannot verify. Entries stay in central-directory order.
+ */
+export function readZip(bytes) {
+  const data = bytes instanceof Uint8Array ? bytes : (bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : ArrayBuffer.isView(bytes) ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) : null);
+  if (!data) throw new Error("readZip needs a Uint8Array or ArrayBuffer");
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  if (data.length < 22) throw new Error("ZIP is too short: no end record");
+  let eocd = -1;
+  const lowest = Math.max(0, data.length - 22 - 0xffff);
+  for (let at = data.length - 22; at >= lowest; at--) {
+    if (data[at] === 0x50 && data[at + 1] === 0x4b && data[at + 2] === 0x05 && data[at + 3] === 0x06) { eocd = at; break; }
+  }
+  if (eocd < 0) throw new Error("ZIP has no end-of-central-directory record");
+  const count = view.getUint16(eocd + 10, true);
+  const centralSize = view.getUint32(eocd + 12, true);
+  const centralStart = view.getUint32(eocd + 16, true);
+  if (count === 0xffff || centralStart === 0xffffffff || centralSize === 0xffffffff) throw new Error("ZIP64 archives are not supported");
+  if (centralStart + centralSize > data.length) throw new Error("ZIP central directory runs past the end of the file");
+  const decoder = new TextDecoder();
+  const out = new Map();
+  let at = centralStart;
+  for (let i = 0; i < count; i++) {
+    if (at + 46 > data.length || view.getUint32(at, true) !== 0x02014b50) throw new Error(`ZIP central entry ${i} has a bad signature`);
+    const method = view.getUint16(at + 10, true);
+    const crc = view.getUint32(at + 16, true);
+    const compSize = view.getUint32(at + 20, true);
+    const uncompSize = view.getUint32(at + 24, true);
+    const nameLen = view.getUint16(at + 28, true);
+    const extraLen = view.getUint16(at + 30, true);
+    const commentLen = view.getUint16(at + 32, true);
+    const localAt = view.getUint32(at + 42, true);
+    const nameBytes = data.subarray(at + 46, at + 46 + nameLen);
+    const name = decoder.decode(nameBytes);
+    at += 46 + nameLen + extraLen + commentLen;
+    if (out.has(name)) throw new Error(`ZIP has duplicate entry "${name}"`);
+    if (method !== 0) throw new Error(`ZIP entry "${name}" uses compression method ${method}; only STORE archives can be resumed`);
+    if (compSize !== uncompSize) throw new Error(`ZIP entry "${name}" has mismatched STORE sizes`);
+    if (localAt + 30 > data.length || view.getUint32(localAt, true) !== 0x04034b50) throw new Error(`ZIP entry "${name}" has a bad local header`);
+    const localNameLen = view.getUint16(localAt + 26, true);
+    const localExtraLen = view.getUint16(localAt + 28, true);
+    const start = localAt + 30 + localNameLen + localExtraLen;
+    if (start + compSize > data.length) throw new Error(`ZIP entry "${name}" runs past the end of the file`);
+    const entryBytes = data.slice(start, start + compSize);
+    if (crc32(entryBytes) !== crc) throw new Error(`ZIP entry "${name}" failed its CRC-32 check`);
+    out.set(name, entryBytes);
+  }
+  return out;
+}
+
 /** Converts one 0..1 sRGB channel value to linear light. */
 export function srgbChannelToLinear(v) {
   const x = Math.max(0, Math.min(1, Number(v) || 0));
@@ -697,6 +750,72 @@ export function particleResumePlan(previous, spec, diskFiles) {
     }
   }
   return { compatible, expected, reusable };
+}
+
+/**
+ * Builds one particle range ZIP, reusing frame bytes from a previous ZIP when
+ * its manifest matches the settings and source identity. The manifest entry
+ * is written first in the archive, before every frame entry. `encodeFrame(want)`
+ * is called only for frames that are missing or no longer match their recorded
+ * size/checksum; `buildManifest(entries, resumed)` builds the shared Rust
+ * manifest text. Returns the archive bytes, entries, manifest and the lists
+ * of reused and encoded paths.
+ */
+export function buildParticleRangeZip(spec, options = {}) {
+  const expected = particleExpectedFiles(spec);
+  let previousEntries = new Map();
+  let previousManifest = null;
+  if (options.previousZip) {
+    previousEntries = readZip(options.previousZip);
+    const text = previousEntries.get(particleManifestPath(spec.name));
+    if (text) { try { previousManifest = JSON.parse(new TextDecoder().decode(text)); } catch (err) { previousManifest = null; } }
+  }
+  const plan = particleResumePlan(previousManifest, spec, previousEntries);
+  const entries = [];
+  const dataFiles = [];
+  const reused = [];
+  const encoded = [];
+  for (const want of expected) {
+    const kept = plan.reusable.get(want.path);
+    if (kept) {
+      const bytes = previousEntries.get(want.path);
+      entries.push(kept);
+      dataFiles.push({ name: want.path, data: bytes });
+      reused.push(want.path);
+      continue;
+    }
+    if (typeof options.encodeFrame !== "function") throw new Error("buildParticleRangeZip needs encodeFrame(want)");
+    const raw = options.encodeFrame(want);
+    const bytes = raw instanceof Uint8Array ? raw : typeof raw === "string" ? utf8.encode(raw) : fileBytes(raw, want.path);
+    entries.push({ path: want.path, frame: want.frame, bytes: bytes.length, checksum: fnv1a64Hex(bytes) });
+    dataFiles.push({ name: want.path, data: bytes });
+    encoded.push(want.path);
+  }
+  if (typeof options.buildManifest !== "function") throw new Error("buildParticleRangeZip needs buildManifest(entries, resumed)");
+  const manifestText = options.buildManifest(entries, reused.length);
+  const manifest = JSON.parse(manifestText);
+  const files = [{ name: particleManifestPath(spec.name), data: utf8.encode(manifestText) }, ...dataFiles];
+  const zip = makeZip(files);
+  return {
+    zip, spec, entries, files, manifest, manifestText,
+    reused, encoded, resumed: reused.length,
+    names: files.map((file) => file.name),
+    frameCount: entries.length,
+  };
+}
+
+/**
+ * Reads a previous particle ZIP and returns the compatibility and reuse plan
+ * without encoding anything. Useful for a UI that wants to show what a resume
+ * would keep before it starts sampling.
+ */
+export function particleZipResumePlan(previousZip, spec) {
+  const entries = readZip(previousZip);
+  const manifestText = entries.get(particleManifestPath(spec.name));
+  let manifest = null;
+  if (manifestText) { try { manifest = JSON.parse(new TextDecoder().decode(manifestText)); } catch (err) { manifest = null; } }
+  const plan = particleResumePlan(manifest, spec, entries);
+  return { ...plan, entries, manifest };
 }
 
 /**

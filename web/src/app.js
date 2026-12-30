@@ -4616,6 +4616,44 @@ async function exportParticlesRange(request = {}) {
     frameCount: entries.length, resumed: 0, cancelled: false,
   };
 }
+import { readZip, buildParticleRangeZip, particleZipResumePlan } from "./export-formats.js";
+// Particle range download as a ZIP archive with resumable frames. The archive
+// writes <name>.manifest.json as its first entry, before every frame entry.
+// Pass `previousZip` (Uint8Array/ArrayBuffer/Blob) to reuse matching frames from
+// an earlier ZIP after one frame is deleted; with no explicit previousZip the
+// resume picker reuses the last ZIP downloaded in this page session.
+async function exportParticlesRangeZip(request = {}) {
+  const sourceToken = sequenceIdentity();
+  const spec = particleSpecFromRequest(request);
+  const dom = (id) => $(id)?.value;
+  const resumeRaw = request.resume ?? dom("#export-particle-resume") ?? "1";
+  const resume = !(resumeRaw === false || resumeRaw === "0" || resumeRaw === 0 || resumeRaw === "false");
+  let previousZip = request.previousZip ?? request.resumeZip ?? request.resumeFrom ?? null;
+  if (previousZip && typeof previousZip.arrayBuffer === "function") previousZip = new Uint8Array(await previousZip.arrayBuffer());
+  if (!previousZip && resume && state.lastParticleZip) previousZip = state.lastParticleZip;
+  const sameSource = () => {
+    if (sequenceIdentity() !== sourceToken) {
+      throw new Error("the scene changed during particle export; start the export again");
+    }
+  };
+  const out = buildParticleRangeZip(spec, {
+    previousZip: resume ? previousZip : null,
+    encodeFrame: (want) => { sameSource(); return particleBytesForExpected(spec, want); },
+    buildManifest: (entries, resumed) => particleManifestText(spec, entries, { resumed, cancelled: false }),
+  });
+  sameSource();
+  const blob = new Blob([out.zip], { type: "application/zip" });
+  const frameLabel = spec.start === spec.end ? `f${spec.start}` : `f${spec.start}-f${spec.end}`;
+  const zipName = `${spec.name}-particles-${frameLabel}.zip`;
+  state.lastParticleZip = out.zip;
+  return {
+    ...out, blob, zipName,
+    spec,
+    names: out.entries.map((entry) => entry.path),
+    archiveNames: out.names,
+    cancelled: false,
+  };
+}
 async function exportParticlesRangeFolder(request = {}) {
   if (!sequenceFolderSupported()) {
     throw new Error("this browser has no folder picker; use Download range ZIP or a browser with the File System Access API");
@@ -5242,6 +5280,7 @@ const api = {
   exportVdb,
   exportParticles,
   exportParticlesRange,
+  exportParticlesRangeZip,
 };
 window.__openember = api;
 
@@ -5974,12 +6013,9 @@ function bindEvents() {
     const btn = $("#btn-export-particles-zip");
     btn.disabled = true; setFlash("Sampling the particle range…", "warn");
     try {
-      const out = await exportParticlesRange();
-      const zip = makeZip(out.files);
-      const blob = new Blob([zip], { type: "application/zip" });
-      const frameLabel = out.spec.start === out.spec.end ? `f${out.spec.start}` : `f${out.spec.start}-f${out.spec.end}`;
-      downloadBlob(blob, `${out.spec.name}-particles-${frameLabel}.zip`);
-      setFlash(`Saved a ${out.frameCount}-file ${out.spec.format.toUpperCase()} particle range ZIP (${Math.round(zip.length / 1024)} KB, ${out.spec.stream}) with ${particleManifestPath(out.spec.name)}, frames ${out.spec.start}–${out.spec.end}.`, "ok");
+      const out = await exportParticlesRangeZip();
+      downloadBlob(out.blob, out.zipName);
+      setFlash(`Saved a ${out.frameCount}-file ${out.spec.format.toUpperCase()} particle range ZIP (${Math.round(out.zip.length / 1024)} KB, ${out.spec.stream}) with ${particleManifestPath(out.spec.name)}, frames ${out.spec.start}–${out.spec.end}${out.resumed ? `, resumed after ${out.resumed} kept frame(s)` : ""}.`, "ok");
     } catch (err) { setFlash("Particle range export failed: " + shortError(err.message), "error"); }
     finally { btn.disabled = false; }
   });
