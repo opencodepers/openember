@@ -316,11 +316,24 @@ import { ICONS } from "./icons.js";
   const wbInput = (id, label, value, type, attrs) => {
     const lab = el("label", "sr-only", label);
     lab.htmlFor = id;
-    const input = el("input", type === "number" ? "oe-input oe-input--num" : "oe-input");
+    if (type === "number") {
+      const wrap = el("span", "spectrum-NumberField spectrum-NumberField--sizeS");
+      const input = el("input", "spectrum-NumberField-input oe-num");
+      input.id = id;
+      input.type = "number";
+      input.value = value;
+      input.setAttribute("aria-label", label);
+      for (const [k, v] of Object.entries(attrs || {})) input.setAttribute(k, v);
+      wrap.appendChild(input);
+      return [lab, wrap];
+    }
+    const input = el("input", "spectrum-Text-input oe-text");
     input.id = id;
-    input.type = type;
+    input.type = "text";
     input.value = value;
     input.setAttribute("aria-label", label);
+    input.setAttribute("spellcheck", "false");
+    input.setAttribute("autocomplete", "off");
     for (const [k, v] of Object.entries(attrs || {})) input.setAttribute(k, v);
     return [lab, input];
   };
@@ -331,7 +344,7 @@ import { ICONS } from "./icons.js";
         wbPicker("wb-pf-format", "Particle format", [["json", "JSON"], ["csv", "CSV"]], "json"),
         wbPicker("wb-pf-stream", "Particle stream", [["full", "Full stream"], ["points", "Points only"]], "full"),
         wbInput("wb-pf-start", "Particle first frame", "0", "number", { min: "0", step: "1" }),
-        wbInput("wb-pf-end", "Particle last frame", "60", "number", { min: "0", step: "1" }),
+        wbInput("wb-pf-end", "Particle last frame", "10", "number", { min: "0", step: "1" }),
         wbInput("wb-pf-step", "Particle frame step", "1", "number", { min: "1", step: "1" }),
         wbInput("wb-pf-name", "Particle base name", "particles", "text"),
         wbPicker("wb-pf-one", "Particle one file per frame", [["1", "One file per frame"], ["0", "One combined file"]], "1"),

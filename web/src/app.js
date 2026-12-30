@@ -4451,6 +4451,9 @@ function particleSpecFromRequest(request = {}) {
   const spawnRaw = request.spawn_per_frame ?? request.spawnPerFrame ?? (String(dom("#export-particle-spawn") ?? "0") === "1");
   const spawn = typeof spawnRaw === "string" ? spawnRaw === "1" || spawnRaw === "true" : Boolean(spawnRaw);
   const bound = (value, label, min) => {
+    if (value === null || value === undefined || (typeof value === "string" && value.trim() === "")) {
+      throw new Error(`particle export ${label} must be an integer from ${min} to 4294967295`);
+    }
     const n = Number(value);
     if (!Number.isFinite(n) || !Number.isInteger(n) || n < min || n > 0xffffffff) {
       throw new Error(`particle export ${label} must be an integer from ${min} to 4294967295`);
@@ -4493,6 +4496,7 @@ function particleManifestText(spec, entries, options = {}) {
   });
 }
 async function exportParticlesRange(request = {}) {
+  const sourceToken = sequenceIdentity();
   const spec = particleSpecFromRequest(request);
   const expected = particleExpectedFiles(spec);
   const entries = [];
@@ -4502,7 +4506,7 @@ async function exportParticlesRange(request = {}) {
     entries.push(entry);
     files.push({ name: entry.path, data: bytes });
   }
-  if (sequenceIdentity() !== spec.source_identity) {
+  if (sequenceIdentity() !== sourceToken) {
     throw new Error("the scene changed during particle export; start the export again");
   }
   const manifestText = particleManifestText(spec, entries, { resumed: 0, cancelled: false });
@@ -4518,13 +4522,14 @@ async function exportParticlesRangeFolder(request = {}) {
   if (!sequenceFolderSupported()) {
     throw new Error("this browser has no folder picker; use Download range ZIP or a browser with the File System Access API");
   }
+  const sourceToken = sequenceIdentity();
   const spec = particleSpecFromRequest(request);
   const dom = (id) => $(id)?.value;
   const resumeRaw = request.resume ?? dom("#export-particle-resume") ?? "1";
   const resume = !(resumeRaw === false || resumeRaw === "0" || resumeRaw === 0 || resumeRaw === "false");
   const dir = await window.showDirectoryPicker({ mode: "readwrite" });
   const sameSource = () => {
-    if (sequenceIdentity() !== spec.source_identity) {
+    if (sequenceIdentity() !== sourceToken) {
       throw new Error("the scene changed during particle export; no manifest was written, start the export again");
     }
   };
