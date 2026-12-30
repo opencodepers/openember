@@ -477,7 +477,6 @@ fn a_vdb_run_fills_each_ticked_extra_grid() {
     assert!(frame.extras.is_empty(), "off by default");
 }
 
-
 /// A resumed export reaches the same pixels as an uninterrupted run at the
 /// same frame, keyed warm-up included, and a changed scene with the same
 /// export settings invalidates the old frames through the scene-document hash.
@@ -527,8 +526,12 @@ fn resume_checks_the_scene_hash_and_matches_uninterrupted_pixels() {
     assert_eq!(manifest.source_identity, identity);
     let full_pngs: Vec<Vec<u8>> = (0..=2)
         .map(|frame| {
-            std::fs::read(full_folder.join("resume").join(format!("resume_{frame:04}.png")))
-                .expect("full png")
+            std::fs::read(
+                full_folder
+                    .join("resume")
+                    .join(format!("resume_{frame:04}.png")),
+            )
+            .expect("full png")
         })
         .collect();
 
@@ -554,9 +557,12 @@ fn resume_checks_the_scene_hash_and_matches_uninterrupted_pixels() {
     assert_eq!(manifest.resumed, 1);
     assert_eq!(manifest.source_identity, identity);
     for frame in 0..=2u32 {
-        let resumed =
-            std::fs::read(resume_folder.join("resume").join(format!("resume_{frame:04}.png")))
-                .expect("resumed png");
+        let resumed = std::fs::read(
+            resume_folder
+                .join("resume")
+                .join(format!("resume_{frame:04}.png")),
+        )
+        .expect("resumed png");
         assert_eq!(
             resumed, full_pngs[frame as usize],
             "frame {frame} differs between the resumed and uninterrupted run"
@@ -574,8 +580,8 @@ fn resume_checks_the_scene_hash_and_matches_uninterrupted_pixels() {
     let manifest = openember_io::export::manifest::read(&outcome.manifest).expect("manifest");
     assert_eq!(manifest.source_identity, changed.source_identity());
     assert_ne!(manifest.source_identity, identity);
-    let new_png0 = std::fs::read(resume_folder.join("resume").join("resume_0000.png"))
-        .expect("new frame 0");
+    let new_png0 =
+        std::fs::read(resume_folder.join("resume").join("resume_0000.png")).expect("new frame 0");
     assert_ne!(new_png0, full_pngs[0], "the changed scene rewrote frame 0");
     let _ = std::fs::remove_dir_all(&root);
 }
