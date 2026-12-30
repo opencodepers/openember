@@ -40,11 +40,11 @@ body {
 /* Curve editor key list: shared by the app timeline and the workbench. */
 .oe-key-list { flex: 0 0 auto; width: 100%; border-collapse: collapse; font-size: var(--spectrum-font-size-75); table-layout: fixed; }
 .oe-key-list th { position: sticky; top: 0; z-index: 1; padding: var(--spectrum-spacing-50) var(--spectrum-spacing-75); text-align: left; font-weight: var(--spectrum-bold-font-weight); color: var(--spectrum-neutral-subdued-content-color-default); background: var(--spectrum-background-layer-1-color); border-bottom: var(--spectrum-border-width-100) solid var(--spectrum-gray-300); }
-.oe-key-list th:nth-child(1) { width: 18%; }
-.oe-key-list th:nth-child(2) { width: 14%; }
-.oe-key-list th:nth-child(3) { width: 16%; }
-.oe-key-list th:nth-child(4) { width: 26%; }
-.oe-key-list th:nth-child(5) { width: 26%; }
+.oe-key-list th:nth-child(1) { width: 27%; }
+.oe-key-list th:nth-child(2) { width: 13%; }
+.oe-key-list th:nth-child(3) { width: 14%; }
+.oe-key-list th:nth-child(4) { width: 18%; }
+.oe-key-list th:nth-child(5) { width: 28%; }
 .oe-key-list td { padding: var(--spectrum-spacing-50); border-bottom: var(--spectrum-border-width-100) solid var(--spectrum-gray-300); vertical-align: middle; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oe-key-list tr:last-child td { border-bottom: 0; }
 .oe-key-list tr.selected td { background: var(--spectrum-accent-subtle-background-color-default); }
