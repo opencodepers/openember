@@ -74,13 +74,14 @@ fn measure_fast_and_multigrid() {
             }
         }
     }
-    // Issue #61: residual at the same 32^3 test grid after 1 and 8 V-cycles.
+    // Issue #61: residual at 128^3 with 4 threads after 1, 4 and 8 V-cycles
+    // in one step.
     for cycles in [1u32, 4, 8] {
         let grid = Grid {
-            size: [32; 3],
-            cell_size: 2.16 / 32.0,
+            size: [128; 3],
+            cell_size: 2.16 / 128.0,
         };
-        let mut solver = CpuSolver::with_threads(grid, 2).expect("solver");
+        let mut solver = CpuSolver::with_threads(grid, 4).expect("solver");
         solver.set_pressure_convergence(1.0e-9, cycles);
         let mut p = SimParams {
             substeps: 1,
@@ -92,9 +93,7 @@ fn measure_fast_and_multigrid() {
         };
         p.fast_projection = false;
         let mut volume = seeded(grid);
-        for _ in 0..3 {
-            solver.step(&mut volume, &p).expect("step");
-        }
+        solver.step(&mut volume, &p).expect("step");
         println!(
             "MEASURE mg_cycles={cycles} residual={:.6e} used={}",
             solver.pressure_residual(),

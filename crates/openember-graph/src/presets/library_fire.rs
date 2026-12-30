@@ -461,21 +461,20 @@ pub fn scene_plume_document() -> Document {
     document
 }
 
-/// 0.59.0 Scene Column: a tall bending smoke column that reaches the top of
-/// frame, with a short fuel flame at its base and a soft low-frequency sway.
+/// 0.59.0 Scene Column: a dense tapering smoke column that reaches the top of
+/// frame, with a short reaction-sheet flame at its base and a soft sway.
 ///
-/// Source: a `Ring` disc with `ring_inner` 0.22 m, `ring_width` 0.10 m and
-/// `ring_thickness` 0.05 m at y -1.05 m, fuel 0.55, temperature 1.35, velocity
-/// [0.15, 7.5, 0] at rate 3.6 (27 m/s upward), soot 2.6. Two turbulence forces
-/// (strength 1.1 at scale 0.32, seed 17; strength 0.35 at scale 0.9, seed 503)
-/// bend the stem without tearing the stack apart. It simulates at 128^3 with a
-/// corrected multigrid V-cycle, the reaction sheet, and two octaves of sub-grid
-/// curl noise, on the lit checker floor under a dusk sky.
+/// Source: a cylinder of radius 0.09 m and height 0.16 m at y -0.94 m with a
+/// radial 0.03 falloff, fuel 8.0, temperature 1.15, velocity [0.1, 6.0, 0] at
+/// rate 2.0, soot 1.0 and a flame sheet of 0.30. The simulation runs at 64^3
+/// with buoyancy 5.0, turbulence 0.9, a side wind [0.95, 0, 0], reaction sheet
+/// 6.0 at thickness 0.12, pressure iterations 18 and sub-grid curl noise
+/// (strength 0.65, scale 3.0, three octaves) on the lit checker floor under a
+/// dusk sky.
 pub fn scene_column_document() -> Document {
-    // 0.59.0: a dense cylinder source like `chimney_smoke` (fuel 9.0, hot
-    // 2.5, upward velocity rate 1.8) so the smoke mass is thick enough to
-    // read as a stack at frame 30, with a small reaction-sheet flame at its
-    // base and a steady side wind that bends the stem.
+    // The cylinder source is dense enough to read as a column at frame 30,
+    // with a small reaction-sheet flame at its base and a steady side wind
+    // that leans the stem.
     let shape = ShapeParams::cylinder(0.09, 0.16, true, [0.0, -0.94, 0.0])
         .with_falloff(Falloff::radial(0.03));
     let mut source = emitter(&shape, 8.0, 1.15, [0.1, 6.0, 0.0], 2.0);

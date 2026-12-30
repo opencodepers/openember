@@ -28,7 +28,7 @@ blocked and unclaimed.
   residual 3.16e-2 at 1 cycle,
   2.36e-3 at 4, 8.54e-4 at 8. Software-Vulkan `multigrid.wgsl` warm-started
   V-cycles now clear the coarse correction level after restriction; measured
-  residual over 8 cycles fell from 3.205e-1 to 1.533e-2 with bounded pressure
+  residual over 8 cycles fell from 3.024e-1 to 1.523e-2 with bounded pressure
   (`docs/measurements/v0.59.0-item2.md`; no hardware GPU on this VM). Measured whole-step timings (same run, seeded
   field): 128³ 1/2/4 threads 173.4 / 135.5 / 95.5 ms (old) vs 160.6 / 113.4 /
   86.9 ms (fast); 256³ 1473.8 / 902.7 / 719.6 ms vs 1343.4 / 777.0 / 721.9 ms

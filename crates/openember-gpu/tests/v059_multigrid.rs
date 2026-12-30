@@ -133,7 +133,6 @@ fn multigrid_vcycles_drop_the_residual_and_stay_stable() {
     solver.set_pressure_warm_start(true);
     let p = params();
     let mut residuals = Vec::new();
-    let mut maxima = Vec::new();
     for cycle in 1..=8 {
         solver.projection_once(&p).expect("projection");
         let pressure = solver.pressure().expect("read pressure");
@@ -148,7 +147,6 @@ fn multigrid_vcycles_drop_the_residual_and_stay_stable() {
         );
         assert!(max < 1.0e5, "pressure blew up after cycle {cycle}: {max:e}");
         residuals.push(residual);
-        maxima.push(max);
     }
     let first = residuals[0];
     let last = residuals[residuals.len() - 1];
@@ -164,8 +162,4 @@ fn multigrid_vcycles_drop_the_residual_and_stay_stable() {
         residuals.iter().all(|value| *value <= first * 4.0),
         "multigrid residual diverged: {residuals:?}"
     );
-    // TEMPORARY measurement dump; reverted before merge.
-    if residuals.len() == 8 {
-        panic!("MEASURE_DUMP residuals={residuals:?} maxima={maxima:?}");
-    }
 }
