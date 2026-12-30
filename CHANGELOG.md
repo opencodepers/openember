@@ -53,10 +53,10 @@ visual checks stay blocked and unclaimed.
   controls, a hotter and faster emitter, calmer buoyancy, lower temperature
   dissipation and a wider camera that keeps the flame in frame at 128³.
 - **Proof.** 1280x720 stills from `preset load scene_campfire` with the
-  canonical command: edge gradient 164.4 (128³) and 228.6 (256³)
+  canonical command: edge gradient 164.1 (128³) and 229.5 (256³)
   levels per 1% width, beating v0.54.0's 144.4 and 223.9; core p99 RGB
   236, 220, 175 / 229, 227, 188; 0 / 0 clipped pixels;
-  density AOV shows smoke in 43.3% of upper-frame pixels at frame 30.
+  density AOV shows smoke in 43.8% of upper-frame pixels at frame 30.
   Four-panel comparison sheet, metrics JSON, density AOV, benchmark
   `docs/benchmarks/v0.58.0.{json,md}`, README, ROADMAP, RENDER-QUALITY and
   `docs/releases/v0.58.0.md`. Still not reached: razor-thin curling sheets, a
@@ -719,14 +719,14 @@ together: the desktop solver performance pass (0.48.0, PR #30, merged
   39,846,408,192 bytes = 37.11 GB; CPU 128³ 8 runs × 3 steps 1/2/4 threads
   **173.06 / 101.47 / 74.94 ms/step**, 1.70× and 2.31×, with the 2- and
   4-thread ranges overlapping).
-- **Benchmark solver here** button and `window.__openember.benchmarkSolver({runs, steps})`:
+- **Benchmark solver here** button and `window.openember.benchmarkSolver({runs, steps})`:
   the Web Worker command `benchmark` runs the page's own wasm CPU solver and
   returns `runs`, `steps`, `grid`, `cells`, `backend: "wasm-cpu"`, `threads: 1`,
   `median_ms_per_step`, `min_ms_per_step`, `max_ms_per_step`,
   `mean_ms_per_step` and `run_ms_per_step`, the same field names as
   `openember benchmark --runs N --json`. On this run: 32³, 8 runs × 3 steps,
   median 15.817 ms/step.
-- **Copy hardware report** button and `window.__openember.hardwareReport()`:
+- **Copy hardware report** button and `window.openember.hardwareReport()`:
   build, wasm SHA-256, WebGL adapter string, grid, last benchmark and the
   desktop facts; for the hardware-GPU data request in `docs/PERFORMANCE.md`.
 - wasm rebuilt on the 0.48.0 core: local release build 2,028,022 bytes

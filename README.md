@@ -214,8 +214,8 @@ slice atlases (`?gl=1` forces it).
   **Benchmark solver here** button that runs the page's own wasm solver
   8 runs × 3 steps at the current grid and reports median, min and max ms per
   step in the same JSON shape as `openember benchmark --runs N --json`
-  (`window.__openember.benchmarkSolver`), and **Copy hardware report**
-  (`window.__openember.hardwareReport()`) with the build, wasm SHA-256, WebGL
+  (`window.openember.benchmarkSolver`), and **Copy hardware report**
+  (`window.openember.hardwareReport()`) with the build, wasm SHA-256, WebGL
   adapter string, grid and last benchmark.
 - **Solver in a Web Worker:** playback, scrubbing and field packing run off
   the page's main thread; a 48-frame scrub at 32³ blocks the main thread for
@@ -612,14 +612,14 @@ smoke shroud against a brighter blue sky.
 
 | Metric | v0.54.0 128³ | v0.58.0 128³ | v0.54.0 256³ | v0.58.0 256³ |
 | --- | ---: | ---: | ---: | ---: |
-| Edge gradient mean (levels per 1% width) | 144.4 | 164.4 | 223.9 | 228.6 |
-| Edge gradient max | 409.8 | 447.3 | 833.9 | 666.5 |
+| Edge gradient mean (levels per 1% width) | 144.4 | 164.1 | 223.9 | 229.5 |
+| Edge gradient max | 409.8 | 448.5 | 833.9 | 650.7 |
 | Core p99 RGB | cream | 236, 220, 175 | cream | 229, 227, 188 |
 | Clipped pixels | 0 | 0 | 0 | 0 |
 
 The edge gradient beats both v0.54.0 figures. The density AOV at 128³ shows
-a difference from the empty-sky background above 12/255 in 43.3% of
-upper-frame pixels at frame 30 (mean deviation 20.4/255). **Not reached:** the flames are still rounded tongues, not
+a difference from the empty-sky background above 12/255 in 43.8% of
+upper-frame pixels at frame 30 (mean deviation 20.5/255). **Not reached:** the flames are still rounded tongues, not
 razor-thin curling sheets, and the smoke is a dark shroud around the flame,
 not a tall stack to the top of frame. 128³ is still softer than the EmberGen
 288³ reference. Details and files are in

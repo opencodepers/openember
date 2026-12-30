@@ -227,10 +227,10 @@ here; no hardware-GPU render or timing was measured on this VM.
 - **Smoke**: presets use `smoke_coloring`, dark `smoke_colour`
   `[0.12, 0.13, 0.16]`, `soot_density 10.0`, `smoke_density_scale 1.6`, zero
   smoke dissipation and emitter `soot 0.60`; density AOV at frame 30 differs from the empty-sky
-  background in 43.3% of upper-frame pixels.
-- **Measured sharpness**: edge gradient 164.4 (128³) and 228.6
-  (256³) levels per 1% width (v0.54.0: 144.4 / 223.9), max 447.3 /
-  666.5.
+  background in 43.8% of upper-frame pixels.
+- **Measured sharpness**: edge gradient 164.1 (128³) and 229.5
+  (256³) levels per 1% width (v0.54.0: 144.4 / 223.9), max 448.5 /
+  650.7.
 - **Proof files**: `docs/measurements/v0.58.0-proof-128-f30.png`,
   `v0.58.0-proof-256-f30.png`, `v0.58.0-density-128-f30.png`,
   `v0.58.0-comparison-sheet.png`, `v0.58.0-metrics.json`. Camera: yaw 34,
