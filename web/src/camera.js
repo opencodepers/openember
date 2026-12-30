@@ -13,6 +13,55 @@ export function tanHalfFov(fovDegrees) {
   return Math.tan((fov * Math.PI) / 360);
 }
 
+/**
+ * Field of view in degrees of a Camera node lens, matching
+ * `CameraParams::fov_degrees` on the desktop: focal length and sensor in
+ * millimetres, clamped to 2..150 degrees.
+ */
+export function lensFov(focalLength, sensor) {
+  const focal = Math.max(1, Number(focalLength) || 50);
+  const width = Math.max(1, Number(sensor) || 36);
+  const half = Math.atan(width / (2 * focal));
+  return Math.min(150, Math.max(2, (2 * half * 180) / Math.PI));
+}
+
+/**
+ * Eye distance multiplier of a Camera node lens, matching
+ * `CameraParams::distance_scale` on the desktop: the 42 degree viewport's
+ * framing is kept while the lens gets longer or shorter.
+ */
+export function lensDistanceScale(fovDegrees) {
+  const fov = Math.min(150, Math.max(2, Number(fovDegrees) || DEFAULT_FOV_DEGREES));
+  const base = Math.tan((21 * Math.PI) / 180);
+  const half = Math.tan((fov * Math.PI) / 360);
+  return Math.min(20, Math.max(0.05, base / Math.max(1e-4, half)));
+}
+
+/**
+ * Resolves the lens a frame looks through. Precedence matches the desktop
+ * viewport: a keyed `camera.fov` wins, then an enabled Camera node lens, then
+ * the project's stored render FOV, then the 42 degree default. An enabled
+ * Camera node also scales the eye distance; roll comes from the camera state.
+ */
+export function cameraLens(base, node, keyedFov) {
+  const camera = base || {};
+  const enabled = Boolean(node && node.enabled !== false);
+  const nodeFov = enabled ? lensFov(node.focal_length, node.sensor) : null;
+  const keyed = Number(keyedFov);
+  const stored = Number(camera.fov);
+  const fov = Number.isFinite(keyed) && keyed > 0
+    ? Math.min(150, Math.max(2, keyed))
+    : nodeFov !== null
+      ? nodeFov
+      : Number.isFinite(stored) && stored > 0
+        ? Math.min(150, Math.max(2, stored))
+        : DEFAULT_FOV_DEGREES;
+  const baseLens = Number(camera.lensZoom) > 0 ? Number(camera.lensZoom) : 1;
+  const lensZoom = baseLens * (nodeFov !== null ? lensDistanceScale(nodeFov) : 1);
+  const roll = Number.isFinite(Number(camera.roll)) ? Number(camera.roll) : 0;
+  return { ...camera, fov, roll, lensZoom };
+}
+
 function normalize(v) {
   const l = Math.hypot(v[0], v[1], v[2]) || 1;
   return [v[0] / l, v[1] / l, v[2] / l];
