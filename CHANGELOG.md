@@ -2,6 +2,64 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.61.0] — 2026-12-30
+
+OpenEmber 0.61.0 closes the remaining v0.60.0 web gaps that are reachable on
+this VM: density self-shadow and velocity-based motion blur in the WebGL 2
+beauty path, three reachable web export gaps, two desktop node kinds evaluated
+in the web graph, and a Spectrum 2 design audit of the curve key list and
+volumetric light controls. All web numbers are software GL (SwiftShader) on a
+cloud VM; no hardware GPU, display, Vulkan adapter, Houdini, Safari, Firefox or
+phone check was done.
+
+- **Web density self-shadow (PR #78).** WebGL 2 beauty and Scattering pass a
+  density-weighted self-shadow toward the key light ported from desktop
+  `density_self_shadow` (density between each sample and the light blocks the
+  light; not a screen-space trick). Render Settings switch **Density
+  self-shadow** plus **Self-shadow steps** (0..16, default 4 extra taps; 0/off
+  returns the old image); saved in the project `web` block; WebGL 1 unchanged.
+  1440×900 Campfire Night before/after stills; 7-probe median frame time
+  software GL 281.0 ms off -> 330.3 ms on (+49.3 ms, +17.5%).
+  `docs/measurements/v0.61.0-item1.md`.
+- **Web velocity-based motion blur (PR #82).** WebGL 2 beauty path writes a
+  velocity/depth pass (uMode 11: screen-space velocity per frame, normalized
+  depth, coverage) and runs an 8-tap reconstruction blur along that velocity
+  with Render Settings **Motion blur shutter (frames)** 0..2 (default 0; 0
+  skips both passes so the existing image is unchanged). WebGL 1 unchanged;
+  sprites do not write velocity. 1440×900 stills at shutter 0 and 0.5; median
+  frame time software GL 311.0 ms -> 476.2 ms (+165.2 ms, +53.1%).
+  `docs/measurements/v0.61.0-item2.md`.
+- **Web export parity (PR #79).** Added animated GIF89a (shared 256-colour
+  median-cut palette, infinite loop), multi-layer OpenEXR with all 11
+  web-drawable AOV passes as `<layer>.A/B/G/R` FLOAT channels, and 16-bit
+  half-float single-frame EXR with round-to-nearest-even; real-file header and
+  pixel tests in `web/scripts/check-export-formats.mjs`. `docs/PARITY.md` now
+  states what is the same as desktop and what still differs (no MP4/ffmpeg,
+  compact VDB without velocity/fuel, single-frame particle stream, no GIF/layer
+  EXR folder manifest, no pressure/six-point web AOV layers).
+  `docs/measurements/v0.61.0-item3.md`.
+- **Web node-kind parity (PR #80).** `mod_constant` (Modulator: Constant) and
+  `oscillator` (Oscillator) are evaluated in the web graph with the same
+  parameter names and maths as desktop (six wave shapes including the 64-bit
+  noise hash), shown in the node panel and `window.__openember.nodeValue`.
+  Fixed-input comparison tests: `crates/openember-graph/tests/v061_web_node_math.rs`
+  (3 passed) and `web/scripts/check-node-kinds.mjs` (12 passed); other kinds
+  left out and reasons recorded in `docs/PARITY.md`.
+  `docs/measurements/v0.61.0-item4.md`.
+- **Design audit (PR #81).** Fixed workbench defects found while checking the
+  v0.60.0 curve key list and volumetric light controls: unitless Tier 1
+  line-height tokens (were emitted with `px`, collapsing line boxes), shared
+  `.oe-key-list` rules moved to `primitives.css`, workbench key rows appended
+  with a disabled state and real Go/trash buttons, focus-visible selector on
+  `tr[tabindex]`, and a Volumetric light controls card with default, disabled,
+  error and long-label states. Fresh 1440×900 Playwright captures in
+  `docs/measurements/v0.61.0-item5-workbench-*.png`; desktop opencodepers-ui
+  before/after screenshots were not taken (no display/Vulkan on this VM) and
+  remain for the owner. `docs/DESIGN_AUDIT.md`,
+  `docs/measurements/v0.61.0-item5.md`.
+- **Docs and roadmap.** README, web README and ROADMAP updated to match;
+  hardware-GPU and Houdini boxes stay unticked.
+
 ## [0.60.0] — 2026-12-30
 
 OpenEmber 0.60.0 closes five items from v0.59.0: the thin-grid restriction
