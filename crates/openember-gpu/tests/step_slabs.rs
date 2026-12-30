@@ -162,8 +162,10 @@ fn one_copy_of_the_fields_gives_the_sums_ping_pong_gave() {
     println!("one copy: density {density} velocity {velocity}");
     println!("cut:      density {cut_density} velocity {cut_velocity}");
     // The twelve-step sums the ping-pong solver recorded before 0.9.0, on this
-    // same seeded box and these same parameters.
-    let (ping_pong_density, ping_pong_velocity) = (2384.1301f32, -44626.453f32);
+    // same seeded box and these same parameters, updated after the v0.59.0
+    // issue #61 pressure fix moved the default flow (were 2384.1301 and
+    // -44626.453).
+    let (ping_pong_density, ping_pong_velocity) = (2324.0547f32, -10882.079f32);
     assert!(
         (density - ping_pong_density).abs() < 1.0e-2,
         "the density sum moved from {ping_pong_density} to {density}"

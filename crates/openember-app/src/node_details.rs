@@ -628,6 +628,7 @@ pub fn label_for_path(path: &str) -> Option<&'static str> {
         "buoyancy" => Some("Buoyancy"),
         "vorticity" => Some("Vorticity"),
         "cooling" => Some("Cooling"),
+        "pressure_tolerance" => Some("Pressure tolerance"),
         "turbulence" => Some("Turbulence"),
         "radius" => Some("Radius"),
         "scale" => Some("Scale"),

@@ -85,6 +85,7 @@ fn fast_projection_keeps_the_pressure_of_an_odd_sweep_count() {
     if openember_gpu::test_support::skip_without_gpu() {
         return;
     }
+    openember_gpu::test_support::ensure_adapter();
     let Some(gpu) = headless().ok() else {
         println!("SKIP: no GPU");
         return;
@@ -119,6 +120,7 @@ fn multigrid_vcycles_drop_the_residual_and_stay_stable() {
     if openember_gpu::test_support::skip_without_gpu() {
         return;
     }
+    openember_gpu::test_support::ensure_adapter();
     let Some(gpu) = headless().ok() else {
         println!("SKIP: no GPU");
         return;

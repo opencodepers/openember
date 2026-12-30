@@ -83,8 +83,11 @@ pub struct SimParams {
     pub sheet_thickness: f32,
     /// Fast pressure projection: single-level warm-started Jacobi with an
     /// early exit at `pressure_tolerance` on the CPU solver, no coarse levels.
-    /// Off keeps the recursive V-cycle path every earlier release used. The
-    /// GPU solver runs the full configured sweep count for both paths.
+    /// Off keeps the multigrid pressure solve. On the CPU, off runs the
+    /// recursive V-cycle at the configured sweep count. On the GPU, the fast
+    /// path and grids below 256³ use the configured sweep count; at 256³ and
+    /// above the coarse-first path runs two fine correction sweeps and the
+    /// configured count on the coarse levels.
     pub fast_projection: bool,
     /// Largest pressure residual that stops the CPU fast projection and the
     /// CPU multi-cycle solve, in grid divergence units. Zero never stops early.

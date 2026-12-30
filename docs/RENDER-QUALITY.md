@@ -241,8 +241,9 @@ here; no hardware-GPU render or timing was measured on this VM.
 ## v0.59.0: fast projection, multigrid correction and the column preset
 
 - **Fast projection**: `fast_projection` (default false) + `pressure_tolerance`
-  (default 0.05): warm-started single-level fine-level Jacobi with early exit
-  at the residual tolerance; old V-cycle kept when off. Issue #60 odd-sweep
+  (default 0.05): warm-started single-level fine-level Jacobi with CPU early
+  exit at the residual tolerance; the GPU runs the configured sweep count with
+  no tolerance check. Old V-cycle kept when off. Issue #60 odd-sweep
   copy-back fixed. Issue #61: restricted residual `(applied + rhs) * 4`, open-top
   prolongation weight 0.75, GPU coarse-first at 256³ and above.
 - **Convergence (CPU 128³ 4 threads)**: residual 3.16e-2 (1 cycle), 2.36e-3

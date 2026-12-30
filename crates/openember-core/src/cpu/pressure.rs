@@ -168,9 +168,11 @@ pub(crate) fn project_with_relax(
             } = &mut levels[0];
             smooth(pressure, next, divergence, *dims, 1, relax, pool);
             fast_sweeps += 1;
-            residual = residual_max(&levels[0].pressure, divergence, d);
-            if options.tolerance > 0.0 && residual <= options.tolerance {
-                break;
+            if measure {
+                residual = residual_max(&levels[0].pressure, divergence, d);
+                if residual <= options.tolerance {
+                    break;
+                }
             }
         }
         subtract_gradient(

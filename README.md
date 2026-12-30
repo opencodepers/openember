@@ -624,8 +624,8 @@ sheet tune from 0.58.0 because a sharper variant measured worse.
 The beauty still shows a dense tapering column to the top edge (edge mean
 85.2, max 166.0, p99 core 190, 170, 135, 0 clipped pixels); the stem is
 straight to slightly leaning, not clearly bent. The density AOV differs from
-the empty sky by more than 12/255 in 9.6% of upper-65% rows and 7.4% of
-top-15% rows. Campfire proof numbers are unchanged from 0.58.0: edge mean
+the empty sky by more than 12/255 in 9.6% of pixels in the upper 65% of rows
+and 7.4% of pixels in the top 15% of rows. Campfire proof numbers are unchanged from 0.58.0: edge mean
 164.1 (128³) and 229.5 (256³), core p99 236, 220, 175 / 229, 227, 188, 0 / 0
 clips. **Not reached:** razor-thin curling sheets, a clearly bending column
 stem, hardware-GPU timings, Houdini; 128³ is still softer than the EmberGen

@@ -16,8 +16,8 @@ blocked and unclaimed.
   longer drop the last sweep. New `SimParams.fast_projection` (default false)
   and `pressure_tolerance` (default 0.05, clamp 0..10, UI 0..1): a warm-started
   single-level fine-level Jacobi solve with early exit when the residual is at
-  or below the tolerance; GPU smooths level 0 only. Switch off keeps the old
-  V-cycle path. Rows on the desktop Solver tab, web Solver section and both
+  or below the tolerance; GPU smooths level 0 only and has no tolerance check
+  (it runs every configured sweep). Switch off keeps the old V-cycle path. Rows on the desktop Solver tab, web Solver section and both
   workbenches; `.ember` round trip. Golden hashes moved on purpose; see
   `crates/openember-core/tests/solver_tuning.rs`.
 - **Multigrid and #61.** Restricted residual is `applied + rhs` times 4 (h²)
