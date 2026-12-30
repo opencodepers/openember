@@ -77,6 +77,15 @@ pub struct Manifest {
     /// True when an animation run skipped its MP4 because ffmpeg is missing.
     #[serde(default)]
     pub mp4_skipped: bool,
+    /// EXR bits a channel (16 or 32); 0 for formats without EXR depth.
+    #[serde(default)]
+    pub bit_depth: u32,
+    /// Frames skipped because an earlier run already wrote them.
+    #[serde(default)]
+    pub resumed: u32,
+    /// Identity of the scene and render inputs (web bridge; empty on desktop).
+    #[serde(default)]
+    pub source_identity: String,
     /// Every file, in write order.
     pub files: Vec<ManifestFile>,
     /// AOV sequences written beside the beauty pass. Empty when none were asked.
@@ -111,6 +120,13 @@ impl Manifest {
             file_count: files.len(),
             cancelled,
             mp4_skipped,
+            bit_depth: match settings.format {
+                Format::Exr => settings.bit_depth,
+                Format::ExrLayers => 32,
+                _ => 0,
+            },
+            resumed: 0,
+            source_identity: String::new(),
             files: files.to_vec(),
             aovs: Vec::new(),
         }

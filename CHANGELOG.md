@@ -2,6 +2,29 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [Unreleased] — 0.58.0
+
+- **Effective-camera viewport gizmos (issue #56).** Every desktop viewport gizmo
+  (collider, rotation ring, force, mask, mesh and scene overlays) projects with
+  the renderer's `ViewCamera`: effective field of view from a keyed camera or an
+  enabled Camera node, roll, lens zoom and pan target. The fixed 42-degree
+  constant in `collider_gizmo/project.rs` is deleted. `saved_camera` now keeps
+  the pan target the overlays use, and scene overlays clip crossing segments to
+  the viewport instead of dropping them. Web `web/src/camera.js` resolves one
+  effective camera (FOV, roll, lens zoom) used by both the renderer and the
+  collider gizmo; optional lens fields in a project survive save. Measurement:
+  `docs/measurements/0.58.0-item1.md`.
+- **Frame sequence export for desktop and web.** PNG, half-float EXR (16-bit)
+  and float EXR (32-bit) sequences to a chosen folder with deterministic
+  `{name}_{frame:04}.{ext}` names, `manifest.json` (bit depth, resumed frame
+  count, per-file byte size and FNV-1a checksum), progress, Cancel and resume
+  after the frames already written. Desktop uses the Export panel; web adds the
+  shared `openember-io` naming, PNG/EXR encoders and manifest through wasm
+  (`oe_export_frame_name`, `oe_export_sequence_frame`,
+  `oe_export_sequence_manifest`) with Choose folder (File System Access API),
+  Download ZIP, progress and Cancel. Measurement:
+  `docs/measurements/0.58.0-item4.md`.
+
 ## [0.57.0] — 2026-12-29
 
 OpenEmber 0.57.0 finishes the browser render, export and node-panel gaps and

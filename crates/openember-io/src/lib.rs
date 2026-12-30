@@ -18,7 +18,9 @@ use thiserror::Error;
 pub use export::{
     ExportFailure, ExportSettings, Format, Frame, FrameSource, Outcome, Progress, export,
 };
-pub use png_export::{density_front, write_density_png, write_rgba_png, write_sheet_png};
+pub use png_export::{
+    density_front, encode_rgba_png, write_density_png, write_rgba_png, write_sheet_png,
+};
 pub use queue::{
     EditLock, JobStatus, QUEUE_FILE_ENV, QUEUE_VERSION, QueueFile, QueueFormat, QueueJob,
     QueueVariation, RunLock, VariationManifest, VariationManifestEntry, VariationManifestFile,

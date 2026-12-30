@@ -17,3 +17,4 @@ crate-type = ["cdylib", "rlib"]
 openember-core = { path = "../openember-core" }
 openember-graph = { path = "../openember-graph" }
 openember-io = { path = "../openember-io" }
+serde_json = "1.0"

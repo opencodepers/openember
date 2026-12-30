@@ -152,7 +152,7 @@ impl Default for ExportPanel {
             open,
             settings,
             state: State::Idle,
-            note: "The exporter runs the solver from frame 0 when the scene is not simulated yet."
+            note: "The exporter runs the solver from frame 0 when the scene is not simulated yet. A run resumes after frames already in the folder with a matching manifest and checksum."
                 .into(),
             outcome: None,
             last_frame_seconds: None,
@@ -426,14 +426,20 @@ impl ExportPanel {
             match result {
                 Ok(outcome) => {
                     let written = outcome.files.len() as f32;
-                    if written > 0.0 {
+                    let rendered = (outcome.files.len() as u32).saturating_sub(outcome.resumed);
+                    if rendered > 0 {
                         self.last_frame_seconds =
-                            Some(outcome.elapsed.as_secs_f32() / written.max(1.0));
+                            Some(outcome.elapsed.as_secs_f32() / rendered as f32);
                     }
                     self.note = format!(
-                        "Wrote {} file(s) to {}",
+                        "Wrote {} file(s) to {}{}",
                         written as usize,
-                        outcome.folder.display()
+                        outcome.folder.display(),
+                        if outcome.resumed > 0 {
+                            format!(", resumed after {} kept frame(s)", outcome.resumed)
+                        } else {
+                            String::new()
+                        }
                     );
                     self.outcome = Some(outcome);
                 }

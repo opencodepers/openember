@@ -446,6 +446,21 @@ try {
   ok("EXR frame export downloads a scanline float32 OpenEXR with A/B/G/R channels", exrMagic && exr.name.endsWith(".exr") && exr.buf.length > exrMin && exrText.includes("channels") && exrText.includes("dataWindow") && exrText.includes("compression") && exrText.includes("A\u0000") && exrText.includes("R\u0000") && /640 × 360 EXR/.test(exrFlash || ""),
     `${exr.name}, ${Math.round(exr.buf.length / 1024)} KB, magic ${Array.from(exr.buf.subarray(0, 4)).join(".")}, minimum scanline bytes ${exrMin}`);
 
+  // ---- 0.58.0: frame sequence export (PNG / half-float EXR) through the shared wasm exporter
+  await page.selectOption("#export-seq-format", "exr16");
+  await page.selectOption("#export-seq-size", "320x180");
+  await page.selectOption("#export-seq-frames", "3");
+  const seqStart = await page.evaluate(() => window.__openember.status().frame);
+  const seq = await grabDownload(page, () => page.click("#btn-export-seq-zip"), 300000);
+  await pause(page);
+  const seqEnd = await page.evaluate(() => window.__openember.status().frame);
+  const seqAudit = JSON.parse(execFileSync("python3", ["-c", "import json,sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); m=json.loads(z.read('manifest.json')); exr=[n for n in z.namelist() if n.endswith('.exr')]; b=z.read(exr[0]) if exr else b''; print(json.dumps({'bad': z.testzip(), 'names': z.namelist(), 'manifest': m, 'magic': b[:4].hex(), 'half': (b.find(b'chli') >= 0 and b[b.find(b'chli') + 13] == 1 if b.find(b'chli') + 13 < len(b) else False), 'size': len(b)}))", seq.path], { encoding: "utf8" }));
+  const seqExrs = seqAudit.names.filter((n) => n.endsWith(".exr"));
+  const seqNamesOk = seqExrs.length === 3 && seqExrs.every((n, i) => n === `${seqAudit.manifest.name}_${String(seqStart + i).padStart(4, "0")}.exr`);
+  numbers.exportSequence = { name: seq.name, bytes: seq.buf.length, frames: seqAudit.manifest.files.length, format: seqAudit.manifest.format, bitDepth: seqAudit.manifest.bit_depth, resumed: seqAudit.manifest.resumed, startFrame: seqStart, endFrame: seqEnd, firstFrameBytes: seqAudit.size };
+  ok("Half-float EXR sequence export uses the shared naming, half encoder and manifest", seq.buf.length > 1000 && seq.name.endsWith(".zip") && seqAudit.bad === null && seqAudit.magic === "762f3101" && seqAudit.half && seqNamesOk && seqAudit.manifest.format === "exr" && seqAudit.manifest.bit_depth === 16 && seqAudit.manifest.files.length === 3 && seqAudit.manifest.resumed === 0 && seqAudit.manifest.cancelled === false && seqAudit.manifest.width === 320 && seqAudit.manifest.height === 180 && seqAudit.manifest.start === seqStart && seqAudit.manifest.end === seqEnd && seqEnd - seqStart === 2,
+    `${seq.name}, ${Math.round(seq.buf.length / 1024)} KB, entries ${seqAudit.names.join(", ")}, ${seqAudit.manifest.format} ${seqAudit.manifest.bit_depth}-bit, first EXR ${seqAudit.size} bytes with channel pixel type 1 (half) ${seqAudit.half}`);
+
   const vdbDownload = await grabDownload(page, () => page.click("#btn-export-vdb"), 180000);
   await page.waitForTimeout(200);
   const vdbReport = validateVdbHeader(vdbDownload.buf);

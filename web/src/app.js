@@ -3944,6 +3944,260 @@ async function exportExrFrame(width, height) {
     state.renderDirty = true;
   }
 }
+// ---------- frame sequence export (PNG / half-float EXR, shared exporter) ----------
+const SEQUENCE_PATTERN = "{name}_{frame:04}.{ext}";
+function sequenceFolderSupported() { return typeof window.showDirectoryPicker === "function"; }
+function setSequenceBusy(busy) {
+  const folder = $("#btn-export-seq-folder");
+  const zip = $("#btn-export-seq-zip");
+  const cancel = $("#btn-export-seq-cancel");
+  if (folder) folder.disabled = busy || !sequenceFolderSupported();
+  if (zip) zip.disabled = busy;
+  if (cancel) cancel.disabled = !busy;
+}
+function fnv1a64(bytes) {
+  let hash = 0xcbf29ce484222325n;
+  for (let i = 0; i < bytes.length; i++) {
+    hash ^= BigInt(bytes[i]);
+    hash = BigInt.asUintN(64, hash * 0x100000001b3n);
+  }
+  return hash.toString(16).padStart(16, "0");
+}
+function sequenceEncoding() {
+  const value = $("#export-seq-format")?.value || "png";
+  if (value === "exr16") return { format: 1, bitDepth: 16, ext: "exr", label: "EXR half-float" };
+  if (value === "exr32") return { format: 1, bitDepth: 32, ext: "exr", label: "EXR float" };
+  return { format: 0, bitDepth: 32, ext: "png", label: "PNG" };
+}
+function setSequenceProgress(text) {
+  const el = $("#export-seq-progress");
+  if (el) el.textContent = text;
+  const status = $("#export-seq-status");
+  if (status) status.textContent = text;
+}
+function sequenceBaseName() {
+  return `${docName()}${exportPassSuffix()}`;
+}
+function sequenceFrameBytes(canvasEl, width, height, enc) {
+  const tmp = document.createElement("canvas");
+  tmp.width = width; tmp.height = height;
+  const ctx = tmp.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(canvasEl, 0, 0, width, height);
+  const px = ctx.getImageData(0, 0, width, height).data;
+  if (enc.format === 0) {
+    return state.engine.exportSequenceFrame(width, height, 0, 32, new Uint8Array(px.buffer, px.byteOffset, px.byteLength));
+  }
+  const rgba = new Float32Array(width * height * 4);
+  for (let i = 0, n = width * height; i < n; i++) {
+    const o = i * 4;
+    rgba[o] = srgbChannelToLinear(px[o] / 255);
+    rgba[o + 1] = srgbChannelToLinear(px[o + 1] / 255);
+    rgba[o + 2] = srgbChannelToLinear(px[o + 2] / 255);
+    rgba[o + 3] = 1;
+  }
+  return state.engine.exportSequenceFrame(width, height, 1, enc.bitDepth, new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength));
+}
+async function settlePlayback() {
+  pause();
+  // An already-sent worker step can still resolve; let it settle before the
+  // start frame is captured so filenames and pixels agree.
+  const pending = () => state.solver.stepPending || state.solver.busy || state.solver.wrapPending;
+  for (let i = 0; i < 600 && pending(); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  if (pending()) throw new Error("the solver is still busy; try the export again");
+}
+function sequenceIdentity() {
+  const project = { ...state.project, history: undefined };
+  const payload = JSON.stringify({
+    project, camera: state.camera,
+    web: {
+      aov: state.web.aov, resolution: state.web.resolution, quality: state.web.quality,
+      tonemap: state.web.tonemap, gamma: state.web.gamma, scene: state.web.scene !== false,
+      bloom: state.web.bloom !== false, temporal: state.web.temporal !== false,
+    },
+    hdr: state.hdrSlot.path || "", hdrBands: state.hdrSlot.bands || null,
+  });
+  return fnv1a64(new TextEncoder().encode(payload));
+}
+async function stepExportFrame() {
+  // Like stepSim, but a solver failure or a frame that does not advance stops
+  // the export instead of repeating the same frame under a new name.
+  if (state.solver.enabled) {
+    const r = await solverPost("step", { n: 1, fields: true });
+    if (!r) throw new Error("the solver step failed");
+    state.lastRenderAt = 0;
+    updateReadout();
+    return state.frame;
+  }
+  pause();
+  state.engine.step(1);
+  state.frame = state.engine.frame();
+  state.substeps = state.engine.lastSubsteps();
+  state.fieldsDirty = true;
+  return state.frame;
+}
+function sequenceManifest(spec) {
+  return state.engine.exportSequenceManifest({
+    name: sequenceBaseName(), pattern: SEQUENCE_PATTERN, pass: state.web.aov || "beauty",
+    fps: Math.max(1, Math.round(num(simNode()?.frame_rate, 60) || 60)),
+    identity: spec.identity || sequenceIdentity(),
+    start: spec.start, end: spec.end, step: spec.step, width: spec.width, height: spec.height,
+    format: spec.enc.format, bit_depth: spec.enc.bitDepth, cancelled: Boolean(spec.cancelled), resumed: spec.resumed || 0,
+    files: spec.entries,
+  });
+}
+async function exportSequenceZip(width, height, count, enc) {
+  if (state.busy) throw new Error("another export is running");
+  if (!state.renderer) throw new Error("no renderer");
+  if (!state.engine.exportSequenceFrame) throw new Error("the exporter bridge is not loaded");
+  state.sequenceCancel = false;
+  await settlePlayback();
+  if (state.busy) throw new Error("another export is running");
+  state.busy = true;
+  const startFrame = state.frame;
+  const identity = sequenceIdentity();
+  const files = [];
+  const entries = [];
+  let cancelled = false;
+  try {
+    for (let i = 0; i < count; i++) {
+      if (state.sequenceCancel) { cancelled = true; break; }
+      const frameNumber = startFrame + i;
+      const canvasEl = await renderStill(width, height, i === 0 ? 120 : 96);
+      const bytes = sequenceFrameBytes(canvasEl, width, height, enc);
+      const name = state.engine.exportFrameName(SEQUENCE_PATTERN, sequenceBaseName(), frameNumber, enc.ext);
+      files.push({ name, data: bytes });
+      entries.push({ path: name, frame: frameNumber, bytes: bytes.length, checksum: fnv1a64(bytes) });
+      setSequenceProgress(`frame ${entries.length} of ${count} (${name})`);
+      if (i < count - 1 && !state.sequenceCancel) {
+        const next = await stepExportFrame();
+        if (next !== frameNumber + 1) {
+          throw new Error(`the solver stopped at frame ${next} (wanted ${frameNumber + 1})`);
+        }
+      }
+    }
+    const endFrame = entries.length ? entries[entries.length - 1].frame : startFrame;
+    const manifestText = sequenceManifest({ start: startFrame, end: endFrame, step: 1, width, height, enc, cancelled, resumed: 0, entries, identity });
+    files.push({ name: "manifest.json", data: new TextEncoder().encode(manifestText) });
+    const zip = makeZip(files);
+    const blob = new Blob([zip], { type: "application/zip" });
+    downloadBlob(blob, `${sequenceBaseName()}-${enc.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-f${String(startFrame).padStart(4, "0")}-to-f${String(endFrame).padStart(4, "0")}-${width}x${height}.zip`);
+    return { blob, manifest: JSON.parse(manifestText), frameCount: entries.length, cancelled };
+  } finally {
+    state.busy = false;
+    state.sequenceCancel = false;
+    resizeCanvas();
+    state.lastRenderAt = 0;
+    state.renderDirty = true;
+    updateChrome();
+  }
+}
+async function exportSequenceFolder(width, height, count, enc) {
+  if (state.busy) throw new Error("another export is running");
+  if (!state.renderer) throw new Error("no renderer");
+  if (!state.engine.exportSequenceFrame) throw new Error("the exporter bridge is not loaded");
+  if (!sequenceFolderSupported()) {
+    throw new Error("this browser has no folder picker; use Download ZIP or a browser with the File System Access API");
+  }
+  state.sequenceCancel = false;
+  const dir = await window.showDirectoryPicker({ mode: "readwrite" });
+  if (state.busy) throw new Error("another export is running");
+  await settlePlayback();
+  if (state.busy) throw new Error("another export is running");
+  state.busy = true;
+  const startFrame = state.frame;
+  const identity = sequenceIdentity();
+  const entries = [];
+  let resumed = 0;
+  let cancelled = false;
+  const ext = enc.ext;
+  try {
+    const expectedFormat = enc.format === 0 ? "png" : "exr";
+    const expectedDepth = enc.format === 1 ? enc.bitDepth : 0;
+    let previous = null;
+    try {
+      const handle = await dir.getFileHandle("manifest.json");
+      const file = await handle.getFile();
+      if (file.size > 0) previous = JSON.parse(await file.text());
+    } catch (err) { previous = null; }
+    const compatible = Boolean(previous) && previous.name === sequenceBaseName() && previous.pattern === SEQUENCE_PATTERN
+      && previous.width === width && previous.height === height && previous.start === startFrame
+      && previous.end === startFrame + count - 1 && previous.step === 1
+      && previous.format === expectedFormat && previous.bit_depth === expectedDepth
+      && typeof previous.source_identity === "string" && previous.source_identity.length > 0
+      && previous.source_identity === identity;
+    const byPath = new Map();
+    if (compatible && Array.isArray(previous.files)) {
+      for (const item of previous.files) if (item && typeof item.path === "string") byPath.set(item.path, item);
+    }
+    // Resume: keep a leading run of frames whose bytes still match the
+    // previous manifest's size and checksum.
+    for (let i = 0; i < count; i++) {
+      if (state.sequenceCancel) { cancelled = true; break; }
+      const frame = startFrame + i;
+      const name = state.engine.exportFrameName(SEQUENCE_PATTERN, sequenceBaseName(), frame, ext);
+      const recorded = compatible ? byPath.get(name) : null;
+      if (!recorded || recorded.frame !== frame) break;
+      try {
+        const handle = await dir.getFileHandle(name);
+        const file = await handle.getFile();
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (bytes.length === Number(recorded.bytes) && fnv1a64(bytes) === recorded.checksum) {
+          entries.push({ path: name, frame, bytes: bytes.length, checksum: recorded.checksum });
+          resumed++;
+          continue;
+        }
+      } catch (err) { /* missing or unreadable: render fresh */ }
+      break;
+    }
+    if (!cancelled) {
+      const target = startFrame + resumed;
+      while (state.frame < target && !state.sequenceCancel) {
+        const before = state.frame;
+        const after = await stepExportFrame();
+        if (!(after > before)) throw new Error(`the solver stopped at frame ${after} (wanted ${before + 1})`);
+      }
+      if (state.sequenceCancel) cancelled = true;
+    }
+    setSequenceProgress(resumed ? `resuming after frame ${startFrame + resumed - 1} (${resumed} kept)` : "starting");
+    if (!cancelled) {
+      for (let i = resumed; i < count; i++) {
+        if (state.sequenceCancel) { cancelled = true; break; }
+        const frameNumber = startFrame + i;
+        const canvasEl = await renderStill(width, height, i === 0 ? 120 : 96);
+        const bytes = sequenceFrameBytes(canvasEl, width, height, enc);
+        const name = state.engine.exportFrameName(SEQUENCE_PATTERN, sequenceBaseName(), frameNumber, ext);
+        const handle = await dir.getFileHandle(name, { create: true });
+        const writable = await handle.createWritable();
+        await writable.write(bytes);
+        await writable.close();
+        entries.push({ path: name, frame: frameNumber, bytes: bytes.length, checksum: fnv1a64(bytes) });
+        setSequenceProgress(`frame ${entries.length} of ${count} (${name})`);
+        if (i < count - 1 && !state.sequenceCancel) {
+          const next = await stepExportFrame();
+          if (next !== frameNumber + 1) {
+            throw new Error(`the solver stopped at frame ${next} (wanted ${frameNumber + 1})`);
+          }
+        }
+      }
+    }
+    const endFrame = startFrame + count - 1;
+    const manifestText = sequenceManifest({ start: startFrame, end: endFrame, step: 1, width, height, enc, cancelled, resumed, entries, identity });
+    const manifestHandle = await dir.getFileHandle("manifest.json", { create: true });
+    const manifestWritable = await manifestHandle.createWritable();
+    await manifestWritable.write(manifestText);
+    await manifestWritable.close();
+    return { manifest: JSON.parse(manifestText), frameCount: entries.length, resumed, cancelled };
+  } finally {
+    state.busy = false;
+    state.sequenceCancel = false;
+    resizeCanvas();
+    state.lastRenderAt = 0;
+    state.renderDirty = true;
+    updateChrome();
+  }
+}
 async function exportVdb() {
   const bytes = state.solver.enabled
     ? (await state.solver.client.call("vdb")).bytes
@@ -5098,6 +5352,48 @@ function bindEvents() {
     } catch (err) { setFlash("ZIP export failed: " + shortError(err.message), "error"); }
     finally { btn.disabled = false; }
   });
+  $("#btn-export-seq-folder").addEventListener("click", async () => {
+    const [w, h] = String($("#export-seq-size").value).split("x").map(Number);
+    const count = Number($("#export-seq-frames").value) || 3;
+    const enc = sequenceEncoding();
+    setSequenceBusy(true);
+    setSequenceProgress("Wait for the folder choice…");
+    setFlash(`Rendering ${count} ${enc.label} frames to a folder…`, "warn");
+    try {
+      const out = await exportSequenceFolder(w, h, count, enc);
+      setFlash(`Saved ${out.frameCount} ${enc.label} frame(s) (${w} × ${h}) to the chosen folder with manifest.json${out.resumed ? `, resumed after ${out.resumed} kept frame(s)` : ""}${out.cancelled ? ", cancelled" : ""}.`, out.cancelled ? "warn" : "ok");
+      setSequenceProgress(out.cancelled ? "Cancelled; manifest.json written" : `Done: ${out.frameCount} frame(s)`);
+    } catch (err) {
+      setFlash("Sequence export failed: " + shortError(err.message), "error");
+      setSequenceProgress("Failed");
+    } finally { setSequenceBusy(false); }
+  });
+  $("#btn-export-seq-zip").addEventListener("click", async () => {
+    const [w, h] = String($("#export-seq-size").value).split("x").map(Number);
+    const count = Number($("#export-seq-frames").value) || 3;
+    const enc = sequenceEncoding();
+    setSequenceBusy(true);
+    setFlash(`Rendering ${count} ${enc.label} frames…`, "warn");
+    try {
+      const out = await exportSequenceZip(w, h, count, enc);
+      setFlash(`Saved a ${out.frameCount}-frame ${enc.label} ZIP (${w} × ${h}, ${Math.round(out.blob.size / 1024)} KB) with manifest.json, frames ${out.manifest.start}–${out.manifest.end}${out.cancelled ? ", cancelled" : ""}.`, out.cancelled ? "warn" : "ok");
+      setSequenceProgress(out.cancelled ? "Cancelled; manifest.json written" : `Done: ${out.frameCount} frame(s)`);
+    } catch (err) {
+      setFlash("Sequence export failed: " + shortError(err.message), "error");
+      setSequenceProgress("Failed");
+    } finally { setSequenceBusy(false); }
+  });
+  $("#btn-export-seq-cancel").addEventListener("click", () => {
+    state.sequenceCancel = true;
+    setSequenceProgress("Cancelling after the current frame…");
+  });
+  if (!sequenceFolderSupported()) {
+    const folderBtn = $("#btn-export-seq-folder");
+    if (folderBtn) {
+      folderBtn.disabled = true;
+      folderBtn.title = "This browser has no folder picker; use Download ZIP or a browser with the File System Access API";
+    }
+  }
   $("#btn-export-exr").addEventListener("click", async () => {
     const btn = $("#btn-export-exr");
     const [w, h] = String($("#export-exr-size").value).split("x").map(Number);
