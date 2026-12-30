@@ -300,10 +300,84 @@ export function isEvaluatedNode(node) {
   return false;
 }
 
+// Rust integer fields (u32/u64/usize). `write_param` sends every value as a
+// JSON float (f64), so serde rejects any write to one of these fields; the
+// runtime keeps the stored integer. Keep the web probe/display helper in step
+// with that rule.
+const INTEGER_TARGET_PATHS = {
+  simulation: new Set([
+    "pressure_iterations", "substeps", "grid_resolution", "turbulence_seed",
+    "burner_holes", "subgrid_octaves", "max_substeps", "turbulence_octaves",
+    "grids.density", "grids.velocity", "grids.temperature", "grids.fuel",
+    "grids.custom_a", "grids.custom_b",
+  ]),
+  force: new Set(["octaves", "seed", "vorticles"]),
+  collider: new Set([
+    "side", "shape.ring_noise_octaves", "shape.ring_noise_seed",
+    "shape.mesh.samples", "shape.mesh.seed",
+  ]),
+  cylinder_collider: new Set([
+    "side", "shape.ring_noise_octaves", "shape.ring_noise_seed",
+    "shape.mesh.samples", "shape.mesh.seed",
+  ]),
+  shape: new Set(["ring_noise_octaves", "ring_noise_seed", "mesh.samples", "mesh.seed"]),
+  burst: new Set(["count", "seed"]),
+  particle_emitter: new Set([
+    "count", "seed", "burst_size", "entanglement_count", "clumped_count",
+    "particle.count", "particle.seed", "particle.burst_size",
+    "particle.entanglement_count", "particle.clumped_count",
+    "particle.shape.ring_noise_octaves", "particle.shape.ring_noise_seed",
+    "particle.shape.mesh.samples", "particle.shape.mesh.seed",
+  ]),
+  render: new Set([
+    "render_resolution", "render_samples", "shadow_steps", "self_shadow_steps",
+    "swizzle", "style", "alpha_blend", "emissive_alpha", "invert_alpha",
+    "shapes_rendering", "invert_shapes_alpha", "volume_occlude_particles",
+    "particles_occlude_volume", "render_volume", "render_particles",
+    "render_fuel", "motion_samples", "ao_active", "render_flames",
+    "flames_remap_clamp", "flames_coloring", "flames_translucent",
+    "render_smoke", "smoke_remap_temperature", "smoke_coloring", "supersample",
+  ]),
+  volume_shade: new Set([
+    "steps", "ao_active", "render_flames", "flames_remap_clamp",
+    "flames_coloring", "flames_translucent", "render_smoke",
+    "smoke_remap_temperature", "smoke_coloring", "render_fuel", "render_volume",
+    "render_particles", "alpha_blend", "emissive_alpha", "invert_alpha",
+    "shapes_rendering", "invert_shapes_alpha", "volume_occlude_particles",
+    "particles_occlude_volume",
+  ]),
+  export_particles: new Set([
+    "spawn_range.0", "spawn_range.1", "frame_step", "frame_range.0", "frame_range.1",
+  ]),
+  blur: new Set(["passes"]),
+  volume_blur: new Set(["passes"]),
+  import: new Set(["first_frame", "last_frame", "frame_padding", "animation_frames", "frames_loaded", "current_frame"]),
+  mesh_import: new Set(["first_frame", "last_frame", "frame_padding", "animation_frames", "frames_loaded", "current_frame", "triangles"]),
+  vdb_import: new Set(["first_frame", "last_frame", "frame_padding", "animation_frames", "frames_loaded", "loaded_frame"]),
+  camera_import: new Set(["first_frame", "last_frame", "frame_padding", "animation_frames", "frames_loaded", "current_frame"]),
+  midi_import: new Set(["first_frame", "last_frame", "frame_padding", "animation_frames", "frames_loaded", "current_frame"]),
+  directional_light: new Set(["direction_mode"]),
+  skybox: new Set(["coordinate_space"]),
+  ground: new Set(["coordinate_space"]),
+  camera: new Set(["coordinate_space"]),
+  point_light: new Set(["direction_mode"]),
+  spot_light: new Set(["direction_mode"]),
+};
+const DOMAIN_INTEGER_PATH = /^domains\.\d+\.(resolution|substeps|seed|pressure_iterations|subgrid_octaves)$/;
+
+export function isIntegerTarget(type, path) {
+  const name = String(path || "");
+  if (DOMAIN_INTEGER_PATH.test(name)) return true;
+  const paths = INTEGER_TARGET_PATHS[type];
+  return Boolean(paths && paths.has(name));
+}
+
 // Write `value` at a dotted numeric path on a web node, matching desktop
-// write_target: only an existing finite numeric slot is written.
+// write_target: only an existing finite numeric slot is written, and writes
+// onto integer fields are refused like Rust's failed deserialization.
 function paramWrite(node, path, value) {
   if (!node || !Number.isFinite(value)) return false;
+  if (isIntegerTarget(node.type, path)) return false;
   const parts = String(path || "").split(".");
   let cur = node;
   for (let i = 0; i < parts.length - 1; i++) {

@@ -156,6 +156,27 @@ mod tests {
     use crate::params::{ForceParams, SimulationParams};
 
     #[test]
+    fn integer_targets_reject_float_writes_like_deserialization() {
+        let mut sim = NodeKind::Simulation(SimulationParams::default());
+        assert!(!write_param(&mut sim, "substeps", 1.5));
+        assert!(!write_param(&mut sim, "substeps", 2.0));
+        assert!(!write_param(&mut sim, "pressure_iterations", 7.0));
+        assert!(read_param(&sim, "substeps").is_some());
+        assert_eq!(
+            match &sim {
+                NodeKind::Simulation(params) => params.substeps,
+                _ => unreachable!(),
+            },
+            SimulationParams::default().substeps
+        );
+        // Float targets still accept fractional values.
+        let mut force = NodeKind::Force(ForceParams::default());
+        let before = read_param(&force, "strength").expect("strength");
+        assert!(write_param(&mut force, "strength", before + 1.25));
+        assert!((read_param(&force, "strength").unwrap() - (before + 1.25)).abs() < 1.0e-4);
+    }
+
+    #[test]
     fn every_numeric_field_of_a_node_is_reachable() {
         let mut kind = NodeKind::Force(ForceParams::default());
         let paths = numeric_paths(&kind);
