@@ -62,6 +62,7 @@ self.onmessage = async (ev) => {
       post(id, {
         bitmap,
         lastPost: renderer.lastPost,
+        shadowBuildMs: renderer.shadowBuildMsThisFrame || 0,
         floatFormat: renderer.floatFormat || "",
         postFormat: renderer.postFormat === renderer.gl.RGBA16F ? "rgba16f" : "rgba8",
       }, [bitmap]);
