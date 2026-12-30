@@ -102,8 +102,10 @@ fn every_graph_preset_compiles() {
         let document = graph_preset(name).expect("the preset exists");
         let compiled = document.compile().expect("the preset compiles");
         assert!(!compiled.emitters.is_empty(), "{name} has an emitter");
+        // scene_column is the one library preset on the 64^3 preview grid;
+        // every other graph preset opens on 128^3 or 256^3.
         assert!(
-            matches!(compiled.resolution, 128 | 256),
+            matches!(compiled.resolution, 64 | 128 | 256),
             "{name}: grid {}",
             compiled.resolution
         );
