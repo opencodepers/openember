@@ -623,6 +623,83 @@ mod tests {
     }
 
     #[test]
+    fn v064_flame_ramp_fixtures_match_the_web_check() {
+        fn triple(a: [f32; 3], b: [f32; 3]) -> bool {
+            (0..3).all(|i| (a[i] - b[i]).abs() < 2.0e-4)
+        }
+        let mut ramp = ColourRampParams {
+            stops: vec![
+                RampStop::new(0.0, [0.0, 0.0, 1.0]),
+                RampStop::new(1.0, [0.8, 0.6, 0.4]),
+                RampStop::new(0.5, [1.0, 0.5, 0.0]),
+            ],
+            channel: RampChannel::Age,
+            age_field: false,
+            strength: 1.0,
+        };
+        let mut graph = Graph::default();
+        let render = graph
+            .add_node(NodeKind::Render(Default::default()))
+            .unwrap();
+        let ramp_node = graph.add_node(NodeKind::ColourRamp(ramp.clone())).unwrap();
+        graph
+            .add_link(
+                PinRef::new(ramp_node, Pin::output(PinKind::Colour)),
+                PinRef::new(render, Pin::input(PinKind::Colour)),
+            )
+            .unwrap();
+        let mut look = LookSettings::fire();
+        assert!(apply(&graph, render, &mut look));
+        assert_eq!(look.ramp_blackbody, 0);
+        assert_eq!(look.ramp_source, 2);
+        assert!((look.ramp_scale - 1000.0).abs() < 1.0e-4);
+        assert!(triple(look.ramp_color(0.0), [0.0, 0.0, 1.0]));
+        assert!(triple(look.ramp_color(250.0), [0.5, 0.25, 0.5]));
+        assert!(triple(
+            look.ramp_color(500.0),
+            [0.8, 0.43333334, 0.23333333]
+        ));
+        assert!(triple(look.ramp_color(750.0), [0.9, 0.55, 0.2]));
+        assert!(triple(look.ramp_color(1000.0), [0.8, 0.6, 0.4]));
+        // Density/speed use place * scale, age height uses the same 0..1000 axis.
+        assert!(triple(
+            look.ramp_color(0.5 * look.ramp_scale),
+            [0.8, 0.43333334, 0.23333333]
+        ));
+        assert!(triple(
+            look.ramp_color(0.25 * look.ramp_scale),
+            [0.5, 0.25, 0.5]
+        ));
+
+        // Temperature ramp keeps kelvin control points (300..920 for the fixture)
+        // and a sample at temperature t reads 300 + t * 620.
+        ramp.channel = RampChannel::Temperature;
+        let mut temp_graph = Graph::default();
+        let temp_render = temp_graph
+            .add_node(NodeKind::Render(Default::default()))
+            .unwrap();
+        let temp_node = temp_graph.add_node(NodeKind::ColourRamp(ramp)).unwrap();
+        temp_graph
+            .add_link(
+                PinRef::new(temp_node, Pin::output(PinKind::Colour)),
+                PinRef::new(temp_render, Pin::input(PinKind::Colour)),
+            )
+            .unwrap();
+        let mut temp_look = LookSettings::fire();
+        assert!(apply(&temp_graph, temp_render, &mut temp_look));
+        assert_eq!(temp_look.ramp_source, 0);
+        assert!((temp_look.ramp_scale - 1.0).abs() < 1.0e-4);
+        assert!((temp_look.ramp[0][0] - 300.0).abs() < 1.0e-3);
+        assert!((temp_look.ramp[3][0] - 920.0).abs() < 1.0e-3);
+        assert!(triple(temp_look.ramp_color(300.0), [0.0, 0.0, 1.0]));
+        assert!(triple(
+            temp_look.ramp_color(300.0 + 0.5 * 620.0),
+            [0.8, 0.43333334, 0.23333333]
+        ));
+        assert!(triple(temp_look.ramp_color(920.0), [0.8, 0.6, 0.4]));
+    }
+
+    #[test]
     fn a_render_with_no_colour_wire_keeps_the_preset_ramp() {
         let (graph, render, _) = scene();
         let mut look = LookSettings::fire();

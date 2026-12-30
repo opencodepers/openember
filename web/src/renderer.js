@@ -116,6 +116,12 @@ uniform vec3 uBgBottom;
 // the smoke albedo takes this tint (desktop look.shade_colour / shade_colour_on).
 uniform vec3 uShadeColour;
 uniform float uShadeOn;
+// 0.64.0 flame colour ramp: evaluated colour-graph ramp when wired (on=1);
+// otherwise the gas-temperature blackbody curve stays the fallback.
+uniform vec4 uFlameRamp[4];
+uniform float uFlameRampOn;
+uniform float uFlameRampSource;
+uniform float uFlameRampScale;
 uniform int uSteps;
 uniform int uShadowSteps;
 uniform int uMode;
@@ -205,6 +211,37 @@ vec3 flameSpectrum(float temperature) {
   float kelvin = 900.0 + clamp(temperature / 4.0, 0.0, 1.0) * 2900.0;
   float radiance = pow(clamp(kelvin / 1500.0, 0.20, 2.2), 3.0);
   return planck(kelvin) * radiance;
+}
+
+// Linear between the four packed ramp points, clamped at both ends. Same
+// maths as desktop look_ramp and openember_render::LookSettings::ramp_color.
+vec3 flameRampColour(float coordinate) {
+  vec3 colour = uFlameRamp[0].yzw;
+  float previous = uFlameRamp[0].x;
+  for (int i = 1; i < 4; i++) {
+    vec4 point = uFlameRamp[i];
+    if (point.x > previous) {
+      float k = clamp((coordinate - previous) / (point.x - previous), 0.0, 1.0);
+      colour = mix(colour, point.yzw, k);
+      previous = point.x;
+    }
+  }
+  return colour;
+}
+
+// Flame colour for one sample: the wired evaluated ramp when present, with the
+// desktop colour_map source semantics and blackbody fallback otherwise.
+vec3 flameColour(float temperature, float density, vec3 p, vec3 vel) {
+  if (uFlameRampOn < 0.5) return flameSpectrum(temperature);
+  float source = floor(uFlameRampSource + 0.5);
+  if (source < 0.5) return flameRampColour(300.0 + temperature * 620.0);
+  float value = density;
+  if ((source > 1.5 && source < 2.5) || source > 3.5) {
+    value = (p.y + HALF_BOX) / max(WORLD, 1.0e-4);
+  } else if (source > 2.5 && source < 3.5) {
+    value = length(vel) * 0.25;
+  }
+  return flameRampColour(clamp(value, 0.0, 1.0) * uFlameRampScale);
 }
 
 // Divergence-free curl of a sine vector potential: cheap, smooth, analytic.
@@ -447,7 +484,7 @@ void main() {
           // is dark and occludes the sky, the hot core stays bright.
           float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
           float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
-          vec3 fire = flameSpectrum(temp) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
+          vec3 fire = flameColour(temp, dens, p, texture(uVel, uv).xyz) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
           // Blue chemiluminescence at the base: fresh fuel, cooler gas.
           float blueBand = exp(-pow((temp - 1.2) / 0.6, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
           fire += vec3(0.10, 0.36, 1.0) * (blueBand * 1.6 * heatGate);
@@ -525,7 +562,7 @@ void main() {
           float heatGate = smoothstep(0.12, 0.50, tnorm) * smoothstep(0.0004, 0.012, dens);
           float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
           float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
-          vec3 fire = flameSpectrum(temp) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
+          vec3 fire = flameColour(temp, dens, p, texture(uVel, uv).xyz) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
           float blueBand = exp(-pow((temp - 1.2) / 0.6, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
           fire += vec3(0.10, 0.36, 1.0) * (blueBand * 1.6 * heatGate);
           fire *= 1.0 - 0.45 * soot;
@@ -682,7 +719,7 @@ void main() {
           float heatGate = smoothstep(0.12, 0.50, tnormE) * smoothstep(0.0004, 0.012, dens);
           float coolingE = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
           float sootE = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * coolingE * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
-          vec3 fire = flameSpectrum(temp) * (heatGate * (1.0 - 0.45 * sootE) * (0.55 + 0.45 * reaction));
+          vec3 fire = flameColour(temp, dens, p, texture(uVel, uv).xyz) * (heatGate * (1.0 - 0.45 * sootE) * (0.55 + 0.45 * reaction));
           float blueBand = exp(-pow((temp - 1.2) / 0.6, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
           fire += vec3(0.10, 0.36, 1.0) * (blueBand * 1.6 * heatGate);
           fire *= 1.0 - 0.45 * sootE;
@@ -900,6 +937,12 @@ uniform vec3 uBgBottom;
 // the smoke albedo takes this tint (desktop look.shade_colour / shade_colour_on).
 uniform vec3 uShadeColour;
 uniform float uShadeOn;
+// 0.64.0 flame colour ramp: evaluated colour-graph ramp when wired (on=1);
+// otherwise the gas-temperature blackbody curve stays the fallback.
+uniform vec4 uFlameRamp[4];
+uniform float uFlameRampOn;
+uniform float uFlameRampSource;
+uniform float uFlameRampScale;
 uniform int uMode;
 uniform float uTime;
 varying vec2 vUv;
@@ -959,6 +1002,37 @@ vec3 flameSpectrum(float temperature) {
   return planck(kelvin) * radiance;
 }
 
+// Linear between the four packed ramp points, clamped at both ends. Same
+// maths as desktop look_ramp and openember_render::LookSettings::ramp_color.
+vec3 flameRampColour(float coordinate) {
+  vec3 colour = uFlameRamp[0].yzw;
+  float previous = uFlameRamp[0].x;
+  for (int i = 1; i < 4; i++) {
+    vec4 point = uFlameRamp[i];
+    if (point.x > previous) {
+      float k = clamp((coordinate - previous) / (point.x - previous), 0.0, 1.0);
+      colour = mix(colour, point.yzw, k);
+      previous = point.x;
+    }
+  }
+  return colour;
+}
+
+// Flame colour for one sample: the wired evaluated ramp when present, with the
+// desktop colour_map source semantics and blackbody fallback otherwise.
+vec3 flameColour(float temperature, float density, vec3 p, vec3 vel) {
+  if (uFlameRampOn < 0.5) return flameSpectrum(temperature);
+  float source = floor(uFlameRampSource + 0.5);
+  if (source < 0.5) return flameRampColour(300.0 + temperature * 620.0);
+  float value = density;
+  if ((source > 1.5 && source < 2.5) || source > 3.5) {
+    value = (p.y + HALF_BOX) / max(WORLD, 1.0e-4);
+  } else if (source > 2.5 && source < 3.5) {
+    value = length(vel) * 0.25;
+  }
+  return flameRampColour(clamp(value, 0.0, 1.0) * uFlameRampScale);
+}
+
 float shadowAt(vec3 p, vec3 ld) {
   float tau = 0.0;
   for (int i = 0; i < 2; i++) {
@@ -1012,7 +1086,7 @@ void main() {
         float heatGate = smoothstep(0.12, 0.50, tnorm) * smoothstep(0.0004, 0.012, dens);
         float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
         float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0), 0.0, 1.0);
-        vec3 fire = flameSpectrum(temp) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
+        vec3 fire = flameColour(temp, dens, p, (atlasSample(uVel, uv).rgb * 2.0 - 1.0) * 16.0) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
         float blueBand = exp(-pow((temp - 1.2) / 0.6, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
         fire += vec3(0.10, 0.36, 1.0) * (blueBand * 1.6 * heatGate);
         fire *= 1.0 - 0.45 * soot;
@@ -1210,7 +1284,9 @@ export class VolumeRenderer {
     const count = gl.getProgramParameter(this.program, gl.ACTIVE_UNIFORMS);
     for (let i = 0; i < count; i++) {
       const info = gl.getActiveUniform(this.program, i);
-      this.uniforms[info.name] = gl.getUniformLocation(this.program, info.name);
+      const loc = gl.getUniformLocation(this.program, info.name);
+      this.uniforms[info.name] = loc;
+      this.uniforms[info.name.replace(/\[0\]$/, "")] = loc;
     }
     this.aPos = gl.getAttribLocation(this.program, "aPos");
   }
@@ -1729,6 +1805,7 @@ export class VolumeRenderer {
       look.selfShadowHalf === true ? 1 : 0,
       Math.max(0, Math.min(4, Number(look.motionShutter ?? 0))), Number(look.frameSeconds ?? 1 / 60),
       ...(look.shadeColour || []), look.shadeColourOn ? 1 : 0, JSON.stringify(look.colourGraph?.ramp || []),
+      look.flameRamp?.on ? 1 : 0, Number(look.flameRamp?.source ?? 0), Number(look.flameRamp?.scale ?? 1), JSON.stringify(look.flameRamp?.ramp || []),
     ].join(",");
     if (postOn) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.postTargets.scene.fbo);
@@ -1758,6 +1835,21 @@ export class VolumeRenderer {
     gl.uniform1f(u.uRampPos, look.rampPos ?? 1.0);
     gl.uniform3fv(u.uShadeColour, Array.isArray(look.shadeColour) ? look.shadeColour : [0.82, 0.83, 0.86]);
     gl.uniform1f(u.uShadeOn, look.shadeColourOn ? 1.0 : 0.0);
+    const flameRamp = look.flameRamp || {};
+    const flameRampPoints = Array.isArray(flameRamp.ramp) ? flameRamp.ramp : [];
+    const flameRampData = new Float32Array(16);
+    for (let i = 0; i < 4; i++) {
+      const pt = flameRampPoints[i];
+      if (!Array.isArray(pt)) continue;
+      flameRampData[i * 4] = Number(pt[0]) || 0;
+      flameRampData[i * 4 + 1] = Number(pt[1]) || 0;
+      flameRampData[i * 4 + 2] = Number(pt[2]) || 0;
+      flameRampData[i * 4 + 3] = Number(pt[3]) || 0;
+    }
+    if (u.uFlameRamp) gl.uniform4fv(u.uFlameRamp, flameRampData);
+    if (u.uFlameRampOn) gl.uniform1f(u.uFlameRampOn, flameRamp.on ? 1.0 : 0.0);
+    if (u.uFlameRampSource) gl.uniform1f(u.uFlameRampSource, Number(flameRamp.source ?? 0));
+    if (u.uFlameRampScale) gl.uniform1f(u.uFlameRampScale, Math.max(1.0e-4, Number(flameRamp.scale ?? 1000)));
     if (u.uScene) gl.uniform1f(u.uScene, look.scene === false ? 0.0 : 1.0);
     if (u.uDetail) gl.uniform1f(u.uDetail, Math.max(0, Math.min(2, Number(look.detail ?? 1.0))));
     if (u.uSoot) gl.uniform1f(u.uSoot, Math.max(0, Math.min(4, Number(look.soot ?? 1.0))));

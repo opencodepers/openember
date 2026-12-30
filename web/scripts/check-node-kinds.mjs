@@ -3,7 +3,7 @@
 // Modulator: Constant, Oscillator, Combine and the generic Math and Time
 // shift modes. The Rust twin tests are
 // crates/openember-graph/tests/v061_web_node_math.rs and v062_web_node_math.rs.
-import { wave, oscillatorValue, constantModulatorValue, modulatorNodeValue, genericWrites, applyGenericWrites, colourRampSample, colourRampPacked, colourRampSourceCode, colourSelectorSample, colourAdjustApply, colourAdjustIsIdentity, colourChain, colourLook, colourNodeValue } from "../src/node-math.js";
+import { wave, oscillatorValue, constantModulatorValue, modulatorNodeValue, genericWrites, applyGenericWrites, colourRampSample, colourRampPacked, colourRampSourceCode, colourSelectorSample, colourAdjustApply, colourAdjustIsIdentity, colourChain, colourLook, colourNodeValue, flameRampColour, flameRampCoordinate } from "../src/node-math.js";
 
 const near = (a, b) => Math.abs(a - b) < 1e-4;
 let failed = 0;
@@ -204,6 +204,24 @@ for (const [blend, weight, expected] of combineCases) {
   const lookBase = { ...base, background_top: [0.2, 0.3, 0.4], background_bottom: [0.05, 0.06, 0.07], shade_colour: [0.82, 0.83, 0.86], shade_colour_on: 0 };
   const rampLook = colourLook({ nodes: [{ id: 1, type: "colour_ramp", ...ramp }, { id: 2, type: "render" }], links: [wire(1, 2)] }, 2, lookBase);
   check("colourLook wired ramp packs the look ramp and keeps background", rampLook.changed && tripleNear(rampLook.look.ramp[0].slice(1), [0, 0, 1]) && tripleNear(rampLook.look.background_top, [0.2, 0.3, 0.4]) && tripleNear(rampLook.look.background_bottom, [0.05, 0.06, 0.07]), JSON.stringify(rampLook.look.ramp));
+}
+
+// ---- v0.64.0 item 2: flame ramp sampling, desktop cross-check -------------
+{
+  const tripleNear = (a, b, tol = 2e-3) => Array.isArray(a) && a.length === 3 && a.every((v, i) => near(v, b[i], tol) || Math.abs(v - b[i]) < tol);
+  const wire = (a, b) => ({ from: { node: a, pin: { kind: "colour", direction: "output" } }, to: { node: b, pin: { kind: "colour", direction: "input" } } });
+  const ramp = { stops: [{ at: 0, color: [0, 0, 1] }, { at: 1, color: [0.8, 0.6, 0.4] }, { at: 0.5, color: [1, 0.5, 0] }], channel: "age", age_field: false, strength: 1 };
+  const base = { ramp: [[0, 0, 0, 0], [1000, 0, 0, 0], [2000, 0, 0, 0], [3000, 0, 0, 0]], ramp_blackbody: 1, ramp_source: 0, ramp_scale: 1, shade_colour: [0.88, 0.92, 0.96], shade_colour_on: 0, background_top: [0.1, 0.13, 0.17], background_bottom: [0.03, 0.04, 0.055] };
+  const age = colourLook({ nodes: [{ id: 1, type: "colour_ramp", ...ramp }, { id: 2, type: "render" }], links: [wire(1, 2)] }, 2, base).look;
+  check("flame ramp age source/scale", age.ramp_source === 2 && near(age.ramp_scale, 1000), JSON.stringify([age.ramp_source, age.ramp_scale]));
+  check("flame ramp age colour at 0/250/500/750/1000", tripleNear(flameRampColour(age.ramp, 0), [0, 0, 1]) && tripleNear(flameRampColour(age.ramp, 250), [0.5, 0.25, 0.5]) && tripleNear(flameRampColour(age.ramp, 500), [0.8, 0.43333334, 0.23333333]) && tripleNear(flameRampColour(age.ramp, 750), [0.9, 0.55, 0.2]) && tripleNear(flameRampColour(age.ramp, 1000), [0.8, 0.6, 0.4]), JSON.stringify([0, 250, 500, 750, 1000].map(c => flameRampColour(age.ramp, c))));
+  const temp = colourLook({ nodes: [{ id: 1, type: "colour_ramp", ...ramp, channel: "temperature" }, { id: 2, type: "render" }], links: [wire(1, 2)] }, 2, base).look;
+  check("flame ramp temperature source/scale", temp.ramp_source === 0 && near(temp.ramp_scale, 1), JSON.stringify([temp.ramp_source, temp.ramp_scale]));
+  const tcoord = flameRampCoordinate(temp.ramp_source, temp.ramp_scale, { temperature: 0.5 });
+  check("flame ramp temperature coordinate 300 + t*620", near(tcoord, 610) && tripleNear(flameRampColour(temp.ramp, tcoord), [0.8, 0.43333334, 0.23333333]), JSON.stringify([tcoord, flameRampColour(temp.ramp, tcoord)]));
+  check("flame ramp temperature ends 300/920", tripleNear(flameRampColour(temp.ramp, 300), [0, 0, 1]) && tripleNear(flameRampColour(temp.ramp, 920), [0.8, 0.6, 0.4]), JSON.stringify([flameRampColour(temp.ramp, 300), flameRampColour(temp.ramp, 920)]));
+  check("flame ramp density/speed/height coordinates", near(flameRampCoordinate(1, 1000, { density: 0.5 }), 500) && near(flameRampCoordinate(2, 1000, { height: 0.25 }), 250) && near(flameRampCoordinate(3, 1000, { speed: 2 }), 500) && near(flameRampCoordinate(4, 1000, { height: 0.25 }), 250), "500/250/500/250");
+  check("flame ramp blackbody fallback ramp untouched", age.ramp_blackbody === 0 && colourLook({ nodes: [{ id: 2, type: "render" }], links: [] }, 2, base).look.ramp_blackbody === 1, JSON.stringify([age.ramp_blackbody, colourLook({ nodes: [{ id: 2, type: "render" }], links: [] }, 2, base).look.ramp_blackbody]));
 }
 
 if (failed) { console.log(`node kinds check failed: ${failed}`); process.exit(1); }
