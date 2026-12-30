@@ -25,7 +25,7 @@ try {
   for (let i = 0; i < big.length; i++) big[i] = (i * 31 + 7) & 0xff;
   const files = [
     { name: "frames/frame_0000.png", data: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4]) },
-    { name: "frames/frame_0001.txt", data: "hello OpenEmber 0.58.0\n" },
+    { name: "frames/frame_0001.txt", data: "hello OpenEmber 0.59.0\n" },
     { name: "big.bin", data: big },
     { name: "empty.dat", data: new Uint8Array(0) },
     { name: "unicode/naïve.txt", data: "utf-8 name\n" },

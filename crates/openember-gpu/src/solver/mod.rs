@@ -298,6 +298,9 @@ pub struct GpuSolver {
     pass_ms: PassTimes,
     /// Opt-in pressure warm start: keep the previous pressure as the guess.
     pressure_warm_start: bool,
+    /// Fast pressure projection: one warm-started fine-level solve, no coarse
+    /// levels. Off keeps the recursive V-cycle path.
+    fast_projection: bool,
 }
 
 /// The `true` entry means a read-only storage binding.
@@ -1124,6 +1127,7 @@ impl GpuSolver {
             host_noise: [Vec::new(), Vec::new(), Vec::new()],
             pass_ms: PassTimes::default(),
             pressure_warm_start: false,
+            fast_projection: false,
         })
     }
 
@@ -2431,6 +2435,7 @@ impl GpuSolver {
         let sub_dt = p.dt / steps as f32;
         let k = sub_dt / self.grid.cell_size;
         self.sweeps = openember_core::level_sweeps(p.pressure_iterations, p.projection_relax);
+        self.fast_projection = p.fast_projection;
         let uniforms = Uniforms {
             nx: self.grid.size[0],
             ny: self.grid.size[1],
@@ -2714,8 +2719,13 @@ impl GpuSolver {
     /// correction instead of a full pre- and post-sweep pair at the configured
     /// count, which removes two full-grid sweeps from the default substep.
     fn encode_projection(&self, encoder: &mut wgpu::CommandEncoder) {
-        let [nx, ny, nz] = self.grid.size;
-        let coarse_first = nx >= 256 && ny >= 256 && nz >= 256 && self.buffers.levels.len() > 1;
+        // Fast path (switch on): warm-started single-level Jacobi at the
+        // fine level only, skipping every coarse dispatch.
+        if self.fast_projection {
+            self.encode_smooth(encoder, 0, self.sweeps.max(1));
+            return;
+        }
+        let coarse_first = self.buffers.levels.len() > 1;
         if !coarse_first {
             if !self.pressure_warm_start {
                 for index in 0..self.buffers.levels[0].pressure[0].buffers().len() as u32 {

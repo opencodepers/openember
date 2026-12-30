@@ -237,3 +237,32 @@ here; no hardware-GPU render or timing was measured on this VM.
   pitch 12, radius 2.57 m, target [0, -0.35, 0], fov 28; frame 30.
 - **Not achieved**: razor-thin curling sheets, a tall smoke stack to the top
   of frame; hardware-GPU timings stay open. See `docs/releases/v0.58.0.md`.
+
+## v0.59.0: fast projection, multigrid correction and the column preset
+
+- **Fast projection**: `fast_projection` (default false) + `pressure_tolerance`
+  (default 0.05): warm-started single-level fine-level Jacobi with early exit
+  at the residual tolerance; old V-cycle kept when off. Issue #60 odd-sweep
+  copy-back fixed. Issue #61: restricted residual `(applied + rhs) * 4`, open-top
+  prolongation weight 0.75, GPU coarse-first on all multi-level grids.
+- **Convergence (CPU 128³ 4 threads)**: residual 3.16e-2 (1 cycle), 2.36e-3
+  (4), 8.54e-4 (8). Whole-step same-run timing 128³ 1/2/4 threads: 160.6 /
+  113.4 / 86.9 ms fast vs 173.4 / 135.5 / 95.5 ms V-cycle; 256³: 1343.4 /
+  777.0 / 721.9 ms vs 1473.8 / 902.7 / 719.6 ms. Bench
+  `docs/benchmarks/v0.59.0.{json,md}` (llvmpipe, no hardware GPU).
+- **Campfire sharpness**: v0.58.0 tune unchanged; a thinner reaction-sheet
+  variant measured edge mean 116.0 (bright) / 91.9 (preset) vs 164.1 at 128³,
+  so it was rejected and no win is claimed. Edge mean 164.1 (128³), 229.5
+  (256³); core p99 236, 220, 175 / 229, 227, 188; 0 clipped pixels.
+- **New `scene_column` preset (64³)**: dense cylinder column to the top edge;
+  beauty `docs/measurements/v0.59.0-column-f30.png` (edge mean 85.2, max 166.0,
+  p99 core 190, 170, 135, 0 clips); density AOV
+  `docs/measurements/v0.59.0-column-density-f30.png`: 9.6% of upper-65% pixels
+  and 7.4% of top-15% pixels differ from empty sky by more than 12/255. Stem
+  straight to slightly leaning; a clear bend is not achieved.
+- **Proof files**: `docs/measurements/v0.59.0-proof-128-f30.png`,
+  `v0.59.0-proof-256-f30.png`, `v0.59.0-column-f30.png`,
+  `v0.59.0-column-density-f30.png`, `v0.59.0-comparison-sheet.png`,
+  `v0.59.0-metrics.json`. Still not achieved: razor-thin curling sheets, a
+  clearly bending column stem, hardware-GPU timings. See
+  `docs/releases/v0.59.0.md`.

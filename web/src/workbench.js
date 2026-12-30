@@ -111,6 +111,20 @@
     field("Reaction sheet band around ignition plus 0.75, the thickness of the band and the smoke column rows", thick)
   ));
 
+  // 0.59.0 solver speed: Fast projection switch and Pressure tolerance field.
+  const tol = el("input", "oe-input oe-input--num"); tol.type = "number"; tol.value = "0.05"; tol.step = "0.005"; tol.setAttribute("aria-label", "Pressure tolerance");
+  const tolOff = el("input", "oe-input oe-input--num"); tolOff.type = "number"; tolOff.value = "0.05"; tolOff.setAttribute("disabled", ""); tolOff.setAttribute("aria-label", "Pressure tolerance (disabled)");
+  const tolErr = el("input", "oe-input oe-input--num oe-input--error"); tolErr.type = "number"; tolErr.value = "-1"; tolErr.setAttribute("aria-invalid", "true"); tolErr.setAttribute("aria-label", "Pressure tolerance (error)");
+  const fastSwitch = (() => { const l = el("label", "oe-switch"); const c = el("input"); c.type = "checkbox"; c.checked = true; c.setAttribute("aria-label", "Fast projection"); l.appendChild(c); l.appendChild(el("span", null, "Fast projection")); return l; })();
+  const fastOff = (() => { const l = el("label", "oe-switch"); const c = el("input"); c.type = "checkbox"; c.disabled = true; l.appendChild(c); l.appendChild(el("span", null, "Off (disabled)")); return l; })();
+  specs.push(card("Fast projection",
+    row("on", fastSwitch, fastOff),
+    field("Pressure tolerance", tol),
+    row("disabled", tolOff),
+    row("error", tolErr),
+    field("Largest pressure residual that stops the fast projection and multi-cycle solve, in grid divergence units", tol)
+  ));
+
   const text = el("input", "oe-input");
   text.type = "text"; text.placeholder = "filter rows"; text.setAttribute("aria-label", "Filter");
   const textErr = el("input", "oe-input oe-input--error");

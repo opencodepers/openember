@@ -265,32 +265,37 @@ fn maccormack_stays_finite_and_bounded_on_a_fast_moving_scene() {
 
 #[test]
 fn solver_golden_hashes_hold_for_default_and_the_new_schemes() {
+    // v0.59.0 moved these hashes on purpose. Issues #60 and #61 fix the
+    // multigrid smoother (odd sweeps kept their last update), the restricted
+    // residual sign and h^2 scale, and the open-top prolongation weight.
+    // Default, quality, MacCormack and sub-grid all run the corrected V-cycle;
+    // fast additionally keeps its odd-sweep result, which used to be dropped.
     let g = grid(16);
     let cases: [(&str, SimParams, u64); 5] = [
         (
             "default",
             tuning(false, 0.0, 1, ProjectionPreset::Normal),
-            0x89d5_9cad_62a8_1eeb,
+            0x6847_f2ec_fced_4c1b,
         ),
         (
             "fast",
             tuning(false, 0.0, 1, ProjectionPreset::Draft),
-            0x87bc_883c_975a_e36e,
+            0x05cf_1eb1_4a4e_52c3,
         ),
         (
             "quality",
             tuning(false, 0.0, 1, ProjectionPreset::High),
-            0xc9ff_2c16_a71e_e93e,
+            0x1401_1a46_31d8_b2db,
         ),
         (
             "maccormack",
             tuning(true, 0.0, 1, ProjectionPreset::Normal),
-            0x6ec3_7c1f_8ce1_62f3,
+            0x8a01_b209_be05_60bb,
         ),
         (
             "subgrid",
             tuning(false, 0.8, 3, ProjectionPreset::Normal),
-            0x01a5_e74c_bb55_ff68,
+            0xd753_ca37_3475_4f16,
         ),
     ];
     let mut seen = std::collections::HashSet::new();
