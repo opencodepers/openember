@@ -27,7 +27,9 @@ blocked and unclaimed.
   ms; 48³ solve 167.8 vs 143.4 ms, gap 167.9 → 9.0 ms; 64³ solve 350.6 vs
   367.0 ms, gap 350.6 → 5.9 ms. 32³/48³ scrubs: gap 1714 → 8.7 ms and 6703.4 →
   42.9 ms. Clean software-GL run 166/166 checks; software GL VM, no
-  hardware-GPU claim; 250 ms software-GL gate unchanged.
+  hardware-GPU claim. The 250 ms software-GL gate was not moved and applies
+  only to the main-thread fallback; the worker path is judged by a frame under
+  1000 ms and a main-thread timer gap under 60 ms (`web/scripts/check-web.mjs`).
   `docs/measurements/v0.60.0-item2.md`.
 - **Web volumetric light (PR #73).** WebGL 2 beauty and Scattering passes port
   the desktop `volume_light_at`: up to four enabled `volume_light` graph nodes
@@ -49,8 +51,9 @@ blocked and unclaimed.
 - **OffscreenCanvas worker draw measurement (PR #76).** The worker draw
   shipped in 0.57.0; re-measured on software GL: `?offscreen=0` main-thread
   frame 336.4 ms vs default OffscreenCanvas worker 274.4 ms; 10-frame worker
-  check 316.4 ms/frame (21.73 step + 1.38 upload + 293.24 worker draw, longest
-  main-thread gap 19.2 ms). Still on the main thread: UI/input/camera/timeline,
+  check component sum 316.4 ms/frame (21.73 ms solve + 1.38 ms upload + 293.24
+  ms render-and-probe, which is worker draw plus page-side work and the canvas
+  probe; not an end-to-end wall timer), longest main-thread gap 19.2 ms. Still on the main thread: UI/input/camera/timeline,
   solver message glue, the visible 2D canvas `drawImage(ImageBitmap)` blit,
   probes/captures/exports/MediaRecorder, and the full main-thread fallback.
   `docs/measurements/v0.60.0-item5.md`.
