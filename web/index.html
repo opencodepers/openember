@@ -248,7 +248,7 @@
       </div>
     </div>
     <div class="oe-curves-body">
-      <div class="oe-curves-table" aria-label="Key list for the selected parameter">
+      <div class="oe-curves-table" aria-label="Key list for the selected node or preset keys">
         <table class="oe-key-list">
           <thead><tr><th scope="col">Key</th><th scope="col">Frame</th><th scope="col">Value</th><th scope="col">Interp</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
           <tbody id="tl-key-rows"></tbody>
@@ -258,7 +258,7 @@
         <canvas id="tl-curve-canvas" aria-label="Curve editor: one row per animated channel; wheel to zoom, Shift+wheel or drag empty space to pan. Drag a key sideways for its frame and up or down for its value; double-click a row to add a key; drag a round handle on a Bezier key; right-click for the key menu."></canvas>
       </div>
     </div>
-    <p class="oe-curves-note">Wheel over the plot to zoom around the pointer; Shift+wheel or drag the empty plot to pan; Reset zoom shows the whole range. Drag the loop handles on the timeline to move the loop start and end. Drag a key sideways for its frame and up or down for its value. Double-click a row to add a key there. Bezier keys show round handles you can drag; Reset handles returns them to automatic. Right-click a key or row for Copy, Paste, Delete and Interpolation (Ctrl+C / Ctrl+V work too). The key list edits the selected parameter. Snap is on by default.</p>
+    <p class="oe-curves-note">Wheel over the plot to zoom around the pointer; Shift+wheel or drag the empty plot to pan; Reset zoom shows the whole range. Drag the loop handles on the timeline to move the loop start and end. Drag a key sideways for its frame and up or down for its value. Double-click a row to add a key there. Bezier keys show round handles you can drag; Reset handles returns them to automatic. Right-click a key or row for Copy, Paste, Delete and Interpolation (Ctrl+C / Ctrl+V work too). The key list lists every keyed channel of the selected node (or Preset keys for keyed paths a loaded preset carries); click a row to select, use Up/Down to move, Enter to jump the playhead and Delete to remove it. Snap is on by default.</p>
     <div id="tl-curve-menu" class="oe-curve-menu spectrum-Menu" role="menu" aria-label="Curve key menu" hidden></div>
   </div>
 

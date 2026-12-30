@@ -2524,6 +2524,17 @@ function timelineScopeGroups() {
     const params = TIMELINE_PARTICLE_PARAMS.filter((p) => (p.path.startsWith("particle.") ? hasParticles : hasBurst));
     groups.push({ scope: "particles", label: "Particle / Burst", params });
   }
+  // Preset keys: any keyed path loaded from a project or preset file that the
+  // fixed parameter menus do not list. The key list and curves can edit them.
+  const known = new Set(TIMELINE_PARAMS.map((p) => p.path));
+  const presetPaths = [];
+  for (const key of timelineOf()?.keys || []) {
+    if (key.path && !known.has(key.path) && !presetPaths.includes(key.path)) presetPaths.push(key.path);
+  }
+  if (presetPaths.length) {
+    presetPaths.sort();
+    groups.push({ scope: "preset", label: "Preset keys", params: presetPaths.map((path) => ({ ...curveParamInfo(path), path })) });
+  }
   return groups;
 }
 // Fills the parameter menu with optgroups for the volume, each Emitter node and
@@ -2534,7 +2545,7 @@ function buildTimelineParams(wantScope = null, wantPath = null) {
   const sel = $("#tl-path");
   if (!sel) return null;
   const groups = timelineScopeGroups();
-  const sig = groups.map((g) => `${g.scope}:${g.label}`).join("|");
+  const sig = `${groups.map((g) => `${g.scope}:${g.label}:${g.params.map((p) => p.path).join(",")}`).join("|")}#${timelineOf()?.keys?.length || 0}`;
   const curScope = timelineScopeOf(sel.value);
   const curPath = timelinePathOf(sel.value);
   let scope = wantScope || state.tlScope || curScope || "volume";
@@ -2774,19 +2785,31 @@ function renderCurveEditor() {
 function renderCurveKeyList(tl, path) {
   const body = $("#tl-key-rows");
   if (!body) return;
-  const param = curveParamInfo(path);
-  const keys = tl.keys.filter((k) => k.path === path).sort((a, b) => Number(a.frame) - Number(b.frame));
-  if (!keys.length) {
-    body.innerHTML = `<tr><td colspan="5" class="oe-kl-empty">No keys for ${esc(param.label)} yet. Add a key below or double-click a curve row.</td></tr>`;
+  // A per-node key list: every keyed channel of the selected timeline node
+  // group (Volume, an Emitter, a Shape, Particle / Burst) and, in the Preset
+  // keys group, every keyed path a loaded preset or project carries outside
+  // the fixed parameter menus. Selecting any row focuses that parameter.
+  const scope = timelineScopeOf($("#tl-path")?.value) || state.tlScope || "volume";
+  const group = timelineScopeGroups().find((g) => g.scope === scope) || timelineScopeGroups()[0];
+  const rows = [];
+  for (const info of group.params) {
+    const param = curveParamInfo(info.path);
+    const keys = tl.keys.filter((k) => k.path === info.path).sort((a, b) => Number(a.frame) - Number(b.frame));
+    for (const k of keys) rows.push({ param, k });
+  }
+  if (!rows.length) {
+    const label = group.scope === "preset" ? "preset keys" : group.label;
+    body.innerHTML = `<tr><td colspan="5" class="oe-kl-empty">No keys for ${esc(label)} yet. Add a key below or double-click a curve row.</td></tr>`;
     return;
   }
   const opts = (cur) => TIMELINE_INTERPS.map((k) => `<option value="${k}"${k === cur ? " selected" : ""}>${k[0].toUpperCase() + k.slice(1)}</option>`).join("");
-  const sel = state.tlSelected && state.tlSelected.path === path ? state.tlSelected : null;
-  body.innerHTML = keys.map((k) => {
+  const sel = state.tlSelected;
+  body.innerHTML = rows.map(({ param, k }) => {
     const kind = TIMELINE_INTERPS.includes(k.interpolation) ? k.interpolation : "linear";
-    const on = sel && Number(sel.frame) === Number(k.frame);
+    const on = sel && sel.path === k.path && Number(sel.frame) === Number(k.frame);
     const step = param.fallback ? 0.01 : (param.step >= 0.1 ? 0.1 : 0.01);
-    return `<tr data-frame="${Number(k.frame)}"${on ? ' class="selected"' : ""}><td class="oe-kl-name" title="${esc(param.label)}">${esc(param.label)}</td>
+    const label = param.label && param.label !== k.path ? `${param.label} · ${k.path}` : k.path;
+    return `<tr data-path="${esc(k.path)}" data-frame="${Number(k.frame)}" tabindex="0" aria-selected="${on ? "true" : "false"}"${on ? ' class="selected"' : ""}><td class="oe-kl-name" title="${esc(label)}">${esc(param.label)}<span class="oe-kl-path">${esc(k.path)}</span></td>
       <td><span class="spectrum-NumberField spectrum-NumberField--sizeS"><input class="spectrum-NumberField-input oe-kl-frame" data-field="frame" type="number" step="1" value="${Number(k.frame)}" aria-label="${esc(param.label)} key frame"></span></td>
       <td><span class="spectrum-NumberField spectrum-NumberField--sizeS"><input class="spectrum-NumberField-input oe-kl-value" data-field="value" type="number" step="${step}" value="${+Number(k.value).toFixed(3)}" aria-label="${esc(param.label)} key value"></span></td>
       <td><span class="spectrum-Picker spectrum-Picker--sizeS"><select class="spectrum-Picker-input oe-kl-interp" data-field="interp" aria-label="${esc(param.label)} key interpolation">${opts(kind)}</select></span></td>
@@ -2920,9 +2943,9 @@ function updateTimelineUi(force = false) {
   if (valEl && (force || document.activeElement !== valEl)) valEl.value = String(+timelineShownValue(path, frame).toFixed(3));
   const has = tl.keys.some((k) => k.path === path && Number(k.frame) === frame);
   const anyForPath = tl.keys.some((k) => k.path === path);
-  const picked = state.tlSelected && state.tlSelected.path === path ? state.tlSelected : null;
-  if (picked && !tl.keys.some((k) => k.path === picked.path && Number(k.frame) === picked.frame)) state.tlSelected = null;
+  if (state.tlSelected && !tl.keys.some((k) => k.path === state.tlSelected.path && Number(k.frame) === Number(state.tlSelected.frame))) state.tlSelected = null;
   const selected = state.tlSelected && state.tlSelected.path === path ? state.tlSelected : null;
+  const anySelected = state.tlSelected || null;
   set("tl-note", has ? `key on frame ${frame}` : (selected ? `selected key on frame ${selected.frame} — Delete removes it` : (anyForPath ? "no key here" : "no keys for this value")));
   const frameEl = $("#tl-key-frame");
   if (frameEl) {
@@ -2932,8 +2955,8 @@ function updateTimelineUi(force = false) {
   }
   const rm = $("#tl-remove");
   if (rm) {
-    rm.disabled = !(has || selected);
-    rm.title = selected ? `Delete the selected key on frame ${selected.frame}` : "Remove the key on the current frame";
+    rm.disabled = !(has || anySelected);
+    rm.title = anySelected ? `Delete the selected key on frame ${anySelected.frame}` : "Remove the key on the current frame";
   }
   const add = $("#tl-add");
   if (add) add.textContent = has ? "Update key" : "Add key";
@@ -2965,7 +2988,7 @@ function updateTimelineUi(force = false) {
       resetH.disabled = !(pickedKey && pickedKey.interpolation === "bezier");
     }
     const copyBtn = $("#tl-copy-key");
-    if (copyBtn) copyBtn.disabled = !(selected && tl.keys.some((k) => k.path === path && Number(k.frame) === Number(selected.frame)));
+    if (copyBtn) copyBtn.disabled = !(anySelected && tl.keys.some((k) => k.path === anySelected.path && Number(k.frame) === Number(anySelected.frame)));
     const pasteBtn = $("#tl-paste-key");
     if (pasteBtn) pasteBtn.disabled = !state.keyClip || Boolean(state.busy);
     if (state.curveMenu && (state.busy || !tl.keys.some((k) => k.path === state.curveMenu.path && (state.curveMenu.frame == null || Number(k.frame) === Number(state.curveMenu.frame))))) closeCurveMenu();
@@ -4691,6 +4714,9 @@ const api = {
       rows: (L?.rows || []).map((r) => ({ path: r.path, label: r.param.label, top: +r.top.toFixed(1), height: r.height, yMin: +r.yMin.toFixed(3), yMax: +r.yMax.toFixed(3), keys: r.keys.map((k) => ({ frame: k.origFrame, value: Number(k.value), interpolation: k.interpolation })) })),
       hits: (L?.hits || []).map((h) => h.kind === "key" ? { kind: "key", path: h.path, frame: h.frame, value: h.value, x: +h.x.toFixed(1), y: +h.y.toFixed(1) } : { kind: "handle", path: h.path, frame: h.frame, which: h.which, x: +h.x.toFixed(1), y: +h.y.toFixed(1), hf: h.hf, hv: h.hv }),
       listRows: Array.from(document.querySelectorAll("#tl-key-rows tr[data-frame]")).map((tr) => Number(tr.dataset.frame)),
+      listKeys: Array.from(document.querySelectorAll("#tl-key-rows tr[data-frame]")).map((tr) => ({ path: tr.dataset.path || "", frame: Number(tr.dataset.frame) })),
+      listScope: timelineScopeOf($("#tl-path")?.value),
+      listLabel: document.querySelector(".oe-curves-table")?.getAttribute("aria-label") || "",
       canvasHeight: Math.round(document.querySelector("#tl-curve-canvas")?.getBoundingClientRect().height || 0),
     };
   },
@@ -5035,7 +5061,7 @@ function bindEvents() {
       const tr = e.target.closest("tr[data-frame]");
       if (!el || !tr) return;
       const tl = timelineOf();
-      const path = timelinePathOf($("#tl-path")?.value);
+      const path = tr.dataset.path || timelinePathOf($("#tl-path")?.value);
       if (!tl) return;
       const frame = Number(tr.dataset.frame);
       const param = curveParamInfo(path);
@@ -5079,13 +5105,49 @@ function bindEvents() {
       }
     });
     keyRows.addEventListener("click", (e) => {
-      const btn = e.target.closest("[data-action]");
       const tr = e.target.closest("tr[data-frame]");
-      if (!btn || !tr) return;
-      const path = timelinePathOf($("#tl-path")?.value);
+      if (!tr) return;
+      const path = tr.dataset.path || timelinePathOf($("#tl-path")?.value);
       const frame = Number(tr.dataset.frame);
-      if (btn.dataset.action === "jump") { state.tlSelected = { path, frame }; seekFrame(frame); updateTimelineUi(true); }
-      else if (btn.dataset.action === "delete") { state.tlSelected = { path, frame }; deleteSelectedTimelineKey(); }
+      const btn = e.target.closest("[data-action]");
+      if (btn) {
+        if (btn.dataset.action === "jump") { selectTimelineKey(path, frame); seekFrame(frame); updateTimelineUi(true); }
+        else if (btn.dataset.action === "delete") { state.tlSelected = { path, frame }; deleteSelectedTimelineKey(); }
+        return;
+      }
+      if (e.target.closest("input, select, button")) return;
+      // Pointer click on a row selects its key and focuses the row for keyboard use.
+      selectTimelineKey(path, frame);
+      const again = Array.from(keyRows.querySelectorAll("tr[data-frame]")).find((row) => row.dataset.path === path && Number(row.dataset.frame) === frame);
+      if (again) again.focus();
+    });
+    keyRows.addEventListener("keydown", (e) => {
+      const tr = e.target.closest("tr[data-frame]");
+      if (!tr || e.target !== tr) return;
+      const path = tr.dataset.path || timelinePathOf($("#tl-path")?.value);
+      const frame = Number(tr.dataset.frame);
+      if (e.key === "Enter") {
+        e.preventDefault(); e.stopPropagation();
+        selectTimelineKey(path, frame);
+        seekFrame(frame);
+        updateTimelineUi(true);
+        const again = Array.from(keyRows.querySelectorAll("tr[data-frame]")).find((row) => row.dataset.path === path && Number(row.dataset.frame) === frame);
+        if (again) again.focus();
+      } else if (e.key === "Delete" || e.key === "Backspace") {
+        e.preventDefault(); e.stopPropagation();
+        state.tlSelected = { path, frame };
+        deleteSelectedTimelineKey();
+      } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault(); e.stopPropagation();
+        const all = Array.from(keyRows.querySelectorAll("tr[data-frame]"));
+        const idx = all.indexOf(tr);
+        const next = all[idx + (e.key === "ArrowDown" ? 1 : -1)];
+        if (next) {
+          selectTimelineKey(next.dataset.path || path, Number(next.dataset.frame));
+          const again = Array.from(keyRows.querySelectorAll("tr[data-frame]")).find((row) => row.dataset.path === next.dataset.path && Number(row.dataset.frame) === Number(next.dataset.frame));
+          if (again) again.focus();
+        }
+      }
     });
   }
   const curveCanvas = $("#tl-curve-canvas");
