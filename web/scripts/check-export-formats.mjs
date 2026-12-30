@@ -338,17 +338,21 @@ print("zipfile ok", len(want))
   ok("encodeGif rejects empty and wrong-size frames", noFrames && badGif);
   // Realistic dialog default: 640 x 360 must not hit an argument-count limit.
   const bigW = 640, bigH = 360, bigFrame = new Uint8Array(bigW * bigH * 4);
+  // A deterministic seeded noise image: its LZW stream is far too large for
+  // an argument spread (the old code threw RangeError here).
+  let seed = 0x12345678;
   for (let y = 0; y < bigH; y++) for (let x = 0; x < bigW; x++) {
+    seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; seed >>>= 0;
     const o = (y * bigW + x) * 4;
-    bigFrame[o] = (x * 255 / bigW) | 0; bigFrame[o + 1] = (y * 255 / bigH) | 0; bigFrame[o + 2] = ((x + y) * 127 / (bigW + bigH)) | 0; bigFrame[o + 3] = 255;
+    bigFrame[o] = seed & 0xff; bigFrame[o + 1] = (seed >>> 8) & 0xff; bigFrame[o + 2] = (seed >>> 16) & 0xff; bigFrame[o + 3] = 255;
   }
   let bigGif = null, bigErr = "";
   const bigStart = Date.now();
   try { bigGif = encodeGif(bigW, bigH, [bigFrame], 12); } catch (err) { bigErr = String(err && err.message || err); }
   const bigMs = Date.now() - bigStart;
   const bigView = bigGif ? new DataView(bigGif.buffer, bigGif.byteOffset, bigGif.byteLength) : null;
-  ok("encodeGif encodes the 640 x 360 dialog default with a valid header and trailer",
-    Boolean(bigGif) && bigView.getUint16(6, true) === bigW && bigView.getUint16(8, true) === bigH && bigGif[0] === 0x47 && bigGif[bigGif.length - 1] === 0x3b,
+  ok("encodeGif encodes the 640 x 360 dialog default noise frame with a valid header and trailer",
+    Boolean(bigGif) && bigGif.length > 100000 && bigView.getUint16(6, true) === bigW && bigView.getUint16(8, true) === bigH && bigGif[0] === 0x47 && bigGif[bigGif.length - 1] === 0x3b,
     bigGif ? `${bigGif.length} bytes in ${bigMs} ms` : bigErr);
 
   // --------------------------------------------------------------------- VDB

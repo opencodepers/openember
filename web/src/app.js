@@ -4010,6 +4010,7 @@ async function exportExrFrame(width, height, bitDepth = 32) {
 // Multi-layer EXR: every web-drawable AOV pass as its own <pass>.A/B/G/R
 // layer in one scanline file, like desktop Format::ExrLayers.
 function viewForPass(pass, fallbackView) {
+  if (pass === "beauty") return 0;
   const mode = AOV_MODES[pass];
   return mode == null ? fallbackView : mode;
 }
