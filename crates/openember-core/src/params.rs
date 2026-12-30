@@ -81,6 +81,18 @@ pub struct SimParams {
     /// Temperature width of the reaction sheet, in simulation temperature
     /// units. Smaller values make a thinner, sharper flame sheet.
     pub sheet_thickness: f32,
+    /// Fast pressure projection: single-level warm-started Jacobi with an
+    /// early exit at `pressure_tolerance` on the CPU solver, no coarse levels.
+    /// Off keeps the multigrid pressure solve. On the CPU, off runs the
+    /// recursive V-cycle at the configured sweep count. On the GPU, the fast
+    /// path and grids below 256³ use the configured sweep count; at 256³ and
+    /// above the coarse-first path runs two fine correction sweeps and the
+    /// configured count on the coarse levels.
+    pub fast_projection: bool,
+    /// Largest pressure residual that stops the CPU fast projection and the
+    /// CPU multi-cycle solve, in grid divergence units. Zero never stops early.
+    /// The GPU solver ignores this tolerance and runs every configured sweep.
+    pub pressure_tolerance: f32,
 }
 
 impl Default for SimParams {
@@ -117,6 +129,8 @@ impl Default for SimParams {
             turbulence_time_scale: 1.0,
             reaction_sheet: 0.0,
             sheet_thickness: 0.25,
+            fast_projection: false,
+            pressure_tolerance: 0.05,
         }
     }
 }

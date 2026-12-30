@@ -118,6 +118,8 @@ pub fn spec(label: &str) -> Option<Spec> {
         "Sub-grid turbulence scale" => Spec::new(4.0, 0.1, 4.0),
         "Reaction sheet" => Spec::new(0.0, 0.0, 32.0),
         "Sheet thickness" => Spec::new(0.25, 0.02, 2.0),
+        "Fast projection" => Spec::new(0.0, 0.0, 1.0),
+        "Pressure tolerance" => Spec::new(0.05, 0.0, 1.0),
         // Render
         "Exposure" => Spec::new(1.0, 0.0, 4.0),
         "Bloom" => Spec::new(0.1, 0.0, 0.6),
@@ -285,6 +287,14 @@ pub fn write(
                 }
                 "MacCormack advection" => {
                     params.mac_cormack = value >= 0.5;
+                    written = true;
+                }
+                "Fast projection" => {
+                    params.fast_projection = value >= 0.5;
+                    written = true;
+                }
+                "Pressure tolerance" => {
+                    params.pressure_tolerance = value.clamp(0.0, 1.0);
                     written = true;
                 }
                 "Sub-grid turbulence strength" => {
@@ -618,6 +628,7 @@ pub fn label_for_path(path: &str) -> Option<&'static str> {
         "buoyancy" => Some("Buoyancy"),
         "vorticity" => Some("Vorticity"),
         "cooling" => Some("Cooling"),
+        "pressure_tolerance" => Some("Pressure tolerance"),
         "turbulence" => Some("Turbulence"),
         "radius" => Some("Radius"),
         "scale" => Some("Scale"),
@@ -716,6 +727,8 @@ pub fn all_labels() -> Vec<&'static str> {
         .collect();
     labels.push("Blur radius");
     labels.push("Light intensity");
+    labels.push("Fast projection");
+    labels.push("Pressure tolerance");
     labels.sort_unstable();
     labels.dedup();
     labels

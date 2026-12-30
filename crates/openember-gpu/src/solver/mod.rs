@@ -298,6 +298,9 @@ pub struct GpuSolver {
     pass_ms: PassTimes,
     /// Opt-in pressure warm start: keep the previous pressure as the guess.
     pressure_warm_start: bool,
+    /// Fast pressure projection: one warm-started fine-level solve, no coarse
+    /// levels. Off keeps the recursive V-cycle path.
+    fast_projection: bool,
 }
 
 /// The `true` entry means a read-only storage binding.
@@ -1124,6 +1127,7 @@ impl GpuSolver {
             host_noise: [Vec::new(), Vec::new(), Vec::new()],
             pass_ms: PassTimes::default(),
             pressure_warm_start: false,
+            fast_projection: false,
         })
     }
 
@@ -1721,6 +1725,22 @@ impl GpuSolver {
                 label: Some("jacobi only"),
             });
         self.encode_smooth(&mut encoder, 0, 1);
+        let index = self.queue.submit(Some(encoder.finish()));
+        self.wait(index)
+            .map_err(|error| SimError::Backend(error.to_string()))
+    }
+
+    /// Runs one pressure projection for tests and measurement: the configured
+    /// fast single-level path or one multigrid V-cycle on the loaded right-hand
+    /// side and pressure. Leaves the fine pressure in `pressure[0]`.
+    pub fn projection_once(&mut self, p: &SimParams) -> Result<(), SimError> {
+        self.prepare(p, 1);
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("projection only"),
+            });
+        self.encode_projection(&mut encoder);
         let index = self.queue.submit(Some(encoder.finish()));
         self.wait(index)
             .map_err(|error| SimError::Backend(error.to_string()))
@@ -2431,6 +2451,7 @@ impl GpuSolver {
         let sub_dt = p.dt / steps as f32;
         let k = sub_dt / self.grid.cell_size;
         self.sweeps = openember_core::level_sweeps(p.pressure_iterations, p.projection_relax);
+        self.fast_projection = p.fast_projection;
         let uniforms = Uniforms {
             nx: self.grid.size[0],
             ny: self.grid.size[1],
@@ -2714,6 +2735,12 @@ impl GpuSolver {
     /// correction instead of a full pre- and post-sweep pair at the configured
     /// count, which removes two full-grid sweeps from the default substep.
     fn encode_projection(&self, encoder: &mut wgpu::CommandEncoder) {
+        // Fast path (switch on): warm-started single-level Jacobi at the
+        // fine level only, skipping every coarse dispatch.
+        if self.fast_projection {
+            self.encode_smooth(encoder, 0, self.sweeps.max(1));
+            return;
+        }
         let [nx, ny, nz] = self.grid.size;
         let coarse_first = nx >= 256 && ny >= 256 && nz >= 256 && self.buffers.levels.len() > 1;
         if !coarse_first {
@@ -2734,10 +2761,12 @@ impl GpuSolver {
             }
         }
         self.encode_restrict(encoder, 0);
-        if !self.pressure_warm_start {
-            for index in 0..self.buffers.levels[1].pressure[0].buffers().len() as u32 {
-                encoder.clear_buffer(self.buffers.levels[1].pressure[0].slab(index), 0, None);
-            }
+        // A coarse level holds the correction of this V-cycle, not the
+        // previous cycle's absolute pressure, so it always starts from zero
+        // even when the fine level keeps a warm start. Issue #61 measured
+        // that keeping a stale coarse guess makes repeated cycles diverge.
+        for index in 0..self.buffers.levels[1].pressure[0].buffers().len() as u32 {
+            encoder.clear_buffer(self.buffers.levels[1].pressure[0].slab(index), 0, None);
         }
         // The recursive chain now starts at level 1; level 0 is not smoothed
         // before the coarse solve.
@@ -2755,14 +2784,12 @@ impl GpuSolver {
         self.encode_smooth(encoder, level, self.sweeps);
         if level + 1 < self.buffers.levels.len() {
             self.encode_restrict(encoder, level);
-            if !self.pressure_warm_start {
-                for index in 0..self.buffers.levels[level + 1].pressure[0].buffers().len() as u32 {
-                    encoder.clear_buffer(
-                        self.buffers.levels[level + 1].pressure[0].slab(index),
-                        0,
-                        None,
-                    );
-                }
+            for index in 0..self.buffers.levels[level + 1].pressure[0].buffers().len() as u32 {
+                encoder.clear_buffer(
+                    self.buffers.levels[level + 1].pressure[0].slab(index),
+                    0,
+                    None,
+                );
             }
             self.encode_vcycle_from(encoder, level + 1);
             self.encode_prolong(encoder, level);
@@ -2774,14 +2801,12 @@ impl GpuSolver {
         self.encode_smooth(encoder, level, self.sweeps);
         if level + 1 < self.buffers.levels.len() {
             self.encode_restrict(encoder, level);
-            if !self.pressure_warm_start {
-                for index in 0..self.buffers.levels[level + 1].pressure[0].buffers().len() as u32 {
-                    encoder.clear_buffer(
-                        self.buffers.levels[level + 1].pressure[0].slab(index),
-                        0,
-                        None,
-                    );
-                }
+            for index in 0..self.buffers.levels[level + 1].pressure[0].buffers().len() as u32 {
+                encoder.clear_buffer(
+                    self.buffers.levels[level + 1].pressure[0].slab(index),
+                    0,
+                    None,
+                );
             }
             self.encode_vcycle(encoder, level + 1);
             self.encode_prolong(encoder, level);
@@ -2918,6 +2943,12 @@ impl GpuSolver {
                     self.level_dims[level],
                 );
             }
+        }
+        // An odd sweep count leaves the newest pressure in pressure[1]. Copy
+        // it back so restriction, prolongation, the gradient pass and the
+        // next call always read the result of the last sweep (issue #60).
+        if !sweeps.is_multiple_of(2) {
+            copy_same_shape(encoder, &pressure[1], &pressure[0]);
         }
     }
 

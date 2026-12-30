@@ -138,6 +138,11 @@ pub struct CpuSolver {
     last_pressure_cycles: u32,
     /// Pressure residual at the end of the last projection, when measured.
     last_pressure_residual: f32,
+    /// Single-level fast sweeps the last step ran, summed over substeps.
+    last_pressure_sweeps: u32,
+    /// True after an explicit call to [`Self::set_pressure_convergence`], so
+    /// an explicit zero tolerance is kept instead of taking the scene default.
+    pressure_tolerance_set: bool,
 }
 
 impl CpuSolver {
@@ -204,6 +209,8 @@ impl CpuSolver {
             pressure: PressureOptions::default(),
             last_pressure_cycles: 0,
             last_pressure_residual: 0.0,
+            last_pressure_sweeps: 0,
+            pressure_tolerance_set: false,
         })
     }
 
@@ -222,6 +229,7 @@ impl CpuSolver {
     pub fn set_pressure_convergence(&mut self, tolerance: f32, max_cycles: u32) {
         self.pressure.tolerance = tolerance.max(0.0);
         self.pressure.max_cycles = max_cycles.max(1);
+        self.pressure_tolerance_set = true;
     }
 
     /// The pressure settings this solver runs with: warm start, tolerance and
@@ -248,6 +256,12 @@ impl CpuSolver {
     /// convergence control did not measure one.
     pub fn pressure_residual(&self) -> f32 {
         self.last_pressure_residual
+    }
+
+    /// Single-level fast sweeps the last step ran, summed over its substeps.
+    /// Zero on the recursive V-cycle path.
+    pub fn pressure_sweeps(&self) -> u32 {
+        self.last_pressure_sweeps
     }
 
     /// The grid this solver was built for.
@@ -483,6 +497,19 @@ impl CpuSolver {
         apply_velocity_boundaries(&mut vol.velocity, &dims);
 
         let started = now();
+        let mut opts = self.pressure;
+        opts.fast = p.fast_projection;
+        // Only an unset override takes the scene's tolerance. An explicit
+        // set_pressure_convergence(0.0, n) keeps zero and runs all n cycles.
+        if !self.pressure_tolerance_set
+            && (p.fast_projection || p.pressure_tolerance > 0.0 && opts.max_cycles > 1)
+        {
+            opts.tolerance = p.pressure_tolerance.max(0.0);
+        }
+        if p.fast_projection {
+            // The fast path always warm-starts from the previous pressure.
+            opts.warm_start = true;
+        }
         let outcome: PressureOutcome = pressure::project_with_relax(
             &mut vol.velocity,
             &mut self.scratch.grid_velocity,
@@ -493,11 +520,12 @@ impl CpuSolver {
             p.projection_relax,
             k,
             &self.pool,
-            self.pressure,
+            opts,
         );
         apply_velocity_boundaries(&mut vol.velocity, &dims);
         self.last_pressure_cycles += outcome.cycles;
-        if self.pressure.tolerance > 0.0 {
+        self.last_pressure_sweeps += outcome.fast_sweeps;
+        if opts.tolerance > 0.0 {
             self.last_pressure_residual = outcome.residual;
         }
         self.pass_ms
@@ -590,6 +618,7 @@ impl CpuSolver {
         self.pass_ms.reset();
         self.last_pressure_cycles = 0;
         self.last_pressure_residual = 0.0;
+        self.last_pressure_sweeps = 0;
         sanitize(vol, &mut self.fuel, &self.pool);
         let fuel_active = self.fuel.iter().any(|&value| value != 0.0);
 

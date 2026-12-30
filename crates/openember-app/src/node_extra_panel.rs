@@ -745,6 +745,17 @@ pub(crate) fn solver_tab(ui: &mut Ui, params: &mut openember_graph::SimulationPa
         0.01,
         0.1..=1.0,
     );
+    // v0.59.0 pressure paths: the fast single-level projection with a switch
+    // to keep the recursive V-cycle, and its residual threshold.
+    changed |= bool_row(ui, "Fast projection", &mut params.fast_projection);
+    changed |= icon_num_row(
+        ui,
+        "zap",
+        "Pressure tolerance",
+        &mut params.pressure_tolerance,
+        0.005,
+        0.0..=1.0,
+    );
     if openember_ui::details::row_visible(ui, "Advection scheme") {
         ui.horizontal(|ui| {
             openember_ui::icons::icon(ui, "workflow", 14.0, theme::muted());

@@ -2,6 +2,61 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.59.0] — 2026-12-30
+
+OpenEmber 0.59.0 fixes issues #60 and #61 in the pressure solver, adds a fast
+single-level projection switch with a pressure tolerance, adds the
+`scene_column` preset with beauty and density AOV proofs, and keeps the flame
+sheet tune from v0.58.0 because a sharper variant measured worse. Hardware-GPU
+timings, Houdini round trips and real phone/Safari/Firefox visual checks stay
+blocked and unclaimed.
+
+- **Fast projection and #60.** `smooth` copies `next` back to `pressure` after
+  an odd sweep count, so the 1-sweep Fast preset and odd custom counts no
+  longer drop the last sweep. New `SimParams.fast_projection` (default false)
+  and `pressure_tolerance` (default 0.05, clamp 0..10, UI 0..1): a warm-started
+  single-level fine-level Jacobi solve with early exit when the residual is at
+  or below the tolerance; GPU smooths level 0 only and has no tolerance check
+  (it runs every configured sweep). Switch off keeps the old V-cycle path. Rows on the desktop Solver tab, web Solver section and both
+  workbenches; `.ember` round trip. Golden hashes moved on purpose; see
+  `crates/openember-core/tests/solver_tuning.rs`.
+- **Multigrid and #61.** Restricted residual is `applied + rhs` times 4 (h²)
+  in the interior and boundary paths of the CPU and WGSL code; open-top
+  prolongation weight 0.75 when fine `ny` is even and `y + 1 == ny`; the GPU
+  keeps coarse-first at 256³ and above (its 32³–128³ full V-cycle stays at
+  CPU parity) and one fixed schedule per substep. Convergence on CPU 128³ 4 threads:
+  residual 3.16e-2 at 1 cycle,
+  2.36e-3 at 4, 8.54e-4 at 8. Software-Vulkan `multigrid.wgsl` warm-started
+  V-cycles now clear the coarse correction level after restriction; measured
+  residual over 8 cycles fell from 3.024e-1 to 1.523e-2 with bounded pressure
+  (`docs/measurements/v0.59.0-item2.md`; no hardware GPU on this VM). Measured whole-step timings (same run, seeded
+  field): 128³ 1/2/4 threads 173.4 / 135.5 / 95.5 ms (old) vs 160.6 / 113.4 /
+  86.9 ms (fast); 256³ 1473.8 / 902.7 / 719.6 ms vs 1343.4 / 777.0 / 721.9 ms
+  (fast is not faster at 4 threads). Bench report
+  `docs/benchmarks/v0.59.0.{json,md}` on `rh0l6v20ah` (llvmpipe, no hardware
+  GPU): 256³ 1256.049 / 899.018 / 553.960 ms/step at 1/2/4 threads, sparse
+  72.548, dense 75.897, VDB write 6.966 / read 4.324 ms/frame, viewport
+  skipped. Shared-VM difference against v0.58.0 is not claimed as a solver
+  speedup.
+- **Flame sheets.** A thinner reaction sheet (18 / 0.07, cooling 0.70,
+  turbulence 4.8, detail_warp 4.0) was rendered at 128³ and rejected: edge
+  mean 116.0 (bright variant) and 91.9 (preset) against 164.1, edge max 330.8 /
+  263.4 against 448.5. The v0.58.0 campfire tune ships unchanged; no sharpness
+  win is claimed and razor-thin curling sheets stay open.
+- **`scene_column`.** New 64³ preset: dense cylinder emitter (fuel 8, temp
+  1.15, upward 6.0 at rate 2.0), buoyancy 5, turbulence 0.9, wind 0.95, floor
+  and dusk sky. Proof `docs/measurements/v0.59.0-column-f30.png` shows a dense
+  tapering column to the top edge (edge mean 85.2, max 166.0, p99 core 190,
+  170, 135, 0 clips); density AOV
+  `docs/measurements/v0.59.0-column-density-f30.png` differs from the empty
+  sky above 12/255 in 9.6% of upper-65% pixels (7.4% of top-15%). The stem is
+  straight to slightly leaning, not clearly bent; the bend target stays open.
+- **Docs and design gate.** README, ROADMAP, RENDER-QUALITY, `docs/releases/
+  v0.59.0.md`, `docs/measurements/v0.59.0-metrics.json`, four-panel sheet
+  `v0.59.0-comparison-sheet.png`; token, literal and Spectrum gates pass;
+  workbench cards added; captures recorded in `docs/DESIGN_AUDIT.md` tenth
+  pass.
+
 ## [0.58.0] — 2026-12-30
 
 OpenEmber 0.58.0 adds the reaction-sheet term to the flame solver, fixes the

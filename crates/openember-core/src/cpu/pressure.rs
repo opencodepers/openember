@@ -95,6 +95,10 @@ pub(crate) struct PressureOptions {
     pub warm_start: bool,
     pub tolerance: f32,
     pub max_cycles: u32,
+    /// Fast path: single-level warm-started Jacobi with an early exit when the
+    /// largest pressure residual is at or below the tolerance. Skips the
+    /// coarse levels; off keeps the recursive V-cycle path.
+    pub fast: bool,
 }
 
 impl Default for PressureOptions {
@@ -103,6 +107,7 @@ impl Default for PressureOptions {
             warm_start: false,
             tolerance: 0.0,
             max_cycles: 1,
+            fast: false,
         }
     }
 }
@@ -113,6 +118,8 @@ impl Default for PressureOptions {
 pub(crate) struct PressureOutcome {
     pub cycles: u32,
     pub residual: f32,
+    /// Single-level fast sweeps that ran; zero on the V-cycle path.
+    pub fast_sweeps: u32,
 }
 
 /// Makes `velocity` divergence free with a recursive V-cycle.
@@ -146,6 +153,42 @@ pub(crate) fn project_with_relax(
     compute_divergence(velocity, grid_velocity, divergence, d, k, pool);
     let max_cycles = options.max_cycles.max(1);
     let measure = options.tolerance > 0.0;
+    if options.fast {
+        // Fast projection: one level only (no coarse recursion), warm-started
+        // from the previous substep pressure, up to `sweeps` red-black Jacobi
+        // sweeps, stopping early when the residual reaches the tolerance.
+        let mut residual = 0.0f32;
+        let mut fast_sweeps = 0u32;
+        for _ in 0..sweeps.max(1) {
+            let PressureLevel {
+                dims,
+                pressure,
+                next,
+                ..
+            } = &mut levels[0];
+            smooth(pressure, next, divergence, *dims, 1, relax, pool);
+            fast_sweeps += 1;
+            if measure {
+                residual = residual_max(&levels[0].pressure, divergence, d);
+                if residual <= options.tolerance {
+                    break;
+                }
+            }
+        }
+        subtract_gradient(
+            velocity,
+            grid_velocity,
+            &levels[0].pressure,
+            d,
+            1.0 / k,
+            pool,
+        );
+        return PressureOutcome {
+            cycles: 1,
+            residual,
+            fast_sweeps,
+        };
+    }
     if !options.warm_start {
         levels[0].pressure.fill(0.0);
         for level in levels.iter_mut().skip(1) {
@@ -168,7 +211,6 @@ pub(crate) fn project_with_relax(
             relax,
             pool,
             clear_levels,
-            measure,
         );
         cycles = 1;
     } else {
@@ -182,7 +224,6 @@ pub(crate) fn project_with_relax(
                 relax,
                 pool,
                 clear_levels,
-                measure,
             );
             cycles += 1;
             if !measure {
@@ -208,6 +249,7 @@ pub(crate) fn project_with_relax(
     PressureOutcome {
         cycles,
         residual: if measure { residual } else { 0.0 },
+        fast_sweeps: 0,
     }
 }
 
@@ -257,7 +299,6 @@ fn vcycle(
     relax: f32,
     pool: &Pool,
     clear_coarse: bool,
-    corrected: bool,
 ) {
     let last = levels.len() - 1;
     let sweeps = if level == 0 {
@@ -296,7 +337,6 @@ fn vcycle(
                 &fine.dims,
                 &rest[0].dims,
                 pool,
-                corrected,
             );
         }
         if clear_coarse {
@@ -311,7 +351,6 @@ fn vcycle(
             relax,
             pool,
             clear_coarse,
-            corrected,
         );
         {
             let (current, rest) = levels.split_at_mut(level + 1);
@@ -373,6 +412,12 @@ fn smooth(
         } else {
             jacobi(next, pressure, rhs, &d, relax, pool);
         }
+    }
+    // An odd sweep count leaves the newest pressure in `next`. Copy it back
+    // so later stages and callers always read the result of the last sweep.
+    // Before v0.59.0 this was dropped (issue #60: Fast did nothing).
+    if !sweeps.is_multiple_of(2) {
+        pressure.copy_from_slice(next);
     }
 }
 
@@ -567,7 +612,6 @@ fn restrict_residual(
     d: &Dims,
     c: &Dims,
     pool: &Pool,
-    corrected: bool,
 ) {
     parallel_rows(c, coarse, pool, |z_start, out| {
         let rows = out.len() / c.sz;
@@ -597,15 +641,11 @@ fn restrict_residual(
                                             + pressure[i + d.sy]
                                             + pressure[i - d.sz]
                                             + pressure[i + d.sz]);
-                                    sum += if corrected {
-                                        applied + rhs[i]
-                                    } else {
-                                        rhs[i] - applied
-                                    };
+                                    sum += applied + rhs[i];
                                 }
                             }
                         }
-                        out[out_index] = sum / 8.0;
+                        out[out_index] = (sum / 8.0) * 4.0;
                         continue;
                     }
                     let mut sum = 0.0;
@@ -643,16 +683,17 @@ fn restrict_residual(
                                         + yp
                                         + pressure[zm]
                                         + pressure[zp]);
-                                sum += if corrected {
-                                    applied + rhs[i]
-                                } else {
-                                    rhs[i] - applied
-                                };
+                                // Issue #61: the smoother equation is
+                                // 6p - sum = -rhs, so the restricted residual
+                                // is rhs + applied (applied = 6p - sum). The
+                                // coarse cell is twice as wide, so the
+                                // averaged residual is scaled by h^2 = 4.
+                                sum += applied + rhs[i];
                                 count += 1.0;
                             }
                         }
                     }
-                    out[out_index] = sum / count;
+                    out[out_index] = (sum / count) * 4.0;
                 }
             }
         }
@@ -697,7 +738,12 @@ fn prolong_add(
                     let c11 = s6 * (1.0 - tx) + s7 * tx;
                     let c0 = c00 * (1.0 - ty) + c10 * ty;
                     let c1 = c01 * (1.0 - ty) + c11 * ty;
-                    out[row + x] += c0 * (1.0 - tz) + c1 * tz;
+                    // Issue #61: pressure is zero above the open top, so the
+                    // top fine row is blended toward zero: weight 0.75 when
+                    // the fine height is even.
+                    let top = d.ny.is_multiple_of(2) && y + 1 == d.ny;
+                    let weight = if top { 0.75 } else { 1.0 };
+                    out[row + x] += (c0 * (1.0 - tz) + c1 * tz) * weight;
                 }
             }
         }

@@ -199,6 +199,13 @@ fn fields(ui: &mut Ui) {
     primitives::slider_field(ui, "Soot density", &mut soot, 0.0..=8.0);
     controls::picker(ui, "Reaction sheet — disabled", false);
     ui.add_space(primitives::density_gap());
+    // 0.59.0 solver speed: Fast projection switch and pressure tolerance.
+    let mut fast = true;
+    controls::checkbox(ui, "Fast projection", &mut fast, true);
+    let mut tol = 0.05f32;
+    primitives::slider_field(ui, "Pressure tolerance", &mut tol, 0.0..=1.0);
+    controls::picker(ui, "Fast projection — disabled", false);
+    ui.add_space(primitives::density_gap());
     let mut dt = 0.016f32;
     primitives::slider_field(ui, "dt", &mut dt, 0.001..=0.1);
     let mut substeps = 2.0f32;

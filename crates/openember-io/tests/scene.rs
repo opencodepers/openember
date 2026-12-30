@@ -41,6 +41,36 @@ fn scene_round_trip_keeps_every_field() {
 }
 
 #[test]
+fn scene_json_keeps_the_pressure_path_controls() {
+    let params = SimParams {
+        fast_projection: true,
+        pressure_tolerance: 0.2,
+        ..SimParams::default()
+    };
+    let scene = Scene::new("plume", &params, SceneRender::default());
+    let text = serde_json::to_string(&scene).expect("scene json");
+    let parsed = parse_scene(&text).expect("parse");
+    assert!(parsed.sim.fast_projection);
+    assert!((parsed.sim.pressure_tolerance - 0.2).abs() < 1.0e-6);
+    let back = parsed.sim.to_params();
+    assert!(back.fast_projection);
+    assert!((back.pressure_tolerance - 0.2).abs() < 1.0e-6);
+    // An older scene without the two fields loads with the safe defaults.
+    let mut value = serde_json::to_value(&scene).expect("value");
+    value["sim"]
+        .as_object_mut()
+        .expect("sim")
+        .remove("fast_projection");
+    value["sim"]
+        .as_object_mut()
+        .expect("sim")
+        .remove("pressure_tolerance");
+    let old = parse_scene(&serde_json::to_string(&value).expect("text")).expect("old scene");
+    assert!(!old.sim.fast_projection);
+    assert!((old.sim.pressure_tolerance - 0.05).abs() < 1.0e-6);
+}
+
+#[test]
 fn unknown_fields_are_ignored() {
     let scene = Scene::new("plume", &SimParams::default(), SceneRender::default());
     let mut value = serde_json::to_value(&scene).expect("value");

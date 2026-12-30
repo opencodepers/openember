@@ -44,3 +44,9 @@ runs:
     - name: Browser check
       shell: bash
       run: node web/scripts/check-web.mjs
+
+    # The browser check writes web/checks/report.json; rebuild the dist copy
+    # so the published page embeds this run's report, not the previous one.
+    - name: Rebuild the browser app with the fresh check report
+      shell: bash
+      run: node web/scripts/build-web.mjs

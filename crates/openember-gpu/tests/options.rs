@@ -1,17 +1,19 @@
 //! The solver options of 0.11.0, one test each.
 //!
-//! Every option is off by default: the run of the seeded 32³ box still gives
-//! the sums of every release since the slab helper was introduced. Each option
-//! then runs on its own, and on a field cut into slabs, and the fields stay
-//! finite. The three projection presets each complete.
+//! Every option is off by default. The seeded 32³ box gives the sums pinned
+//! after the v0.59.0 issue #61 pressure fix (the restricted residual sign/h²
+//! and open-top prolongation moves the default flow). Each option then runs on
+//! its own, and on a field cut into slabs, and the fields stay finite. The
+//! three projection presets each complete.
 
 use openember_core::{Grid, ProjectionPreset, SimParams, Solver, Volume};
 use openember_gpu::{GpuSolver, headless};
 
-/// The density sum of the seeded run at 32³ over twelve steps.
-const BASE_DENSITY: f32 = 2392.1367;
-/// The velocity sum of the same run.
-const BASE_VELOCITY: f32 = -44307.55;
+/// The density sum of the seeded run at 32³ over twelve steps after the
+/// v0.59.0 issue #61 pressure fix (was 2392.1367).
+const BASE_DENSITY: f32 = 2333.6265;
+/// The velocity sum of the same run after the same fix (was -44307.55).
+const BASE_VELOCITY: f32 = -10817.96;
 
 fn grid(size: u32) -> Grid {
     Grid {

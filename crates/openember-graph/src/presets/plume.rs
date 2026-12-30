@@ -107,5 +107,7 @@ pub fn plume_sim() -> SimulationParams {
         turbulence_time_scale: 1.0,
         reaction_sheet: 0.0,
         sheet_thickness: 0.25,
+        fast_projection: false,
+        pressure_tolerance: 0.05,
     }
 }

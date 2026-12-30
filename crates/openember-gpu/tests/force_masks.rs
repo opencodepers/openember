@@ -55,8 +55,19 @@ fn two_forces_add_up() {
     let only_y = run(&[y]).expect("y step");
     let both = run(&[x, y]).expect("both step");
     let i = index(16, 16, 16);
-    assert!((both.velocity[i][0] - only_x.velocity[i][0]).abs() < 1.0e-4);
-    assert!((both.velocity[i][1] - only_y.velocity[i][1]).abs() < 1.0e-4);
+    // The two forces add before the pressure projection, and the fixed
+    // multigrid projection is linear, so the combined step is the sum of the
+    // two single-force steps in every component. Comparing X and Y separately
+    // against only_x/only_y ignores the pressure gradient each force induces
+    // across the other component.
+    for axis in 0..3 {
+        let sum = only_x.velocity[i][axis] + only_y.velocity[i][axis];
+        let got = both.velocity[i][axis];
+        assert!(
+            (got - sum).abs() < 1.0e-4,
+            "component {axis}: both {got:e} vs only_x + only_y {sum:e}"
+        );
+    }
 }
 
 #[test]

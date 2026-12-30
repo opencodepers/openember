@@ -209,7 +209,10 @@ fn restrict_residual(@builtin(global_invocation_id) gid: vec3<u32>) {
                 let applied = 6.0 * a[level_address(i)]
                     - (a[level_address(xm)] + a[level_address(xp)] + a[level_address(ym)] + yp
                         + a[level_address(zm)] + a[level_address(zp)]);
-                sum += b[level_address(i)] - applied;
+                // Issue #61: smoother equation is 6p - sum = -rhs, so the
+                // residual is rhs + applied; the coarse cell is twice as wide,
+                // so the averaged residual is scaled by h^2 = 4.
+                sum += (b[level_address(i)] + applied) * 4.0;
                 count += 1.0;
             }
         }
@@ -252,5 +255,9 @@ fn prolong_add(@builtin(global_invocation_id) gid: vec3<u32>) {
     let c0 = c00 * (1.0 - wy.z) + c10 * wy.z;
     let c1 = c01 * (1.0 - wy.z) + c11 * wy.z;
     let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    c[level_address(i)] = c[level_address(i)] + c0 * (1.0 - wz.z) + c1 * wz.z;
+    // Issue #61: pressure is zero above the open top. The top fine row is
+    // blended toward zero: weight 0.75 when the fine height is even.
+    let top = (u.ny % 2u == 0u) && (gid.y + 1u == u.ny);
+    let weight = select(1.0, 0.75, top);
+    c[level_address(i)] = c[level_address(i)] + (c0 * (1.0 - wz.z) + c1 * wz.z) * weight;
 }
