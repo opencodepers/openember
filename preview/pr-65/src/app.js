@@ -4001,9 +4001,11 @@ async function settlePlayback() {
   pause();
   // An already-sent worker step can still resolve; let it settle before the
   // start frame is captured so filenames and pixels agree.
-  for (let i = 0; i < 600 && (state.solver.stepPending || state.solver.busy || state.solver.wrapPending); i++) {
+  const pending = () => state.solver.stepPending || state.solver.busy || state.solver.wrapPending;
+  for (let i = 0; i < 600 && pending(); i++) {
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
+  if (pending()) throw new Error("the solver is still busy; try the export again");
 }
 function sequenceIdentity() {
   const project = { ...state.project, history: undefined };
