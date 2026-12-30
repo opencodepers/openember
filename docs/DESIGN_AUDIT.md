@@ -628,3 +628,33 @@ before/after screenshots remain unverified (no display/Vulkan on this VM).
   No hardware GPU, Safari, Firefox, phone or Houdini check was done. The
   workbench image files for items 1 and 5 were generated and their DOM control
   counts checked, but not reviewed visually this turn.
+
+
+## v0.63.0 narrow-panel wrapping fix (item 4, 2026-12-30)
+
+- **Defect (before).** At a 240 px narrow panel width in a 1440x900 viewport,
+  the Export particle range row collapsed its text column to one character per
+  line and the first controls row overflowed the panel by 87 px (306 px row,
+  panel scrollWidth 326 vs clientWidth 238, content height 3,336 px). In the
+  240 px workbench card, `#wb-colour-value` overflowed the card by 78 px
+  (305 px wide) and `#wb-colour-value-long` by 30 px (257 px wide); the shared
+  `.oe-node-value` line had no wrap rule.
+- **Fix.** `.oe-export-item` now wraps, `.oe-export-text` takes a full line
+  with `min-width: 0` and `overflow-wrap: anywhere`, `.oe-export-controls`
+  can shrink (`flex: 0 1 auto; min-width: 0; max-width: 100%`) and caps its
+  children at 100% width; `.oe-export-controls .oe-text` uses the
+  `--oe-t3-field-value-col` token as its basis. `web/src/primitives.css` adds
+  the shared `.oe-node-value, .oe-node-write` rule (`min-width: 0;
+  max-width: 100%; overflow-wrap: anywhere; word-break: break-word`). Tokens
+  only; token, literal and Spectrum gates pass.
+- **After.** Export panel scrollWidth 238 = clientWidth 238, content height
+  477 px, 0 overflowing controls. Workbench colour lines are 214 px wide and
+  wrap inside the 240 px card (13 px inside the card edge); height grows from
+  42 to 63 px for the gradient-map line and 147 to 168 px for the long ramp.
+- **Evidence.** 1440x900 dark/light before/after stills:
+  `docs/measurements/v0.63.0-item4-{before,after}-{dark,light}-1440x900.png`
+  and `docs/measurements/v0.63.0-item4-colour-{before,after}-{dark,light}-1440x900.png`.
+  I viewed the dark before/after and the colour after images by eye. Numbers
+  and commands: `docs/measurements/v0.63.0-item4.md`. No hardware GPU,
+  Vulkan, Houdini, Safari, Firefox or phone check; no live WASM app click for
+  the export panel (harness uses exact index.html markup and app.css).

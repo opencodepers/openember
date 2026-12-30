@@ -63,6 +63,7 @@ body {
 
 .oe-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--oe-t3-toolbar-gap); min-width: 0; }
 .oe-state { color: var(--oe-t2-ink-subtle); font-size: var(--oe-t1-font-50); min-width: var(--oe-t3-field-value-col); }
+.oe-node-value, .oe-node-write { flex: 1 1 auto; min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
 
 /* Buttons: colour encodes the job, never decoration. */
 .oe-btn {
