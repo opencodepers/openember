@@ -100,9 +100,12 @@ Still different after v0.62.0 (honest open web export gaps):
   Export: Particles node, and its spawn range stays at the desktop default
   0..60; ZIP downloads do not resume. The frame range, step, file naming,
   row stream, manifest format and folder resume match the desktop node.
-- The browser cannot write a chosen folder/range with manifest and resume
-  except through the shared frame sequence exporter (PNG/half-float/float EXR);
-  GIF and multi-layer EXR are single-download actions.
+- The browser writes a chosen folder/range with manifest and resume through
+  the shared frame sequence exporter (PNG/half-float/float EXR) and the
+  particle range exporter (`exportParticlesRangeFolder`: selected range, step,
+  naming, shared `<name>.manifest.json`, reusing only matching files whose
+  manifest settings, byte size and checksum still match). GIF and multi-layer
+  EXR are single-download actions.
 - The two extra desktop AOVs (`pressure`, `six-point`) are not drawable in the
   web renderer, so no web PNG, EXR or multi-layer EXR carries them.
 

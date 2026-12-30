@@ -6,7 +6,7 @@
 //! building the web manifest through the WASM bridge) means the two writers
 //! cannot drift.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -164,8 +164,10 @@ impl ParticleManifest {
         if !self.matches(settings) {
             return out;
         }
+        let expected = settings.file_names();
+        let expected: HashSet<&str> = expected.iter().map(String::as_str).collect();
         for file in &self.files {
-            if !settings.file_names().contains(&file.path) {
+            if !expected.contains(file.path.as_str()) {
                 continue;
             }
             let Ok(bytes) = std::fs::read(folder.join(&file.path)) else {
