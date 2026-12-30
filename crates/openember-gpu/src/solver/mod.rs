@@ -409,9 +409,11 @@ impl GpuSolver {
         let mut level_dims = vec![grid.size];
         loop {
             let current = *level_dims.last().expect("level");
-            // Stop coarsening once any axis is one cell: the factor of four
-            // only fits levels where all three axes halve together.
-            if current.iter().all(|&n| n <= 4) || current.iter().any(|&n| n <= 1) {
+            // Coarsen until every axis is small. A one-cell axis stays one
+            // cell and the shader weights each axis by its own spacing ratio,
+            // so long axes on thin shaped grids can keep coarsening
+            // (v0.64.0 item 4).
+            if current.iter().all(|&n| n <= 4) {
                 break;
             }
             let next = [

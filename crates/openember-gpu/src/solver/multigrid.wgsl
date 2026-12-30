@@ -184,6 +184,13 @@ fn restrict_residual(@builtin(global_invocation_id) gid: vec3<u32>) {
         || gid.z < range.x || gid.z >= range.y || !in_coarse_slab(gid.z)) {
         return;
     }
+    // Per-axis restriction factor (fine cell / coarse cell)^2. Standard 2:1
+    // levels get 4 on every axis; a one-cell axis keeps factor 1 and uneven
+    // axes keep their own factor (v0.64.0 item 4).
+    let wx = (f32(u.nx) / f32(coarse.nx)) * (f32(u.nx) / f32(coarse.nx));
+    let wy = (f32(u.ny) / f32(coarse.ny)) * (f32(u.ny) / f32(coarse.ny));
+    let wz = (f32(u.nz) / f32(coarse.nz)) * (f32(u.nz) / f32(coarse.nz));
+    let cubic = abs(wx - 4.0) < 1.0e-6 && abs(wy - 4.0) < 1.0e-6 && abs(wz - 4.0) < 1.0e-6;
     let ci = gid.x + coarse.nx * (gid.y + coarse.ny * gid.z);
     var sum = 0.0;
     var count = 0.0;
@@ -206,13 +213,23 @@ fn restrict_residual(@builtin(global_invocation_id) gid: vec3<u32>) {
                 }
                 let zm = select(i, i - u.nx * u.ny, z > 0u);
                 let zp = select(i, i + u.nx * u.ny, z + 1u < u.nz);
-                let applied = 6.0 * a[level_address(i)]
+                let p = a[level_address(i)];
+                let applied = 6.0 * p
                     - (a[level_address(xm)] + a[level_address(xp)] + a[level_address(ym)] + yp
                         + a[level_address(zm)] + a[level_address(zp)]);
                 // Issue #61: smoother equation is 6p - sum = -rhs, so the
-                // residual is rhs + applied; the coarse cell is twice as wide,
-                // so the averaged residual is scaled by h^2 = 4.
-                sum += (b[level_address(i)] + applied) * 4.0;
+                // residual is rhs + applied; the coarse cell is twice as wide
+                // on a standard level, so the averaged residual is scaled by
+                // h^2 = 4. Thin levels weight each axis separately.
+                if (cubic) {
+                    sum += (b[level_address(i)] + applied) * 4.0;
+                } else {
+                    let residual = wx * (2.0 * p - a[level_address(xm)] - a[level_address(xp)])
+                        + wy * (2.0 * p - a[level_address(ym)] - yp)
+                        + wz * (2.0 * p - a[level_address(zm)] - a[level_address(zp)])
+                        + b[level_address(i)];
+                    sum += residual;
+                }
                 count += 1.0;
             }
         }
