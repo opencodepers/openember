@@ -506,6 +506,25 @@ spacing or radius literal was added; `design/check-literals.mjs`,
 `design/gen-tokens.mjs --check` and `check-spectrum.mjs` are the gates.
 
 
+## Eleventh pass: v0.61.0 web density self-shadow controls (2026-12-30)
+
+The v0.61.0 Render node panel adds **Density self-shadow** (Spectrum 2 switch)
+and **Self-shadow steps** (0..16, default 4) using the existing row and slider
+markup and generated tokens only; no colour, font-size, spacing or radius
+literal was added. The shared `.spectrum-Slider*`, `.spectrum-Switch*` and
+`.oe-row-head/.oe-row-inputs/.oe-row-toggle` rules moved from `app.css` to
+`primitives.css` so the app and workbench load the same styles. The web
+workbench "Density self-shadow controls" card now uses the exact Render-panel
+markup (`oe-row-toggle spectrum-Switch` with `spectrum-Switch-input/track` and
+`oe-row spectrum-Slider spectrum-Slider--sizeM` with
+`oe-range spectrum-Slider-input` and `spectrum-NumberField`) in on, off,
+disabled, slider and out-of-range error states, captured in
+`docs/measurements/v0.61.0-item1-workbench-{dark,light}-{comfortable,compact}-1440x900.png`.
+No visual defect was found in the switch and slider states; the workbench
+static gates (`gen-tokens --check`, `check-literals`, `check-spectrum`) pass.
+Desktop opencodepers-ui before/after screenshots remain unverified (no display
+or Vulkan adapter on this VM).
+
 ## Twelfth pass: curve key list, volumetric light controls and workbench line height (v0.61.0, 2026-12-30)
 
 Audit of the v0.60.0 curve-editor per-node/Preset key list and web volumetric
