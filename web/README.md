@@ -300,8 +300,8 @@ The solver cost is the same code path in both modes (the worker's own clock via
 `stepTimed`); the worker removes the solver and packing block from scrubbing and
 stepping. The renderer draw runs in the OffscreenCanvas render worker by
 default; software GL 10-frame component sum 316.4 ms/frame = 21.73 ms solve +
-1.38 ms upload + 293.24 ms render-and-probe (worker draw plus page-side work
-and the canvas probe; not an end-to-end wall timer), with a longest main-thread
+1.38 ms upload + 293.24 ms render-and-probe excluding upload (worker draw plus page-side
+work and the canvas probe; not an end-to-end wall timer), with a longest main-thread
 timer gap of 19.2 ms over 10 frames (best of 1 attempt; no hardware-GPU claim).
 The 250 ms software-GL gate was not moved and applies only to the main-thread
 fallback; the worker path is judged by a frame under 1000 ms and a gap under

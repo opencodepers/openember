@@ -243,8 +243,8 @@ try {
     `${st60.stepMs.toFixed(2)} ms/frame at 32³ (${f60.cells} cells), ${st60.substeps} substep(s), software GL in this check`);
   ok("software GL frame (step + upload + draw) stays interactive", frameBudgetOk(frame32),
     frame32.mode === "worker"
-      ? `${frame32.frameMs} ms/frame wall = ${frame32.solveMs} ms step + ${frame32.uploadMs} ms upload + ${frame32.drawMs} ms worker draw at 32³; longest main-thread timer gap ${frame32.gapMs} ms during the 10-frame run; software GL auto quality, no GPU claim; best of ${frameAttempts.length} attempt(s) ${frameAttempts.join("/")} ms`
-      : `${frame32.frameMs} ms/frame = ${frame32.solveMs} ms step + ${frame32.uploadMs} ms upload + ${frame32.drawMs} ms draw at 32³, main-thread renderer, software GL auto quality, no GPU claim; best of ${frameAttempts.length} attempt(s) ${frameAttempts.join("/")} ms`);
+      ? `${frame32.frameMs} ms/frame component sum = ${frame32.solveMs} ms solve + ${frame32.uploadMs} ms upload + ${frame32.drawMs} ms render-and-probe excluding upload (worker draw plus page-side work and canvas probe; not end-to-end wall time) at 32³; longest main-thread timer gap ${frame32.gapMs} ms during the 10-frame run; software GL auto quality, no GPU claim; best of ${frameAttempts.length} attempt(s) ${frameAttempts.join("/")} ms`
+      : `${frame32.frameMs} ms/frame component sum = ${frame32.solveMs} ms solve + ${frame32.uploadMs} ms upload + ${frame32.drawMs} ms draw+probe excluding upload (not end-to-end wall time) at 32³, main-thread renderer, software GL auto quality, no GPU claim; best of ${frameAttempts.length} attempt(s) ${frameAttempts.join("/")} ms`);
   ok("a render without new fields skips the volume upload", uploadSkip.uploadMs === 0 && uploadSkip.drawMs > 0,
     `second render on the same fields: upload ${uploadSkip.uploadMs} ms, draw ${uploadSkip.drawMs} ms`);
   // Play for a moment: the status line then shows the real frame rate and

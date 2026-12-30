@@ -52,8 +52,8 @@ blocked and unclaimed.
   shipped in 0.57.0; re-measured on software GL: `?offscreen=0` main-thread
   frame 336.4 ms vs default OffscreenCanvas worker 274.4 ms; 10-frame worker
   check component sum 316.4 ms/frame (21.73 ms solve + 1.38 ms upload + 293.24
-  ms render-and-probe, which is worker draw plus page-side work and the canvas
-  probe; not an end-to-end wall timer), longest main-thread gap 19.2 ms. Still on the main thread: UI/input/camera/timeline,
+  ms render-and-probe excluding upload, which is worker draw plus page-side work
+  and the canvas probe; not an end-to-end wall timer), longest main-thread gap 19.2 ms. Still on the main thread: UI/input/camera/timeline,
   solver message glue, the visible 2D canvas `drawImage(ImageBitmap)` blit,
   probes/captures/exports/MediaRecorder, and the full main-thread fallback.
   `docs/measurements/v0.60.0-item5.md`.
