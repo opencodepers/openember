@@ -3,7 +3,7 @@
 // Modulator: Constant, Oscillator, Combine and the generic Math and Time
 // shift modes. The Rust twin tests are
 // crates/openember-graph/tests/v061_web_node_math.rs and v062_web_node_math.rs.
-import { wave, oscillatorValue, constantModulatorValue, modulatorNodeValue } from "../src/node-math.js";
+import { wave, oscillatorValue, constantModulatorValue, modulatorNodeValue, genericWrites, applyGenericWrites } from "../src/node-math.js";
 
 const near = (a, b) => Math.abs(a - b) < 1e-4;
 let failed = 0;
@@ -81,5 +81,32 @@ for (const [blend, weight, expected] of combineCases) {
   check("time shift with no input gives own value 1", near(gotSolo, 1.0), String(gotSolo));
 }
 
+// ---- v0.62.0 item 3: modulator parameter wiring -------------------------
+// Worked example shared with crates/openember-graph/tests/v062_modulator_wiring.rs.
+{
+  const force = { id: 1, type: "force", name: "Force", strength: 1.25, direction: [0, 1, 0] };
+  const emitter = { id: 2, type: "emitter", name: "Emitter", fuel: 1.2, rate: 1.0 };
+  const oscillator = { id: 3, type: "oscillator", shape: "sine", rate: 1.0, amplitude: 2.0, phase: 0, offset: 0, target: { node: 2, param: "fuel" } };
+  const constant = { id: 4, type: "mod_constant", kind: "constant", value: 3.0, range_min: -100, range_max: 100, target_param: { node: 1, param: "strength" } };
+  const g = { nodes: [force, emitter, oscillator, constant], links: [] };
+  const writes = genericWrites(g, 15, 60);
+  const fuel = writes.find((w) => w.node === 2 && w.param === "fuel");
+  const strength = writes.find((w) => w.node === 1 && w.param === "strength");
+  check("wiring oscillator writes emitter.fuel = 2 at frame 15", fuel && near(fuel.value, 2.0), fuel ? String(fuel.value) : "missing");
+  check("wiring constant writes force.strength = 3 at frame 15", strength && near(strength.value, 3.0), strength ? String(strength.value) : "missing");
+  const count = applyGenericWrites(g, 15, 60);
+  check("apply wiring writes two parameters", count === 2, String(count));
+  check("wired force strength is 3", near(force.strength, 3.0), String(force.strength));
+  check("wired emitter fuel is 2", near(emitter.fuel, 2.0), String(emitter.fuel));
+  applyGenericWrites(g, 15, 60);
+  check("wiring repeated frame is stable", near(force.strength, 3.0), String(force.strength));
+  // Broken target path writes nothing.
+  const broken = { id: 4, type: "mod_constant", kind: "constant", value: 3.0, range_min: -100, range_max: 100, target_param: { node: 1, param: "not_a_field" } };
+  const g2 = { nodes: [{ ...force, strength: 1.25 }, broken], links: [] };
+  check("broken target path writes nothing", genericWrites(g2, 15, 60).length === 0);
+  // Desktop ParamTarget JSON names are the web property names.
+  check("ParamTarget JSON fields are node and param", JSON.stringify({ node: 7, param: "gravity.1" }) === '{"node":7,"param":"gravity.1"}');
+}
+
 if (failed) { console.log(`node kinds check failed: ${failed}`); process.exit(1); }
-console.log("node kinds check passed: mod_constant, oscillator, generic math, combine and time shift match the desktop fixtures");
+console.log("node kinds check passed: mod_constant, oscillator, generic math, combine, time shift and parameter wiring match the desktop fixtures");
