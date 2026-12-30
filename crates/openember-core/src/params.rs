@@ -74,6 +74,13 @@ pub struct SimParams {
     /// Time scale of the built-in turbulence force's slow twist and shear.
     /// One is the speed every release before this control used.
     pub turbulence_time_scale: f32,
+    /// Strength of the thin reaction sheet: a fast burn band where the gas
+    /// crosses the sheet temperature. Zero is off and keeps the old combust
+    /// path bit for bit.
+    pub reaction_sheet: f32,
+    /// Temperature width of the reaction sheet, in simulation temperature
+    /// units. Smaller values make a thinner, sharper flame sheet.
+    pub sheet_thickness: f32,
 }
 
 impl Default for SimParams {
@@ -108,6 +115,8 @@ impl Default for SimParams {
             turbulence_frequency: 0.25,
             turbulence_octaves: 2,
             turbulence_time_scale: 1.0,
+            reaction_sheet: 0.0,
+            sheet_thickness: 0.25,
         }
     }
 }

@@ -232,6 +232,8 @@ impl SceneSim {
             } else {
                 1.0
             },
+            reaction_sheet: 0.0,
+            sheet_thickness: 0.25,
         }
     }
 }

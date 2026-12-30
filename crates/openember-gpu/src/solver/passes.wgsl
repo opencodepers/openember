@@ -45,8 +45,8 @@ struct Uniforms {
     wind_y: f32,
     wind_z: f32,
     rk4: u32,
-    pad_rk4_a: u32,
-    pad_rk4_b: u32,
+    reaction_sheet: f32,
+    sheet_thickness: f32,
     pad_rk4_c: u32,
 };
 
@@ -125,6 +125,19 @@ fn finite_clamp(value: f32, maximum: f32) -> f32 {
         return 0.0;
     }
     return clamp(value, 0.0, maximum);
+}
+
+// 0.58.0 reaction sheet: the burn rate multiplier above ignition. The front
+// term is the 0.55.0 rule; the sheet adds a Gaussian burn band around
+// ignition + 0.75 with the tunable temperature width `sheet_thickness`.
+fn burn_rate(heat: f32) -> f32 {
+    let over = clamp((heat - u.ignition) / 0.5, 0.0, 4.0);
+    var rate = clamp(over * over, 0.25, 4.0);
+    if (u.reaction_sheet > 0.0) {
+        let x = (heat - (u.ignition + 0.75)) / max(u.sheet_thickness, 0.02);
+        rate = rate + u.reaction_sheet * exp(-x * x);
+    }
+    return rate;
 }
 
 fn cell_coordinates(p: vec3<f32>) -> Cell {
@@ -1273,8 +1286,7 @@ fn gradient_scalars_impl(gid: vec3<u32>) {
         // temperature over ignition (span 0.5, floor 0.25, cap 4 times the
         // base rate), the same rule as the CPU solver, so the reaction
         // settles into a thin front instead of a wide blob.
-        let over = clamp((heat - u.ignition) / 0.5, 0.0, 4.0);
-        let front = clamp(over * over, 0.25, 4.0);
+        let front = burn_rate(heat);
         let burned = min(smoke_fuel * burn * front, smoke_fuel);
         smoke_fuel = smoke_fuel - burned;
         heat = heat + burned * 4.0;
@@ -1329,8 +1341,7 @@ fn scalars_step(@builtin(global_invocation_id) gid: vec3<u32>) {
     // Combustion: the fuel above the ignition point burns into heat and smoke.
     let burn = min(3.0 * u.dt, 1.0);
     if (fuel[i] > 0.0 && temp[i] >= u.ignition) {
-        let over = clamp((temp[i] - u.ignition) / 0.5, 0.0, 4.0);
-        let front = clamp(over * over, 0.25, 4.0);
+        let front = burn_rate(temp[i]);
         let burned = min(fuel[i] * burn * front, fuel[i]);
         fuel[i] = fuel[i] - burned;
         temp[i] = temp[i] + burned * 4.0;

@@ -187,6 +187,18 @@ fn tabs_and_segments(ui: &mut Ui) {
 
 fn fields(ui: &mut Ui) {
     heading(ui, "Fields");
+    // 0.58.0 flame sheets and smoke column controls: the same token-styled
+    // slider rows as the Simulation and Render Settings panels.
+    let mut reaction = 12.0f32;
+    primitives::slider_field(ui, "Reaction sheet", &mut reaction, 0.0..=32.0);
+    let mut thickness = 0.14f32;
+    primitives::slider_field(ui, "Sheet thickness", &mut thickness, 0.02..=2.0);
+    let mut absorption = 3.0f32;
+    primitives::slider_field(ui, "Smoke absorption", &mut absorption, 0.0..=8.0);
+    let mut soot = 7.0f32;
+    primitives::slider_field(ui, "Soot density", &mut soot, 0.0..=8.0);
+    controls::picker(ui, "Reaction sheet — disabled", false);
+    ui.add_space(primitives::density_gap());
     let mut dt = 0.016f32;
     primitives::slider_field(ui, "dt", &mut dt, 0.001..=0.1);
     let mut substeps = 2.0f32;

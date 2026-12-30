@@ -1149,7 +1149,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     if ((mode < 5u || mode == 8u) && look_scene_on()) {
         let up = clamp(direction.y * 0.5 + 0.5, 0.0, 1.0);
         var scene_sky = mix(look.bottom.xyz, look.top.xyz, up);
-        let band = exp(-abs(direction.y) / max(look.scene_a.y, 0.001));
+        // 0.58.0: the horizon band uses the horizon softness (scene_b.w),
+        // not the checker contrast (scene_a.y). With checker 0.85 the whole
+        // sky was horizon-coloured and the configured top/bottom colours
+        // never showed; the smoke column needs that brighter sky behind it.
+        let band = exp(-abs(direction.y) / max(look.scene_b.w, 0.001));
         let horizon_colour = mix(look.scene_c.rgb, vec3<f32>(0.62, 0.34, 0.18), 0.62);
         scene_sky = mix(scene_sky, horizon_colour, band * 0.70);
         sky = scene_sky;
@@ -1714,10 +1718,13 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         // hot gate; a separate white term gated on high
                         // temperature (T 2.0..2.6, gain 2.5) adds the thin
                         // white edge only in the hottest cells.
+                        // 0.58.0: the hot gate adds a yellow-white core
+                        // tint (R > G > B) instead of pure white, so the core
+                        // moves from cream to yellow-white without clipping.
                         let gate = smoothstep(2.0, 2.6, temperature);
                         emission = black * burn * mix(1.0, soot_absorb, look.fire_a.w)
                             * (3.0 * (1.0 - gate));
-                        emission = emission + vec3<f32>(2.5) * gate;
+                        emission = emission + vec3<f32>(2.5, 1.95, 0.95) * gate;
                         // A blue chemiluminescence band where fresh fuel burns
                         // at the base, before the gas reaches full heat.
                         let band = exp(-pow((temperature - look.fire_b.y) / 0.6, 2.0));

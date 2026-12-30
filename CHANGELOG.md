@@ -2,7 +2,13 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
-## [Unreleased] — 0.58.0
+## [0.58.0] — 2026-12-30
+
+OpenEmber 0.58.0 adds the reaction-sheet term to the flame solver, fixes the
+sky horizon band, moves the hot core from cream to yellow-white and retunes
+`scene_campfire` and `scene_plume` for a dark smoke shroud against a brighter
+sky. Hardware-GPU timings, Houdini round trips and real phone/Safari/Firefox
+visual checks stay blocked and unclaimed.
 
 - **Effective-camera viewport gizmos (issue #56).** Every desktop viewport gizmo
   (collider, rotation ring, force, mask, mesh and scene overlays) projects with
@@ -24,6 +30,41 @@ All notable changes to OpenEmber go here. The project uses semantic versioning.
   `oe_export_sequence_manifest`) with Choose folder (File System Access API),
   Download ZIP, progress and Cancel. Measurement:
   `docs/measurements/0.58.0-item4.md`.
+- **Reaction-sheet term.** `SimParams.reaction_sheet` (default 0, old path)
+  adds a Gaussian burn-rate term centred at `ignition_temperature + 0.75` with
+  width `sheet_thickness` (default 0.25, clamped 0.02..2.0) in the CPU
+  `combust` loop and the GPU WGSL `burn_rate`. Zero strength ignores thickness
+  and keeps the old solver hashes. Simulation node gains **Reaction sheet** and
+  **Sheet thickness** rows on desktop, in the web Solver section and in the
+  workbench; both save in `.ember`.
+- **Sky band fix and warm gate.** `raymarch.wgsl` now uses the horizon softness
+  `look.scene_b.w` instead of the checker contrast, so `background_top` and
+  `background_bottom` show as configured. The hot emission gate is
+  `vec3(2.5, 1.95, 0.95) * gate`, giving a yellow-white core (p99 core RGB
+  236, 220, 175 at 128³, 229, 227, 188 at 256³) with 0 clipped pixels at
+  128³ and 0 at 256³.
+- **Smoke column controls.** The presets enable `smoke_coloring` with dark
+  `smoke_colour` `[0.12, 0.13, 0.16]`, `smoke_density_scale 1.6`,
+  `soot_density 10.0`, a neutral `scatter_albedo`, zero smoke dissipation and
+  emitter `soot 0.60`; the dark soot shroud stands in front of the brighter
+  sky. Render Settings gains **Smoke absorption**, **Sky top** and **Sky
+  bottom** rows on desktop; the web build already had those fields.
+- **Retuned presets.** `scene_campfire` and `scene_plume` use the sheet
+  controls, a hotter and faster emitter, calmer buoyancy, lower temperature
+  dissipation and a wider camera that keeps the flame in frame at 128³.
+- **Proof.** 1280x720 stills from `preset load scene_campfire` with the
+  canonical command: edge gradient 164.4 (128³) and 228.6 (256³)
+  levels per 1% width, beating v0.54.0's 144.4 and 223.9; core p99 RGB
+  236, 220, 175 / 229, 227, 188; 0 / 0 clipped pixels;
+  density AOV shows smoke in 43.3% of upper-frame pixels at frame 30.
+  Four-panel comparison sheet, metrics JSON, density AOV, benchmark
+  `docs/benchmarks/v0.58.0.{json,md}`, README, ROADMAP, RENDER-QUALITY and
+  `docs/releases/v0.58.0.md`. Still not reached: razor-thin curling sheets, a
+  tall smoke stack to the top of frame, hardware-GPU timings.
+- **Design gate.** New desktop rows use the slider and colour row primitives
+  and generated Spectrum tokens; workbench card "Flame sheets and smoke" has
+  default, disabled, error and long-label states in dark/light and
+  comfortable/compact; captures recorded in `docs/DESIGN_AUDIT.md` ninth pass.
 
 ## [0.57.0] — 2026-12-29
 

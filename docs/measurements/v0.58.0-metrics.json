@@ -1,0 +1,87 @@
+{
+  "128": {
+    "block_mean": 16.436541579349775,
+    "blue_px": 0,
+    "bright_px": 29616,
+    "clip_px": 0,
+    "edge_max": 447.251505693927,
+    "edge_mean": 164.36541579349776,
+    "fire_px": 140529,
+    "grad_max_raw": 34.941523882338046,
+    "grad_mean_raw": 12.841048108867012,
+    "height": 720,
+    "mean_lum": 61.41741578233507,
+    "p99_all": [
+      225,
+      207,
+      158
+    ],
+    "p99_core": [
+      236,
+      220,
+      175
+    ],
+    "path": "/tmp/pz/final2_128/plume_0030.png",
+    "smoke_band_rows": 468,
+    "smoke_frac_top": 0.02260783920940171,
+    "smoke_px_top": 13543,
+    "smoke_shade_mean": 11.132310429742246,
+    "width": 1280,
+    "file": "docs/measurements/v0.58.0-proof-128-f30.png",
+    "scene": "scene_campfire, frame 30, 1280x720, 128\u00b3 samples 8 / 256\u00b3 samples 6, ssaa 1, detail 1.0"
+  },
+  "256": {
+    "block_mean": 22.85848858155009,
+    "blue_px": 0,
+    "bright_px": 67984,
+    "clip_px": 0,
+    "edge_max": 666.5498972638132,
+    "edge_mean": 228.5848858155009,
+    "fire_px": 253239,
+    "grad_max_raw": 52.074210723735405,
+    "grad_mean_raw": 17.85819420433601,
+    "height": 720,
+    "mean_lum": 75.36967730381944,
+    "p99_all": [
+      228,
+      218,
+      176
+    ],
+    "p99_core": [
+      229,
+      227,
+      188
+    ],
+    "path": "/tmp/pz/final2_256/plume_0030.png",
+    "smoke_band_rows": 468,
+    "smoke_frac_top": 0.04975460737179487,
+    "smoke_px_top": 29805,
+    "smoke_shade_mean": 15.863992918973354,
+    "width": 1280,
+    "file": "docs/measurements/v0.58.0-proof-256-f30.png",
+    "scene": "scene_campfire, frame 30, 1280x720, 128\u00b3 samples 8 / 256\u00b3 samples 6, ssaa 1, detail 1.0"
+  },
+  "density_128": {
+    "file": "docs/measurements/v0.58.0-density-128-f30.png",
+    "aov": "density",
+    "frame": 30,
+    "upper65_background_deviation_over_12_frac": 0.433,
+    "upper65_mean_deviation": 20.36,
+    "background_rgb": [
+      136,
+      154,
+      179
+    ]
+  },
+  "v054_reference": {
+    "edge_mean": {
+      "128": 144.4,
+      "256": 223.9
+    },
+    "edge_max": {
+      "128": 409.8,
+      "256": 833.9
+    },
+    "clip_px": 0
+  }
+}

@@ -116,6 +116,8 @@ pub fn spec(label: &str) -> Option<Spec> {
         "MacCormack advection" => Spec::new(0.0, 0.0, 1.0),
         "Sub-grid turbulence strength" => Spec::new(0.0, 0.0, 2.0),
         "Sub-grid turbulence scale" => Spec::new(4.0, 0.1, 4.0),
+        "Reaction sheet" => Spec::new(0.0, 0.0, 32.0),
+        "Sheet thickness" => Spec::new(0.25, 0.02, 2.0),
         // Render
         "Exposure" => Spec::new(1.0, 0.0, 4.0),
         "Bloom" => Spec::new(0.1, 0.0, 0.6),
@@ -291,6 +293,14 @@ pub fn write(
                 }
                 "Sub-grid turbulence scale" => {
                     params.subgrid_scale = value.clamp(0.1, 4.0);
+                    written = true;
+                }
+                "Reaction sheet" => {
+                    params.reaction_sheet = value.clamp(0.0, 32.0);
+                    written = true;
+                }
+                "Sheet thickness" => {
+                    params.sheet_thickness = value.clamp(0.02, 2.0);
                     written = true;
                 }
                 _ => {}
