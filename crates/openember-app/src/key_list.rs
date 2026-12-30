@@ -109,6 +109,49 @@ pub fn remove(timeline: &mut Timeline, path: &str, frame: u32) -> bool {
     timeline.remove_key(path, frame)
 }
 
+/// Marks one key row as selected, for pointer clicks and keyboard navigation.
+pub fn select_key(selected: &mut Option<(String, u32)>, path: &str, frame: u32) {
+    *selected = Some((path.to_string(), frame));
+}
+
+/// Moves the selected key up or down the visible rows. Returns the new
+/// selection, or keeps the current one when the list is empty.
+pub fn step_selection(
+    selected: Option<&(String, u32)>,
+    rows: &[Row],
+    delta: i32,
+) -> Option<(String, u32)> {
+    let flat: Vec<(&str, u32)> = rows
+        .iter()
+        .flat_map(|row| row.keys.iter().map(move |key| (row.path.as_str(), key.frame)))
+        .collect();
+    if flat.is_empty() {
+        return selected.cloned();
+    }
+    let current = selected
+        .and_then(|(path, frame)| {
+            flat.iter()
+                .position(|(p, f)| *p == path.as_str() && *f == *frame)
+        })
+        .unwrap_or(0) as i32;
+    let next = (current + delta).clamp(0, flat.len() as i32 - 1) as usize;
+    Some((flat[next].0.to_string(), flat[next].1))
+}
+
+/// Removes the selected key from the timeline. Clears the selection when the
+/// key was there. The pointer cross and the Delete/Backspace keys both use it.
+pub fn remove_selected(
+    timeline: &mut Timeline,
+    selected: &mut Option<(String, u32)>,
+) -> bool {
+    let Some((path, frame)) = selected.clone() else {
+        return false;
+    };
+    let removed = timeline.remove_key(&path, frame);
+    *selected = None;
+    removed
+}
+
 /// The bar publishes the picked node's paths, the track scale and the left
 /// edge of the visible window each frame.
 pub fn publish(
@@ -162,6 +205,16 @@ pub fn panel(ui: &mut Ui, timeline: &mut Timeline, frame: u32) -> bool {
         rows(timeline, &paths)
     };
     let key_count: usize = rows.iter().map(|row| row.keys.len()).sum();
+    let selection_id = egui::Id::new("openember_key_list_selection");
+    let mut selected = ui.data(|data| data.get_temp::<(String, u32)>(selection_id));
+    if let Some(entry) = &selected {
+        let still_there = rows
+            .iter()
+            .any(|row| row.path == entry.0 && row.keys.iter().any(|key| key.frame == entry.1));
+        if !still_there {
+            selected = None;
+        }
+    }
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.label(
@@ -180,9 +233,9 @@ pub fn panel(ui: &mut Ui, timeline: &mut Timeline, frame: u32) -> bool {
         RichText::new(if rows.is_empty() {
             "No keys yet. Use the diamond next to a timeline track or Add key here."
         } else if paths.is_empty() {
-            "All animated channels. Pick a node to filter the list."
+            "All animated channels, including preset keys. Pick a node to filter the list."
         } else {
-            "Selected node. Edit time, value or interpolation in the table."
+            "Selected node. Click a key or use the arrow keys, then Delete removes it."
         })
         .size(theme::FONT_SMALL)
         .color(theme::muted()),
@@ -217,15 +270,49 @@ pub fn panel(ui: &mut Ui, timeline: &mut Timeline, frame: u32) -> bool {
                     let mut current_frame = key.frame;
                     let mut here = current_frame == frame;
                     ui.horizontal(|ui| {
-                        // A slim strip: where this key sits on the track.
-                        let (strip, _) =
-                            ui.allocate_exact_size(egui::vec2(26.0, 14.0), Sense::hover());
+                        // A slim strip: where this key sits on the track. It is
+                        // also the pointer target that selects the row for the
+                        // keyboard (Up/Down, Enter jump, Delete removes).
+                        let is_selected = selected
+                            .as_ref()
+                            .is_some_and(|(p, f)| *p == row.path && *f == key.frame);
+                        let (strip, strip_response) =
+                            ui.allocate_exact_size(egui::vec2(26.0, 14.0), Sense::click());
                         let painter = ui.painter_at(strip);
-                        painter.rect_filled(strip, 1.0, theme::surface_3());
+                        painter.rect_filled(
+                            strip,
+                            1.0,
+                            if is_selected {
+                                theme::accent()
+                            } else {
+                                theme::surface_3()
+                            },
+                        );
                         let left = strip.min.x + 2.0;
                         let x = left + (current_frame as f32 - view_start) * pixels_per_frame;
                         if x >= left && x <= strip.max.x - 2.0 {
-                            painter.vline(x, strip.y_range(), Stroke::new(1.0, theme::accent()));
+                            painter.vline(
+                                x,
+                                strip.y_range(),
+                                Stroke::new(
+                                    1.0,
+                                    if is_selected {
+                                        theme::surface_2()
+                                    } else {
+                                        theme::accent()
+                                    },
+                                ),
+                            );
+                        }
+                        if strip_response.clicked() {
+                            select_key(&mut selected, &row.path, key.frame);
+                        }
+                        if is_selected {
+                            strip_response.on_hover_text(
+                                "selected: Up/Down moves to another key, Enter jumps the playhead, Delete removes it",
+                            );
+                        } else {
+                            strip_response.on_hover_text("click to select this key row");
                         }
                         // Editable frame.
                         let frame_edit = ui.add(
@@ -251,18 +338,18 @@ pub fn panel(ui: &mut Ui, timeline: &mut Timeline, frame: u32) -> bool {
                             changed = true;
                         }
                         // Editable interpolation.
-                        let mut selected = key.interpolation;
+                        let mut interp = key.interpolation;
                         egui::ComboBox::from_id_salt((
                             "openember_key_list_interp",
                             row.path.as_str(),
                             key.frame,
                         ))
                         .width(62.0)
-                        .selected_text(selected.label())
+                        .selected_text(interp.label())
                         .show_ui(ui, |ui| {
                             for kind in Interpolation::ALL {
                                 if ui
-                                    .selectable_value(&mut selected, kind, kind.label())
+                                    .selectable_value(&mut interp, kind, kind.label())
                                     .clicked()
                                     && timeline.set_interpolation(&row.path, current_frame, kind)
                                 {
@@ -282,6 +369,7 @@ pub fn panel(ui: &mut Ui, timeline: &mut Timeline, frame: u32) -> bool {
                             &format!("jump the playhead to frame {current_frame}"),
                         );
                         if jump.clicked() {
+                            select_key(&mut selected, &row.path, current_frame);
                             ask(ui.ctx(), Request::Seek(current_frame));
                         }
                         if openember_ui::icons::small_icon_button(
@@ -293,6 +381,7 @@ pub fn panel(ui: &mut Ui, timeline: &mut Timeline, frame: u32) -> bool {
                         )
                         .clicked()
                         {
+                            select_key(&mut selected, &row.path, current_frame);
                             ask(
                                 ui.ctx(),
                                 Request::Remove {
@@ -306,6 +395,33 @@ pub fn panel(ui: &mut Ui, timeline: &mut Timeline, frame: u32) -> bool {
                 ui.add_space(4.0);
             }
         });
+    if !ui.ctx().egui_wants_keyboard_input() {
+        let (remove, seek, delta) = ui.input(|input| {
+            (
+                input.key_pressed(egui::Key::Delete) || input.key_pressed(egui::Key::Backspace),
+                input.key_pressed(egui::Key::Enter),
+                if input.key_pressed(egui::Key::ArrowDown) {
+                    1
+                } else if input.key_pressed(egui::Key::ArrowUp) {
+                    -1
+                } else {
+                    0
+                },
+            )
+        });
+        if delta != 0 {
+            selected = step_selection(selected.as_ref(), &rows, delta);
+        }
+        if let Some((path, target)) = selected.clone() {
+            if remove {
+                ask(ui.ctx(), Request::Remove { path, frame: target });
+                selected = None;
+            } else if seek {
+                ask(ui.ctx(), Request::Seek(target));
+            }
+        }
+    }
+    ui.data_mut(|data| data.insert_temp(selection_id, selected));
     changed
 }
 
@@ -447,6 +563,49 @@ mod tests {
         let keys = timeline.keys_of("sim.buoyancy");
         assert_eq!(keys.len(), 2);
         assert!((keys[1].value - 4.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn adding_selecting_and_deleting_a_key_from_the_list_works_by_keyboard_and_pointer() {
+        let mut timeline = Timeline::default();
+        // Add a key, as the Add key button or double-click does.
+        timeline.set_key("sim.buoyancy", 12, 2.5);
+        let mut selected = None;
+        // Pointer click on the key row's strip selects it.
+        select_key(&mut selected, "sim.buoyancy", 12);
+        assert_eq!(selected, Some(("sim.buoyancy".to_string(), 12)));
+        let listed = all_rows(&timeline);
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].keys[0].value, 2.5);
+        // Keyboard Down/Up walks the visible keys.
+        let mut second = timeline.clone();
+        second.set_key("sim.buoyancy", 20, 1.5);
+        let rows = all_rows(&second);
+        let down = step_selection(selected.as_ref(), &rows, 1).expect("next key");
+        assert_ne!(down, selected.clone().unwrap());
+        let up = step_selection(Some(&down), &rows, -1).expect("previous key");
+        assert_eq!(Some(up), selected.clone());
+        // Delete/Backspace removes exactly the selected key and clears the row.
+        assert!(remove_selected(&mut timeline, &mut selected));
+        assert!(timeline.keys_of("sim.buoyancy").is_empty());
+        assert_eq!(selected, None);
+        assert!(!remove_selected(&mut timeline, &mut selected));
+    }
+
+    #[test]
+    fn preset_keys_are_listed_when_no_node_is_picked() {
+        let mut timeline = Timeline::default();
+        timeline.set_key("preset.custom.shaft", 5, 1.25);
+        timeline.set_key("sim.buoyancy", 0, 0.5);
+        let listed = all_rows(&timeline);
+        assert!(listed.iter().any(|row| row.path == "preset.custom.shaft"));
+        assert_eq!(
+            listed
+                .iter()
+                .find(|row| row.path == "preset.custom.shaft")
+                .map(|row| row.keys.len()),
+            Some(1)
+        );
     }
 
     #[test]

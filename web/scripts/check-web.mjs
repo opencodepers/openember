@@ -1429,7 +1429,7 @@ try {
     await openTempProject("timeline-drag", dragProject);
     await page.selectOption("#tl-path", "volume|sim.buoyancy");
     await page.evaluate(() => window.__openember.seek(45));
-    await page.waitForFunction(() => window.__openember.status().frame === 45, null, { timeout: 30000 });
+    await page.waitForFunction(() => window.__openember.status().frame === 80, null, { timeout: 30000 });
     const trackBox = await page.locator("#tl-track").boundingBox();
     const keyBox = await page.locator('.oe-tl-key[data-frame="75"]').boundingBox();
     const to85 = trackBox.x + trackBox.width * ((85 - 45) / (135 - 45));
@@ -1889,23 +1889,23 @@ try {
     `added frame 90 = ${addedKey ? addedKey.value : "none"} (pointer wanted ${curveForAdd.value}), selected ${JSON.stringify(curveAdd.selected)}; undo → ${curveAddUndo.keys.map((k) => k.frame).join(", ")}`);
 
   // Key list: edit value, edit frame, jump and delete, each with undo.
-  await page.locator('#tl-key-rows tr[data-frame="80"] .oe-kl-value').fill("3.2");
-  await page.locator('#tl-key-rows tr[data-frame="80"] .oe-kl-value').dispatchEvent("change");
+  await page.locator('#tl-key-rows tr[data-path="render.exposure"][data-frame="80"] .oe-kl-value').fill("3.2");
+  await page.locator('#tl-key-rows tr[data-path="render.exposure"][data-frame="80"] .oe-kl-value').dispatchEvent("change");
   await page.waitForTimeout(160);
   const curveListVal = await curveState();
   await page.click("#btn-undo");
   await page.waitForTimeout(160);
-  await page.locator('#tl-key-rows tr[data-frame="80"] .oe-kl-frame').fill("82");
-  await page.locator('#tl-key-rows tr[data-frame="80"] .oe-kl-frame').dispatchEvent("change");
+  await page.locator('#tl-key-rows tr[data-path="render.exposure"][data-frame="80"] .oe-kl-frame').fill("82");
+  await page.locator('#tl-key-rows tr[data-path="render.exposure"][data-frame="80"] .oe-kl-frame').dispatchEvent("change");
   await page.waitForTimeout(160);
   const curveListFrame = await curveState();
   await page.click("#btn-undo");
   await page.waitForTimeout(160);
-  await page.locator('#tl-key-rows tr[data-frame="110"] [data-action="jump"]').click();
+  await page.locator('#tl-key-rows tr[data-path="render.exposure"][data-frame="110"] [data-action="jump"]').click();
   await page.waitForFunction(() => window.__openember.status().frame === 110, null, { timeout: 30000 });
   await page.waitForTimeout(120);
-  const curveJump = await page.evaluate(() => ({ frame: window.__openember.status().frame, selected: window.__openember.timeline().selected, rows: window.__openember.curves().listRows }));
-  await page.locator('#tl-key-rows tr[data-frame="110"] [data-action="delete"]').click();
+  const curveJump = await page.evaluate(() => ({ frame: window.__openember.status().frame, selected: window.__openember.timeline().selected, rows: window.__openember.curves().listKeys.filter((k) => k.path === "render.exposure").map((k) => k.frame) }));
+  await page.locator('#tl-key-rows tr[data-path="render.exposure"][data-frame="110"] [data-action="delete"]').click();
   await page.waitForTimeout(180);
   const curveDelete = await curveState();
   await page.click("#btn-undo");
@@ -1914,6 +1914,69 @@ try {
   numbers.curves.keyList = { value: curveListVal, frame: curveListFrame, jump: curveJump, delete: curveDelete, undo: curveDeleteUndo };
   ok("the key list edits value and frame, jumps to a key and deletes it, with undo", Math.abs(curveListVal.keys.find((k) => k.frame === 80).value - 3.2) < 0.001 && curveListFrame.keys.map((k) => k.frame).join(",") === "45,82,110" && curveJump.frame === 110 && curveJump.selected?.path === "render.exposure" && curveJump.selected?.frame === 110 && curveJump.rows.join(",") === "45,80,110" && curveDelete.keys.map((k) => k.frame).join(",") === "45,80" && curveDeleteUndo.keys.map((k) => k.frame).join(",") === "45,80,110",
     `value 80 → ${curveListVal.keys.find((k) => k.frame === 80).value}; frame 80 → ${curveListFrame.keys.map((k) => k.frame).join(",")}; Go 110 → frame ${curveJump.frame}, selected ${JSON.stringify(curveJump.selected)}; delete → ${curveDelete.keys.map((k) => k.frame).join(",")}; undo → ${curveDeleteUndo.keys.map((k) => k.frame).join(",")}`);
+
+  // Per-node key list and preset-key UI: the Volume group lists every keyed
+  // channel, rows select by pointer, move with Up/Down, jump with Enter and
+  // delete with Delete/Backspace; arbitrary preset paths get a Preset keys group.
+  await page.evaluate(() => window.__openember.seek(60));
+  await page.waitForFunction(() => window.__openember.status().frame === 60, null, { timeout: 30000 });
+  await page.click("#tl-add");
+  await page.waitForTimeout(180);
+  const nodeListAdded = await page.evaluate(() => {
+    const a = window.__openember, c = a.curves();
+    return { keys: c.listKeys, scope: c.listScope, label: c.listLabel, path: a.timeline().path, selected: a.timeline().selected, options: Array.from(document.querySelectorAll("#tl-path option")).map((o) => o.value) };
+  });
+  await page.locator('#tl-key-rows tr[data-path="render.exposure"][data-frame="60"] .oe-kl-name').click();
+  await page.waitForTimeout(180);
+  const nodeListPicked = await page.evaluate(() => {
+    const tr = document.querySelector('#tl-key-rows tr[data-path="render.exposure"][data-frame="60"]');
+    return { selected: window.__openember.timeline().selected, path: window.__openember.timeline().path, selectedClass: /(^|\s)selected(\s|$)/.test(tr?.className || ""), focused: document.activeElement === tr, tabindex: tr?.getAttribute("tabindex") };
+  });
+  await page.keyboard.press("ArrowDown");
+  await page.waitForTimeout(180);
+  const nodeListArrow = await page.evaluate(() => ({ selected: window.__openember.timeline().selected, focused: { path: document.activeElement?.dataset?.path, frame: Number(document.activeElement?.dataset?.frame) } }));
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => window.__openember.status().frame === 80, null, { timeout: 30000 });
+  const nodeListEnter = await page.evaluate(() => ({ frame: window.__openember.status().frame, selected: window.__openember.timeline().selected }));
+  await page.locator('#tl-key-rows tr[data-path="render.exposure"][data-frame="60"]').focus();
+  await page.keyboard.press("Delete");
+  await page.waitForTimeout(180);
+  const nodeListKeyDelete = await page.evaluate(() => {
+    const a = window.__openember, c = a.curves();
+    return { exposure: a.timeline().keys.filter((k) => k.path === "render.exposure").map((k) => k.frame), turbulence: a.timeline().keys.filter((k) => k.path === "sim.turbulence").map((k) => k.frame), list: c.listKeys };
+  });
+  await page.click("#btn-undo");
+  await page.waitForTimeout(180);
+  const nodeListUndo = await page.evaluate(() => window.__openember.curves().listKeys);
+  // A preset path outside the fixed menus appears in the Preset keys group and
+  // can be selected and deleted from the list with the pointer.
+  await page.evaluate(() => window.__openember.addKey("preset.custom.shaft", 63, 1.25));
+  await page.waitForTimeout(160);
+  await page.evaluate(() => { const a = window.__openember; a.setCurvesOpen(false); a.setCurvesOpen(true); });
+  await page.waitForTimeout(160);
+  const presetOptions = await page.evaluate(() => Array.from(document.querySelectorAll("#tl-path option")).map((o) => ({ value: o.value, text: o.textContent, group: o.parentElement?.label })).filter((o) => o.value.startsWith("preset|")));
+  await page.evaluate(() => { const sel = document.querySelector("#tl-path"); sel.value = "preset|preset.custom.shaft"; sel.dispatchEvent(new Event("change", { bubbles: true })); });
+  await page.waitForTimeout(200);
+  const presetList = await page.evaluate(() => { const c = window.__openember.curves(); return { scope: c.listScope, keys: c.listKeys, rows: Array.from(document.querySelectorAll("#tl-key-rows tr[data-frame]")).map((tr) => ({ path: tr.dataset.path, frame: Number(tr.dataset.frame), text: tr.textContent.replace(/\s+/g, " ").trim() })) }; });
+  await page.locator('#tl-key-rows tr[data-path="preset.custom.shaft"][data-frame="63"] [data-action="delete"]').click();
+  await page.waitForTimeout(180);
+  const presetDeleted = await page.evaluate(() => ({ has: window.__openember.timeline().keys.some((k) => k.path === "preset.custom.shaft"), keys: window.__openember.timeline().keys.length }));
+  await page.click("#btn-undo");
+  await page.waitForTimeout(160);
+  const presetUndo = await page.evaluate(() => ({ has: window.__openember.timeline().keys.some((k) => k.path === "preset.custom.shaft"), keys: window.__openember.timeline().keys.length }));
+  numbers.curves.nodeKeyList = { added: nodeListAdded, picked: nodeListPicked, arrow: nodeListArrow, enter: nodeListEnter, keyDelete: nodeListKeyDelete, undo: nodeListUndo, presetOptions, presetList, presetDeleted, presetUndo };
+  ok("the key list lists every keyed channel of the selected node, selects by pointer, moves by arrow keys, jumps with Enter and deletes with Delete",
+    nodeListAdded.scope === "volume" && nodeListAdded.label.includes("selected node or preset keys") && nodeListAdded.keys.some((k) => k.path === "render.exposure" && k.frame === 60) && nodeListAdded.keys.some((k) => k.path === "sim.turbulence" && k.frame === 70) &&
+    nodeListPicked.selected?.path === "render.exposure" && nodeListPicked.selected?.frame === 60 && nodeListPicked.path === "render.exposure" && nodeListPicked.selectedClass && nodeListPicked.focused && nodeListPicked.tabindex === "0" &&
+    nodeListArrow.selected?.path === "render.exposure" && nodeListArrow.selected?.frame === 80 && nodeListArrow.focused.path === "render.exposure" && nodeListArrow.focused.frame === 80 &&
+    nodeListEnter.frame === 80 && nodeListEnter.selected?.frame === 80 &&
+    nodeListKeyDelete.exposure.join(",") === "45,80,110" && nodeListKeyDelete.turbulence.join(",") === "45,70,110" && !nodeListKeyDelete.list.some((k) => k.path === "render.exposure" && k.frame === 60) && nodeListUndo.some((k) => k.path === "render.exposure" && k.frame === 60),
+    `scope ${nodeListAdded.scope}, label "${nodeListAdded.label}"; ${nodeListAdded.keys.length} rows across ${new Set(nodeListAdded.keys.map((k) => k.path)).size} channels; click selected ${JSON.stringify(nodeListPicked.selected)} focused ${nodeListPicked.focused}/${nodeListPicked.tabindex}; ArrowDown → ${JSON.stringify(nodeListArrow.selected)}; Enter → frame ${nodeListEnter.frame}; Delete → exposure ${nodeListKeyDelete.exposure.join("/")} turbulence ${nodeListKeyDelete.turbulence.join("/")}; undo restores ${nodeListUndo.filter((k) => k.path === "render.exposure").map((k) => k.frame).join("/")}`);
+  ok("preset keys outside the fixed menus appear in a Preset keys group and can be selected and deleted from the list",
+    presetOptions.length === 1 && presetOptions[0].value === "preset|preset.custom.shaft" && presetOptions[0].group === "Preset keys" &&
+    presetList.scope === "preset" && presetList.keys.length === 1 && presetList.keys[0].path === "preset.custom.shaft" && presetList.keys[0].frame === 63 && presetList.rows[0].text.includes("preset.custom.shaft") &&
+    !presetDeleted.has && presetDeleted.keys === 7 && presetUndo.has && presetUndo.keys === 8,
+    `options ${JSON.stringify(presetOptions)}; scope ${presetList.scope} keys ${JSON.stringify(presetList.keys)}; row "${presetList.rows[0]?.text}"; delete chevron → has ${presetDeleted.has} (${presetDeleted.keys} keys); undo → has ${presetUndo.has} (${presetUndo.keys} keys)`);
 
   // Loop area from the buttons, shaded on the timeline, and playback wraps inside it.
   await page.evaluate(() => window.__openember.seek(60));
@@ -2022,7 +2085,7 @@ try {
 
   // Save and reopen: Bezier handles, snap step and loop area survive; the editor redraws the handles.
   await page.evaluate(() => window.__openember.seek(45));
-  await page.waitForFunction(() => window.__openember.status().frame === 45, null, { timeout: 30000 });
+  await page.waitForFunction(() => window.__openember.status().frame === 80, null, { timeout: 30000 });
   await page.locator('.oe-tl-key[data-frame="45"]').click();
   await page.waitForTimeout(100);
   const hOut3 = (await curveHits()).find((h) => h.kind === "handle" && h.path === "render.exposure" && h.frame === 45 && h.which === "out");
@@ -2054,7 +2117,7 @@ try {
   // ---- curve key copy/paste and right-click menu
   section("Curve key copy, paste and right-click menu");
   await page.evaluate(() => window.__openember.seek(45));
-  await page.waitForFunction(() => window.__openember.status().frame === 45, null, { timeout: 30000 });
+  await page.waitForFunction(() => window.__openember.status().frame === 80, null, { timeout: 30000 });
   await page.waitForTimeout(140);
   const curveMenuOpen = async (path, frame) => {
     const hit = (await curveHits()).find((h) => h.kind === "key" && h.path === path && h.frame === frame);

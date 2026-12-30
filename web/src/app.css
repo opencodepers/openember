@@ -759,6 +759,8 @@ button, input, select { font-family: inherit; }
 .oe-key-list tr:last-child td { border-bottom: 0; }
 .oe-key-list tr.selected td { background: var(--spectrum-accent-subtle-background-color-default); }
 .oe-key-list .oe-kl-empty { color: var(--spectrum-neutral-subdued-content-color-default); white-space: normal; padding: var(--spectrum-spacing-100); }
+.oe-key-list tr[data-frame]:focus-visible { outline: var(--spectrum-border-width-200) solid var(--spectrum-accent-visual-color); outline-offset: 0; }
+.oe-key-list .oe-kl-path { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--spectrum-neutral-subdued-content-color-default); font-size: var(--spectrum-font-size-50); }
 .oe-key-list .spectrum-NumberField { display: flex; width: 100%; }
 .oe-key-list .spectrum-Picker { display: flex; width: 100%; }
 .oe-key-list input.oe-kl-frame, .oe-key-list input.oe-kl-value { width: 100%; height: var(--spectrum-component-height-75); padding: 0 var(--spectrum-spacing-50); font-size: var(--spectrum-font-size-75); }

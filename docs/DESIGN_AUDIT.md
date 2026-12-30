@@ -482,3 +482,25 @@ or layout was added, so no new UI screenshot was captured on this VM; the
 static gates (`node design/gen-tokens.mjs --check`,
 `node design/check-literals.mjs`) pass. Fresh captures remain for the next
 desktop/web capture run, and hardware-GPU rendering was not viewed by eye.
+
+
+## Tenth pass: web volumetric light and per-node curve key list (v0.60.0, 2026-12-30)
+
+Web render adds the desktop VolumeLight node to the WebGL 2 beauty and
+Scattering passes: up to four enabled nodes (point or directional, cone angle,
+falloff, colour and shadow density) are read from the project graph and packed
+like the desktop look block. It uses the existing Node Details schema rows for
+VolumeLight, no new UI primitives, colours or tokens. Bloom was already in the
+WebGL 2 post chain and is unchanged; the before/after stills and limits are in
+`docs/measurements/v0.60.0-item3.md`.
+
+The curve editor key list now lists every keyed channel of the selected timeline
+node group, plus a Preset keys group for arbitrary keyed paths loaded from a
+project or preset. Rows are focusable (`tabindex=0`, selected state and focus
+outline use existing generated Spectrum tokens and component classes only), and
+support pointer selection, Up/Down movement, Enter jump and Delete/Backspace
+removal. The desktop key list gains the same row selection and keyboard keys in
+existing egui theme tokens. The workbench gains a Curve editor key list card
+with normal, selected, preset-key and empty states. No colour, font-size,
+spacing or radius literal was added; `design/check-literals.mjs`,
+`design/gen-tokens.mjs --check` and `check-spectrum.mjs` are the gates.
