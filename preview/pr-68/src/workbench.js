@@ -122,7 +122,7 @@
     field("Pressure tolerance", tol),
     row("disabled", tolOff),
     row("error", tolErr),
-    field("Largest pressure residual that stops the fast projection and multi-cycle solve, in grid divergence units", tol)
+    field("Largest pressure residual that stops the fast projection and multi-cycle solve, in grid divergence units", tol.cloneNode(true))
   ));
 
   const text = el("input", "oe-input");
