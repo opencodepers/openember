@@ -317,13 +317,29 @@ impl Engine {
     fn step_once(&mut self) -> Result<(), String> {
         let frame = self.frame;
         let time = frame as f32 * self.base_sim.dt;
-        self.sim = self.base_sim;
+        // A generic oscillator or modulator target can name any numeric
+        // parameter of any node. When one exists, compile a copy of the graph
+        // with this frame's writes applied, the same runtime-copy rule the
+        // desktop stepping uses, so the changed parameter reaches the solver
+        // on every step without changing the stored project.
+        let runtime = runtime_compiled(&self.project, frame)?;
+        self.sim = runtime
+            .as_ref()
+            .map(|(_, compiled)| compiled.params)
+            .unwrap_or(self.base_sim);
         apply_sim_keys(&self.timeline, frame as f32, &mut self.sim);
         // Emitter keys use the desktop inspector paths (`emitter.fuel`,
         // `emitter.rate`, `emitter.temperature`, `emitter.weight`); Particle
         // Emitters use `particle.*` and Bursts use `burst.*`. Only clone the
         // sources when one of those keys exists, so unkeyed scenes keep the
         // compiled list untouched.
+        let base_emitters: &[EmitterSource] = runtime
+            .as_ref()
+            .map(|(_, compiled)| compiled.emitters.as_slice())
+            .unwrap_or(self.emitters.as_slice());
+        let runtime_bases = runtime
+            .as_ref()
+            .map(|(graph, compiled)| emitter_bases_in(graph, &compiled.emitters));
         let emitter_keyed = self.timeline.keys.iter().any(|key| {
             key.path.starts_with("emitter.")
                 || key.path.starts_with("particle.")
@@ -331,16 +347,14 @@ impl Engine {
         });
         let mut keyed_emitters;
         let sources: &[EmitterSource] = if emitter_keyed {
-            keyed_emitters = self.emitters.clone();
-            apply_emitter_keys(
-                &self.timeline,
-                frame as f32,
-                &mut keyed_emitters,
-                &self.emitter_bases,
-            );
+            keyed_emitters = base_emitters.to_vec();
+            let bases = runtime_bases
+                .as_deref()
+                .unwrap_or(self.emitter_bases.as_slice());
+            apply_emitter_keys(&self.timeline, frame as f32, &mut keyed_emitters, bases);
             &keyed_emitters
         } else {
-            &self.emitters
+            base_emitters
         };
         let mut fields = emitter_fields_over(
             self.grid,
@@ -350,7 +364,11 @@ impl Engine {
             self.sim.substeps,
             time,
         );
-        apply_masks(&mut fields, self.grid, &self.masks);
+        let masks: &[CompiledMask] = runtime
+            .as_ref()
+            .map(|(_, compiled)| compiled.masks.as_slice())
+            .unwrap_or(self.masks.as_slice());
+        apply_masks(&mut fields, self.grid, masks);
         let [nx, ny, nz] = self.grid.size;
         if !fields.size.contains(&0) {
             for z in 0..fields.size[2] {
@@ -392,8 +410,15 @@ impl Engine {
         // The GPU solver runs its force pass once per substep after advection.
         // The CPU solver's hook runs in that same place and hands us the
         // substep dt; the force noise time stays the frame time, as on the GPU.
-        let forces = &self.forces;
-        let force_scale = self.force_scale;
+        let forces: &[CompiledForce] = runtime
+            .as_ref()
+            .map(|(_, compiled)| compiled.forces.as_slice())
+            .unwrap_or(self.forces.as_slice());
+        let force_scale = if runtime.is_some() {
+            openember_graph::force_scale(masks)
+        } else {
+            self.force_scale
+        };
         let cell = self.grid.cell_size;
         let size = [nx as usize, ny as usize, nz as usize];
         let mut force_steps = 0u32;
@@ -512,13 +537,35 @@ fn apply_sim_keys(timeline: &Timeline, frame: f32, sim: &mut SimParams) {
     }
 }
 
+/// Compiles the runtime copy of the project graph for one frame when it has
+/// generic oscillator or modulator writes. Returns None for a plain scene.
+fn runtime_compiled(
+    project: &Project,
+    frame: u32,
+) -> Result<Option<(openember_graph::Graph, openember_graph::CompiledGraph)>, String> {
+    if !openember_graph::has_generic_modulation(&project.document.graph) {
+        return Ok(None);
+    }
+    let mut graph = project.document.graph.clone();
+    openember_graph::apply_modulation(&mut graph, frame as f32, 60.0);
+    let compiled = openember_graph::compile(&graph).map_err(|error| format!("compile: {error}"))?;
+    Ok(Some((graph, compiled)))
+}
+
 /// Raw node values for each compiled source: Emitter, Particle Emitter, or
 /// Burst. Other sources get None.
 fn emitter_bases(project: &Project, emitters: &[EmitterSource]) -> Vec<Option<EmitterBase>> {
+    emitter_bases_in(&project.document.graph, emitters)
+}
+
+fn emitter_bases_in(
+    graph: &openember_graph::Graph,
+    emitters: &[EmitterSource],
+) -> Vec<Option<EmitterBase>> {
     emitters
         .iter()
         .map(|source| {
-            let node = project.document.graph.node(source.node)?;
+            let node = graph.node(source.node)?;
             match &node.kind {
                 NodeKind::Emitter(params) => Some(EmitterBase {
                     kind: EmitterKind::Emitter,
@@ -1673,6 +1720,87 @@ mod tests {
         assert_eq!(oe_set_resolution(14), 0, "{}", message_text());
         assert_eq!(oe_res(), 14);
         assert_eq!(oe_frame(), 0);
+    }
+
+    #[test]
+    fn generic_modulation_reaches_the_live_engine_each_step_without_mutating_the_project() {
+        use openember_graph::params::{ModulatorParams, WaveShape};
+        use openember_graph::{
+            Document, EmitterParams, ForceParams, Graph, NodeKind, OscillatorParams, ParamTarget,
+            Pin, PinKind, PinRef, Project, read_param,
+        };
+        let mut graph = Graph::default();
+        let sim = graph
+            .add_node(NodeKind::Simulation(Default::default()))
+            .unwrap();
+        let force = graph
+            .add_node(NodeKind::Force(ForceParams {
+                strength: 0.0,
+                ..ForceParams::default()
+            }))
+            .unwrap();
+        let emitter = graph
+            .add_node(NodeKind::Emitter(EmitterParams {
+                fuel: 0.0,
+                rate: 1.0,
+                temperature: 1.0,
+                ..EmitterParams::default()
+            }))
+            .unwrap();
+        graph
+            .add_link(
+                PinRef::new(force, Pin::output(PinKind::Force)),
+                PinRef::new(sim, Pin::input(PinKind::Force)),
+            )
+            .unwrap();
+        graph
+            .add_link(
+                PinRef::new(emitter, Pin::output(PinKind::Emitter)),
+                PinRef::new(sim, Pin::input(PinKind::Emitter)),
+            )
+            .unwrap();
+        graph
+            .add_node(NodeKind::Oscillator(
+                OscillatorParams::new(WaveShape::Constant, 1.0, 3.0)
+                    .driving(ParamTarget::new(force, "strength")),
+            ))
+            .unwrap();
+        graph
+            .add_node(NodeKind::Modulator(ModulatorParams {
+                target_param: Some(ParamTarget::new(emitter, "fuel")),
+                ..ModulatorParams::constant(2.0)
+            }))
+            .unwrap();
+        let project = Project::new(Document::new("mod-live", graph));
+        let runtime = runtime_compiled(&project, 0)
+            .expect("compile")
+            .expect("generic modulation");
+        assert!(
+            (runtime.1.emitters[0].fuel - 2.0).abs() < 1.0e-5,
+            "runtime fuel {}",
+            runtime.1.emitters[0].fuel
+        );
+        assert!(
+            (runtime.1.forces[0].strength - 3.0).abs() < 1.0e-5,
+            "runtime strength {}",
+            runtime.1.forces[0].strength
+        );
+        let mut engine = Engine::new(project.clone(), 8).expect("engine");
+        for _ in 0..8 {
+            engine.step_once().expect("step");
+        }
+        let density: f32 = engine.volume.density.iter().sum();
+        assert!(density > 0.0, "modulated fuel injected no density: {density}");
+        let stored_emitter = project.document.graph.node(emitter).unwrap();
+        assert!(
+            (read_param(&stored_emitter.kind, "fuel").unwrap() - 0.0).abs() < 1.0e-6,
+            "stored emitter fuel was changed"
+        );
+        let stored_force = project.document.graph.node(force).unwrap();
+        assert!(
+            (read_param(&stored_force.kind, "strength").unwrap() - 0.0).abs() < 1.0e-6,
+            "stored force strength was changed"
+        );
     }
 
     #[test]
