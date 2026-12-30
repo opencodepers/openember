@@ -1757,6 +1757,11 @@ impl GpuSolver {
     /// prolongation, for the tests. A forced multi-slab grid can then be
     /// compared with a whole one.
     pub fn restrict_prolong_once(&mut self, p: &SimParams) -> Result<(), SimError> {
+        if self.buffers.levels.len() < 2 {
+            return Err(SimError::Backend(
+                "restrict_prolong_once needs at least two pressure levels".to_string(),
+            ));
+        }
         self.prepare(p, 1);
         let mut encoder = self
             .device
