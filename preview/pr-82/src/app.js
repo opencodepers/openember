@@ -11,7 +11,7 @@ import { VolumeRenderer } from "./renderer.js";
 import { cameraLens, effectiveCamera, projectPoint } from "./camera.js";
 import { WorkerRenderer } from "./render-client.js";
 import { createSolverClient } from "./solver-client.js";
-import { makeZip, encodeExrRgba, srgbChannelToLinear, validateVdbHeader } from "./export-formats.js";
+import { makeZip, encodeExrRgba, encodeExrLayers, encodeGif, srgbChannelToLinear, validateVdbHeader } from "./export-formats.js";
 import { NODE_SCHEMAS, ADD_MENU_GROUPS, NODE_TYPE_LABELS } from "./node-schemas.js";
 import { modulatorNodeValue } from "./node-math.js";
 
@@ -3979,12 +3979,12 @@ function canvasToBlob(canvasEl, type) {
     canvasEl.toBlob((blob) => blob ? resolve(blob) : reject(new Error("the browser could not encode the image")), type);
   });
 }
-async function renderStill(width, height, steps = 120) {
+async function renderStill(width, height, steps = 120, view = aovView()) {
   await state.renderer.resize(width, height);
   await state.renderer.upload(fieldPayload());
   state.fieldsDirty = false;
   await state.renderer.resetHistory?.();
-  await state.renderer.render({ camera: effectiveFrameCamera(), look: lookFromRender(), view: aovView(), steps, shadowSteps: 4, time: 0, toneMap: toneMapIndex() });
+  await state.renderer.render({ camera: effectiveFrameCamera(), look: lookFromRender(), view, steps, shadowSteps: 4, time: 0, toneMap: toneMapIndex() });
   return $("#viewport");
 }
 function exportPassSuffix() {
@@ -4042,7 +4042,7 @@ async function exportPngSequenceZip(width, height, count) {
     updateChrome();
   }
 }
-async function exportExrFrame(width, height) {
+async function exportExrFrame(width, height, bitDepth = 32) {
   if (state.busy) throw new Error("another export is running");
   if (!state.renderer) throw new Error("no renderer");
   pause();
@@ -4064,15 +4064,106 @@ async function exportExrFrame(width, height) {
       rgba[o + 2] = srgbChannelToLinear(px[o + 2] / 255);
       rgba[o + 3] = 1;
     }
-    const bytes = encodeExrRgba(width, height, rgba);
+    const depth = Number(bitDepth) === 16 ? 16 : 32;
+    const bytes = encodeExrRgba(width, height, rgba, { bitDepth: depth });
     const blob = new Blob([bytes], { type: "image/x-exr" });
     downloadBlob(blob, `${docName()}${exportPassSuffix()}-frame-${String(state.frame).padStart(4, "0")}-${width}x${height}.exr`);
-    return { blob, bytes };
+    return { blob, bytes, bitDepth: depth };
   } finally {
     state.busy = false;
     resizeCanvas();
     state.lastRenderAt = 0;
     state.renderDirty = true;
+  }
+}
+// Multi-layer EXR: every web-drawable AOV pass as its own <pass>.A/B/G/R
+// layer in one scanline file, like desktop Format::ExrLayers.
+function viewForPass(pass, fallbackView) {
+  if (pass === "beauty") return 0;
+  const mode = AOV_MODES[pass];
+  return mode == null ? fallbackView : mode;
+}
+async function exportExrLayersFrame(width, height, passes = AOVS) {
+  if (state.busy) throw new Error("another export is running");
+  if (!state.renderer) throw new Error("no renderer");
+  await settlePlayback();
+  if (state.busy) throw new Error("another export is running");
+  state.busy = true;
+  const startFrame = state.frame;
+  const savedView = state.view;
+  const names = Array.isArray(passes) && passes.length ? passes.filter((p) => AOVS.includes(p)) : AOVS.slice();
+  try {
+    const layers = [];
+    for (const pass of names) {
+      // Pass the pass view explicitly so a view-tab or AOV click during the
+      // worker round trips cannot change the pixels stored under this name.
+      const canvasEl = await renderStill(width, height, 120, viewForPass(pass, savedView));
+      const tmp = document.createElement("canvas");
+      tmp.width = width; tmp.height = height;
+      const ctx = tmp.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(canvasEl, 0, 0, width, height);
+      const px = ctx.getImageData(0, 0, width, height).data;
+      const rgba = new Float32Array(width * height * 4);
+      for (let i = 0, n = width * height; i < n; i++) {
+        const o = i * 4;
+        rgba[o] = srgbChannelToLinear(px[o] / 255);
+        rgba[o + 1] = srgbChannelToLinear(px[o + 1] / 255);
+        rgba[o + 2] = srgbChannelToLinear(px[o + 2] / 255);
+        rgba[o + 3] = 1;
+      }
+      layers.push({ name: pass, rgba });
+    }
+    const bytes = encodeExrLayers(width, height, layers);
+    const blob = new Blob([bytes], { type: "image/x-exr" });
+    downloadBlob(blob, `${docName()}-all-passes-frame-${String(startFrame).padStart(4, "0")}-${width}x${height}.exr`);
+    return { blob, bytes, layers: layers.map((layer) => layer.name), bitDepth: 32 };
+  } finally {
+    state.busy = false;
+    resizeCanvas();
+    state.lastRenderAt = 0;
+    state.renderDirty = true;
+    updateChrome();
+  }
+}
+// Animated GIF: the same 256-colour median-cut palette, no dithering, infinite
+// loop and frame delay as desktop Format::Gif. Frames step the simulation.
+async function exportGif(width, height, count, fps = 12) {
+  if (state.busy) throw new Error("another export is running");
+  if (!state.renderer) throw new Error("no renderer");
+  await settlePlayback();
+  if (state.busy) throw new Error("another export is running");
+  state.busy = true;
+  const frames = [];
+  const startFrame = state.frame;
+  let endFrame = startFrame;
+  try {
+    for (let i = 0; i < count; i++) {
+      const frameNumber = startFrame + i;
+      const canvasEl = await renderStill(width, height, i === 0 ? 120 : 96);
+      const tmp = document.createElement("canvas");
+      tmp.width = width; tmp.height = height;
+      const ctx = tmp.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(canvasEl, 0, 0, width, height);
+      const px = ctx.getImageData(0, 0, width, height).data;
+      frames.push(new Uint8Array(px));
+      endFrame = frameNumber;
+      if (i < count - 1) {
+        const next = await stepExportFrame();
+        if (next !== frameNumber + 1) {
+          throw new Error(`the solver stopped at frame ${next} (wanted ${frameNumber + 1})`);
+        }
+      }
+    }
+    const bytes = encodeGif(width, height, frames, fps);
+    const blob = new Blob([bytes], { type: "image/gif" });
+    downloadBlob(blob, `${docName()}${exportPassSuffix()}-f${String(startFrame).padStart(4, "0")}-to-f${String(endFrame).padStart(4, "0")}-${width}x${height}.gif`);
+    return { blob, bytes, frames: frames.length, fps: Math.max(1, Math.round(Number(fps) || 12)), startFrame, endFrame };
+  } finally {
+    state.busy = false;
+    resizeCanvas();
+    state.lastRenderAt = 0;
+    state.renderDirty = true;
+    updateChrome();
   }
 }
 // ---------- frame sequence export (PNG / half-float EXR, shared exporter) ----------
@@ -4897,6 +4988,8 @@ const api = {
   exportFlipbook,
   exportPngSequenceZip,
   exportExrFrame,
+  exportExrLayersFrame,
+  exportGif,
   exportVdb,
   exportParticles,
 };
@@ -5576,11 +5669,34 @@ function bindEvents() {
   $("#btn-export-exr").addEventListener("click", async () => {
     const btn = $("#btn-export-exr");
     const [w, h] = String($("#export-exr-size").value).split("x").map(Number);
+    const bitDepth = Number($("#export-exr-depth").value) === 16 ? 16 : 32;
     btn.disabled = true; setFlash("Encoding the EXR frame…", "warn");
     try {
-      const out = await exportExrFrame(w, h);
-      setFlash(`Saved a ${w} × ${h} EXR (${Math.round(out.blob.size / 1024)} KB, ${h * 4} scanlines, A/B/G/R float32).`, "ok");
+      const out = await exportExrFrame(w, h, bitDepth);
+      setFlash(`Saved a ${w} × ${h} EXR (${Math.round(out.blob.size / 1024)} KB, ${h * 4} scanlines, A/B/G/R ${out.bitDepth === 16 ? "half-float 16-bit" : "float32"}).`, "ok");
     } catch (err) { setFlash("EXR export failed: " + shortError(err.message), "error"); }
+    finally { btn.disabled = false; }
+  });
+  $("#btn-export-exr-layers").addEventListener("click", async () => {
+    const btn = $("#btn-export-exr-layers");
+    const [w, h] = String($("#export-exr-layers-size").value).split("x").map(Number);
+    btn.disabled = true; setFlash("Encoding the multi-layer EXR…", "warn");
+    try {
+      const out = await exportExrLayersFrame(w, h);
+      setFlash(`Saved a ${w} × ${h} multi-layer EXR (${Math.round(out.blob.size / 1024)} KB, ${out.layers.length} AOV layers, A/B/G/R float32).`, "ok");
+    } catch (err) { setFlash("Layer EXR export failed: " + shortError(err.message), "error"); }
+    finally { btn.disabled = false; }
+  });
+  $("#btn-export-gif").addEventListener("click", async () => {
+    const btn = $("#btn-export-gif");
+    const [w, h] = String($("#export-gif-size").value).split("x").map(Number);
+    const count = Number($("#export-gif-frames").value) || 6;
+    const fps = Number($("#export-gif-fps").value) || 12;
+    btn.disabled = true; setFlash(`Rendering a ${count}-frame GIF…`, "warn");
+    try {
+      const out = await exportGif(w, h, count, fps);
+      setFlash(`Saved a ${w} × ${h} animated GIF (${Math.round(out.blob.size / 1024)} KB, ${out.frames} frames at ${out.fps} fps).`, "ok");
+    } catch (err) { setFlash("GIF export failed: " + shortError(err.message), "error"); }
     finally { btn.disabled = false; }
   });
   $("#btn-export-vdb").addEventListener("click", async () => {
