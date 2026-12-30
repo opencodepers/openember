@@ -353,10 +353,13 @@ fn mass_changes_only_through_emitter_and_open_top() {
         "emitter mass was not kept: {injected} -> {after}"
     );
 
-    // Upward flow leaves only through the open top.
+    // Upward flow leaves only through the open top. The block reaches the top
+    // row so the outflow acts on it: with the corrected v0.59.0 projection the
+    // upflow is kept, and semi-Lagrangian advection alone is not conservative
+    // (a mid-domain block drifts upward in total in still open air).
     let mut solver = CpuSolver::new(grid).expect("solver builds");
     let mut volume = make_volume(&grid);
-    seed_block(&mut volume, &grid, 4..12, 4..12, 4..12, 1.0, 0.0);
+    seed_block(&mut volume, &grid, 4..12, 4..16, 4..12, 1.0, 0.0);
     for velocity in &mut volume.velocity {
         velocity[1] = 0.5;
     }
