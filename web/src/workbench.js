@@ -1,5 +1,6 @@
 // OpenEmber workbench: renders every primitive in every state from the
 // generated tokens. No colours, sizes or spacing live here; classes only.
+import { ICONS } from "./icons.js";
 (function () {
   "use strict";
   const root = document.getElementById("workbench");
@@ -176,10 +177,10 @@
   klHead.appendChild(klHeadRow);
   kl.appendChild(klHead);
   const klBody = el("tbody");
-  const klRow = (label, value, selected, preset) => {
+  const klRow = (label, value, selected, preset, disabled) => {
     const tr = el("tr", selected ? "selected" : null);
     if (selected) tr.setAttribute("aria-selected", "true");
-    tr.setAttribute("tabindex", "0");
+    if (!disabled) tr.setAttribute("tabindex", "0");
     const name = el("td", "oe-kl-name", label);
     if (preset) name.appendChild(el("span", "oe-kl-path", "preset.custom.shaft"));
     tr.appendChild(name);
@@ -188,6 +189,7 @@
       const span = el("span", "spectrum-NumberField spectrum-NumberField--sizeS");
       const input = el("input", "spectrum-NumberField-input " + cls);
       input.value = val;
+      if (disabled) input.setAttribute("disabled", "");
       span.appendChild(input);
       td.appendChild(span);
       tr.appendChild(td);
@@ -203,11 +205,22 @@
     picker.appendChild(sel);
     td.appendChild(picker);
     tr.appendChild(td);
-    tr.appendChild(el("td", "oe-kl-actions", "Go · Delete"));
+    const actions = el("td", "oe-kl-actions");
+    const go = button("Go", "spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS");
+    go.setAttribute("title", "Move the playhead to this key");
+    const del = button("", "spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet oe-icon-only");
+    del.setAttribute("title", "Delete this key");
+    del.setAttribute("aria-label", "Delete key");
+    del.innerHTML = `<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">${ICONS.trash}</svg>`;
+    if (disabled) { go.setAttribute("disabled", ""); del.setAttribute("disabled", ""); }
+    actions.appendChild(go); actions.appendChild(del);
+    tr.appendChild(actions);
     klBody.appendChild(tr);
   };
   klRow("Exposure", "3", false, false);
   klRow("Preset key", "1.25", true, true);
+  klRow("Locked render exposure", "0.5", false, false, true);
+  kl.appendChild(klBody);
   const klEmpty = el("table", "oe-key-list");
   const klEmptyBody = el("tbody");
   const emptyRow = el("tr");
@@ -216,7 +229,29 @@
   emptyRow.appendChild(emptyCell);
   klEmptyBody.appendChild(emptyRow);
   klEmpty.appendChild(klEmptyBody);
-  specs.push(card("Curve editor key list", kl, row("empty", klEmpty), row("default / selected / preset", "Pointer selects a row; Up/Down moves, Enter jumps, Delete removes.")));
+  specs.push(card("Curve editor key list", kl, row("empty", klEmpty), row("default / selected / preset / disabled", "Pointer selects a row; Up/Down moves, Enter jumps, Delete removes. Tab reaches each enabled row and shows the accent focus outline.")));
+
+  // 0.61.0 Volumetric Light rows: the web Node Details controls for a
+  // VolumeLight node, shown in default, disabled, error and long-label states.
+  function volField(label, value, attrs) {
+    const input = el("input", "oe-input oe-input--num");
+    input.type = "number"; input.step = "0.01"; input.value = value;
+    input.setAttribute("aria-label", label);
+    for (const [k, v] of Object.entries(attrs || {})) input.setAttribute(k, v);
+    return field(label, input);
+  }
+  const volOff = el("input", "oe-input oe-input--num"); volOff.type = "number"; volOff.step = "0.01"; volOff.value = "2.5"; volOff.setAttribute("disabled", ""); volOff.setAttribute("aria-label", "Intensity (disabled)");
+  const volErr = el("input", "oe-input oe-input--num oe-input--error"); volErr.type = "number"; volErr.step = "0.01"; volErr.value = "20.5"; volErr.setAttribute("aria-invalid", "true"); volErr.setAttribute("aria-label", "Intensity (error)");
+  specs.push(card("Volumetric light controls",
+    volField("Intensity", "2.5"),
+    volField("Falloff", "2"),
+    volField("Shadow density", "1"),
+    volField("Angle", "35"),
+    volField("Position X", "0"),
+    row("disabled", volOff),
+    row("error (0-20)", volErr),
+    volField("Shadow density along the beam between the sample and the light, in metres", "1")
+  ));
 
   specs.push(card("Toast, status bar, toolbar",
     el("div", "oe-toast oe-toast--positive", "Export finished: 120 frames"),

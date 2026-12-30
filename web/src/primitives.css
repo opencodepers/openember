@@ -37,6 +37,30 @@ body {
   border-bottom: 1px solid var(--oe-t2-border-muted);
   padding-bottom: var(--oe-t1-space-75);
 }
+/* Curve editor key list: shared by the app timeline and the workbench. */
+.oe-key-list { flex: 0 0 auto; width: 100%; border-collapse: collapse; font-size: var(--spectrum-font-size-75); table-layout: fixed; }
+.oe-key-list th { position: sticky; top: 0; z-index: 1; padding: var(--spectrum-spacing-50) var(--spectrum-spacing-75); text-align: left; font-weight: var(--spectrum-bold-font-weight); color: var(--spectrum-neutral-subdued-content-color-default); background: var(--spectrum-background-layer-1-color); border-bottom: var(--spectrum-border-width-100) solid var(--spectrum-gray-300); }
+.oe-key-list th:nth-child(1) { width: 18%; }
+.oe-key-list th:nth-child(2) { width: 14%; }
+.oe-key-list th:nth-child(3) { width: 16%; }
+.oe-key-list th:nth-child(4) { width: 26%; }
+.oe-key-list th:nth-child(5) { width: 26%; }
+.oe-key-list td { padding: var(--spectrum-spacing-50); border-bottom: var(--spectrum-border-width-100) solid var(--spectrum-gray-300); vertical-align: middle; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oe-key-list tr:last-child td { border-bottom: 0; }
+.oe-key-list tr.selected td { background: var(--spectrum-accent-subtle-background-color-default); }
+.oe-key-list tr[tabindex]:not(.selected):hover td { background: var(--spectrum-gray-100); }
+.oe-key-list .oe-kl-empty { color: var(--spectrum-neutral-subdued-content-color-default); white-space: normal; padding: var(--spectrum-spacing-100); }
+.oe-key-list tr[tabindex]:focus-visible { outline: var(--spectrum-border-width-200) solid var(--spectrum-accent-visual-color); outline-offset: 0; }
+.oe-key-list .oe-kl-path { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--spectrum-neutral-subdued-content-color-default); font-size: var(--spectrum-font-size-50); }
+.oe-key-list .spectrum-NumberField { display: flex; width: 100%; }
+.oe-key-list .spectrum-Picker { display: flex; width: 100%; }
+.oe-key-list input.oe-kl-frame, .oe-key-list input.oe-kl-value { width: 100%; height: var(--spectrum-component-height-75); padding: 0 var(--spectrum-spacing-50); font-size: var(--spectrum-font-size-75); }
+.oe-key-list select.oe-kl-interp { width: 100%; height: var(--spectrum-component-height-75); padding: 0 var(--spectrum-spacing-75); font-size: var(--spectrum-font-size-75); }
+.oe-kl-actions { display: flex; gap: var(--spectrum-spacing-50); }
+.oe-kl-actions .spectrum-Button { height: var(--spectrum-component-height-75); padding: 0 var(--spectrum-spacing-75); font-size: var(--spectrum-font-size-75); }
+.oe-kl-actions .oe-icon-only { width: var(--spectrum-component-height-75); padding: 0; }
+.oe-kl-actions .oe-icon-only svg { width: var(--spectrum-workflow-icon-2x-small); height: var(--spectrum-workflow-icon-2x-small); }
+
 .oe-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--oe-t3-toolbar-gap); min-width: 0; }
 .oe-state { color: var(--oe-t2-ink-subtle); font-size: var(--oe-t1-font-50); min-width: var(--oe-t3-field-value-col); }
 
