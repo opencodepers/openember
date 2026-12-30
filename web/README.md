@@ -251,9 +251,13 @@ with WebGL.
   float32 or half-float; particle streams still export the current frame only.
   See `docs/PARITY.md` for the full web export table and remaining gaps.
 - All 50 remaining node kinds are present in the Add node dialog with real
-  panels and `.ember` save, but the browser solver compiles only Shape
-  Transform, Blend, Modifier and Noise, Volume Mask and the particle stream
-  export; the rest edit/save only (each panel states this).
+  panels and `.ember` save. The browser solver compiles Shape Transform, Blend,
+  Modifier, Noise, Volume Mask and the particle stream export; `mod_constant`
+  and `oscillator` evaluate their value with the desktop maths and parameter
+  names in `web/src/node-math.js` (shown on the node card and panel), while the
+  remaining kinds edit/save only and each panel states this. Modulator value
+  wiring into another node's parameter is still desktop only; see
+  `docs/PARITY.md` for the left-out kinds and why.
 - Not tested on a hardware GPU, iOS Safari, Firefox or a physical phone. The
   check runs in headless Chromium with SwiftShader (software GL). Module
   workers are covered in Chromium only; the main-thread fallbacks are covered
@@ -261,7 +265,15 @@ with WebGL.
   covered by removing the API before boot.
 - Volumetric light is WebGL 2 only, packs at most four `VolumeLight` nodes
   with four shadow taps each, and ignores the other desktop light node kinds;
-  WebGL 1 has no volumetric light, bloom or temporal accumulation.
+  WebGL 1 has no volumetric light, bloom, temporal accumulation, density
+  self-shadow or motion blur.
+- Density self-shadow is WebGL 2 only, switchable in Render Settings with
+  0..16 extra taps (default 4; desktop default 8), and affects the beauty and
+  Scattering passes. Motion blur is WebGL 2 only, shutter 0..2 frames (default
+  0 keeps the old image), uses a velocity/depth pass and eight fixed
+  reconstruction taps; it does not blur particle sprites. Measurements are
+  software-GL only: `docs/measurements/v0.61.0-item1.md` and
+  `docs/measurements/v0.61.0-item2.md`.
 
 ## What the browser build does not do
 
@@ -275,10 +287,10 @@ with WebGL.
   list covers the selected timeline node group plus Preset keys paths, not every
   key at once; Shape, Emitter, Particle Emitter and Burst keys drive every node
   of that kind because they use the desktop's shared paths.
-- It edits and saves all node kinds but compiles only the original kinds plus
-  Shape Transform, Blend, Modifier and Noise and Volume Mask in its solver; it
-  does not do OBJ import, MP4 through ffmpeg, render farm, MCP server or a
-  keymap editor.
+- It edits and saves all node kinds, compiles the original kinds plus Shape
+  Transform, Blend, Modifier, Noise and Volume Mask, and evaluates Modulator:
+  Constant and Oscillator values only (no parameter wiring); it does not do OBJ
+  import, MP4 through ffmpeg, render farm, MCP server or a keymap editor.
 - It does not draw particle sprites on WebGL 1, and it does not claim a
   hardware-GPU frame rate, iOS Safari, Firefox or phone results.
 
