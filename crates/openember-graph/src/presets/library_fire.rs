@@ -240,7 +240,7 @@ pub fn scene_campfire_document() -> Document {
         params.emission_strength = 3.2;
         params.tonemap = "aces".to_string();
         params.bloom_strength = 0.0;
-        params.bloom_threshold = 1.6;
+        params.bloom_threshold = 1.2;
         params.soot_density = 10.0;
         params.soot_emission = 0.7;
         params.blue_emission = 2.6;
@@ -269,8 +269,8 @@ pub fn scene_campfire_document() -> Document {
         params.camera_radius = 2.0;
         params.camera_fov = 28.0;
         params.camera_pitch = 12.0;
-        params.camera_radius = 2.4;
-        params.camera_fov = 30.0;
+        params.camera_radius = 2.57;
+        params.camera_fov = 28.0;
         params.camera_target = [0.0, -0.35, 0.0];
         params.render_resolution = 128;
         params.render_samples = 32;
@@ -421,7 +421,7 @@ pub fn scene_plume_document() -> Document {
         params.emission_strength = 3.6;
         params.tonemap = "aces".to_string();
         params.bloom_strength = 0.0;
-        params.bloom_threshold = 1.6;
+        params.bloom_threshold = 1.2;
         params.soot_density = 10.0;
         params.soot_emission = 0.7;
         params.blue_emission = 2.6;
@@ -447,8 +447,8 @@ pub fn scene_plume_document() -> Document {
         params.stage_ground_color = [0.12, 0.135, 0.16];
         params.camera_on = true;
         params.camera_yaw = 32.0;
-        params.camera_radius = 2.5;
-        params.camera_fov = 30.0;
+        params.camera_radius = 2.68;
+        params.camera_fov = 28.0;
         params.camera_pitch = 12.0;
         params.camera_target = [0.0, -0.30, 0.0];
         params.render_resolution = 256;

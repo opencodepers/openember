@@ -234,6 +234,6 @@ here; no hardware-GPU render or timing was measured on this VM.
 - **Proof files**: `docs/measurements/v0.58.0-proof-128-f30.png`,
   `v0.58.0-proof-256-f30.png`, `v0.58.0-density-128-f30.png`,
   `v0.58.0-comparison-sheet.png`, `v0.58.0-metrics.json`. Camera: yaw 34,
-  pitch 12, radius 2.4 m, target [0, -0.35, 0], fov 30; frame 30.
+  pitch 12, radius 2.57 m, target [0, -0.35, 0], fov 28; frame 30.
 - **Not achieved**: razor-thin curling sheets, a tall smoke stack to the top
   of frame; hardware-GPU timings stay open. See `docs/releases/v0.58.0.md`.
