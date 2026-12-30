@@ -87,9 +87,9 @@ real files to a temp folder and checks their bytes) and the evidence in
 | Animated GIF | Not available. | `encodeGif` + Export dialog **Animated GIF**: GIF89a, one shared 256-colour median-cut palette built from every frame, no dithering, infinite loop, frame delay `clamp(floor(100 / fps), 2, 100)` cs, stepping the simulation between frames. | GIF89a header, 256-colour global table, palette method (5-bit histogram bins, median cut on the widest channel, grey-ramp padding), no dithering, loop count 0. | Desktop also writes a JSON sidecar with frame checksums and uses the shared manifest/range/resume; web downloads the GIF alone at the chosen size and frame count, and the web GIF uses this encoder rather than Rust's `gif` crate for LZW bytes. |
 | EXR with all AOV passes (multi-layer) | Only the current AOV as a single RGBA layer. | `encodeExrLayers` + Export dialog **OpenEXR with all AOV passes**: one scanline, no-compression EXR with `<layer>.A/B/G/R` FLOAT channels sorted by channel name for the 11 web-drawable passes (`beauty`, `emission`, `density`, `temperature`, `velocity`, `motion-vector`, `depth`, `normal`, `shadow`, `scattering`, `fuel`). | Channel naming and grouping, A/B/G/R order, float32 pixel type, sorted channels, no compression, scanline offsets and dataWindow layout (`crates/openember-io/src/export/exr/layers.rs`). | Desktop's `pressure` and `six-point` AOVs have no web renderer pass, so they are not layers; desktop can export a whole frame range to a folder with manifest/resume, while web writes one frame at a time; web values are linearised from the rendered 8-bit sRGB pixels, like the existing single-frame EXR. |
 | Half-float single-frame EXR | Single-frame EXR was 32-bit float only (half-float existed only in the shared sequence exporter). | `encodeExrRgba(..., { bitDepth: 16 })` + **Float 32-bit / Half-float 16-bit** picker on OpenEXR frame: A/B/G/R HALF channels (pixel type 1), round-to-nearest-even `toHalf`, half the bytes of float32. | Single-part scanline EXR, channel order A/B/G/R, pixel type 1 for 16-bit, no compression, dataWindow/displayWindow, half conversion rounding ties to even (`exr/mod.rs` `encode_half` / `to_half`). | Still one frame of the current AOV only; no frame sequence, folder picker, resume or manifest from this control (use Frame sequence for those); values are linearised from 8-bit sRGB pixels, not scene-linear HDR; no zip-like layer options. |
-| Multi-frame particle range (JSON/CSV) | Current frame only as one JSON or CSV download. | Export dialog **Particle stream** range controls: first frame, last frame, frame step, base name, one file per frame (`<name>.<frame>.<ext>`) or one combined file, spawn frame per particle, format JSON/CSV, stream full/points, resume and folder/ZIP export. Writes a `<name>.manifest.json` from the shared Rust `ParticleManifest` type through the WASM bridge; resume keeps only files whose manifest settings, frame, byte size and FNV-1a 64 checksum still match. Real-file test in `web/scripts/check-export-formats.mjs` (frames 2,4,6 at step 2; JSON file bytes 73613+73609+73606; combined CSV 78245 bytes, 1440 rows) and desktop pin test `particle_manifest_and_resume_format_are_pinned` in `crates/openember-app/src/particle_export.rs`. | Frame list (`start..=end` by `step`, reversed range walked from the lower value, step 0 acts as 1), `rows_for_frame` row stream, `<name>.<frame>.<ext>` / `<name>.<ext>` naming, manifest fields and order, FNV-1a 64 file checksums, resume rule, JSON and CSV text (`crates/openember-io/src/export/particle.rs`, `crates/openember-graph/src/particle_stream.rs`). | Web places the controls in the Export dialog instead of the saved Export: Particles node, keeps `spawn_range` at the desktop default 0..60 (no control for it yet), and writes to a chosen folder or a ZIP download; ZIP downloads always write fresh, resume applies to the folder export. Desktop writes relative to `assets/exports` or its absolute node filename. |
+| Multi-frame particle range (JSON/CSV) | Current frame only as one JSON or CSV download. | Export dialog **Particle stream** range controls: first frame, last frame, frame step, base name, one file per frame (`<name>.<frame>.<ext>`) or one combined file, spawn frame per particle, format JSON/CSV, stream full/points, resume and folder/ZIP export. Writes a `<name>.manifest.json` from the shared Rust `ParticleManifest` type through the WASM bridge; resume keeps only files whose manifest settings, frame, byte size and FNV-1a 64 checksum still match. Real-file test in `web/scripts/check-export-formats.mjs` (frames 2,4,6 at step 2; JSON file bytes 73613+73609+73606; combined CSV 78245 bytes, 1440 rows) and desktop pin test `particle_manifest_and_resume_format_are_pinned` in `crates/openember-app/src/particle_export.rs`. | Frame list (`start..=end` by `step`, reversed range walked from the lower value, step 0 acts as 1), `rows_for_frame` row stream, `<name>.<frame>.<ext>` / `<name>.<ext>` naming, manifest fields and order, FNV-1a 64 file checksums, resume rule, JSON and CSV text (`crates/openember-io/src/export/particle.rs`, `crates/openember-graph/src/particle_stream.rs`). | Web places the controls in the Export dialog instead of the saved Export: Particles node, keeps `spawn_range` at the desktop default 0..60 (no control for it yet), and writes to a chosen folder or a ZIP download; v0.63.0 ZIP resume (`buildParticleRangeZip`/`particleZipResumePlan`/`readZip`, `exportParticlesRangeZip({ previousZip })`) puts the manifest first and reuses matching frames from a previous ZIP (real-file test deleted `spark.4.json`: 2 reused, 1 encoded, ZIP 221,981 bytes, manifest `resumed: 2`), while the real folder picker still has no browser-driven test. Desktop writes relative to `assets/exports` or its absolute node filename. |
 
-Still different after v0.62.0 (honest open web export gaps):
+Still different after v0.63.0 (honest open web export gaps):
 
 - MP4 through ffmpeg is desktop only; the web viewport clip records WebM or
   MP4 with the browser `MediaRecorder` and has no ffmpeg fallback.
@@ -98,8 +98,11 @@ Still different after v0.62.0 (honest open web export gaps):
   selected grids including velocity with none/zip/blosc options.
 - Particle range export is in the web Export dialog, not driven by the saved
   Export: Particles node, and its spawn range stays at the desktop default
-  0..60; ZIP downloads do not resume. The frame range, step, file naming,
-  row stream, manifest format and folder resume match the desktop node.
+  0..60. ZIP downloads resume from a previous ZIP (manifest first, matching
+  frames reused; STORE archives only; same-session cache or `previousZip`
+  argument; after reload no persisted-file picker), and the real folder picker
+  is still not browser-driven. The frame range, step, file naming, row stream,
+  manifest format and folder resume match the desktop node.
 - The browser writes a chosen folder/range with manifest and resume through
   the shared frame sequence exporter (PNG/half-float/float EXR) and the
   particle range exporter (`exportParticlesRangeFolder`: selected range, step,
@@ -151,10 +154,21 @@ Limits and kinds deliberately left out this round:
   `web/scripts/check-node-kinds.mjs`): sine oscillator rate 1 amplitude 2
   targeting emitter `fuel` gives 2.0 at frame 15; constant 3 targeting force
   `strength` gives 3.0; applying both sets force `strength` 3.0 and emitter
-  `fuel` 2.0 and a repeated frame is stable. Limit: the browser evaluates and
-  shows the write but does not yet feed generic writes into its live solver
-  step or compiled force/emitter list; no legacy `WriteTarget` picker (the old
-  fixed Force/Emitter list) is exposed in the browser.
+  `fuel` 2.0 and a repeated frame is stable. v0.63.0 live solver feed: the Rust
+  web engine `Engine::step_once` compiles a per-frame runtime graph copy with
+  `apply_modulation` (60 fps desktop rule), so writes reach real solver
+  parameters (`emitter.fuel`, `emitter.temperature`, `force.strength`) each
+  step without mutating the stored project. Desktop-pinned tests:
+  `crates/openember-graph/tests/v063_modulator_live.rs` (1 passed: compiled
+  fuel 0.25 -> 2.0, force strength 0.5 -> 3.0, stored graph unchanged) and
+  `openember-web` 11 passed (fuel/strength 0 -> 2.0/3.0, density > 0 after 8
+  steps, stored values 0). Chromium probe: constant 3 -> 0.2 and oscillator
+  amplitude 2 -> 6 changed `solverProject()` fuel 3 -> 0.2 and temperature
+  2 -> 6; 12-step density sum 372.28 -> 276.28, temperature sum 1015.12 ->
+  1159.28; stored project stayed 0.75/2.4. Limits: generic writes use 60 fps;
+  particle sprite flight still reads stored compiled emitters/forces; no legacy
+  `WriteTarget` picker (the old fixed Force/Emitter list) is exposed in the
+  browser. `docs/measurements/v0.63.0-item1.md`.
 - Colour graph kinds (v0.62.0): the browser evaluates all five reachable kinds
   with the desktop maths from `params/colour.rs` and `colour_map.rs`, using
   desktop JSON field names. `web/src/node-math.js` has `colourRampOrdered`,
@@ -171,12 +185,23 @@ Limits and kinds deliberately left out this round:
   wired ramp 0.25 = [0.5, 0.25, 0.5]; adjust saturation 0 gives luma
   [0.53662, 0.53662, 0.53662], hue 90 gives [0.9, 0.3943, 0.8728]; chain ramp
   -> adjust -> map strength 0.5 ends at grey [0.31404, 0.31404, 0.31404].
-  Limits: the browser renderer still reads the Render node look, not a wired
-  colour graph, so `colourLook` is not yet fed into the WebGL shader; the
-  `OPENEMBER_AGE` environment override and node `strength` on a ramp are not
-  applied (desktop `colour_map::apply` also does not use ramp `strength`);
-  colour-chain links are followed by `colour` pin input only, and no colour
-  editor UI beyond the existing node rows is added.
+  v0.63.0 viewport feed: `lookFromRender()` runs `colourLook` when a colour
+  node is wired into the Render Colour pin; without one the plain Render look
+  is the fallback (`colourGraph.changed` false, bgTop [0.1,0.13,0.17],
+  bgBottom [0.03,0.04,0.055], shade off). Wired results map `background_top`/
+  `background_bottom` and `shade_colour`/`shade_colour_on` to shader uniforms
+  (`uShadeColour`/`uShadeOn` on WebGL 2 and WebGL 1) and expose the full result
+  as `look.colourGraph`. Chromium probe: editing saved ramp stops to red/blue
+  changed `look.colourGraph.ramp` to `[[0,1,0,0],[333.3333,0.6667,0,0.3333],
+  [666.6667,0.3333,0,0.6667],[1000,0,0,1]]`; `renderNow()` ran WebGL 2 worker
+  with no page errors (first frame 458.7 ms); 68 web node-kind checks passed.
+  Limits: the flame shader still uses the gas-temperature Planckian curve
+  rather than sampling the four ramp control points (a ramp-only stop edit
+  changes the exposed look value, not flame pixels); the `OPENEMBER_AGE`
+  environment override and node `strength` on a ramp are not applied (desktop
+  `colour_map::apply` also does not use ramp `strength`); colour-chain links
+  are followed by `colour` pin input only, and no colour editor UI beyond the
+  existing node rows is added. `docs/measurements/v0.63.0-item2.md`.
 - Import kinds (`import`, `mesh_import`, `vdb_import`, `camera_import`,
   `midi_import`) need local files the browser does not read; they stay
   edit/save only.

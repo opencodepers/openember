@@ -251,8 +251,13 @@ with WebGL.
   float32 or half-float. Particle stream export now has a multi-frame range
   (`<name>.<frame>.<ext>` or one combined file) and the shared
   `<name>.manifest.json` with folder resume (frames 2,4,6 at step 2 wrote
-  73,613 / 73,609 / 73,606 bytes; ZIP downloads do not resume). See
-  `docs/PARITY.md` for the full web export table and remaining gaps.
+  73,613 / 73,609 / 73,606 bytes). v0.63.0 ZIP resume puts the manifest first
+  and reuses matching frames from a previous ZIP through
+  `exportParticlesRangeZip({ previousZip })` or the same-session cache (real
+  file test deleted `spark.4.json`: 2 frames reused, 1 encoded, ZIP 221,981
+  bytes; STORE archives only; the real folder picker is still not
+  browser-driven). See `docs/PARITY.md` for the full web export table and
+  remaining gaps.
 - All 50 remaining node kinds are present in the Add node dialog with real
   panels and `.ember` save. The browser solver compiles Shape Transform, Blend,
   Modifier, Noise, Volume Mask and the particle stream export; the web graph
@@ -262,12 +267,21 @@ with WebGL.
   `colour_adjust`) with the desktop maths and parameter names in
   `web/src/node-math.js` (shown on the node card and panel). Modulator nodes
   have an Output section storing desktop `ParamTarget` `target`/`target_param`
-  values and show the evaluated write (`window.__openember.modulatorWrites`),
-  but generic writes are not fed into the live solver step. The colour graph
-  is evaluated as a pure look (`colourLook`) and is not yet consumed by the web
-  renderer, which still reads the Render node look. Generic Modulator
-  Oscillator/Cycle/ADSR modes, `mod_cycle`/`mod_adsr` and import kinds remain
-  edit/save only; see `docs/PARITY.md` for the left-out kinds and why.
+  values and show the evaluated write (`window.__openember.modulatorWrites`).
+  v0.63.0 feeds generic writes into the live solver: the Rust web engine
+  compiles a per-frame runtime graph copy with `apply_modulation` (60 fps),
+  changing real parameters such as `emitter.fuel`, `emitter.temperature` and
+  `force.strength` each step without changing the stored project (probe:
+  density sum 372.28 -> 276.28 after a modulator edit; desktop graph test 1,
+  `openember-web` 11 tests). The colour graph is evaluated as `colourLook` and
+  now drives the viewport look when wired into the Render Colour pin:
+  background and smoke shade colour reach the WebGL shaders and the evaluated
+  ramp is exposed as `look.colourGraph`; without a wired colour node the plain
+  Render look is the fallback. Limit: the flame shader still uses the
+  gas-temperature blackbody curve rather than the ramp control points.
+  Generic Modulator Oscillator/Cycle/ADSR modes, `mod_cycle`/`mod_adsr` and
+  import kinds remain edit/save only; see `docs/PARITY.md` for the left-out
+  kinds and why.
 - Not tested on a hardware GPU, iOS Safari, Firefox or a physical phone. The
   check runs in headless Chromium with SwiftShader (software GL). Module
   workers are covered in Chromium only; the main-thread fallbacks are covered
