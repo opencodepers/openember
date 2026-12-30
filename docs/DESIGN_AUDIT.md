@@ -504,3 +504,17 @@ existing egui theme tokens. The workbench gains a Curve editor key list card
 with normal, selected, preset-key and empty states. No colour, font-size,
 spacing or radius literal was added; `design/check-literals.mjs`,
 `design/gen-tokens.mjs --check` and `check-spectrum.mjs` are the gates.
+
+
+## Eleventh pass: v0.61.0 web density self-shadow controls (2026-12-30)
+
+The v0.61.0 Render node panel adds **Density self-shadow** (Spectrum 2 switch)
+and **Self-shadow steps** (0..16, default 4) using the existing row and slider
+markup and generated tokens only; no colour, font-size, spacing or radius
+literal was added. The web workbench gains a "Density self-shadow controls"
+card with on, off, disabled, slider and error (out-of-range 24) states, captured
+in `docs/measurements/v0.61.0-item1-workbench-{dark,light}-{comfortable,compact}-1440x900.png`.
+No visual defect was found in the switch and slider states; the workbench
+static gates (`gen-tokens --check`, `check-literals`, `check-spectrum`) pass.
+Desktop opencodepers-ui before/after screenshots remain unverified (no display
+or Vulkan adapter on this VM).
