@@ -18,6 +18,7 @@ pub mod gif;
 pub mod manifest;
 pub mod mp4;
 pub mod naming;
+pub mod particle;
 pub mod run;
 pub mod settings;
 mod writer;

@@ -599,3 +599,124 @@ export function encodeGif(width, height, frames, fps = 12, options = {}) {
   out.push(0x3b);
   return new Uint8Array(out);
 }
+
+
+// ------------------------------------------------------- particle range export
+//
+// Shared shape of the particle export manifest and resume plan. The manifest
+// JSON itself is built by the Rust shared type through the WASM bridge
+// (crates/openember-io/src/export/particle.rs); these helpers mirror the same
+// frame list, file naming and compatibility rules for the browser file loop and
+// the Node check.
+
+/** FNV-1a 64 of bytes, as 16 lowercase hex characters. */
+export function fnv1a64Hex(bytes) {
+  let hash = 0xcbf29ce484222325n;
+  for (let i = 0; i < bytes.length; i++) {
+    hash ^= BigInt(bytes[i]);
+    hash = BigInt.asUintN(64, hash * 0x100000001b3n);
+  }
+  return hash.toString(16).padStart(16, "0");
+}
+
+/** Frames between start and end at step, in order (same as the desktop node). */
+export function particleFrameList(start, end, step) {
+  const a = Math.max(0, Math.trunc(Number(start) || 0));
+  const b = Math.max(0, Math.trunc(Number(end) || 0));
+  const s = Math.max(1, Math.trunc(Number(step) || 1));
+  const out = [];
+  const first = Math.min(a, b);
+  const last = Math.max(a, b);
+  for (let frame = first; frame <= last; frame += s) {
+    out.push(frame);
+    if (frame > Number.MAX_SAFE_INTEGER - s) break;
+  }
+  return out;
+}
+
+/** File name of one particle file: `<name>.<frame>.<ext>` or `<name>.<ext>`. */
+export function particleFileName(name, frame, ext, oneFilePerFrame) {
+  return oneFilePerFrame ? `${name}.${frame}.${ext}` : `${name}.${ext}`;
+}
+
+/** Manifest file name beside the particle files. */
+export function particleManifestPath(name) {
+  return `${name}.manifest.json`;
+}
+
+/** Expected file entries for a run: one per frame, or one combined file. */
+export function particleExpectedFiles(spec) {
+  const frames = particleFrameList(spec.start, spec.end, spec.step);
+  if (spec.one_file_per_frame) {
+    return frames.map((frame) => ({ path: particleFileName(spec.name, frame, spec.format, true), frame }));
+  }
+  return [{ path: particleFileName(spec.name, 0, spec.format, false), frame: null }];
+}
+
+/** True when a previous manifest describes the same particle run settings. */
+export function particleManifestCompatible(previous, spec) {
+  if (!previous || typeof previous !== "object") return false;
+  const step = Math.max(1, Math.trunc(Number(spec.step) || 1));
+  return previous.format_version === 1
+    && previous.kind === "particles"
+    && previous.name === spec.name
+    && previous.format === spec.format
+    && previous.stream === spec.stream
+    && Number(previous.start) === Number(spec.start)
+    && Number(previous.end) === Number(spec.end)
+    && Number(previous.step) === step
+    && Boolean(previous.one_file_per_frame) === Boolean(spec.one_file_per_frame)
+    && Boolean(previous.spawn_per_frame) === Boolean(spec.spawn_per_frame)
+    && previous.source_identity === (spec.source_identity || "");
+}
+
+/**
+ * Plans which expected files can be kept from an earlier run. `diskFiles` maps
+ * path to the bytes currently on disk. A file is kept only when the manifest
+ * matches the settings, the recorded frame matches, and both byte length and
+ * FNV-1a checksum still match.
+ */
+export function particleResumePlan(previous, spec, diskFiles) {
+  const expected = particleExpectedFiles(spec);
+  const compatible = particleManifestCompatible(previous, spec);
+  const reusable = new Map();
+  if (!compatible) return { compatible, expected, reusable };
+  const recorded = new Map();
+  for (const entry of previous.files || []) {
+    if (entry && typeof entry.path === "string") recorded.set(entry.path, entry);
+  }
+  const read = (path) => (diskFiles instanceof Map ? diskFiles.get(path) : diskFiles ? diskFiles[path] : undefined);
+  for (const want of expected) {
+    const entry = recorded.get(want.path);
+    if (!entry || (entry.frame ?? null) !== want.frame) continue;
+    const bytes = read(want.path);
+    if (!bytes) continue;
+    const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    if (data.length === Number(entry.bytes) && fnv1a64Hex(data) === entry.checksum) {
+      reusable.set(want.path, entry);
+    }
+  }
+  return { compatible, expected, reusable };
+}
+
+/**
+ * Joins per-frame particle texts into one combined file. JSON arrays become
+ * one array; CSV keeps one header row and appends every data row.
+ */
+export function combineParticleFrames(parts, format) {
+  if (format === "csv") {
+    const lines = [];
+    let header = "";
+    for (const text of parts) {
+      const rows = String(text).split("\n");
+      if (!header) header = rows[0] || "";
+      for (let i = 1; i < rows.length; i++) if (rows[i].length) lines.push(rows[i]);
+    }
+    return `${header}\n${lines.length ? lines.join("\n") + "\n" : ""}`;
+  }
+  const bodies = parts.map((text) => {
+    const s = String(text).trim();
+    return s.startsWith("[") && s.endsWith("]") ? s.slice(1, -1).trim() : s;
+  }).filter(Boolean);
+  return `[${bodies.join(",")}]`;
+}

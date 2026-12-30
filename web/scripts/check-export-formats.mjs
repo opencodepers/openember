@@ -7,12 +7,51 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { crc32, makeZip, encodeExrRgba, encodeExrLayers, encodeGif, toHalf, srgbChannelToLinear, validateVdbHeader } from "../src/export-formats.js";
+import { crc32, makeZip, encodeExrRgba, encodeExrLayers, encodeGif, toHalf, srgbChannelToLinear, validateVdbHeader, fnv1a64Hex, particleFrameList, particleFileName, particleManifestPath, particleExpectedFiles, particleManifestCompatible, particleResumePlan, combineParticleFrames } from "../src/export-formats.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "..", "..");
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "openember-export-check-"));
 let failed = 0;
+
+// Real wasm engine and the shared Rust particle manifest builder. The page
+// build leaves web/dist/openember_web.wasm; CI builds it before this script.
+const wasmPath = path.join(repo, "web", "dist", "openember_web.wasm");
+let particleEngine = null;
+async function loadParticleEngine() {
+  if (particleEngine) return particleEngine;
+  if (!fs.existsSync(wasmPath)) throw new Error(`missing ${wasmPath}; run node web/scripts/build-web.mjs first`);
+  const { instance } = await WebAssembly.instantiate(fs.readFileSync(wasmPath), {});
+  const ex = instance.exports;
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder();
+  const put = (text) => {
+    const data = encoder.encode(text);
+    const ptr = ex.oe_input_ptr(data.length);
+    new Uint8Array(ex.memory.buffer, ptr, data.length).set(data);
+    return data.length;
+  };
+  const output = () => decoder.decode(new Uint8Array(ex.memory.buffer, ex.oe_output_ptr(), ex.oe_output_len()));
+  const message = () => decoder.decode(new Uint8Array(ex.memory.buffer, ex.oe_message_ptr(), ex.oe_message_len()));
+  const call = (code, what) => { if (code !== 0) throw new Error(`${what}: ${message() || code}`); };
+  call(ex.oe_load_project(put(fs.readFileSync(path.join(repo, "assets", "examples", "particle-sparks.ember"), "utf8")), 16), "load particle project");
+  particleEngine = { ex, put, output, call };
+  return particleEngine;
+}
+function buildParticleManifest(spec) {
+  const { ex, put, output, call } = particleEngine;
+  const len = put(JSON.stringify(spec));
+  call(ex.oe_particle_manifest(len), "particle manifest");
+  return output();
+}
+function particleFrameText(frame, spec) {
+  const { ex, put, output, call } = particleEngine;
+  put("");
+  const fmt = spec.format === "csv" ? 1 : 0;
+  const full = spec.stream === "full" ? 1 : 0;
+  call(ex.oe_particles_export_spawn(frame >>> 0, fmt, full, spec.spawn_per_frame ? 1 : 0), `particle export frame ${frame}`);
+  return output();
+}
 function ok(name, pass, detail = "") {
   if (!pass) failed++;
   console.log(`${pass ? "ok  " : "FAIL"} ${name}${detail ? "  [" + detail + "]" : ""}`);
@@ -354,6 +393,110 @@ print("zipfile ok", len(want))
   ok("encodeGif encodes the 640 x 360 dialog default noise frame with a valid header and trailer",
     Boolean(bigGif) && bigGif.length > 100000 && bigView.getUint16(6, true) === bigW && bigView.getUint16(8, true) === bigH && bigGif[0] === 0x47 && bigGif[bigGif.length - 1] === 0x3b,
     bigGif ? `${bigGif.length} bytes in ${bigMs} ms` : bigErr);
+
+  // -------------------------------------------- particle range + manifest/resume
+  await loadParticleEngine();
+  {
+    const baseSpec = {
+      name: "spark", format: "json", stream: "full", start: 2, end: 6, step: 2,
+      one_file_per_frame: true, spawn_per_frame: true, source_identity: "fixture-identity",
+    };
+    ok("particle frame list, naming and manifest path match the desktop pattern",
+      JSON.stringify(particleFrameList(2, 6, 2)) === "[2,4,6]"
+        && JSON.stringify(particleFrameList(6, 2, 2)) === "[2,4,6]"
+        && particleFileName("spark", 4, "json", true) === "spark.4.json"
+        && particleFileName("spark", 0, "csv", false) === "spark.csv"
+        && particleManifestPath("spark") === "spark.manifest.json",
+      particleFrameList(2, 6, 2).join(","));
+    const folder = path.join(tmp, "particle-range");
+    fs.mkdirSync(folder, { recursive: true });
+    const expected = particleExpectedFiles(baseSpec);
+    const entries = [];
+    for (const want of expected) {
+      const text = particleFrameText(want.frame, baseSpec);
+      const bytes = new TextEncoder().encode(text);
+      fs.writeFileSync(path.join(folder, want.path), bytes);
+      entries.push({ path: want.path, frame: want.frame, bytes: bytes.length, checksum: fnv1a64Hex(bytes) });
+    }
+    const manifestText = buildParticleManifest({ ...baseSpec, cancelled: false, resumed: 0, files: entries });
+    const manifestPath = path.join(folder, particleManifestPath(baseSpec.name));
+    fs.writeFileSync(manifestPath, manifestText);
+    const manifest = JSON.parse(manifestText);
+    const names = fs.readdirSync(folder).sort();
+    const rowsOk = entries.every((entry) => {
+      const rows = JSON.parse(fs.readFileSync(path.join(folder, entry.path), "utf8"));
+      return Array.isArray(rows) && rows.length > 0 && rows.every((row) => row.frame === entry.frame && Array.isArray(row.position) && Array.isArray(row.velocity));
+    });
+    const keys = Object.keys(manifest).join(",");
+    const order = ["format_version", "kind", "name", "format", "stream", "start", "end", "step", "one_file_per_frame", "spawn_per_frame", "source_identity", "frames", "file_count", "cancelled", "resumed", "files"];
+    const orderOk = order.every((key, i) => manifestText.indexOf(`"${key}"`) >= 0 && (i === 0 || manifestText.indexOf(`"${key}"`) > manifestText.indexOf(`"${order[i - 1]}"`)));
+    const checksumsOk = manifest.files.every((entry) => {
+      const bytes = fs.readFileSync(path.join(folder, entry.path));
+      return entry.bytes === bytes.length && entry.checksum === fnv1a64Hex(bytes);
+    });
+    ok("particle range export writes real frame files and the shared Rust manifest",
+      names.join(",") === "spark.2.json,spark.4.json,spark.6.json,spark.manifest.json"
+        && manifest.format_version === 1 && manifest.kind === "particles" && manifest.name === "spark"
+        && manifest.frames.join(",") === "2,4,6" && manifest.file_count === 3 && manifest.resumed === 0
+        && manifest.start === 2 && manifest.end === 6 && manifest.step === 2
+        && manifest.one_file_per_frame === true && manifest.spawn_per_frame === true
+        && manifest.source_identity === "fixture-identity" && checksumsOk && rowsOk && orderOk,
+      `${names.join(", ")}; keys ${keys}; bytes ${entries.map((e) => e.bytes).join("+")}; checksum ${entries[0].checksum}`);
+    // Resume: keep frame 2, rewrite corrupt frame 6 and deleted frame 4.
+    fs.rmSync(path.join(folder, "spark.4.json"));
+    fs.writeFileSync(path.join(folder, "spark.6.json"), "corrupt");
+    const disk = new Map();
+    for (const want of expected) {
+      const file = path.join(folder, want.path);
+      if (fs.existsSync(file)) disk.set(want.path, new Uint8Array(fs.readFileSync(file)));
+    }
+    const plan = particleResumePlan(manifest, baseSpec, disk);
+    const resumedEntries = [];
+    let resumed = 0;
+    for (const want of expected) {
+      const kept = plan.reusable.get(want.path);
+      if (kept) { resumedEntries.push(kept); resumed++; continue; }
+      const bytes = new TextEncoder().encode(particleFrameText(want.frame, baseSpec));
+      fs.writeFileSync(path.join(folder, want.path), bytes);
+      resumedEntries.push({ path: want.path, frame: want.frame, bytes: bytes.length, checksum: fnv1a64Hex(bytes) });
+    }
+    const resumedManifest = JSON.parse(buildParticleManifest({ ...baseSpec, cancelled: false, resumed, files: resumedEntries }));
+    fs.writeFileSync(manifestPath, JSON.stringify(resumedManifest, null, 2));
+    const rewrittenOk = resumedEntries.every((entry) => {
+      const bytes = fs.readFileSync(path.join(folder, entry.path));
+      return bytes.length === entry.bytes && fnv1a64Hex(bytes) === entry.checksum;
+    });
+    ok("particle resume keeps the matching file, rewrites missing and corrupt files, and records resumed",
+      plan.compatible === true && plan.reusable.size === 1 && plan.reusable.has("spark.2.json")
+        && resumed === 1 && resumedManifest.resumed === 1 && resumedManifest.file_count === 3 && rewrittenOk,
+      `reusable ${[...plan.reusable.keys()].join(",")}, resumed ${resumedManifest.resumed}`);
+    // Changed settings make the manifest stale.
+    const changed = { ...baseSpec, step: 1 };
+    ok("a changed particle setting refuses the old manifest",
+      particleManifestCompatible(manifest, changed) === false && particleResumePlan(manifest, changed, disk).reusable.size === 0);
+    // Combined single-file CSV mode.
+    const combinedSpec = { ...baseSpec, name: "joined", format: "csv", stream: "points", start: 2, end: 4, step: 1, one_file_per_frame: false, spawn_per_frame: false };
+    const combinedFolder = path.join(tmp, "particle-combined");
+    fs.mkdirSync(combinedFolder, { recursive: true });
+    const parts = particleFrameList(2, 4, 1).map((frame) => particleFrameText(frame, combinedSpec));
+    const combinedBytes = new TextEncoder().encode(combineParticleFrames(parts, "csv"));
+    fs.writeFileSync(path.join(combinedFolder, "joined.csv"), combinedBytes);
+    const combinedEntry = { path: "joined.csv", frame: null, bytes: combinedBytes.length, checksum: fnv1a64Hex(combinedBytes) };
+    const combinedText = buildParticleManifest({ ...combinedSpec, cancelled: false, resumed: 0, files: [combinedEntry] });
+    const combinedManifest = JSON.parse(combinedText);
+    const lines = Buffer.from(combinedBytes).toString("utf8").trim().split(/\r?\n/);
+    const headerCount = lines.filter((line) => line === "frame,index,spawn_frame,x,y,z,size,life").length;
+    ok("particle combined single-file CSV export writes one file with frame null and a valid manifest",
+      lines.length > 1 && headerCount === 1 && lines.slice(1).every((line) => line.split(",").length === 8)
+        && combinedManifest.files.length === 1 && combinedManifest.files[0].path === "joined.csv"
+        && combinedManifest.files[0].frame === null && combinedManifest.frames.join(",") === "2,3,4"
+        && combinedManifest.file_count === 1 && combinedManifest.format === "csv",
+      `joined.csv ${combinedBytes.length} bytes, ${lines.length - 1} rows, header rows ${headerCount}`);
+    // Single-file resume keeps the file when its checksum still matches.
+    const keep = particleResumePlan(combinedManifest, combinedSpec, { "joined.csv": combinedBytes });
+    ok("particle combined single-file resume keeps the matching file",
+      keep.compatible && keep.reusable.size === 1 && keep.reusable.has("joined.csv"));
+  }
 
   // --------------------------------------------------------------------- VDB
   const vdb = fs.readFileSync(path.join(repo, "examples", "plume.vdb"));
