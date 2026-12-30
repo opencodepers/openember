@@ -2566,10 +2566,18 @@ function selectLink(index) {
   state.selected = { kind: "link", index };
   renderGraph(); renderDetails(); updateChrome();
 }
+function linkKindFor(src, dst) {
+  const kind = nodeMeta(src.type).out;
+  const accepts = nodeMeta(dst.type).accepts || [];
+  // A Colour Ramp feeds a Colour Selector on its `gradient` input (desktop
+  // colourGradientOf reads that pin); other colour chains keep `colour`.
+  if (src.type === "colour_ramp" && dst.type === "colour_selector" && accepts.includes("gradient")) return "gradient";
+  return kind;
+}
 function tryConnect(srcId, dstId) {
   const src = nodeById(srcId); const dst = nodeById(dstId);
   if (!src || !dst) { renderGraph(); return; }
-  const kind = nodeMeta(src.type).out;
+  const kind = linkKindFor(src, dst);
   const meta = nodeMeta(dst.type);
   if (!kind || !meta.accepts.includes(kind)) {
     showToast(`A ${meta.label} node does not accept a ${kind || "wire"} wire.`, "error");
@@ -2587,7 +2595,7 @@ function tryConnect(srcId, dstId) {
 function linkNodes(fromId, toId) {
   const g = graph(); const a = nodeById(Number(fromId)); const b = nodeById(Number(toId));
   if (!g || !a || !b) return false;
-  const kind = nodeMeta(a.type).out;
+  const kind = linkKindFor(a, b);
   if (!kind || !(nodeMeta(b.type).accepts || []).includes(kind)) return false;
   if (g.links.some((l) => l.from?.node === a.id && l.to?.node === b.id && l.from?.pin?.kind === kind && l.to?.pin?.kind === kind)) return true;
   return applyEdit(() => {
