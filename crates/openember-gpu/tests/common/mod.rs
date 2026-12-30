@@ -64,8 +64,13 @@ pub fn seeded(volume: &Volume) -> Result<GpuSolver, String> {
 
 pub fn run(forces: &[ForceSpec]) -> Result<Volume, String> {
     let mut solver = seeded(&empty())?;
+    // These files measure the force pass alone. Zero relaxation keeps the
+    // pressure solve from cancelling the uniform test wind (the corrected
+    // multigrid now propagates the wall pressure into the whole box).
+    let mut p = params();
+    p.projection_relax = 0.0;
     solver
-        .step_with_forces(&params(), forces)
+        .step_with_forces(&p, forces)
         .map_err(|error| error.to_string())?;
     solver.read_volume().map_err(|error| error.to_string())
 }
