@@ -331,7 +331,7 @@ impl crate::app::State {
         });
         let rings_visible = self.ui.look.rotation_gizmo > 0
             && self.viewport_tab == crate::app::ViewportTab::Scene
-            && !self.profiler_panel_open;
+            && !self.floating_window_open();
         if rings_visible
             && primary
             && !middle

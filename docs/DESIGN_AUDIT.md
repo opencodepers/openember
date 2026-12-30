@@ -577,6 +577,43 @@ No visual defect was found in the slider states. Desktop opencodepers-ui
 before/after screenshots remain unverified (no display/Vulkan on this VM).
 
 
+## v0.63.0 desktop workbench comparison (item 5, 2026-12-30)
+
+- **Compared.** The main CI artifact `workbench-desktop-shots` (run
+  `52828866792`, artifact `18274135515`, 19 PNGs) was viewed and checked
+  against `workbench.rs`, `primitives.rs`, `controls.rs`, `theme.rs` and the
+  Spectrum 2 token roles. The `--view workbench` dark/light and
+  comfortable/compact captures had no wrap or clipping defect: Node Info tabs
+  and long labels elide with tooltips, button/badge/segmented/focus states use
+  primitive fills and tokens, Fields rows reserve their label column, toolbar
+  overflow keeps every slot inside its width, and dialog/table/toast/status stay
+  inside their cards. The compact scroll list clips at its fixed row height as
+  designed. These views are unchanged.
+- **Defect found and fixed.** In every `--view materials` capture the viewport
+  rotation gizmo rings drew over the foreground Render Settings window (blue,
+  red and orange rings crossing the Scene rows and ramp editors). Cause:
+  `paint.rs` appended the viewport gizmo jobs after the tessellated egui paint
+  jobs and guarded them only with `!self.profiler_panel_open`; `camera.rs` had
+  the same profiler-only guard for ring picking. Fix: added
+  `State::floating_window_open()` in `paint.rs` covering Performance, Render
+  Settings, Statistics, Keybindings, hotkey help, Preferences, palettes, Render
+  queue, Project manager, Library, Export variations, Export and the start card;
+  both the gizmo paint guard and the rotation ring visibility guard now use it.
+  The Render Settings surface is opaque (`background-elevated-color`,
+  `rgb(34,34,34)` dark), so no surface token change was needed.
+- **Evidence.** Before/after 1440x900 captures are committed as
+  `docs/measurements/v0.63.0-item5-before-*.png` and
+  `docs/measurements/v0.63.0-item5-after-*.png`: workbench dark/light and dark
+  compact, materials dark/light and the materials compact/error/empty before
+  states. The materials dark Render Settings body rectangle x 770..1090,
+  y 240..560 had 4,959 saturated pixels before and 860 after (the remaining
+  pixels are the four colour swatches; the rings are gone). Full commands and
+  limits are in `docs/measurements/v0.63.0-item5.md`.
+- **Not verified.** Captures used software Vulkan (Lavapipe), not a hardware
+  GPU or hardware Vulkan adapter; no display server, Houdini, Safari, Firefox
+  or phone test was done. The materials light/compact/error/empty after states
+  are refreshed by CI `workbench-shots` after merge, not locally this turn.
+
 ## v0.62.0 export controls, modulator target wiring, colour node values and half-res shadow workbench pass (2026-12-30)
 
 - **Particle export range controls (item 1, PR #84).** The Export dialog
