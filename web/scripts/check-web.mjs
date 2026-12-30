@@ -66,6 +66,34 @@ async function boot(browser, url, contextOptions, errors) {
   return { context, page };
 }
 
+
+// Extract one named layer's A/B/G/R float bytes (or every channel for a
+// single-frame EXR) from an uncompressed scanline OpenEXR file.
+function exrLayerData(buf, w, h, layer) {
+  if (buf.length < 16 || buf.readUInt32LE(0) !== 0x01312f76) return null;
+  let p = 8; const attrs = {}; const cstr = () => { let t = ""; while (buf[p] !== 0) t += String.fromCharCode(buf[p++]); p++; return t; };
+  while (true) {
+    const nm = cstr(); if (!nm) break;
+    cstr();
+    const size = buf.readUInt32LE(p); p += 4;
+    attrs[nm] = buf.subarray(p, p + size); p += size;
+  }
+  const data = attrs.channels; if (!data) return null;
+  const ch = []; let c = 0;
+  while (data[c] !== 0) {
+    let nm = ""; while (data[c] !== 0) nm += String.fromCharCode(data[c++]); c++;
+    ch.push(nm); c += 16;
+  }
+  const table = p, dataStart = p + h * 8, chunks = [], wanted = [];
+  let at = 0; for (const nm of ch) { if (!layer || nm.startsWith(layer + ".")) wanted.push(at); at += w * 4; }
+  for (let y = 0; y < h; y++) {
+    const off = Number(buf.readBigUInt64LE(table + y * 8));
+    const line = buf.subarray(off + 8, off + 8 + buf.readInt32LE(off + 4));
+    for (const start of wanted) chunks.push(line.subarray(start, start + w * 4));
+  }
+  return Buffer.concat(chunks);
+}
+
 async function pause(page) {
   for (let i = 0; i < 4; i++) {
     const wasPlaying = await page.evaluate(() => {
@@ -445,6 +473,28 @@ try {
   numbers.exportExr = { name: exr.name, bytes: exr.buf.length, magic: exrMagic };
   ok("EXR frame export downloads a scanline float32 OpenEXR with A/B/G/R channels", exrMagic && exr.name.endsWith(".exr") && exr.buf.length > exrMin && exrText.includes("channels") && exrText.includes("dataWindow") && exrText.includes("compression") && exrText.includes("A\u0000") && exrText.includes("R\u0000") && /640 × 360 EXR/.test(exrFlash || ""),
     `${exr.name}, ${Math.round(exr.buf.length / 1024)} KB, magic ${Array.from(exr.buf.subarray(0, 4)).join(".")}, minimum scanline bytes ${exrMin}`);
+
+  // Layered EXR: starting from Density, Temperature and Velocity, the beauty
+  // layer must equal a plain Beauty render; each named AOV layer must differ.
+  const layerStart = [];
+  for (const [view, name] of [[1, "density"], [2, "temperature"], [3, "velocity"]]) {
+    await page.evaluate((v) => document.querySelector(`.oe-view-tab[data-view="${v}"]`)?.click(), view);
+    await page.waitForTimeout(60);
+    const layered = await grabDownload(page, () => page.evaluate(() => { window.__openember.exportExrLayersFrame(64, 36, ["beauty", "density", "temperature", "velocity"]); }), 180000);
+    await pause(page);
+    const b = exrLayerData(layered.buf, 64, 36, "beauty");
+    const a = exrLayerData(layered.buf, 64, 36, name);
+    layerStart.push({ name, bytes: layered.buf.length, b, a });
+  }
+  await page.evaluate(() => document.querySelector('.oe-view-tab[data-view="0"]')?.click());
+  await page.waitForTimeout(60);
+  const beautyRef = await grabDownload(page, () => page.evaluate(() => { window.__openember.exportExrFrame(64, 36, 32); }), 180000);
+  await pause(page);
+  const refBytes = exrLayerData(beautyRef.buf, 64, 36, null);
+  const layerBeautyOk = Boolean(refBytes) && layerStart.every((x) => x.b && x.a && x.b.length === refBytes.length && Buffer.compare(x.b, refBytes) === 0 && Buffer.compare(x.a, refBytes) !== 0);
+  numbers.exportExrLayers = { refBytes: refBytes ? refBytes.length : 0, starts: layerStart.map((x) => ({ start: x.name, bytes: x.bytes, beautyMatches: Boolean(x.b && refBytes && Buffer.compare(x.b, refBytes) === 0), aovDiffers: Boolean(x.a && refBytes && Buffer.compare(x.a, refBytes) !== 0) })) };
+  ok("Layered EXR beauty layer matches a Beauty render when export starts from Density, Temperature or Velocity", layerBeautyOk,
+    `reference ${refBytes ? refBytes.length : 0} bytes; starts ${layerStart.map((x) => `${x.name}: beauty ${x.b && refBytes && Buffer.compare(x.b, refBytes) === 0} aov-differs ${x.a && refBytes && Buffer.compare(x.a, refBytes) !== 0}`).join(", ")}`);
 
   // ---- 0.58.0: frame sequence export (PNG / half-float EXR) through the shared wasm exporter
   await page.selectOption("#export-seq-format", "exr16");

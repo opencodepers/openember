@@ -245,8 +245,11 @@ with WebGL.
 - OBJ mesh import, MP4 through ffmpeg, Blender bridge, render farm, MCP
   server, keymap editor and project manager. The browser VDB export uses the
   compact two-grid layout (density and temperature, no velocity); the desktop
-  writes all selected grids. The browser EXR is one beauty/current-AOV frame
-  at the chosen size; particle streams export the current frame only.
+  writes all selected grids. Browser exports now include an animated GIF
+  (256-colour median-cut palette, infinite loop), a multi-layer EXR with every
+  web-drawable AOV pass as `<layer>.A/B/G/R` channels, and single-frame EXR in
+  float32 or half-float; particle streams still export the current frame only.
+  See `docs/PARITY.md` for the full web export table and remaining gaps.
 - All 50 remaining node kinds are present in the Add node dialog with real
   panels and `.ember` save, but the browser solver compiles only Shape
   Transform, Blend, Modifier and Noise, Volume Mask and the particle stream

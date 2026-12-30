@@ -70,6 +70,40 @@ and the 32³ sums stay the same.
 | MIDI Import | MIDI, Output | MIDI (Modulators; rows inline; Output tab documented) | Closed in 0.34.0 | Closed in 0.34.0: the EmberGen reference lists MIDI rows inline under Modulators and names only Output, so the MIDI tab is the node name and all MIDI and Output rows are wired. |
 | Render | Render Passes, Export, Render Settings | Render Passes, Export, Render Settings | Exact | Order fixed to EmberGen. Render Passes holds pass rows; Export holds exposure, glow, grade and layer rows; Render Settings holds the volume look. Labels renamed: Exposure adjustment, Gamma adjustment, Shadowing intensity, Particles Occlude Volume, Volume Occlude Particles, Smoke range min/max, Flames range min/max, Fuel density min limit/scale. |
 
+
+## Web export parity (v0.61.0)
+
+The desktop exporter writes PNG sequences, EXR sequences (32-bit float or
+16-bit half-float), multi-layer EXR with every AOV pass, OpenVDB with
+density/temperature/fuel/velocity fields, PNG flipbooks with a JSON sidecar,
+animated GIF with a JSON sidecar, and MP4 through ffmpeg. The web exporter now
+closes the three gaps below that are reachable in a headless Node test; every
+row names the proof in `web/scripts/check-export-formats.mjs` (which writes
+real files to a temp folder and checks their bytes) and the evidence in
+`docs/measurements/v0.61.0-item3.md`.
+
+| Export | Web before v0.61.0 | Web now | Same as desktop | Still differs |
+| --- | --- | --- | --- | --- |
+| Animated GIF | Not available. | `encodeGif` + Export dialog **Animated GIF**: GIF89a, one shared 256-colour median-cut palette built from every frame, no dithering, infinite loop, frame delay `clamp(floor(100 / fps), 2, 100)` cs, stepping the simulation between frames. | GIF89a header, 256-colour global table, palette method (5-bit histogram bins, median cut on the widest channel, grey-ramp padding), no dithering, loop count 0. | Desktop also writes a JSON sidecar with frame checksums and uses the shared manifest/range/resume; web downloads the GIF alone at the chosen size and frame count, and the web GIF uses this encoder rather than Rust's `gif` crate for LZW bytes. |
+| EXR with all AOV passes (multi-layer) | Only the current AOV as a single RGBA layer. | `encodeExrLayers` + Export dialog **OpenEXR with all AOV passes**: one scanline, no-compression EXR with `<layer>.A/B/G/R` FLOAT channels sorted by channel name for the 11 web-drawable passes (`beauty`, `emission`, `density`, `temperature`, `velocity`, `motion-vector`, `depth`, `normal`, `shadow`, `scattering`, `fuel`). | Channel naming and grouping, A/B/G/R order, float32 pixel type, sorted channels, no compression, scanline offsets and dataWindow layout (`crates/openember-io/src/export/exr/layers.rs`). | Desktop's `pressure` and `six-point` AOVs have no web renderer pass, so they are not layers; desktop can export a whole frame range to a folder with manifest/resume, while web writes one frame at a time; web values are linearised from the rendered 8-bit sRGB pixels, like the existing single-frame EXR. |
+| Half-float single-frame EXR | Single-frame EXR was 32-bit float only (half-float existed only in the shared sequence exporter). | `encodeExrRgba(..., { bitDepth: 16 })` + **Float 32-bit / Half-float 16-bit** picker on OpenEXR frame: A/B/G/R HALF channels (pixel type 1), round-to-nearest-even `toHalf`, half the bytes of float32. | Single-part scanline EXR, channel order A/B/G/R, pixel type 1 for 16-bit, no compression, dataWindow/displayWindow, half conversion rounding ties to even (`exr/mod.rs` `encode_half` / `to_half`). | Still one frame of the current AOV only; no frame sequence, folder picker, resume or manifest from this control (use Frame sequence for those); values are linearised from 8-bit sRGB pixels, not scene-linear HDR; no zip-like layer options. |
+
+Still different after v0.61.0 (honest open web export gaps):
+
+- MP4 through ffmpeg is desktop only; the web viewport clip records WebM or
+  MP4 with the browser `MediaRecorder` and has no ffmpeg fallback.
+- OpenVDB from the browser is still the compact two-grid layout (density and
+  temperature, no velocity/fuel fields, no compression); desktop writes the
+  selected grids including velocity with none/zip/blosc options.
+- Particle streams still export the current frame only as one JSON or CSV
+  file; the desktop Export: Particles node writes its configured frame range,
+  step, one-file-per-frame, spawn-frame field and filename.
+- The browser cannot write a chosen folder/range with manifest and resume
+  except through the shared frame sequence exporter (PNG/half-float/float EXR);
+  GIF and multi-layer EXR are single-download actions.
+- The two extra desktop AOVs (`pressure`, `six-point`) are not drawable in the
+  web renderer, so no web PNG, EXR or multi-layer EXR carries them.
+
 ## Web node parity: evaluated kinds (v0.61.0)
 
 The web graph lists all 50 desktop node kinds with the desktop parameter names
