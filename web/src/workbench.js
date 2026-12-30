@@ -218,6 +218,35 @@
   klEmpty.appendChild(klEmptyBody);
   specs.push(card("Curve editor key list", kl, row("empty", klEmpty), row("default / selected / preset", "Pointer selects a row; Up/Down moves, Enter jumps, Delete removes.")));
 
+  // 0.61.0 density self-shadow controls: Render node switch and steps slider.
+  const ssSwitch = (label, checked, disabled) => {
+    const l = el("label", "oe-switch");
+    const c = el("input");
+    c.type = "checkbox";
+    c.checked = checked;
+    if (disabled) c.disabled = true;
+    c.setAttribute("aria-label", label);
+    l.appendChild(c);
+    l.appendChild(el("span", null, label));
+    return l;
+  };
+  const ssSlider = (() => {
+    const d = el("div", "oe-slider");
+    const r = el("input"); r.type = "range"; r.min = "0"; r.max = "16"; r.step = "1"; r.value = "4"; r.setAttribute("aria-label", "Self-shadow steps");
+    const n = el("input", "oe-input oe-input--num"); n.type = "number"; n.min = "0"; n.max = "16"; n.step = "1"; n.value = "4"; n.setAttribute("aria-label", "Self-shadow steps value");
+    d.appendChild(r); d.appendChild(n);
+    return d;
+  })();
+  const ssErr = el("input", "oe-input oe-input--num oe-input--error");
+  ssErr.type = "number"; ssErr.min = "0"; ssErr.max = "16"; ssErr.value = "24"; ssErr.setAttribute("aria-invalid", "true"); ssErr.setAttribute("aria-label", "Self-shadow steps (error)");
+  specs.push(card("Density self-shadow controls",
+    row("on", ssSwitch("Density self-shadow", true, false)),
+    row("off", ssSwitch("Density self-shadow (off)", false, false)),
+    row("disabled", ssSwitch("Density self-shadow (disabled)", true, true)),
+    field("Self-shadow steps (0-16, 4 extra taps)", ssSlider),
+    row("error (range 0-16)", ssErr)
+  ));
+
   specs.push(card("Toast, status bar, toolbar",
     el("div", "oe-toast oe-toast--positive", "Export finished: 120 frames"),
     el("div", "oe-toast oe-toast--negative", "Export failed: no ffmpeg"),
