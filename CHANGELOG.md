@@ -26,8 +26,11 @@ Firefox or phone check was done.
   3 -> 0.2 and oscillator amplitude 2 -> 6 changed `solverProject()` fuel from
   3 to 0.2 and temperature from 2 to 6; 12-step `densitySum` 372.28 -> 276.28,
   `temperatureSum` 1015.12 -> 1159.28; stored project fuel/temperature stayed
-  0.75/2.4. Limit: generic writes use 60 fps; particle sprite flight still reads
-  stored compiled emitters/forces. `docs/measurements/v0.63.0-item1.md`.
+  0.75/2.4. Limits: generic writes use 60 fps; particle sprite flight still
+  reads stored compiled emitters/forces; collider-derived solids and domain
+  configurations still come from the stored graph; the JS probe helper does
+  not type-check integer targets (the Rust runtime does). Known limits are
+  recorded in `docs/PARITY.md`; `docs/measurements/v0.63.0-item1.md`.
 - **Colour graph drives the web viewport look (PR #94).** `lookFromRender()`
   uses `colourLook` when a colour node is wired into the Render Colour pin;
   without one the plain Render look is returned unchanged (`colourGraph.changed`

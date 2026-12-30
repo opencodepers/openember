@@ -166,9 +166,15 @@ Limits and kinds deliberately left out this round:
   amplitude 2 -> 6 changed `solverProject()` fuel 3 -> 0.2 and temperature
   2 -> 6; 12-step density sum 372.28 -> 276.28, temperature sum 1015.12 ->
   1159.28; stored project stayed 0.75/2.4. Limits: generic writes use 60 fps;
-  particle sprite flight still reads stored compiled emitters/forces; no legacy
-  `WriteTarget` picker (the old fixed Force/Emitter list) is exposed in the
-  browser. `docs/measurements/v0.63.0-item1.md`.
+  particle sprite flight still reads stored compiled emitters/forces; the
+  collider-derived solids used for smoke clearing and domain configurations
+  still come from the stored graph (a runtime collider radius or
+  `domains.0.step_scale` write does not change voxelisation/stepping yet);
+  the JS display/probe helper `applyGenericWrites` does not type-check integer
+  targets such as `simulation.substeps` (the Rust runtime rejects failed
+  deserialization and keeps the stored value); no legacy `WriteTarget` picker
+  (the old fixed Force/Emitter list) is exposed in the browser.
+  `docs/measurements/v0.63.0-item1.md`.
 - Colour graph kinds (v0.62.0): the browser evaluates all five reachable kinds
   with the desktop maths from `params/colour.rs` and `colour_map.rs`, using
   desktop JSON field names. `web/src/node-math.js` has `colourRampOrdered`,

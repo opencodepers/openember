@@ -279,6 +279,9 @@ with WebGL.
   ramp is exposed as `look.colourGraph`; without a wired colour node the plain
   Render look is the fallback. Limit: the flame shader still uses the
   gas-temperature blackbody curve rather than the ramp control points.
+  Generic-write limits: collider solids and domain configurations still come
+  from the stored graph; the JS probe helper does not type-check integer
+  targets (the Rust runtime does).
   Generic Modulator Oscillator/Cycle/ADSR modes, `mod_cycle`/`mod_adsr` and
   import kinds remain edit/save only; see `docs/PARITY.md` for the left-out
   kinds and why.
