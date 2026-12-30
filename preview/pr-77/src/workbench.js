@@ -1,0 +1,278 @@
+// OpenEmber workbench: renders every primitive in every state from the
+// generated tokens. No colours, sizes or spacing live here; classes only.
+(function () {
+  "use strict";
+  const root = document.getElementById("workbench");
+
+  function el(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  // One state row: a state label and the specimen in that state.
+  function row(state, ...nodes) {
+    const line = el("div", "oe-row");
+    line.appendChild(el("span", "oe-state", state));
+    for (const n of nodes) line.appendChild(typeof n === "string" ? el("span", "oe-wb-note", n) : n);
+    return line;
+  }
+
+  function button(label, cls, attrs) {
+    const b = el("button", "oe-btn" + (cls ? " " + cls : ""), label);
+    b.type = "button";
+    for (const [k, v] of Object.entries(attrs || {})) b.setAttribute(k, v);
+    return b;
+  }
+
+  function card(title, ...children) {
+    const c = el("section", "oe-card");
+    c.appendChild(el("h2", null, title));
+    for (const child of children) c.appendChild(typeof child === "string" ? el("span", "oe-wb-note", child) : child);
+    return c;
+  }
+
+  const specs = [];
+
+  specs.push(card("Button",
+    row("default", button("Render"), button("Accent", "oe-btn--accent"), button("Quiet", "oe-btn--quiet")),
+    row("hover, active", button("Hover (track)"), button("Negative", "oe-btn--negative")),
+    row("focus", button("Focused (tab to me)")),
+    row("disabled", button("Disabled", null, { disabled: "" })),
+    row("error", button("Retry export", "oe-btn--error")),
+    row("long label", button("Export every render pass as a VDB sequence with the current settings"))
+  ));
+
+  specs.push(card("Icon button and badge",
+    row("default", button("\u2022", "oe-btn--icon"), button("\u25A0", "oe-btn--icon", { "aria-label": "Stop" }), button("\u21BB", "oe-btn--icon", { disabled: "" })),
+    row("badges", el("span", "oe-badge", "neutral"), el("span", "oe-badge oe-badge--accent", "0.56.0"), el("span", "oe-badge oe-badge--positive", "done"), el("span", "oe-badge oe-badge--notice", "notice"), el("span", "oe-badge oe-badge--negative", "failed"), el("span", "oe-badge oe-badge--info", "info"))
+  ));
+
+  const tabs = el("div", "oe-tabs");
+  tabs.setAttribute("role", "tablist");
+  for (const [label, sel, dis] of [["Properties", true], ["Stats", false], ["Disabled", false, true]]) {
+    const t = el("button", "oe-tab", label);
+    t.type = "button";
+    t.setAttribute("role", "tab");
+    t.setAttribute("aria-selected", sel ? "true" : "false");
+    if (dis) t.setAttribute("disabled", "");
+    tabs.appendChild(t);
+  }
+  specs.push(card("Tabs", tabs, row("compact", "row height from density tokens")));
+
+  const seg = el("div", "oe-segmented");
+  for (const [label, on, dis] of [["Low", false], ["Medium", false], ["High", true], ["Ultra", false], ["Locked", false, true]]) {
+    const b = el("button", null, label);
+    b.type = "button";
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    if (dis) b.setAttribute("disabled", "");
+    seg.appendChild(b);
+  }
+  specs.push(card("Segmented control", seg));
+
+  function field(label, control) {
+    const f = el("div", "oe-field");
+    f.appendChild(el("label", null, label));
+    f.appendChild(control);
+    return f;
+  }
+  const num = el("input", "oe-input oe-input--num");
+  num.type = "number"; num.value = "30"; num.setAttribute("aria-label", "Frame");
+  const numOff = el("input", "oe-input oe-input--num");
+  numOff.type = "number"; numOff.value = "30"; numOff.setAttribute("disabled", "");
+  const numErr = el("input", "oe-input oe-input--num oe-input--error");
+  numErr.type = "number"; numErr.value = "-4"; numErr.setAttribute("aria-invalid", "true");
+  const slider = el("div", "oe-slider");
+  const range = el("input"); range.type = "range"; range.min = "0"; range.max = "100"; range.value = "35"; range.setAttribute("aria-label", "Emission");
+  slider.appendChild(range); slider.appendChild(num);
+  specs.push(card("Number field and slider",
+    field("Frame", num),
+    field("Disabled", numOff),
+    field("Error (range 0-500)", numErr),
+    field("Emission", slider)
+  ));
+
+  // 0.58.0 flame sheets and smoke column: the new Simulation and Render
+  // Settings rows in default, disabled, error and long-label states.
+  const sheet = el("input", "oe-input oe-input--num"); sheet.type = "number"; sheet.value = "12"; sheet.setAttribute("aria-label", "Reaction sheet");
+  const thick = el("input", "oe-input oe-input--num"); thick.type = "number"; thick.value = "0.14"; thick.setAttribute("aria-label", "Sheet thickness");
+  const absorb = el("input", "oe-input oe-input--num"); absorb.type = "number"; absorb.value = "3"; absorb.setAttribute("aria-label", "Smoke absorption");
+  const soot = el("input", "oe-input oe-input--num"); soot.type = "number"; soot.value = "7"; soot.setAttribute("aria-label", "Soot density");
+  const sheetOff = el("input", "oe-input oe-input--num"); sheetOff.type = "number"; sheetOff.value = "12"; sheetOff.setAttribute("disabled", ""); sheetOff.setAttribute("aria-label", "Reaction sheet (disabled)");
+  const sheetErr = el("input", "oe-input oe-input--num oe-input--error"); sheetErr.type = "number"; sheetErr.value = "-4"; sheetErr.setAttribute("aria-invalid", "true"); sheetErr.setAttribute("aria-label", "Reaction sheet (error)");
+  specs.push(card("Flame sheets and smoke",
+    field("Reaction sheet", sheet),
+    field("Sheet thickness", thick),
+    field("Smoke absorption", absorb),
+    field("Soot density", soot),
+    row("disabled", sheetOff),
+    row("error", sheetErr),
+    field("Reaction sheet band around ignition plus 0.75, the thickness of the band and the smoke column rows", thick)
+  ));
+
+  // 0.59.0 solver speed: Fast projection switch and Pressure tolerance field.
+  const tol = el("input", "oe-input oe-input--num"); tol.type = "number"; tol.value = "0.05"; tol.step = "0.005"; tol.setAttribute("aria-label", "Pressure tolerance");
+  const tolOff = el("input", "oe-input oe-input--num"); tolOff.type = "number"; tolOff.value = "0.05"; tolOff.setAttribute("disabled", ""); tolOff.setAttribute("aria-label", "Pressure tolerance (disabled)");
+  const tolErr = el("input", "oe-input oe-input--num oe-input--error"); tolErr.type = "number"; tolErr.value = "-1"; tolErr.setAttribute("aria-invalid", "true"); tolErr.setAttribute("aria-label", "Pressure tolerance (error)");
+  const fastSwitch = (() => { const l = el("label", "oe-switch"); const c = el("input"); c.type = "checkbox"; c.checked = true; c.setAttribute("aria-label", "Fast projection"); l.appendChild(c); l.appendChild(el("span", null, "Fast projection")); return l; })();
+  const fastOff = (() => { const l = el("label", "oe-switch"); const c = el("input"); c.type = "checkbox"; c.disabled = true; l.appendChild(c); l.appendChild(el("span", null, "Off (disabled)")); return l; })();
+  specs.push(card("Fast projection",
+    row("on", fastSwitch, fastOff),
+    field("Pressure tolerance", tol),
+    row("disabled", tolOff),
+    row("error", tolErr),
+    field("Largest pressure residual that stops the fast projection and multi-cycle solve, in grid divergence units", tol.cloneNode(true))
+  ));
+
+  const text = el("input", "oe-input");
+  text.type = "text"; text.placeholder = "filter rows"; text.setAttribute("aria-label", "Filter");
+  const textErr = el("input", "oe-input oe-input--error");
+  textErr.type = "text"; textErr.value = "not a number"; textErr.setAttribute("aria-label", "Search");
+  const picker = el("select", "oe-input");
+  for (const o of ["Combined", "Density", "Temperature"]) picker.appendChild(el("option", null, o));
+  specs.push(card("Text field, picker, switch, checkbox",
+    field("Filter", text),
+    field("Error", textErr),
+    field("Output", picker),
+    row("switch", (() => { const l = el("label", "oe-switch"); const c = el("input"); c.type = "checkbox"; c.checked = true; l.appendChild(c); l.appendChild(el("span", null, "Loop")); return l; })(), (() => { const l = el("label", "oe-switch"); const c = el("input"); c.type = "checkbox"; c.disabled = true; l.appendChild(c); l.appendChild(el("span", null, "Turntable (off)")); return l; })()),
+    row("checkbox", (() => { const l = el("label", "oe-switch"); const c = el("input"); c.type = "checkbox"; l.appendChild(c); l.appendChild(el("span", null, "Snap to frame grid")); return l; })())
+  ));
+
+  const tip = el("span", "oe-tooltip");
+  tip.appendChild(button("Hover or focus me"));
+  const bubble = el("span", null, "the full label, never cut by the control");
+  bubble.setAttribute("role", "tooltip");
+  tip.appendChild(bubble);
+  specs.push(card("Tooltip, section, disclosure",
+    row("tooltip", tip),
+    el("div", "oe-section-h", "TIMING CONTROL"),
+    (() => { const d = el("details", "oe-disclosure"); d.open = true; d.appendChild(el("summary", null, "Timing")); d.appendChild(el("div", null, "dt 0.016667 s")); return d; })()
+  ));
+
+  const table = el("table", "oe-table");
+  const head = el("tr");
+  for (const h of ["Pass", "Width", "Samples"]) head.appendChild(el("th", null, h));
+  table.appendChild(el("thead")).appendChild(head);
+  const body = el("tbody");
+  for (const r of [["beauty", "1280", "6"], ["temperature", "1280", "6"], ["density — long pass name cut with ellipsis", "640", "2"]]) {
+    const tr = el("tr");
+    for (const c of r) tr.appendChild(el("td", null, c));
+    body.appendChild(tr);
+  }
+  table.appendChild(body);
+  specs.push(card("Table", table));
+
+  const list = el("ul", "oe-list");
+  for (let i = 0; i < 7; i++) { const li = el("li", null, "Key " + (i + 1)); if (i === 1) li.setAttribute("aria-selected", "true"); list.appendChild(li); }
+  specs.push(card("Scrollable list", list, row("empty", (() => { const e = el("div", "oe-empty", "No rows match the filter"); return e; })())));
+
+  // Curve editor key list: normal, selected and preset-key rows, with the
+  // keyboard focus outline and the path sub-label states.
+  const kl = el("table", "oe-key-list");
+  const klHead = el("thead");
+  const klHeadRow = el("tr");
+  for (const title of ["Key", "Frame", "Value", "Interp", "Actions"]) klHeadRow.appendChild(el("th", null, title));
+  klHead.appendChild(klHeadRow);
+  kl.appendChild(klHead);
+  const klBody = el("tbody");
+  const klRow = (label, value, selected, preset) => {
+    const tr = el("tr", selected ? "selected" : null);
+    if (selected) tr.setAttribute("aria-selected", "true");
+    tr.setAttribute("tabindex", "0");
+    const name = el("td", "oe-kl-name", label);
+    if (preset) name.appendChild(el("span", "oe-kl-path", "preset.custom.shaft"));
+    tr.appendChild(name);
+    for (const [cls, val] of [["oe-kl-frame", "30"], ["oe-kl-value", value]]) {
+      const td = el("td");
+      const span = el("span", "spectrum-NumberField spectrum-NumberField--sizeS");
+      const input = el("input", "spectrum-NumberField-input " + cls);
+      input.value = val;
+      span.appendChild(input);
+      td.appendChild(span);
+      tr.appendChild(td);
+    }
+    const td = el("td");
+    const picker = el("span", "spectrum-Picker spectrum-Picker--sizeS");
+    const sel = el("select", "spectrum-Picker-input oe-kl-interp");
+    for (const kind of ["linear", "smooth", "bezier", "step"]) {
+      const o = el("option", null, kind);
+      o.value = kind;
+      sel.appendChild(o);
+    }
+    picker.appendChild(sel);
+    td.appendChild(picker);
+    tr.appendChild(td);
+    tr.appendChild(el("td", "oe-kl-actions", "Go · Delete"));
+    klBody.appendChild(tr);
+  };
+  klRow("Exposure", "3", false, false);
+  klRow("Preset key", "1.25", true, true);
+  const klEmpty = el("table", "oe-key-list");
+  const klEmptyBody = el("tbody");
+  const emptyRow = el("tr");
+  const emptyCell = el("td", "oe-kl-empty", "No keys for Preset keys yet. Add a key below or double-click a curve row.");
+  emptyCell.colSpan = 5;
+  emptyRow.appendChild(emptyCell);
+  klEmptyBody.appendChild(emptyRow);
+  klEmpty.appendChild(klEmptyBody);
+  specs.push(card("Curve editor key list", kl, row("empty", klEmpty), row("default / selected / preset", "Pointer selects a row; Up/Down moves, Enter jumps, Delete removes.")));
+
+  specs.push(card("Toast, status bar, toolbar",
+    el("div", "oe-toast oe-toast--positive", "Export finished: 120 frames"),
+    el("div", "oe-toast oe-toast--negative", "Export failed: no ffmpeg"),
+    (() => { const t = el("div", "oe-toolbar"); for (const b of [button("Play", "oe-btn--accent"), button("Reset", "oe-btn--quiet"), button("Fit keys", "oe-btn--quiet")]) t.appendChild(b); return t; })(),
+    (() => { const s = el("div", "oe-status"); for (const t of ["frame 6 / 119", "0.10 s", "60 fps", "256³"]) s.appendChild(el("span", null, t)); return s; })(),
+    row("loading", (() => { const l = el("div", "oe-skeleton"); l.style.width = "var(--oe-t3-node-card-width)"; return l; })())
+  ));
+
+  const dlg = el("div", "oe-dialog");
+  dlg.appendChild(el("h3", null, "Export AOVs"));
+  dlg.appendChild(el("p", null, "Write temperature, density and fuel passes beside the beauty frames."));
+  const foot = el("footer");
+  foot.appendChild(button("Cancel"));
+  foot.appendChild(button("Export", "oe-btn--accent"));
+  dlg.appendChild(foot);
+  specs.push(card("Dialog and split pane", dlg, (() => {
+    const s = el("div", "oe-split");
+    s.appendChild(el("div", null, "Node graph"));
+    const h = el("div", "oe-split-handle"); h.setAttribute("role", "separator"); h.setAttribute("aria-orientation", "vertical");
+    s.appendChild(h);
+    s.appendChild(el("div", null, "Viewport"));
+    return s;
+  })()));
+
+  const node = el("div", "oe-node oe-node--selected");
+  const nh = el("header");
+  nh.appendChild(el("span", "oe-node-title", "Simulation — a very long node title that is cut"));
+  nh.appendChild(el("span", "oe-node-chip", "emitter"));
+  node.appendChild(nh);
+  const np = el("div", "oe-node-ports");
+  for (const [t, c] of [["emitter", ""], ["volume", "out"]]) np.appendChild(el("div", c, t));
+  for (const [t, c] of [["mass flow rate that is cut with an ellipsis", ""], ["", "out"]]) np.appendChild(el("div", c, t));
+  node.appendChild(np);
+  node.appendChild(el("div", "oe-node-summary", "Summary wraps to at most two lines in a reserved body box, then stops with an ellipsis instead of overprinting the port rows."));
+  specs.push(card("Node card", node, row("zoomed out", "ports and summary are hidden below the zoom threshold (desktop primitive)")));
+
+  for (const s of specs) root.appendChild(s);
+
+  // Mode and density switches: tokens only, same names as the desktop modes.
+  function segments(host, values, current, onPick) {
+    host.textContent = "";
+    for (const v of values) {
+      const b = el("button", "oe-tab", v.label);
+      b.type = "button";
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", v.value === current() ? "true" : "false");
+      b.addEventListener("click", () => { onPick(v.value); segments(host, values, current, onPick); });
+      host.appendChild(b);
+    }
+  }
+  const html = document.documentElement;
+  segments(document.getElementById("wb-mode"), [{ label: "Dark", value: "dark" }, { label: "Light", value: "light" }], () => html.getAttribute("data-color-mode"), (v) => { html.setAttribute("data-color-mode", v); try { localStorage.setItem("openember-wb-mode", v); } catch (e) {} });
+  segments(document.getElementById("wb-density"), [{ label: "Comfortable", value: "comfortable" }, { label: "Compact", value: "compact" }], () => html.getAttribute("data-density"), (v) => { html.setAttribute("data-density", v); try { localStorage.setItem("openember-wb-density", v); } catch (e) {} });
+  try {
+    const m = localStorage.getItem("openember-wb-mode"); if (m === "dark" || m === "light") html.setAttribute("data-color-mode", m);
+    const d = localStorage.getItem("openember-wb-density"); if (d === "comfortable" || d === "compact") html.setAttribute("data-density", d);
+  } catch (e) {}
+})();
