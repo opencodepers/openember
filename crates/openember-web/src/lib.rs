@@ -981,6 +981,19 @@ pub extern "C" fn oe_output_len() -> u32 {
 /// particles` command and the Export: Particles node write.
 #[unsafe(no_mangle)]
 pub extern "C" fn oe_particles_export(frame: u32, format: u32, full: u32) -> i32 {
+    oe_particles_export_spawn(frame, format, full, 0)
+}
+
+/// Particle stream export with the spawn-frame option, used by the web
+/// multi-frame range exporter. Parameters are the same as
+/// [`oe_particles_export`] plus `spawn_per_frame`.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_particles_export_spawn(
+    frame: u32,
+    format: u32,
+    full: u32,
+    spawn_per_frame: u32,
+) -> i32 {
     SHARED.with(|shared| {
         let mut shared = shared.borrow_mut();
         let Some(engine) = shared.engine.as_ref() else {
@@ -992,6 +1005,7 @@ pub extern "C" fn oe_particles_export(frame: u32, format: u32, full: u32) -> i32
             } else {
                 ParticleStreamType::Points
             },
+            spawn_per_frame: spawn_per_frame != 0,
             ..ExportParticlesParams::default()
         };
         let rows = rows_for_frame(&engine.project.document.graph, &params, frame);
@@ -1237,6 +1251,93 @@ pub extern "C" fn oe_export_sequence_manifest(len: u32) -> i32 {
         manifest.source_identity = identity;
         let text = serde_json::to_string_pretty(&manifest)
             .map_err(|error| format!("manifest: {error}"))?;
+        SHARED.with(|shared| {
+            let mut shared = shared.borrow_mut();
+            shared.output.clear();
+            shared.output.extend_from_slice(text.as_bytes());
+        });
+        Ok(())
+    })();
+    finish(result)
+}
+
+/// Builds the particle export manifest JSON with the shared type in
+/// `openember_io::export::particle`. The input buffer holds JSON with the
+/// settings fields (`name`, `format`, `stream`, `start`, `end`, `step`,
+/// `one_file_per_frame`, `spawn_per_frame`, `source_identity`), `cancelled`,
+/// `resumed` and `files` (`path`, `frame`, `bytes`, `checksum`).
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_particle_manifest(len: u32) -> i32 {
+    let result = (|| -> Result<(), String> {
+        let text = input_text(len)?;
+        let value: serde_json::Value =
+            serde_json::from_str(&text).map_err(|error| format!("request: {error}"))?;
+        let string = |key: &str| -> String {
+            value
+                .get(key)
+                .and_then(|item| item.as_str())
+                .unwrap_or("")
+                .to_string()
+        };
+        let integer = |key: &str| -> Result<u32, String> {
+            value
+                .get(key)
+                .and_then(|item| item.as_u64())
+                .map(|number| number as u32)
+                .ok_or_else(|| format!("request needs an integer {key}"))
+        };
+        let flag = |key: &str| -> bool {
+            value
+                .get(key)
+                .and_then(|item| item.as_bool())
+                .unwrap_or(false)
+        };
+        let settings = openember_io::export::particle::ParticleSettings {
+            name: string("name"),
+            format: string("format"),
+            stream: string("stream"),
+            start: integer("start")?,
+            end: integer("end")?,
+            step: integer("step")?.max(1),
+            one_file_per_frame: flag("one_file_per_frame"),
+            spawn_per_frame: flag("spawn_per_frame"),
+            source_identity: string("source_identity"),
+        };
+        let mut files = Vec::new();
+        if let Some(items) = value.get("files").and_then(|item| item.as_array()) {
+            for item in items {
+                files.push(openember_io::export::particle::ParticleManifestFile {
+                    path: item
+                        .get("path")
+                        .and_then(|part| part.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                    frame: item
+                        .get("frame")
+                        .and_then(|part| part.as_u64())
+                        .map(|frame| frame as u32),
+                    bytes: item
+                        .get("bytes")
+                        .and_then(|part| part.as_u64())
+                        .unwrap_or(0),
+                    checksum: item
+                        .get("checksum")
+                        .and_then(|part| part.as_str())
+                        .unwrap_or("")
+                        .to_string(),
+                });
+            }
+        }
+        let cancelled = flag("cancelled");
+        let resumed = value
+            .get("resumed")
+            .and_then(|item| item.as_u64())
+            .unwrap_or(0) as u32;
+        let manifest = openember_io::export::particle::ParticleManifest::new(
+            &settings, files, cancelled, resumed,
+        );
+        let text = openember_io::export::particle::to_json(&manifest)
+            .map_err(|error| format!("particle manifest: {error}"))?;
         SHARED.with(|shared| {
             let mut shared = shared.borrow_mut();
             shared.output.clear();

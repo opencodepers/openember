@@ -11,7 +11,7 @@ import { VolumeRenderer } from "./renderer.js";
 import { cameraLens, effectiveCamera, projectPoint } from "./camera.js";
 import { WorkerRenderer } from "./render-client.js";
 import { createSolverClient } from "./solver-client.js";
-import { makeZip, encodeExrRgba, encodeExrLayers, encodeGif, srgbChannelToLinear, validateVdbHeader } from "./export-formats.js";
+import { makeZip, encodeExrRgba, encodeExrLayers, encodeGif, srgbChannelToLinear, validateVdbHeader, fnv1a64Hex, particleFrameList, particleExpectedFiles, particleManifestPath, particleResumePlan, combineParticleFrames } from "./export-formats.js";
 import { NODE_SCHEMAS, ADD_MENU_GROUPS, NODE_TYPE_LABELS } from "./node-schemas.js";
 import { modulatorNodeValue, isEvaluatedNode } from "./node-math.js";
 
@@ -4459,6 +4459,151 @@ function exportParticles(format = "json", stream = "full") {
   downloadBlob(blob, `${docName()}-particles-f${String(state.frame).padStart(4, "0")}.${isCsv ? "csv" : "json"}`);
   return { blob, text };
 }
+// Multi-frame particle stream export: the desktop Export: Particles range,
+// step, naming and shared <name>.manifest.json format. The manifest JSON is
+// built by the Rust shared type through the WASM bridge.
+function particleSpecFromRequest(request = {}) {
+  const dom = (id) => $(id)?.value;
+  const format = String(request.format ?? dom("#export-particle-format") ?? "json") === "csv" ? "csv" : "json";
+  const stream = String(request.stream ?? dom("#export-particle-stream") ?? "full") === "points" ? "points" : "full";
+  const oneRaw = request.one_file_per_frame ?? request.oneFilePerFrame ?? (String(dom("#export-particle-one-file") ?? "1") !== "0");
+  const one = typeof oneRaw === "string" ? oneRaw !== "0" && oneRaw !== "false" : Boolean(oneRaw);
+  const spawnRaw = request.spawn_per_frame ?? request.spawnPerFrame ?? (String(dom("#export-particle-spawn") ?? "0") === "1");
+  const spawn = typeof spawnRaw === "string" ? spawnRaw === "1" || spawnRaw === "true" : Boolean(spawnRaw);
+  const bound = (value, label, min) => {
+    if (value === null || value === undefined || (typeof value === "string" && value.trim() === "")) {
+      throw new Error(`particle export ${label} must be an integer from ${min} to 4294967295`);
+    }
+    const n = Number(value);
+    if (!Number.isFinite(n) || !Number.isInteger(n) || n < min || n > 0xffffffff) {
+      throw new Error(`particle export ${label} must be an integer from ${min} to 4294967295`);
+    }
+    return n;
+  };
+  const start = bound(request.start ?? dom("#export-particle-start") ?? 0, "start", 0);
+  const end = bound(request.end ?? dom("#export-particle-end") ?? start, "end", 0);
+  const stepValue = bound(request.step ?? dom("#export-particle-step") ?? 1, "step", 0);
+  const step = Math.max(1, stepValue);
+  const rawName = String(request.name ?? dom("#export-particle-name") ?? "particles").trim();
+  const name = rawName.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+/, "") || "particles";
+  return {
+    name, format, stream, start, end, step,
+    one_file_per_frame: one,
+    spawn_per_frame: spawn,
+    source_identity: String(request.source_identity ?? request.identity ?? sequenceIdentity()),
+  };
+}
+function particleTextForFrame(spec, frame) {
+  return state.engine.particlesExport(frame, spec.format, spec.stream === "full", spec.spawn_per_frame);
+}
+function particleBytesForExpected(spec, want) {
+  if (spec.one_file_per_frame) return particleTextForFrame(spec, want.frame);
+  const parts = particleFrameList(spec.start, spec.end, spec.step).map((frame) => particleTextForFrame(spec, frame));
+  return combineParticleFrames(parts, spec.format);
+}
+function particleEntryFor(spec, want) {
+  const text = particleBytesForExpected(spec, want);
+  const bytes = new TextEncoder().encode(text);
+  return { entry: { path: want.path, frame: want.frame, bytes: bytes.length, checksum: fnv1a64Hex(bytes) }, bytes };
+}
+function particleManifestText(spec, entries, options = {}) {
+  if (!state.engine.particleManifest) throw new Error("the particle manifest bridge is not loaded");
+  return state.engine.particleManifest({
+    ...spec,
+    cancelled: Boolean(options.cancelled),
+    resumed: options.resumed || 0,
+    files: entries,
+  });
+}
+async function exportParticlesRange(request = {}) {
+  const sourceToken = sequenceIdentity();
+  const spec = particleSpecFromRequest(request);
+  const expected = particleExpectedFiles(spec);
+  const entries = [];
+  const files = [];
+  for (const want of expected) {
+    const { entry, bytes } = particleEntryFor(spec, want);
+    entries.push(entry);
+    files.push({ name: entry.path, data: bytes });
+  }
+  if (sequenceIdentity() !== sourceToken) {
+    throw new Error("the scene changed during particle export; start the export again");
+  }
+  const manifestText = particleManifestText(spec, entries, { resumed: 0, cancelled: false });
+  const manifest = JSON.parse(manifestText);
+  files.push({ name: particleManifestPath(spec.name), data: new TextEncoder().encode(manifestText) });
+  return {
+    spec, entries, files, manifest, manifestText,
+    names: entries.map((entry) => entry.path),
+    frameCount: entries.length, resumed: 0, cancelled: false,
+  };
+}
+async function exportParticlesRangeFolder(request = {}) {
+  if (!sequenceFolderSupported()) {
+    throw new Error("this browser has no folder picker; use Download range ZIP or a browser with the File System Access API");
+  }
+  const sourceToken = sequenceIdentity();
+  const spec = particleSpecFromRequest(request);
+  const dom = (id) => $(id)?.value;
+  const resumeRaw = request.resume ?? dom("#export-particle-resume") ?? "1";
+  const resume = !(resumeRaw === false || resumeRaw === "0" || resumeRaw === 0 || resumeRaw === "false");
+  const dir = await window.showDirectoryPicker({ mode: "readwrite" });
+  const sameSource = () => {
+    if (sequenceIdentity() !== sourceToken) {
+      throw new Error("the scene changed during particle export; no manifest was written, start the export again");
+    }
+  };
+  sameSource();
+  const expected = particleExpectedFiles(spec);
+  let resumed = 0;
+  let previous = null;
+  if (resume) {
+    try {
+      const handle = await dir.getFileHandle(particleManifestPath(spec.name));
+      const file = await handle.getFile();
+      if (file.size > 0) previous = JSON.parse(await file.text());
+    } catch (err) { previous = null; }
+  }
+  const diskFiles = new Map();
+  if (previous) {
+    for (const want of expected) {
+      try {
+        const handle = await dir.getFileHandle(want.path);
+        const file = await handle.getFile();
+        diskFiles.set(want.path, new Uint8Array(await file.arrayBuffer()));
+      } catch (err) { /* missing: written below */ }
+    }
+  }
+  const plan = particleResumePlan(previous, spec, diskFiles);
+  const entries = [];
+  for (const want of expected) {
+    const kept = plan.reusable.get(want.path);
+    if (kept) {
+      entries.push(kept);
+      resumed++;
+      continue;
+    }
+    sameSource();
+    const { entry, bytes } = particleEntryFor(spec, want);
+    const handle = await dir.getFileHandle(entry.path, { create: true });
+    const writable = await handle.createWritable();
+    await writable.write(bytes);
+    await writable.close();
+    entries.push(entry);
+  }
+  sameSource();
+  const manifestText = particleManifestText(spec, entries, { resumed, cancelled: false });
+  const manifest = JSON.parse(manifestText);
+  const manifestHandle = await dir.getFileHandle(particleManifestPath(spec.name), { create: true });
+  const manifestWritable = await manifestHandle.createWritable();
+  await manifestWritable.write(manifestText);
+  await manifestWritable.close();
+  return {
+    spec, entries, manifest, manifestText,
+    names: entries.map((entry) => entry.path),
+    frameCount: entries.length, resumed, cancelled: false,
+  };
+}
 async function exportFlipbook(stride) {
   if (state.busy) throw new Error("another export is running");
   if (!state.renderer) throw new Error("no renderer");
@@ -5016,6 +5161,7 @@ const api = {
   exportGif,
   exportVdb,
   exportParticles,
+  exportParticlesRange,
 };
 window.__openember = api;
 
@@ -5744,6 +5890,35 @@ function bindEvents() {
     } catch (err) { setFlash("Particle export failed: " + shortError(err.message), "error"); }
     finally { btn.disabled = false; }
   });
+  $("#btn-export-particles-zip").addEventListener("click", async () => {
+    const btn = $("#btn-export-particles-zip");
+    btn.disabled = true; setFlash("Sampling the particle range…", "warn");
+    try {
+      const out = await exportParticlesRange();
+      const zip = makeZip(out.files);
+      const blob = new Blob([zip], { type: "application/zip" });
+      const frameLabel = out.spec.start === out.spec.end ? `f${out.spec.start}` : `f${out.spec.start}-f${out.spec.end}`;
+      downloadBlob(blob, `${out.spec.name}-particles-${frameLabel}.zip`);
+      setFlash(`Saved a ${out.frameCount}-file ${out.spec.format.toUpperCase()} particle range ZIP (${Math.round(zip.length / 1024)} KB, ${out.spec.stream}) with ${particleManifestPath(out.spec.name)}, frames ${out.spec.start}–${out.spec.end}.`, "ok");
+    } catch (err) { setFlash("Particle range export failed: " + shortError(err.message), "error"); }
+    finally { btn.disabled = false; }
+  });
+  $("#btn-export-particles-folder").addEventListener("click", async () => {
+    const btn = $("#btn-export-particles-folder");
+    btn.disabled = true; setFlash("Writing the particle range to the chosen folder…", "warn");
+    try {
+      const out = await exportParticlesRangeFolder();
+      setFlash(`Saved ${out.frameCount} particle file(s) (${out.spec.format.toUpperCase()}, ${out.spec.stream}) to the chosen folder with ${particleManifestPath(out.spec.name)}${out.resumed ? `, resumed after ${out.resumed} kept file(s)` : ""}.`, "ok");
+    } catch (err) { setFlash("Particle range export failed: " + shortError(err.message), "error"); }
+    finally { btn.disabled = false; }
+  });
+  if (!sequenceFolderSupported()) {
+    const particleFolder = $("#btn-export-particles-folder");
+    if (particleFolder) {
+      particleFolder.disabled = true;
+      particleFolder.title = "This browser has no folder picker; use Download range ZIP or a browser with the File System Access API";
+    }
+  }
   $("#btn-export-clip").addEventListener("click", async () => {
     const btn = $("#btn-export-clip");
     const seconds = Number($("#clip-length").value) || 4;

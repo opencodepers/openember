@@ -97,9 +97,22 @@ export async function loadEngine(url) {
     },
 
     /** Particle stream at `frame`: JSON when format is 0 or "json", CSV when 1 or "csv". */
-    particlesExport(frame, format = "json", full = true) {
+    particlesExport(frame, format = "json", full = true, spawnPerFrame = false) {
       const fmt = format === "csv" || format === 1 ? 1 : 0;
-      call(ex.oe_particles_export(Number(frame) >>> 0, fmt, full ? 1 : 0));
+      if (ex.oe_particles_export_spawn) {
+        call(ex.oe_particles_export_spawn(Number(frame) >>> 0, fmt, full ? 1 : 0, spawnPerFrame ? 1 : 0));
+      } else {
+        call(ex.oe_particles_export(Number(frame) >>> 0, fmt, full ? 1 : 0));
+      }
+      return output();
+    },
+
+    /** Particle manifest JSON built by the shared Rust manifest type. */
+    particleManifest(spec) {
+      const request = encoder.encode(JSON.stringify(spec));
+      const ptr = ex.oe_input_ptr(request.length);
+      new Uint8Array(memory(), ptr, request.length).set(request);
+      call(ex.oe_particle_manifest(request.length));
       return output();
     },
 

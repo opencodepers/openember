@@ -457,7 +457,7 @@
       <div class="oe-export-item">
         <div class="oe-export-text">
           <h3>Particle stream</h3>
-          <p>Emitter particle rows at the current frame as JSON or CSV, using the desktop <code>rows_for_frame</code> sampler.</p>
+          <p>Emitter particle rows as JSON or CSV, using the desktop <code>rows_for_frame</code> sampler. <strong>Download particles</strong> saves the current frame and keeps the old single-file download. The range controls write <code>&lt;name&gt;.&lt;frame&gt;.&lt;ext&gt;</code> files (or one combined <code>&lt;name&gt;.&lt;ext&gt;</code>) and a shared <code>&lt;name&gt;.manifest.json</code>, the same frame range, step, naming and manifest/resume format as the desktop Export: Particles node. A folder export resumes only files whose manifest settings, size and checksum still match.</p>
         </div>
         <div class="oe-export-controls">
           <label class="sr-only" for="export-particle-format">Particle format</label>
@@ -471,6 +471,33 @@
             <option value="points">Points only</option>
           </select></span>
           <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="btn-export-particles" type="button"><span data-icon="table"></span> Download particles</button>
+        </div>
+        <div class="oe-export-controls">
+          <label class="sr-only" for="export-particle-start">Particle first frame</label>
+          <span class="spectrum-NumberField spectrum-NumberField--sizeS"><input id="export-particle-start" class="spectrum-NumberField-input oe-num" type="number" min="0" step="1" value="0" aria-label="Particle first frame"></span>
+          <label class="sr-only" for="export-particle-end">Particle last frame</label>
+          <span class="spectrum-NumberField spectrum-NumberField--sizeS"><input id="export-particle-end" class="spectrum-NumberField-input oe-num" type="number" min="0" step="1" value="10" aria-label="Particle last frame"></span>
+          <label class="sr-only" for="export-particle-step">Particle frame step</label>
+          <span class="spectrum-NumberField spectrum-NumberField--sizeS"><input id="export-particle-step" class="spectrum-NumberField-input oe-num" type="number" min="1" step="1" value="1" aria-label="Particle frame step"></span>
+          <label class="sr-only" for="export-particle-name">Particle base name</label>
+          <input id="export-particle-name" class="spectrum-Text-input oe-text" type="text" value="particles" aria-label="Particle base name" spellcheck="false" autocomplete="off">
+          <label class="sr-only" for="export-particle-one-file">Particle one file per frame</label>
+          <span class="spectrum-Picker spectrum-Picker--sizeS"><select id="export-particle-one-file" class="spectrum-Picker-input">
+            <option value="1" selected>One file per frame</option>
+            <option value="0">One combined file</option>
+          </select></span>
+          <label class="sr-only" for="export-particle-spawn">Particle spawn frame</label>
+          <span class="spectrum-Picker spectrum-Picker--sizeS"><select id="export-particle-spawn" class="spectrum-Picker-input">
+            <option value="0" selected>No spawn frame</option>
+            <option value="1">Spawn frame per particle</option>
+          </select></span>
+          <label class="sr-only" for="export-particle-resume">Particle resume</label>
+          <span class="spectrum-Picker spectrum-Picker--sizeS"><select id="export-particle-resume" class="spectrum-Picker-input">
+            <option value="1" selected>Resume matching files</option>
+            <option value="0">Write all files again</option>
+          </select></span>
+          <button class="spectrum-Button spectrum-Button--fill spectrum-Button--accent spectrum-Button--sizeS oe-btn oe-btn--accent" id="btn-export-particles-folder" type="button"><span data-icon="download"></span> Choose folder</button>
+          <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="btn-export-particles-zip" type="button"><span data-icon="image"></span> Download range ZIP</button>
         </div>
       </div>
       <div class="oe-export-item">

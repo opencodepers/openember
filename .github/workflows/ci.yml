@@ -115,6 +115,12 @@ jobs:
       - name: Build the browser app
         run: node web/scripts/build-web.mjs
 
+      - name: Export and node unit checks
+        run: |
+          node web/scripts/check-export-formats.mjs
+          node web/scripts/check-node-schemas.mjs
+          node web/scripts/check-node-kinds.mjs
+
       # Static Spectrum 2 checks: generated token layer current, no Primer class
       # or token, no hard-coded colour / font size / spacing, every control in
       # index.html carries a Spectrum 2 component class.

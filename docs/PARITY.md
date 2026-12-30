@@ -87,20 +87,25 @@ real files to a temp folder and checks their bytes) and the evidence in
 | Animated GIF | Not available. | `encodeGif` + Export dialog **Animated GIF**: GIF89a, one shared 256-colour median-cut palette built from every frame, no dithering, infinite loop, frame delay `clamp(floor(100 / fps), 2, 100)` cs, stepping the simulation between frames. | GIF89a header, 256-colour global table, palette method (5-bit histogram bins, median cut on the widest channel, grey-ramp padding), no dithering, loop count 0. | Desktop also writes a JSON sidecar with frame checksums and uses the shared manifest/range/resume; web downloads the GIF alone at the chosen size and frame count, and the web GIF uses this encoder rather than Rust's `gif` crate for LZW bytes. |
 | EXR with all AOV passes (multi-layer) | Only the current AOV as a single RGBA layer. | `encodeExrLayers` + Export dialog **OpenEXR with all AOV passes**: one scanline, no-compression EXR with `<layer>.A/B/G/R` FLOAT channels sorted by channel name for the 11 web-drawable passes (`beauty`, `emission`, `density`, `temperature`, `velocity`, `motion-vector`, `depth`, `normal`, `shadow`, `scattering`, `fuel`). | Channel naming and grouping, A/B/G/R order, float32 pixel type, sorted channels, no compression, scanline offsets and dataWindow layout (`crates/openember-io/src/export/exr/layers.rs`). | Desktop's `pressure` and `six-point` AOVs have no web renderer pass, so they are not layers; desktop can export a whole frame range to a folder with manifest/resume, while web writes one frame at a time; web values are linearised from the rendered 8-bit sRGB pixels, like the existing single-frame EXR. |
 | Half-float single-frame EXR | Single-frame EXR was 32-bit float only (half-float existed only in the shared sequence exporter). | `encodeExrRgba(..., { bitDepth: 16 })` + **Float 32-bit / Half-float 16-bit** picker on OpenEXR frame: A/B/G/R HALF channels (pixel type 1), round-to-nearest-even `toHalf`, half the bytes of float32. | Single-part scanline EXR, channel order A/B/G/R, pixel type 1 for 16-bit, no compression, dataWindow/displayWindow, half conversion rounding ties to even (`exr/mod.rs` `encode_half` / `to_half`). | Still one frame of the current AOV only; no frame sequence, folder picker, resume or manifest from this control (use Frame sequence for those); values are linearised from 8-bit sRGB pixels, not scene-linear HDR; no zip-like layer options. |
+| Multi-frame particle range (JSON/CSV) | Current frame only as one JSON or CSV download. | Export dialog **Particle stream** range controls: first frame, last frame, frame step, base name, one file per frame (`<name>.<frame>.<ext>`) or one combined file, spawn frame per particle, format JSON/CSV, stream full/points, resume and folder/ZIP export. Writes a `<name>.manifest.json` from the shared Rust `ParticleManifest` type through the WASM bridge; resume keeps only files whose manifest settings, frame, byte size and FNV-1a 64 checksum still match. Real-file test in `web/scripts/check-export-formats.mjs` (frames 2,4,6 at step 2; JSON file bytes 73613+73609+73606; combined CSV 78245 bytes, 1440 rows) and desktop pin test `particle_manifest_and_resume_format_are_pinned` in `crates/openember-app/src/particle_export.rs`. | Frame list (`start..=end` by `step`, reversed range walked from the lower value, step 0 acts as 1), `rows_for_frame` row stream, `<name>.<frame>.<ext>` / `<name>.<ext>` naming, manifest fields and order, FNV-1a 64 file checksums, resume rule, JSON and CSV text (`crates/openember-io/src/export/particle.rs`, `crates/openember-graph/src/particle_stream.rs`). | Web places the controls in the Export dialog instead of the saved Export: Particles node, keeps `spawn_range` at the desktop default 0..60 (no control for it yet), and writes to a chosen folder or a ZIP download; ZIP downloads always write fresh, resume applies to the folder export. Desktop writes relative to `assets/exports` or its absolute node filename. |
 
-Still different after v0.61.0 (honest open web export gaps):
+Still different after v0.62.0 (honest open web export gaps):
 
 - MP4 through ffmpeg is desktop only; the web viewport clip records WebM or
   MP4 with the browser `MediaRecorder` and has no ffmpeg fallback.
 - OpenVDB from the browser is still the compact two-grid layout (density and
   temperature, no velocity/fuel fields, no compression); desktop writes the
   selected grids including velocity with none/zip/blosc options.
-- Particle streams still export the current frame only as one JSON or CSV
-  file; the desktop Export: Particles node writes its configured frame range,
-  step, one-file-per-frame, spawn-frame field and filename.
-- The browser cannot write a chosen folder/range with manifest and resume
-  except through the shared frame sequence exporter (PNG/half-float/float EXR);
-  GIF and multi-layer EXR are single-download actions.
+- Particle range export is in the web Export dialog, not driven by the saved
+  Export: Particles node, and its spawn range stays at the desktop default
+  0..60; ZIP downloads do not resume. The frame range, step, file naming,
+  row stream, manifest format and folder resume match the desktop node.
+- The browser writes a chosen folder/range with manifest and resume through
+  the shared frame sequence exporter (PNG/half-float/float EXR) and the
+  particle range exporter (`exportParticlesRangeFolder`: selected range, step,
+  naming, shared `<name>.manifest.json`, reusing only matching files whose
+  manifest settings, byte size and checksum still match). GIF and multi-layer
+  EXR are single-download actions.
 - The two extra desktop AOVs (`pressure`, `six-point`) are not drawable in the
   web renderer, so no web PNG, EXR or multi-layer EXR carries them.
 
