@@ -82,16 +82,17 @@ pub struct SimParams {
     /// units. Smaller values make a thinner, sharper flame sheet.
     pub sheet_thickness: f32,
     /// Fast pressure projection: single-level warm-started Jacobi with an
-    /// early exit at `pressure_tolerance` on the CPU solver, no coarse levels.
-    /// Off keeps the multigrid pressure solve. On the CPU, off runs the
-    /// recursive V-cycle at the configured sweep count. On the GPU, the fast
-    /// path and grids below 256³ use the configured sweep count; at 256³ and
-    /// above the coarse-first path runs two fine correction sweeps and the
-    /// configured count on the coarse levels.
+    /// early exit at `pressure_tolerance` on the CPU and GPU fast paths, no
+    /// coarse levels. Off keeps the multigrid pressure solve. On the CPU, off
+    /// runs the recursive V-cycle at the configured sweep count. On the GPU,
+    /// the fast path and grids below 256³ use the configured sweep count; at
+    /// 256³ and above the coarse-first path runs two fine correction sweeps and
+    /// the configured count on the coarse levels.
     pub fast_projection: bool,
-    /// Largest pressure residual that stops the CPU fast projection and the
-    /// CPU multi-cycle solve, in grid divergence units. Zero never stops early.
-    /// The GPU solver ignores this tolerance and runs every configured sweep.
+    /// Largest pressure residual that stops the fast projection (CPU and GPU)
+    /// and the CPU multi-cycle solve, in grid divergence units. Zero never
+    /// stops early. On the GPU fast path the residual is read back after each
+    /// sweep and the GPU stops when it is at or below this tolerance.
     pub pressure_tolerance: f32,
 }
 

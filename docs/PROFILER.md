@@ -90,8 +90,11 @@ The opt-in controls are:
 Warm start changes the numerical pressure initial guess, so leaving it on by
 default would change the simulation output. It stays off by default and the
 measured warm-start/convergence behaviour is recorded in
-`docs/PERFORMANCE.md`. The GPU path keeps its preset sweeps and rejects a CPU
-tolerance or cycle count.
+`docs/PERFORMANCE.md`. The GPU fast projection path now checks
+`SimParams.pressure_tolerance` with a per-sweep residual readback and early
+exit (v0.64.0, `docs/measurements/v0.64.0-item3.md`); this `profile` CLI still
+captures the fixed GPU V-cycle preset, so its `--pressure-tolerance` and
+`--pressure-cycles` convergence flags remain CPU-only.
 
 **Grid buffers and allocations.** `CpuSolver` preallocates its grid buffers
 once and reuses them every frame; the worker pool now runs borrowed slab tasks
