@@ -2929,6 +2929,12 @@ impl GpuSolver {
                 );
             }
         }
+        // An odd sweep count leaves the newest pressure in pressure[1]; the
+        // gradient, restrict and prolong passes read pressure[0], so copy it
+        // back (issue #60 on the GPU path).
+        if sweeps % 2 == 1 {
+            copy_same_shape(encoder, &pressure[1], &pressure[0]);
+        }
     }
 
     fn run_mg(

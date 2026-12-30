@@ -726,6 +726,9 @@ pub fn all_labels() -> Vec<&'static str> {
         .collect();
     labels.push("Blur radius");
     labels.push("Light intensity");
+    // 0.59.0 solver rows, reachable from the every-tab actions.
+    labels.push("Fast projection");
+    labels.push("Pressure tolerance");
     labels.sort_unstable();
     labels.dedup();
     labels

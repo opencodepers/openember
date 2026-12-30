@@ -134,6 +134,9 @@ pub struct CpuSolver {
     pass_ms: PassTimes,
     /// Pressure control: warm start and convergence limit.
     pressure: PressureOptions,
+    /// Set when `set_pressure_convergence` chose the tolerance explicitly, so
+    /// a zero tolerance there is not replaced by the scene default.
+    pressure_explicit: bool,
     /// Pressure V-cycles the last frame ran, summed over substeps.
     last_pressure_cycles: u32,
     /// Pressure residual at the end of the last projection, when measured.
@@ -202,6 +205,7 @@ impl CpuSolver {
             pool: Pool::new(threads),
             pass_ms: PassTimes::default(),
             pressure: PressureOptions::default(),
+            pressure_explicit: false,
             last_pressure_cycles: 0,
             last_pressure_residual: 0.0,
         })
@@ -222,6 +226,7 @@ impl CpuSolver {
     pub fn set_pressure_convergence(&mut self, tolerance: f32, max_cycles: u32) {
         self.pressure.tolerance = tolerance.max(0.0);
         self.pressure.max_cycles = max_cycles.max(1);
+        self.pressure_explicit = true;
     }
 
     /// The pressure settings this solver runs with: warm start, tolerance and
@@ -486,6 +491,7 @@ impl CpuSolver {
         let mut opts = self.pressure;
         opts.fast = p.fast_projection;
         if opts.tolerance <= 0.0
+            && !self.pressure_explicit
             && (p.fast_projection || p.pressure_tolerance > 0.0 && opts.max_cycles > 1)
         {
             opts.tolerance = p.pressure_tolerance.max(0.0);
