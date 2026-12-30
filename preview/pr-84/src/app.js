@@ -4450,9 +4450,17 @@ function particleSpecFromRequest(request = {}) {
   const one = typeof oneRaw === "string" ? oneRaw !== "0" && oneRaw !== "false" : Boolean(oneRaw);
   const spawnRaw = request.spawn_per_frame ?? request.spawnPerFrame ?? (String(dom("#export-particle-spawn") ?? "0") === "1");
   const spawn = typeof spawnRaw === "string" ? spawnRaw === "1" || spawnRaw === "true" : Boolean(spawnRaw);
-  const start = Math.max(0, Math.trunc(Number(request.start ?? dom("#export-particle-start") ?? 0) || 0));
-  const end = Math.max(0, Math.trunc(Number(request.end ?? dom("#export-particle-end") ?? start) || 0));
-  const step = Math.max(1, Math.trunc(Number(request.step ?? dom("#export-particle-step") ?? 1) || 1));
+  const bound = (value, label, min) => {
+    const n = Number(value);
+    if (!Number.isFinite(n) || !Number.isInteger(n) || n < min || n > 0xffffffff) {
+      throw new Error(`particle export ${label} must be an integer from ${min} to 4294967295`);
+    }
+    return n;
+  };
+  const start = bound(request.start ?? dom("#export-particle-start") ?? 0, "start", 0);
+  const end = bound(request.end ?? dom("#export-particle-end") ?? start, "end", 0);
+  const stepValue = bound(request.step ?? dom("#export-particle-step") ?? 1, "step", 0);
+  const step = Math.max(1, stepValue);
   const rawName = String(request.name ?? dom("#export-particle-name") ?? "particles").trim();
   const name = rawName.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+/, "") || "particles";
   return {
@@ -4494,6 +4502,9 @@ async function exportParticlesRange(request = {}) {
     entries.push(entry);
     files.push({ name: entry.path, data: bytes });
   }
+  if (sequenceIdentity() !== spec.source_identity) {
+    throw new Error("the scene changed during particle export; start the export again");
+  }
   const manifestText = particleManifestText(spec, entries, { resumed: 0, cancelled: false });
   const manifest = JSON.parse(manifestText);
   files.push({ name: particleManifestPath(spec.name), data: new TextEncoder().encode(manifestText) });
@@ -4508,8 +4519,16 @@ async function exportParticlesRangeFolder(request = {}) {
     throw new Error("this browser has no folder picker; use Download range ZIP or a browser with the File System Access API");
   }
   const spec = particleSpecFromRequest(request);
-  const resume = request.resume !== false && request.resume !== "0";
+  const dom = (id) => $(id)?.value;
+  const resumeRaw = request.resume ?? dom("#export-particle-resume") ?? "1";
+  const resume = !(resumeRaw === false || resumeRaw === "0" || resumeRaw === 0 || resumeRaw === "false");
   const dir = await window.showDirectoryPicker({ mode: "readwrite" });
+  const sameSource = () => {
+    if (sequenceIdentity() !== spec.source_identity) {
+      throw new Error("the scene changed during particle export; no manifest was written, start the export again");
+    }
+  };
+  sameSource();
   const expected = particleExpectedFiles(spec);
   let resumed = 0;
   let previous = null;
@@ -4539,6 +4558,7 @@ async function exportParticlesRangeFolder(request = {}) {
       resumed++;
       continue;
     }
+    sameSource();
     const { entry, bytes } = particleEntryFor(spec, want);
     const handle = await dir.getFileHandle(entry.path, { create: true });
     const writable = await handle.createWritable();
@@ -4546,6 +4566,7 @@ async function exportParticlesRangeFolder(request = {}) {
     await writable.close();
     entries.push(entry);
   }
+  sameSource();
   const manifestText = particleManifestText(spec, entries, { resumed, cancelled: false });
   const manifest = JSON.parse(manifestText);
   const manifestHandle = await dir.getFileHandle(particleManifestPath(spec.name), { create: true });

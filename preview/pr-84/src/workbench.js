@@ -294,6 +294,68 @@ import { ICONS } from "./icons.js";
   ssErr.type = "number"; ssErr.min = "0"; ssErr.max = "16"; ssErr.value = "24"; ssErr.setAttribute("aria-invalid", "true"); ssErr.setAttribute("aria-label", "Self-shadow steps (error)");
   const ssErrField = el("span", "spectrum-NumberField spectrum-NumberField--sizeS");
   ssErrField.appendChild(ssErr);
+  // 0.62.0 particle range export controls: the Export dialog row in default,
+  // combined-file and invalid-range states.
+  const wbPicker = (id, label, options, value, attrs) => {
+    const lab = el("label", "sr-only", label);
+    lab.htmlFor = id;
+    const span = el("span", "spectrum-Picker spectrum-Picker--sizeS");
+    const sel = el("select", "spectrum-Picker-input");
+    sel.id = id;
+    sel.setAttribute("aria-label", label);
+    for (const [v, t] of options) {
+      const o = el("option", null, t);
+      o.value = v;
+      if (v === value) o.selected = true;
+      sel.appendChild(o);
+    }
+    for (const [k, v] of Object.entries(attrs || {})) sel.setAttribute(k, v);
+    span.appendChild(sel);
+    return [lab, span];
+  };
+  const wbInput = (id, label, value, type, attrs) => {
+    const lab = el("label", "sr-only", label);
+    lab.htmlFor = id;
+    const input = el("input", type === "number" ? "oe-input oe-input--num" : "oe-input");
+    input.id = id;
+    input.type = type;
+    input.value = value;
+    input.setAttribute("aria-label", label);
+    for (const [k, v] of Object.entries(attrs || {})) input.setAttribute(k, v);
+    return [lab, input];
+  };
+  const wbRange = (...kids) => { const r = el("div", "oe-export-controls"); for (const k of kids.flat()) r.appendChild(k); return r; };
+  specs.push(card("Particle export range controls",
+    row("default",
+      wbRange(
+        wbPicker("wb-pf-format", "Particle format", [["json", "JSON"], ["csv", "CSV"]], "json"),
+        wbPicker("wb-pf-stream", "Particle stream", [["full", "Full stream"], ["points", "Points only"]], "full"),
+        wbInput("wb-pf-start", "Particle first frame", "0", "number", { min: "0", step: "1" }),
+        wbInput("wb-pf-end", "Particle last frame", "60", "number", { min: "0", step: "1" }),
+        wbInput("wb-pf-step", "Particle frame step", "1", "number", { min: "1", step: "1" }),
+        wbInput("wb-pf-name", "Particle base name", "particles", "text"),
+        wbPicker("wb-pf-one", "Particle one file per frame", [["1", "One file per frame"], ["0", "One combined file"]], "1"),
+        wbPicker("wb-pf-spawn", "Particle spawn frame", [["0", "No spawn frame"], ["1", "Spawn frame per particle"]], "0"),
+        wbPicker("wb-pf-resume", "Particle resume", [["1", "Resume matching files"], ["0", "Write all files again"]], "1"),
+        button("Choose folder", "spectrum-Button spectrum-Button--fill spectrum-Button--accent spectrum-Button--sizeS oe-btn--accent"),
+        button("Download range ZIP", "spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn")
+      )),
+    row("combined file",
+      wbRange(
+        wbPicker("wb-pf-one-b", "Particle one file per frame (combined)", [["1", "One file per frame"], ["0", "One combined file"]], "0"),
+        wbInput("wb-pf-name-b", "Particle base name (combined)", "sparks", "text")
+      )),
+    row("error (range 0-4294967295)",
+      wbRange(
+        wbInput("wb-pf-start-e", "Particle first frame (error)", "4294967296", "number", { "aria-invalid": "true" })
+      )),
+    row("disabled",
+      wbRange(
+        wbInput("wb-pf-start-d", "Particle first frame (disabled)", "0", "number", { disabled: "" }),
+        button("Choose folder", "spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn", { disabled: "" })
+      ))
+  ));
+
   specs.push(card("Density self-shadow controls",
     ssSwitch("wb-self-shadow-on", "Density self-shadow", true, false),
     ssSwitch("wb-self-shadow-off", "Density self-shadow (off)", false, false),
