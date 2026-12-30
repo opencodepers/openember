@@ -218,6 +218,55 @@
   klEmpty.appendChild(klEmptyBody);
   specs.push(card("Curve editor key list", kl, row("empty", klEmpty), row("default / selected / preset", "Pointer selects a row; Up/Down moves, Enter jumps, Delete removes.")));
 
+  // 0.61.0 density self-shadow controls: the same Spectrum 2 switch and
+  // slider markup and shared styles that the Render panel uses.
+  const ssSwitch = (id, label, checked, disabled) => {
+    const row = el("div", "oe-row-toggle spectrum-Switch");
+    const lab = el("label", "spectrum-Switch-label", label);
+    lab.setAttribute("for", id);
+    const control = el("span", "spectrum-Switch-control");
+    const c = el("input", "spectrum-Switch-input");
+    c.type = "checkbox"; c.id = id; c.setAttribute("role", "switch");
+    c.checked = checked;
+    if (disabled) c.disabled = true;
+    control.appendChild(c);
+    const track = el("span", "spectrum-Switch-track");
+    track.setAttribute("aria-hidden", "true");
+    control.appendChild(track);
+    row.appendChild(lab); row.appendChild(control);
+    return row;
+  };
+  const ssSlider = (id, label, value, min, max, step) => {
+    const rowEl = el("div", "oe-row spectrum-Slider spectrum-Slider--sizeM");
+    const head = el("div", "oe-row-head");
+    const lab = el("label", "spectrum-FieldLabel", label);
+    lab.setAttribute("for", id);
+    head.appendChild(lab); rowEl.appendChild(head);
+    const inputs = el("div", "oe-row-inputs");
+    const r = el("input", "oe-range spectrum-Slider-input");
+    r.type = "range"; r.id = id; r.min = String(min); r.max = String(max); r.step = String(step); r.value = String(value);
+    r.setAttribute("aria-label", label);
+    inputs.appendChild(r);
+    const nf = el("span", "spectrum-NumberField spectrum-NumberField--sizeS");
+    const n = el("input", "spectrum-NumberField-input oe-num");
+    n.type = "number"; n.min = String(min); n.max = String(max); n.step = String(step); n.value = String(value);
+    n.setAttribute("aria-label", label + " value"); n.setAttribute("inputmode", "numeric");
+    nf.appendChild(n); inputs.appendChild(nf);
+    rowEl.appendChild(inputs);
+    return rowEl;
+  };
+  const ssErr = el("input", "spectrum-NumberField-input oe-input--error");
+  ssErr.type = "number"; ssErr.min = "0"; ssErr.max = "16"; ssErr.value = "24"; ssErr.setAttribute("aria-invalid", "true"); ssErr.setAttribute("aria-label", "Self-shadow steps (error)");
+  const ssErrField = el("span", "spectrum-NumberField spectrum-NumberField--sizeS");
+  ssErrField.appendChild(ssErr);
+  specs.push(card("Density self-shadow controls",
+    ssSwitch("wb-self-shadow-on", "Density self-shadow", true, false),
+    ssSwitch("wb-self-shadow-off", "Density self-shadow (off)", false, false),
+    ssSwitch("wb-self-shadow-dis", "Density self-shadow (disabled)", true, true),
+    ssSlider("wb-self-shadow-steps", "Self-shadow steps (0-16, 4 extra taps)", 4, 0, 16, 1),
+    row("error (range 0-16)", ssErrField)
+  ));
+
   specs.push(card("Toast, status bar, toolbar",
     el("div", "oe-toast oe-toast--positive", "Export finished: 120 frames"),
     el("div", "oe-toast oe-toast--negative", "Export failed: no ffmpeg"),

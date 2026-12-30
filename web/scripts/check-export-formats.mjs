@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { crc32, makeZip, encodeExrRgba, srgbChannelToLinear, validateVdbHeader } from "../src/export-formats.js";
+import { crc32, makeZip, encodeExrRgba, encodeExrLayers, encodeGif, toHalf, srgbChannelToLinear, validateVdbHeader } from "../src/export-formats.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "..", "..");
@@ -143,6 +143,218 @@ print("zipfile ok", len(want))
   try { encodeExrRgba(0, 2, new Float32Array(0)); } catch { zeroErr = true; }
   ok("encodeExrRgba rejects wrong lengths and zero sizes", sizeErr && zeroErr);
 
+
+  // ------------------------------------------------------ EXR half-float (16-bit)
+  ok("toHalf matches IEEE binary16 for 0, 0.25, 1.5 and -2", toHalf(0) === 0x0000 && toHalf(0.25) === 0x3400 && toHalf(1.5) === 0x3e00 && toHalf(-2) === 0xc000,
+    [toHalf(0), toHalf(0.25), toHalf(1.5), toHalf(-2)].map((v) => "0x" + v.toString(16)).join(" "));
+  const half = encodeExrRgba(w, h, rgba, { bitDepth: 16 });
+  const halfPath = path.join(tmp, "test-half.exr");
+  fs.writeFileSync(halfPath, half);
+  const hv = new DataView(half.buffer, half.byteOffset, half.byteLength);
+  ok("half EXR magic and version", hv.getUint32(0, true) === 0x01312f76 && hv.getUint32(4, true) === 2);
+  let hcur = 8, hattrs = {};
+  const hcstr = () => { let t = ""; while (half[hcur] !== 0) t += String.fromCharCode(half[hcur++]); hcur++; return t; };
+  while (true) {
+    const nm = hcstr(); if (!nm) break;
+    const kind = hcstr(); const size = hv.getUint32(hcur, true); hcur += 4;
+    hattrs[nm] = { kind, data: half.subarray(hcur, hcur + size) }; hcur += size;
+  }
+  const hHeaderEnd = hcur;
+  const hch = [];
+  {
+    const d = hattrs.channels.data; const dv = new DataView(d.buffer, d.byteOffset, d.byteLength); let c = 0;
+    while (d[c] !== 0) { let nm = ""; while (d[c] !== 0) nm += String.fromCharCode(d[c++]); c++; hch.push({ name: nm, ptype: dv.getInt32(c, true) }); c += 16; }
+  }
+  const hScanline = w * 4 * 2;
+  const hBlockStart = hHeaderEnd + h * 8;
+  ok("half EXR channels are A,B,G,R pixel type 1 (HALF), compression none, file length 2 bytes per sample",
+    hch.map((c) => c.name).join(",") === "A,B,G,R" && hch.every((c) => c.ptype === 1) && hattrs.compression.data[0] === 0 && half.length === hBlockStart + h * (8 + hScanline),
+    `${half.length} bytes, scanline ${hScanline}, channels ${hch.map((c) => c.name + ":" + c.ptype).join(" ")}`);
+  const fromHalf = (bits) => {
+    const s = bits >> 15 ? -1 : 1, e = (bits >> 10) & 31, m = bits & 1023;
+    if (e === 0) return s * m * 2 ** -24;
+    if (e === 31) return m ? NaN : s * Infinity;
+    return s * (1 + m / 1024) * 2 ** (e - 15);
+  };
+  let halfPixelsOk = true;
+  for (let y = 0; y < h; y++) {
+    const off = Number(hv.getBigUint64(hHeaderEnd + y * 8, true));
+    if (off !== hBlockStart + y * (8 + hScanline) || hv.getInt32(off, true) !== y || hv.getInt32(off + 4, true) !== hScanline) { halfPixelsOk = false; break; }
+    let at = off + 8;
+    for (const nm of ["A", "B", "G", "R"]) {
+      for (let x = 0; x < w; x++) {
+        const got = fromHalf(hv.getUint16(at, true));
+        const want = rgba[(y * w + x) * 4 + slots[nm]];
+        if (Math.abs(got - want) > Math.max(Math.abs(want), 1) * 0.001 + 1e-6) halfPixelsOk = false;
+        at += 2;
+      }
+    }
+  }
+  ok("half EXR scanline offsets, headers and every half value round-trip", halfPixelsOk);
+
+  // ------------------------------------------------------ multi-layer EXR (all AOVs)
+  const lw = 5, lh = 2;
+  const layerBeauty = new Float32Array(lw * lh * 4), layerEmission = new Float32Array(lw * lh * 4);
+  for (let i = 0; i < lw * lh * 4; i++) { layerBeauty[i] = i * 0.25 - 3; layerEmission[i] = i * 1.5 + 0.5; }
+  const layersBytes = encodeExrLayers(lw, lh, [{ name: "beauty", rgba: layerBeauty }, { name: "emission", rgba: layerEmission }]);
+  const layersPath = path.join(tmp, "test-layers.exr");
+  fs.writeFileSync(layersPath, layersBytes);
+  const lv = new DataView(layersBytes.buffer, layersBytes.byteOffset, layersBytes.byteLength);
+  ok("layers EXR magic and version", lv.getUint32(0, true) === 0x01312f76 && lv.getUint32(4, true) === 2);
+  let lcur = 8, lattrs = {};
+  const lcstr = () => { let t = ""; while (layersBytes[lcur] !== 0) t += String.fromCharCode(layersBytes[lcur++]); lcur++; return t; };
+  while (true) {
+    const nm = lcstr(); if (!nm) break;
+    const kind = lcstr(); const size = lv.getUint32(lcur, true); lcur += 4;
+    lattrs[nm] = { kind, data: layersBytes.subarray(lcur, lcur + size) }; lcur += size;
+  }
+  const lHeaderEnd = lcur;
+  const lch = [];
+  {
+    const d = lattrs.channels.data; const dv = new DataView(d.buffer, d.byteOffset, d.byteLength); let c = 0;
+    while (d[c] !== 0) { let nm = ""; while (d[c] !== 0) nm += String.fromCharCode(d[c++]); c++; lch.push({ name: nm, ptype: dv.getInt32(c, true) }); c += 16; }
+  }
+  const wantChannels = ["beauty.A", "beauty.B", "beauty.G", "beauty.R", "emission.A", "emission.B", "emission.G", "emission.R"];
+  const lScanline = lw * lch.length * 4;
+  const lBlockStart = lHeaderEnd + lh * 8;
+  ok("layers EXR has <layer>.A/B/G/R FLOAT channels sorted by name and no compression",
+    lch.map((c) => c.name).join(",") === wantChannels.join(",") && lch.every((c) => c.ptype === 2) && lattrs.compression.data[0] === 0 && layersBytes.length === lBlockStart + lh * (8 + lScanline),
+    `${layersBytes.length} bytes, ${lch.length} channels: ${lch.map((c) => c.name).join(" ")}`);
+  const layerSlots = { A: 3, B: 2, G: 1, R: 0 };
+  const layerRgba = { beauty: layerBeauty, emission: layerEmission };
+  let layersPixelsOk = true;
+  for (let y = 0; y < lh; y++) {
+    const off = Number(lv.getBigUint64(lHeaderEnd + y * 8, true));
+    if (off !== lBlockStart + y * (8 + lScanline) || lv.getInt32(off, true) !== y || lv.getInt32(off + 4, true) !== lScanline) { layersPixelsOk = false; break; }
+    let at = off + 8;
+    for (const ch of lch) {
+      const [layerName, suffix] = ch.name.split(".");
+      for (let x = 0; x < lw; x++) {
+        const got = lv.getFloat32(at, true);
+        const want = layerRgba[layerName][(y * lw + x) * 4 + layerSlots[suffix]];
+        if (got !== want) layersPixelsOk = false;
+        at += 4;
+      }
+    }
+  }
+  ok("layers EXR scanline offsets, headers and every layer float round-trip", layersPixelsOk);
+  let dupLayer = false, badLayer = false, emptyLayer = false;
+  try { encodeExrLayers(1, 1, [{ name: "a", rgba: new Float32Array(4) }, { name: "a", rgba: new Float32Array(4) }]); } catch { dupLayer = true; }
+  try { encodeExrLayers(1, 1, [{ name: "a", rgba: new Float32Array(3) }]); } catch { badLayer = true; }
+  try { encodeExrLayers(1, 1, []); } catch { emptyLayer = true; }
+  ok("encodeExrLayers rejects duplicate names, wrong sizes and no layers", dupLayer && badLayer && emptyLayer);
+
+  // ------------------------------------------------------ animated GIF
+  const gw = 8, gh = 5;
+  const g0 = new Uint8Array(gw * gh * 4), g1 = new Uint8Array(gw * gh * 4);
+  for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) {
+    const o = (y * gw + x) * 4;
+    g0[o] = x * 32; g0[o + 1] = y * 48; g0[o + 2] = 255 - x * 20; g0[o + 3] = 255;
+    g1[o] = 255 - x * 24; g1[o + 1] = 20 + y * 30; g1[o + 2] = x * 12; g1[o + 3] = 255;
+  }
+  const gif = encodeGif(gw, gh, [g0, g1], 12);
+  const gifPath = path.join(tmp, "test.gif");
+  fs.writeFileSync(gifPath, gif);
+  const gv = new DataView(gif.buffer, gif.byteOffset, gif.byteLength);
+  const gstr = (a, b) => String.fromCharCode(...gif.subarray(a, b));
+  ok("GIF header is GIF89a with 8x5 logical screen and a 256-colour global table",
+    gstr(0, 6) === "GIF89a" && gv.getUint16(6, true) === gw && gv.getUint16(8, true) === gh && gif[10] === 0xf7 && gif.length > 13 + 768,
+    `${gif.length} bytes, screen ${gv.getUint16(6, true)}x${gv.getUint16(8, true)}, packed 0x${gif[10].toString(16)}`);
+  // Parse extensions and image blocks, decode each LZW frame back to indices.
+  let gp = 13 + 768;
+  let netscape = false, gifFrames = [], delays = [];
+  const readSubBlocks = () => {
+    let total = 0; const chunks = [];
+    while (gif[gp] !== 0) { const n = gif[gp++]; chunks.push(gif.subarray(gp, gp + n)); total += n; gp += n; }
+    gp++;
+    const out = new Uint8Array(total); let at = 0;
+    for (const c of chunks) { out.set(c, at); at += c.length; }
+    return out;
+  };
+  while (gp < gif.length && gif[gp] !== 0x3b) {
+    if (gif[gp] === 0x21) {
+      const label = gif[gp + 1]; gp += 2;
+      if (label === 0xf9) { const n = gif[gp]; delays.push(gv.getUint16(gp + 2, true)); gp += 1 + n; if (gif[gp] === 0) gp++; }
+      else if (label === 0xff) {
+        const n = gif[gp]; const app = gstr(gp + 1, gp + 1 + n); gp += 1 + n;
+        if (app === "NETSCAPE2.0") netscape = true;
+        readSubBlocks();
+      } else { readSubBlocks(); }
+    } else if (gif[gp] === 0x2c) {
+      gp += 1;
+      const left = gv.getUint16(gp, true), top = gv.getUint16(gp + 2, true), fw = gv.getUint16(gp + 4, true), fh = gv.getUint16(gp + 6, true);
+      const packed = gif[gp + 8]; gp += 9;
+      const minCode = gif[gp++];
+      const data = readSubBlocks();
+      // LZW decode
+      const clear = 1 << minCode, eoi = clear + 1;
+      let codeSize = minCode + 1, next = eoi + 1;
+      let dict = []; for (let i = 0; i < clear; i++) dict[i] = [i]; dict[clear] = []; dict[eoi] = [];
+      let bit = 0, prev = null; const out = [];
+      const readCode = () => {
+        let code = 0; for (let b = 0; b < codeSize; b++) { const bytePos = bit >> 3; if (bytePos >= data.length) return eoi; code |= ((data[bytePos] >>> (bit & 7)) & 1) << b; bit++; }
+        return code;
+      };
+      while (true) {
+        const code = readCode();
+        if (code === eoi) break;
+        if (code === clear) {
+          dict = []; for (let i = 0; i < clear; i++) dict[i] = [i]; dict[clear] = []; dict[eoi] = [];
+          next = eoi + 1; codeSize = minCode + 1; prev = null; continue;
+        }
+        let entry;
+        if (code < dict.length && dict[code]) entry = dict[code];
+        else if (prev) entry = prev.concat(prev[0]);
+        else break;
+        out.push(...entry);
+        if (prev && next < 4096) {
+          dict[next++] = prev.concat(entry[0]);
+          if (next === (1 << codeSize) && codeSize < 12) codeSize++;
+        }
+        prev = entry;
+      }
+      gifFrames.push({ left, top, fw, fh, packed, minCode, indices: Uint8Array.from(out) });
+    } else { break; }
+  }
+  ok("GIF has infinite loop extension, two full frames, 12 fps delay and trailer",
+    netscape && gif[gif.length - 1] === 0x3b && gifFrames.length === 2 && delays.join(",") === "8,8"
+      && gifFrames.every((f) => f.left === 0 && f.top === 0 && f.fw === gw && f.fh === gh && f.minCode === 8 && f.indices.length === gw * gh),
+    `frames ${gifFrames.length}, delays ${delays.join(",")}, decoded lengths ${gifFrames.map((f) => f.indices.length).join(",")}`);
+  let gifColorsOk = gifFrames.length === 2;
+  const palette = gif.subarray(13, 13 + 768);
+  for (let i = 0; i < 2 && gifColorsOk; i++) {
+    const src = i === 0 ? g0 : g1;
+    for (let p = 0; p < gw * gh; p++) {
+      const idx = gifFrames[i].indices[p];
+      const dr = palette[idx * 3] - src[p * 4], dg = palette[idx * 3 + 1] - src[p * 4 + 1], db = palette[idx * 3 + 2] - src[p * 4 + 2];
+      if (dr * dr + dg * dg + db * db > 3 * 40 * 40) { gifColorsOk = false; break; }
+    }
+  }
+  ok("GIF LZW frames decode to palette indices near the source colours (no dithering)", gifColorsOk,
+    `palette ${palette.length} bytes, frame 0 index 0 -> rgb(${palette[0]},${palette[1]},${palette[2]})`);
+  let badGif = false, noFrames = false;
+  try { encodeGif(2, 2, []); } catch { noFrames = true; }
+  try { encodeGif(2, 2, [new Uint8Array(3)]); } catch { badGif = true; }
+  ok("encodeGif rejects empty and wrong-size frames", noFrames && badGif);
+  // Realistic dialog default: 640 x 360 must not hit an argument-count limit.
+  const bigW = 640, bigH = 360, bigFrame = new Uint8Array(bigW * bigH * 4);
+  // A deterministic seeded noise image: its LZW stream is far too large for
+  // an argument spread (the old code threw RangeError here).
+  let seed = 0x12345678;
+  for (let y = 0; y < bigH; y++) for (let x = 0; x < bigW; x++) {
+    seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; seed >>>= 0;
+    const o = (y * bigW + x) * 4;
+    bigFrame[o] = seed & 0xff; bigFrame[o + 1] = (seed >>> 8) & 0xff; bigFrame[o + 2] = (seed >>> 16) & 0xff; bigFrame[o + 3] = 255;
+  }
+  let bigGif = null, bigErr = "";
+  const bigStart = Date.now();
+  try { bigGif = encodeGif(bigW, bigH, [bigFrame], 12); } catch (err) { bigErr = String(err && err.message || err); }
+  const bigMs = Date.now() - bigStart;
+  const bigView = bigGif ? new DataView(bigGif.buffer, bigGif.byteOffset, bigGif.byteLength) : null;
+  ok("encodeGif encodes the 640 x 360 dialog default noise frame with a valid header and trailer",
+    Boolean(bigGif) && bigGif.length > 100000 && bigView.getUint16(6, true) === bigW && bigView.getUint16(8, true) === bigH && bigGif[0] === 0x47 && bigGif[bigGif.length - 1] === 0x3b,
+    bigGif ? `${bigGif.length} bytes in ${bigMs} ms` : bigErr);
+
   // --------------------------------------------------------------------- VDB
   const vdb = fs.readFileSync(path.join(repo, "examples", "plume.vdb"));
   const vh = validateVdbHeader(vdb);
@@ -154,7 +366,7 @@ print("zipfile ok", len(want))
   ok("validateVdbHeader rejects short and wrong data without throwing", !bad.ok && !garbage.ok && garbage.magicOk === false, `${bad.note}; ${garbage.note}`);
 
   console.log(`\n${failed === 0 ? "export formats: all checks passed" : `${failed} check(s) failed`}`);
-  console.log(`zip ${zip.length} bytes, exr ${exr.length} bytes`);
+  console.log(`zip ${zip.length} bytes, exr ${exr.length} bytes, exr-half ${half.length} bytes, exr-layers ${layersBytes.length} bytes, gif ${gif.length} bytes`);
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
