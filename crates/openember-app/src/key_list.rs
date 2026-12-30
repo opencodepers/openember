@@ -144,6 +144,7 @@ pub fn step_selection(
 
 /// Removes the selected key from the timeline. Clears the selection when the
 /// key was there. The pointer cross and the Delete/Backspace keys both use it.
+#[cfg(test)]
 pub fn remove_selected(timeline: &mut Timeline, selected: &mut Option<(String, u32)>) -> bool {
     let Some((path, frame)) = selected.clone() else {
         return false;
@@ -206,7 +207,7 @@ pub fn panel(ui: &mut Ui, timeline: &mut Timeline, frame: u32) -> bool {
         rows(timeline, &paths)
     };
     let key_count: usize = rows.iter().map(|row| row.keys.len()).sum();
-    let selection_id = egui::Id::new("openember_key_list_selection");
+    let selection_id = egui::Id::unique("openember_key_list_selection");
     let mut selected = ui.data(|data| data.get_temp::<(String, u32)>(selection_id));
     if let Some(entry) = &selected {
         let still_there = rows

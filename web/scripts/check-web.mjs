@@ -1429,7 +1429,7 @@ try {
     await openTempProject("timeline-drag", dragProject);
     await page.selectOption("#tl-path", "volume|sim.buoyancy");
     await page.evaluate(() => window.__openember.seek(45));
-    await page.waitForFunction(() => window.__openember.status().frame === 80, null, { timeout: 30000 });
+    await page.waitForFunction(() => window.__openember.status().frame === 45, null, { timeout: 30000 });
     const trackBox = await page.locator("#tl-track").boundingBox();
     const keyBox = await page.locator('.oe-tl-key[data-frame="75"]').boundingBox();
     const to85 = trackBox.x + trackBox.width * ((85 - 45) / (135 - 45));
@@ -2085,7 +2085,7 @@ try {
 
   // Save and reopen: Bezier handles, snap step and loop area survive; the editor redraws the handles.
   await page.evaluate(() => window.__openember.seek(45));
-  await page.waitForFunction(() => window.__openember.status().frame === 80, null, { timeout: 30000 });
+  await page.waitForFunction(() => window.__openember.status().frame === 45, null, { timeout: 30000 });
   await page.locator('.oe-tl-key[data-frame="45"]').click();
   await page.waitForTimeout(100);
   const hOut3 = (await curveHits()).find((h) => h.kind === "handle" && h.path === "render.exposure" && h.frame === 45 && h.which === "out");
@@ -2117,7 +2117,7 @@ try {
   // ---- curve key copy/paste and right-click menu
   section("Curve key copy, paste and right-click menu");
   await page.evaluate(() => window.__openember.seek(45));
-  await page.waitForFunction(() => window.__openember.status().frame === 80, null, { timeout: 30000 });
+  await page.waitForFunction(() => window.__openember.status().frame === 45, null, { timeout: 30000 });
   await page.waitForTimeout(140);
   const curveMenuOpen = async (path, frame) => {
     const hit = (await curveHits()).find((h) => h.kind === "key" && h.path === path && h.frame === frame);
