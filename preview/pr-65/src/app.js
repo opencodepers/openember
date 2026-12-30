@@ -4005,9 +4005,41 @@ async function settlePlayback() {
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }
+function sequenceIdentity() {
+  const project = { ...state.project, history: undefined };
+  const payload = JSON.stringify({
+    project, camera: state.camera,
+    web: {
+      aov: state.web.aov, resolution: state.web.resolution, quality: state.web.quality,
+      tonemap: state.web.tonemap, gamma: state.web.gamma, scene: state.web.scene !== false,
+      bloom: state.web.bloom !== false, temporal: state.web.temporal !== false,
+    },
+    hdr: state.hdrSlot.path || "", hdrBands: state.hdrSlot.bands || null,
+  });
+  return fnv1a64(new TextEncoder().encode(payload));
+}
+async function stepExportFrame() {
+  // Like stepSim, but a solver failure or a frame that does not advance stops
+  // the export instead of repeating the same frame under a new name.
+  if (state.solver.enabled) {
+    const r = await solverPost("step", { n: 1, fields: true });
+    if (!r) throw new Error("the solver step failed");
+    state.lastRenderAt = 0;
+    updateReadout();
+    return state.frame;
+  }
+  pause();
+  state.engine.step(1);
+  state.frame = state.engine.frame();
+  state.substeps = state.engine.lastSubsteps();
+  state.fieldsDirty = true;
+  return state.frame;
+}
 function sequenceManifest(spec) {
   return state.engine.exportSequenceManifest({
     name: sequenceBaseName(), pattern: SEQUENCE_PATTERN, pass: state.web.aov || "beauty",
+    fps: Math.max(1, Math.round(num(simNode()?.frame_rate, 60) || 60)),
+    identity: spec.identity || sequenceIdentity(),
     start: spec.start, end: spec.end, step: spec.step, width: spec.width, height: spec.height,
     format: spec.enc.format, bit_depth: spec.enc.bitDepth, cancelled: Boolean(spec.cancelled), resumed: spec.resumed || 0,
     files: spec.entries,
@@ -4017,10 +4049,12 @@ async function exportSequenceZip(width, height, count, enc) {
   if (state.busy) throw new Error("another export is running");
   if (!state.renderer) throw new Error("no renderer");
   if (!state.engine.exportSequenceFrame) throw new Error("the exporter bridge is not loaded");
-  await settlePlayback();
-  state.busy = true;
   state.sequenceCancel = false;
+  await settlePlayback();
+  if (state.busy) throw new Error("another export is running");
+  state.busy = true;
   const startFrame = state.frame;
+  const identity = sequenceIdentity();
   const files = [];
   const entries = [];
   let cancelled = false;
@@ -4034,10 +4068,15 @@ async function exportSequenceZip(width, height, count, enc) {
       files.push({ name, data: bytes });
       entries.push({ path: name, frame: frameNumber, bytes: bytes.length, checksum: fnv1a64(bytes) });
       setSequenceProgress(`frame ${entries.length} of ${count} (${name})`);
-      if (i < count - 1) await stepSim(1);
+      if (i < count - 1 && !state.sequenceCancel) {
+        const next = await stepExportFrame();
+        if (next !== frameNumber + 1) {
+          throw new Error(`the solver stopped at frame ${next} (wanted ${frameNumber + 1})`);
+        }
+      }
     }
     const endFrame = entries.length ? entries[entries.length - 1].frame : startFrame;
-    const manifestText = sequenceManifest({ start: startFrame, end: endFrame, step: 1, width, height, enc, cancelled, resumed: 0, entries });
+    const manifestText = sequenceManifest({ start: startFrame, end: endFrame, step: 1, width, height, enc, cancelled, resumed: 0, entries, identity });
     files.push({ name: "manifest.json", data: new TextEncoder().encode(manifestText) });
     const zip = makeZip(files);
     const blob = new Blob([zip], { type: "application/zip" });
@@ -4059,11 +4098,14 @@ async function exportSequenceFolder(width, height, count, enc) {
   if (!sequenceFolderSupported()) {
     throw new Error("this browser has no folder picker; use Download ZIP or a browser with the File System Access API");
   }
-  const dir = await window.showDirectoryPicker({ mode: "readwrite" });
-  await settlePlayback();
-  state.busy = true;
   state.sequenceCancel = false;
+  const dir = await window.showDirectoryPicker({ mode: "readwrite" });
+  if (state.busy) throw new Error("another export is running");
+  await settlePlayback();
+  if (state.busy) throw new Error("another export is running");
+  state.busy = true;
   const startFrame = state.frame;
+  const identity = sequenceIdentity();
   const entries = [];
   let resumed = 0;
   let cancelled = false;
@@ -4080,7 +4122,9 @@ async function exportSequenceFolder(width, height, count, enc) {
     const compatible = Boolean(previous) && previous.name === sequenceBaseName() && previous.pattern === SEQUENCE_PATTERN
       && previous.width === width && previous.height === height && previous.start === startFrame
       && previous.end === startFrame + count - 1 && previous.step === 1
-      && previous.format === expectedFormat && previous.bit_depth === expectedDepth;
+      && previous.format === expectedFormat && previous.bit_depth === expectedDepth
+      && typeof previous.source_identity === "string" && previous.source_identity.length > 0
+      && previous.source_identity === identity;
     const byPath = new Map();
     if (compatible && Array.isArray(previous.files)) {
       for (const item of previous.files) if (item && typeof item.path === "string") byPath.set(item.path, item);
@@ -4107,7 +4151,11 @@ async function exportSequenceFolder(width, height, count, enc) {
     }
     if (!cancelled) {
       const target = startFrame + resumed;
-      while (state.frame < target && !state.sequenceCancel) await stepSim(1);
+      while (state.frame < target && !state.sequenceCancel) {
+        const before = state.frame;
+        const after = await stepExportFrame();
+        if (!(after > before)) throw new Error(`the solver stopped at frame ${after} (wanted ${before + 1})`);
+      }
       if (state.sequenceCancel) cancelled = true;
     }
     setSequenceProgress(resumed ? `resuming after frame ${startFrame + resumed - 1} (${resumed} kept)` : "starting");
@@ -4124,11 +4172,16 @@ async function exportSequenceFolder(width, height, count, enc) {
         await writable.close();
         entries.push({ path: name, frame: frameNumber, bytes: bytes.length, checksum: fnv1a64(bytes) });
         setSequenceProgress(`frame ${entries.length} of ${count} (${name})`);
-        if (i < count - 1) await stepSim(1);
+        if (i < count - 1 && !state.sequenceCancel) {
+          const next = await stepExportFrame();
+          if (next !== frameNumber + 1) {
+            throw new Error(`the solver stopped at frame ${next} (wanted ${frameNumber + 1})`);
+          }
+        }
       }
     }
     const endFrame = startFrame + count - 1;
-    const manifestText = sequenceManifest({ start: startFrame, end: endFrame, step: 1, width, height, enc, cancelled, resumed, entries });
+    const manifestText = sequenceManifest({ start: startFrame, end: endFrame, step: 1, width, height, enc, cancelled, resumed, entries, identity });
     const manifestHandle = await dir.getFileHandle("manifest.json", { create: true });
     const manifestWritable = await manifestHandle.createWritable();
     await manifestWritable.write(manifestText);
