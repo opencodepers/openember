@@ -57,8 +57,14 @@ fn scene_json_keeps_the_pressure_path_controls() {
     assert!((back.pressure_tolerance - 0.2).abs() < 1.0e-6);
     // An older scene without the two fields loads with the safe defaults.
     let mut value = serde_json::to_value(&scene).expect("value");
-    value["sim"].as_object_mut().expect("sim").remove("fast_projection");
-    value["sim"].as_object_mut().expect("sim").remove("pressure_tolerance");
+    value["sim"]
+        .as_object_mut()
+        .expect("sim")
+        .remove("fast_projection");
+    value["sim"]
+        .as_object_mut()
+        .expect("sim")
+        .remove("pressure_tolerance");
     let old = parse_scene(&serde_json::to_string(&value).expect("text")).expect("old scene");
     assert!(!old.sim.fast_projection);
     assert!((old.sim.pressure_tolerance - 0.05).abs() < 1.0e-6);

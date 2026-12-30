@@ -45,11 +45,7 @@ fn grid() -> Grid {
     }
 }
 
-fn run_with(
-    p: SimParams,
-    convergence: Option<(f32, u32)>,
-    steps: u32,
-) -> (CpuSolver, Volume) {
+fn run_with(p: SimParams, convergence: Option<(f32, u32)>, steps: u32) -> (CpuSolver, Volume) {
     let grid = grid();
     let mut solver = CpuSolver::with_threads(grid, 2).expect("solver builds");
     if let Some((tolerance, cycles)) = convergence {
@@ -110,7 +106,10 @@ fn custom_three_sweep_count_keeps_the_last_sweep() {
     let p2 = solver_two.pressure();
     let p3 = solver_three.pressure();
     assert!(peak_pressure(&p2) > 1.0e-6, "two sweeps projected nothing");
-    assert!(peak_pressure(&p3) > 1.0e-6, "three sweeps projected nothing");
+    assert!(
+        peak_pressure(&p3) > 1.0e-6,
+        "three sweeps projected nothing"
+    );
     assert!(
         p2.iter().zip(p3).any(|(a, b)| a != b),
         "a three-sweep count gave the same pressure as two sweeps"

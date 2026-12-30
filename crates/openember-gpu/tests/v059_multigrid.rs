@@ -38,8 +38,7 @@ fn rhs() -> Vec<f32> {
                 let r2 = xf * xf + yf * yf * 0.6 + zf * zf;
                 let blob = (-r2 / 28.0).exp();
                 // A non-zero mean plus a gentle tilt so every level has work.
-                values[x + n * (y + n * z)] =
-                    blob * (1.2 + 0.35 * (y as f32 / n as f32)) - 0.02;
+                values[x + n * (y + n * z)] = blob * (1.2 + 0.35 * (y as f32 / n as f32)) - 0.02;
             }
         }
     }
