@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.57.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.57.0)
+[![Release](https://img.shields.io/badge/release-v0.58.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.58.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -16,7 +16,7 @@ EXR frame sequence with a manifest to a folder.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.57.0 (unreleased 0.58.0 work in progress). The core works: the node graph, a GPU
+> **Status:** early. Version 0.58.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 66 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -214,8 +214,8 @@ slice atlases (`?gl=1` forces it).
   **Benchmark solver here** button that runs the page's own wasm solver
   8 runs × 3 steps at the current grid and reports median, min and max ms per
   step in the same JSON shape as `openember benchmark --runs N --json`
-  (`window.__openember.benchmarkSolver`), and **Copy hardware report**
-  (`window.__openember.hardwareReport()`) with the build, wasm SHA-256, WebGL
+  (`window.openember.benchmarkSolver`), and **Copy hardware report**
+  (`window.openember.hardwareReport()`) with the build, wasm SHA-256, WebGL
   adapter string, grid and last benchmark.
 - **Solver in a Web Worker:** playback, scrubbing and field packing run off
   the page's main thread; a 48-frame scrub at 32³ blocks the main thread for
@@ -560,24 +560,70 @@ Closing the PR rebuilds the root and removes its preview; fork PRs are skipped.
 Open previews are kept on the `preview-store` branch; the `github-pages`
 environment allows `main` and `refs/pull/*/merge`.
 
-**Measured merged-tree numbers.** `docs/benchmarks/v0.57.0.{json,md}` was
-measured from the v0.57.0 release tree on the cloud VM `rh0l6v20ah` (Ubuntu
+**Measured merged-tree numbers.** `docs/benchmarks/v0.58.0.{json,md}` was
+measured from the v0.58.0 release tree on the cloud VM `rh0l6v20ah` (Ubuntu
 24.04.5 LTS, x86_64, Intel Xeon E-2386G at 3.50 GHz, 4 logical threads, 15 GiB
 RAM, **no hardware GPU**; software Vulkan llvmpipe LLVM 20.1.2 through Mesa
-25.2.8) with `openember-cli bench --out-dir . --steps 2 --runs 5` (the report
-keeps the real build stamp `b84549bbf`): 256³ step 1475.046 / 637.727 /
-555.675 ms/step at 1 / 2 / 4 threads, 512³ memory 2560.000 MiB, viewport frame
-time **skipped** (no hardware GPU adapter), sparse 60.075 vs dense 61.994
-ms/step at 128³, VDB sequence write 6.610 ms/frame and read 3.801 ms/frame.
-The VM was less busy than in the v0.56.0 run and ranges overlap; older
-v0.56.0, v0.55.4 and v0.53.0 rows stay as measured. No speedup is claimed.
+25.2.8) with `openember-cli bench --out-dir /tmp/bench058 --steps 2 --runs 5`
+(the report keeps the real build stamp `4744b5a73` on the release branch):
+256³ step 2058.513 / 1459.584 / 805.928 ms/step at 1 / 2 / 4 threads, 512³
+memory 2560.000 MiB, viewport frame time **skipped** (no hardware GPU
+adapter), sparse 184.795 ms/step and dense 142.098 ms/step at 128³, VDB
+sequence write 12.863 ms/frame and read 8.160 ms/frame. The VM is shared and
+ranges are wide; v0.57.0 rows stay as measured and no speedup or regression
+is claimed.
 
-**Screenshots and checks.** The six 1440×900 v0.55.4 captures were regenerated
-from the merged tree in both themes and viewed; the browser check (`163`
-checks, zero page errors) captures the new browser parity views and report in
-`web/checks/`. See [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md),
+**Screenshots and checks.** The v0.58.0 browser check passed **178/178**
+checks with zero page errors; fresh web and desktop workbench captures
+(`docs/measurements/workbench-web-*.png`,
+`workbench-desktop-{dark,light}-1440x900.png`) were viewed and recorded in
+`docs/DESIGN_AUDIT.md` ninth pass. See
+[docs/SCREENSHOTS.md](docs/SCREENSHOTS.md),
 [docs/PERFORMANCE.md](docs/PERFORMANCE.md) and
-[docs/releases/v0.56.0.md](docs/releases/v0.56.0.md).
+[docs/releases/v0.58.0.md](docs/releases/v0.58.0.md).
+
+## Flame sheets and smoke column (0.58.0)
+
+Version 0.58.0 adds the reaction-sheet term to the flame solver, fixes the sky
+horizon band so the configured sky colours show, moves the hot core from cream
+to yellow-white and retunes `scene_campfire` and `scene_plume` for a dark
+smoke shroud against a brighter blue sky.
+
+- **Reaction-sheet term.** `SimParams.reaction_sheet` (default 0, the old
+  path) adds a Gaussian burn-rate term centred at
+  `ignition_temperature + 0.75` with width `sheet_thickness` (default 0.25,
+  clamped 0.02..2.0) in CPU `combust` and GPU WGSL `burn_rate`. Fuel burns
+  faster inside a thin temperature band. Zero strength ignores the thickness
+  and keeps the old solver hashes. **Reaction sheet** and **Sheet thickness**
+  rows sit in the Simulation Solver tab, the web Solver section and the
+  workbench.
+- **Sky band, warm core and smoke.** `raymarch.wgsl` now uses the horizon
+  softness `look.scene_b.w` instead of the checker contrast, so
+  `background_top` and `background_bottom` show. The hot gate is
+  `vec3(2.5, 1.95, 0.95) * gate`, giving a yellow-white core. The presets use
+  `smoke_coloring` with a dark grey-blue `smoke_colour`, `soot_density 10.0`,
+  `smoke_density_scale 1.6`, zero smoke dissipation and emitter `soot 0.60`.
+  Render Settings gains **Smoke absorption**, **Sky top** and **Sky bottom**
+  rows on desktop.
+- **Measured proof (software Vulkan, no hardware GPU).** 1280x720 stills from
+  the shipped `scene_campfire` preset, frame 30, canonical command:
+
+![v0.58.0 Campfire at 128³ and 256³ against v0.54.0 and the EmberGen reference](docs/measurements/v0.58.0-comparison-sheet.png)
+
+| Metric | v0.54.0 128³ | v0.58.0 128³ | v0.54.0 256³ | v0.58.0 256³ |
+| --- | ---: | ---: | ---: | ---: |
+| Edge gradient mean (levels per 1% width) | 144.4 | 164.1 | 223.9 | 229.5 |
+| Edge gradient max | 409.8 | 448.5 | 833.9 | 650.7 |
+| Core p99 RGB | cream | 236, 220, 175 | cream | 229, 227, 188 |
+| Clipped pixels | 0 | 0 | 0 | 0 |
+
+The edge gradient beats both v0.54.0 figures. The density AOV at 128³ shows
+a difference from the empty-sky background above 12/255 in 43.8% of
+upper-frame pixels at frame 30 (mean deviation 20.5/255). **Not reached:** the flames are still rounded tongues, not
+razor-thin curling sheets, and the smoke is a dark shroud around the flame,
+not a tall stack to the top of frame. 128³ is still softer than the EmberGen
+288³ reference. Details and files are in
+[docs/releases/v0.58.0.md](docs/releases/v0.58.0.md).
 
 ## Remaining AOVs, OffscreenCanvas worker draw, exports and node kinds (0.57.0)
 

@@ -93,8 +93,8 @@ struct Uniforms {
     wind_z: f32,
     /// Nonzero selects the shared RK4 backtrace for velocity and scalars.
     rk4: u32,
-    pad_rk4_a: u32,
-    pad_rk4_b: u32,
+    reaction_sheet: f32,
+    sheet_thickness: f32,
     pad_rk4_c: u32,
 }
 
@@ -1823,6 +1823,8 @@ impl GpuSolver {
             ("velocity_damping", p.velocity_damping),
             ("burner_spacing", p.burner_spacing),
             ("confinement", p.confinement),
+            ("reaction_sheet", p.reaction_sheet),
+            ("sheet_thickness", p.sheet_thickness),
         ] {
             if !value.is_finite() {
                 return Err(SimError::InvalidParameter { field });
@@ -2471,8 +2473,8 @@ impl GpuSolver {
             wind_y: p.wind[1],
             wind_z: p.wind[2],
             rk4: u32::from(p.rk4),
-            pad_rk4_a: 0,
-            pad_rk4_b: 0,
+            reaction_sheet: p.reaction_sheet.max(0.0),
+            sheet_thickness: p.sheet_thickness.max(0.02),
             pad_rk4_c: 0,
         };
         self.queue

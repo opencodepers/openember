@@ -798,6 +798,18 @@ fn fire_section(ui: &mut Ui, params: &mut RenderParams) -> bool {
         params.soot_emission = soot_emission;
         changed = true;
     }
+    // 0.58.0 smoke column: soot absorption and the sky colours behind it.
+    let mut smoke_absorption = params.smoke_absorption;
+    if number_row(
+        ui,
+        "Smoke absorption",
+        &mut smoke_absorption,
+        0.02,
+        0.0..=8.0,
+    ) {
+        params.smoke_absorption = smoke_absorption;
+        changed = true;
+    }
     let mut blue = params.blue_emission;
     let mut blue_temperature = params.blue_temperature;
     if pair(
@@ -931,6 +943,19 @@ fn scene_section(ui: &mut Ui, params: &mut RenderParams, project_root: &std::pat
     ) {
         params.scene_ground_a = ground_a;
         params.scene_ground_b = ground_b;
+        changed = true;
+    }
+    // 0.58.0 smoke column: the sky gradient that the soot plume stands in
+    // front of. The horizon softness (scene_b.w) now really drives the band.
+    let mut sky_top = params.background_top;
+    let mut sky_bottom = params.background_bottom;
+    if pair(
+        ui,
+        |ui| color_row(ui, "Sky top", &mut sky_top),
+        |ui| color_row(ui, "Sky bottom", &mut sky_bottom),
+    ) {
+        params.background_top = sky_top;
+        params.background_bottom = sky_bottom;
         changed = true;
     }
     let mut horizon = params.scene_horizon;

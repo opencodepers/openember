@@ -1200,9 +1200,20 @@ fn render_cells(config: &Config) -> u32 {
 }
 
 /// A GPU project run: solver on device, look mapped from the Render node.
+struct CpuSim {
+    solver: CpuSolver,
+    volume: Volume,
+    masks: Vec<openember_graph::CompiledMask>,
+}
+
 struct GpuRunner {
     gpu: HeadlessGpu,
-    solver: GpuSolver,
+    solver: Option<GpuSolver>,
+    /// Optional CPU reference solver that feeds the GPU volume renderer
+    /// (`OPENEMBER_CPU_SIM=1`). On a software Vulkan VM the CPU solver is
+    /// much faster than the compute-shader solver while the still renderer
+    /// stays the same.
+    cpu: Option<CpuSim>,
     renderer: VolumeRenderer,
     grid: Grid,
     sim: SimParams,
@@ -1223,8 +1234,24 @@ impl GpuRunner {
     fn new(gpu: HeadlessGpu, config: &Config) -> Result<Self, String> {
         let resolution = render_cells(config);
         let grid = sim::grid(resolution);
-        let solver = GpuSolver::new(gpu.device.clone(), gpu.queue.clone(), grid)
-            .map_err(|error| error.to_string())?;
+        let use_cpu_solver = std::env::var("OPENEMBER_CPU_SIM").is_ok_and(|value| value == "1");
+        let solver = if use_cpu_solver {
+            None
+        } else {
+            Some(
+                GpuSolver::new(gpu.device.clone(), gpu.queue.clone(), grid)
+                    .map_err(|error| error.to_string())?,
+            )
+        };
+        let cpu = if use_cpu_solver {
+            Some(CpuSim {
+                solver: CpuSolver::new(grid).map_err(|error| error.to_string())?,
+                volume: sim::empty(grid),
+                masks: config.compiled.masks.clone(),
+            })
+        } else {
+            None
+        };
         let renderer =
             VolumeRenderer::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Rgba8UnormSrgb)
                 .map_err(|error| error.to_string())?;
@@ -1259,6 +1286,7 @@ impl GpuRunner {
         Ok(Self {
             gpu,
             solver,
+            cpu,
             renderer,
             grid,
             sim: compiled.params,
@@ -1288,6 +1316,76 @@ impl GpuRunner {
             self.sim.substeps,
             time,
         );
+        if let Some(cpu) = self.cpu.as_mut() {
+            let mut fields = fields;
+            apply_masks(&mut fields, self.grid, &cpu.masks);
+            let [nx, ny, nz] = self.grid.size;
+            if !fields.size.contains(&0) {
+                for z in 0..fields.size[2] {
+                    for y in 0..fields.size[1] {
+                        for x in 0..fields.size[0] {
+                            let cx = fields.min[0] + x;
+                            let cy = fields.min[1] + y;
+                            let cz = fields.min[2] + z;
+                            if cx >= nx || cy >= ny || cz >= nz {
+                                continue;
+                            }
+                            let source = x as usize
+                                + fields.size[0] as usize
+                                    * (y as usize + fields.size[1] as usize * z as usize);
+                            let index = (cx + nx * (cy + ny * cz)) as usize;
+                            let w = fields.weight[source].clamp(0.0, 1.0);
+                            cpu.volume.density[index] +=
+                                (fields.density[source] - cpu.volume.density[index]) * w;
+                            cpu.volume.temperature[index] +=
+                                (fields.temperature[source] - cpu.volume.temperature[index]) * w;
+                            for axis in 0..3 {
+                                cpu.volume.velocity[index][axis] += (fields.velocity[source][axis]
+                                    - cpu.volume.velocity[index][axis])
+                                    * w;
+                            }
+                        }
+                    }
+                }
+            }
+            for collider in &self.colliders {
+                for (index, solid) in collider.solid.iter().enumerate() {
+                    if *solid > 0.5 {
+                        cpu.volume.density[index] = 0.0;
+                        cpu.volume.temperature[index] = 0.0;
+                        cpu.volume.velocity[index] = [0.0; 3];
+                    }
+                }
+            }
+            let mut active_forces = self.forces.clone();
+            for emitter in self
+                .emitters
+                .iter()
+                .filter(|emitter| emitter.is_active(time))
+            {
+                let (min, max) = openember_graph::sample::bounds(&emitter.shape);
+                let size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
+                for force in &emitter.forces {
+                    let mut regional = force.clone();
+                    regional.centre = emitter.shape.position;
+                    regional.size = size;
+                    regional.falloff = 0.6;
+                    active_forces.push(regional);
+                }
+            }
+            let force_scale = self.force_scale;
+            let cell = self.grid.cell_size;
+            let size = [nx as usize, ny as usize, nz as usize];
+            let CpuSim { solver, volume, .. } = cpu;
+            solver
+                .step_with_substep_hook(volume, &self.sim, |vol, dt| {
+                    let _ =
+                        apply_volume_forces(vol, &active_forces, force_scale, time, dt, cell, size);
+                })
+                .map_err(|error| CliError::new("sim", error.to_string()))?;
+            return Ok(());
+        }
+        let solver = self.solver.as_mut().expect("gpu solver");
         let source = FieldSource {
             min: fields.min,
             size: fields.size,
@@ -1296,7 +1394,7 @@ impl GpuRunner {
             velocity: &fields.velocity,
             weight: &fields.weight,
         };
-        self.solver
+        solver
             .inject_fields(&source)
             .map_err(|error| CliError::new("sim", error.to_string()))?;
         let masks: Vec<MaskField<'_>> = self
@@ -1308,11 +1406,11 @@ impl GpuRunner {
                 channels: mask.channels,
             })
             .collect();
-        self.solver
+        solver
             .apply_masks(&masks)
             .map_err(|error| CliError::new("sim", error.to_string()))?;
         let solid: Vec<ColliderField<'_>> = self.colliders.iter().map(SolidField::field).collect();
-        self.solver
+        solver
             .apply_colliders(&solid)
             .map_err(|error| CliError::new("sim", error.to_string()))?;
         let mut specs: Vec<ForceSpec> = self
@@ -1335,7 +1433,7 @@ impl GpuRunner {
                 specs.push(force_spec(&regional, time, self.force_scale));
             }
         }
-        self.solver
+        solver
             .step_with_forces(&self.sim, &specs)
             .map_err(|error| CliError::new("sim", error.to_string()))
     }
@@ -1407,18 +1505,28 @@ impl GpuRunner {
 
     /// Returns the PNG pixels, the linear EXR pixels (when wanted) and the volume.
     fn render(&mut self, config: &Config, camera: Camera) -> Result<GpuPixels, CliError> {
-        let volume = self
-            .solver
-            .read_volume()
-            .map_err(|error| CliError::new("render", error.to_string()))?;
+        let volume = if let Some(cpu) = &self.cpu {
+            cpu.volume.clone()
+        } else {
+            self.solver
+                .as_ref()
+                .expect("gpu solver")
+                .read_volume()
+                .map_err(|error| CliError::new("render", error.to_string()))?
+        };
         let wants_image = config.format != Format::Vdb || !config.aovs.is_empty();
         if !wants_image {
             return Ok((None, None, volume, Vec::new(), Vec::new()));
         }
-        let pressure = self
-            .solver
-            .pressure()
-            .map_err(|error| CliError::new("render", error.to_string()))?;
+        let pressure = if self.cpu.is_some() {
+            vec![0.0; volume.density.len()]
+        } else {
+            self.solver
+                .as_ref()
+                .expect("gpu solver")
+                .pressure()
+                .map_err(|error| CliError::new("render", error.to_string()))?
+        };
         let device = &self.gpu.device;
         let queue = &self.gpu.queue;
         self.renderer.set_look(self.look);
@@ -1499,11 +1607,18 @@ impl GpuRunner {
         if !asked.is_empty() {
             // Each AOV reuses the same volume, camera and look settings and only
             // swaps the pass, so every image matches the beauty frame.
-            self.renderer.set_age_gpu(device, self.solver.age_texture());
-            let fuel = self
-                .solver
-                .read_fuel()
-                .map_err(|error| CliError::new("render", error.to_string()))?;
+            if let Some(solver) = &self.solver {
+                self.renderer.set_age_gpu(device, solver.age_texture());
+            }
+            let fuel: Vec<f32> = if let Some(cpu) = &self.cpu {
+                cpu.solver.fuel().to_vec()
+            } else {
+                self.solver
+                    .as_ref()
+                    .expect("gpu solver")
+                    .read_fuel()
+                    .map_err(|error| CliError::new("render", error.to_string()))?
+            };
             self.renderer
                 .set_fuel(device, queue, self.grid, &fuel)
                 .map_err(|error| CliError::new("render", error.to_string()))?;

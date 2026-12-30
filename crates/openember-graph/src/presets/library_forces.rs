@@ -69,6 +69,8 @@ pub fn wind_bent_flame_document() -> Document {
         turbulence_frequency: 0.25,
         turbulence_octaves: 2,
         turbulence_time_scale: 1.0,
+        reaction_sheet: 0.0,
+        sheet_thickness: 0.25,
     };
     let look = RenderParams {
         blackbody_ramp_position: 1.4,
@@ -141,6 +143,8 @@ pub fn vortex_spin_document() -> Document {
         turbulence_frequency: 0.25,
         turbulence_octaves: 2,
         turbulence_time_scale: 1.0,
+        reaction_sheet: 0.0,
+        sheet_thickness: 0.25,
     };
     let look = RenderParams {
         blackbody_ramp_position: 0.5,

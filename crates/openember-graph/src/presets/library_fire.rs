@@ -223,28 +223,37 @@ pub fn scene_campfire_document() -> Document {
         params.scene_checker = 0.85;
         params.scene_ground_size = 0.24;
         params.scene_ground_a = [0.30, 0.29, 0.28];
-        params.scene_ground_b = [0.11, 0.11, 0.12];
+        params.scene_ground_b = [0.10, 0.35, 0.60];
         params.scene_horizon = 0.18;
         params.scene_fog = 0.50;
         params.scene_sun = 1.0;
-        params.background_top = [0.045, 0.065, 0.12];
-        params.background_bottom = [0.015, 0.02, 0.035];
-        // 0.54.0 three-tone look: the blackbody spans 900 K to 3800 K over
-        // temperature 0 to 2.2, the core keeps a yellow-white shoulder
+        // 0.58.0 smoke column: a brighter blue dusk sky behind the soot plume.
+        params.background_top = [0.16, 0.26, 0.42];
+        params.background_bottom = [0.25, 0.30, 0.38];
+        // 0.54.0 three-tone look: the blackbody spans 900 K to 5600 K over
+        // temperature 0 to 4.0, the core keeps a yellow-white shoulder
         // without clipping, and the blue band peaks at temperature 0.85.
-        params.exposure = 1.15;
-        params.emission_strength = 3.4;
+        // 0.58.0: the hot gate adds yellow-white (R > G > B), smoke colour is
+        // explicit dark soot, and the emission is raised for the thinner
+        // reaction-sheet flame.
+        params.exposure = 1.0;
+        params.emission_strength = 3.2;
         params.tonemap = "aces".to_string();
-        params.bloom_strength = 0.22;
+        params.bloom_strength = 0.0;
         params.bloom_threshold = 1.2;
-        params.soot_density = 6.0;
+        params.soot_density = 10.0;
         params.soot_emission = 0.7;
         params.blue_emission = 2.6;
         params.blue_temperature = 1.2;
         params.fuel_burn_rate = 3.2;
         params.temperature_min_k = 900.0;
         params.temperature_max_k = 5600.0;
-        params.detail_warp = 1.6;
+        params.detail_warp = 3.0;
+        params.smoke_coloring = 1;
+        params.smoke_colour = [0.12, 0.13, 0.16];
+        params.scatter_albedo = [0.60, 0.61, 0.65];
+        params.smoke_density_scale = 1.6;
+        params.self_shadow = true;
         params.light_azimuth = -48.0;
         params.light_elevation = 38.0;
         params.key_temperature = 3200.0;
@@ -259,11 +268,45 @@ pub fn scene_campfire_document() -> Document {
         params.camera_yaw = 34.0;
         params.camera_radius = 2.0;
         params.camera_fov = 28.0;
-        params.camera_pitch = 8.0;
-        params.camera_target = [0.0, -0.45, 0.0];
+        params.camera_pitch = 12.0;
+        params.camera_radius = 2.57;
+        params.camera_fov = 28.0;
+        params.camera_target = [0.0, -0.35, 0.0];
         params.render_resolution = 128;
         params.render_samples = 32;
         params.supersample = 2;
+    }
+    // 0.58.0 flame sheets: the ring burns in a thin reaction band and the
+    // emitter injects a fast flat fuel sheet from above the annulus.
+    let ids: Vec<_> = document.graph.nodes().iter().map(|node| node.id).collect();
+    for id in ids {
+        let Some(node) = document.graph.node_mut(id) else {
+            continue;
+        };
+        match &mut node.kind {
+            NodeKind::Emitter(emitter) => {
+                emitter.fuel = 1.4;
+                emitter.temperature = 1.20;
+                emitter.velocity = [0.0, 4.5, 0.0];
+                emitter.velocity_rate = 2.4;
+                emitter.flame_sheet = 0.60;
+                emitter.sheet_speed = 1.2;
+                emitter.sheet_height = 0.05;
+                emitter.soot = 0.60;
+            }
+            NodeKind::Simulation(sim) => {
+                sim.ignition_temperature = 0.40;
+                sim.reaction_sheet = 12.0;
+                sim.sheet_thickness = 0.12;
+                sim.smoke_dissipation = 0.0;
+                sim.temperature_dissipation = 0.80;
+                sim.buoyancy = 5.5;
+                sim.vorticity_confinement = 6.0;
+                sim.turbulence = 4.0;
+                sim.confinement = 2.0;
+            }
+            _ => {}
+        }
     }
     document
 }
@@ -287,20 +330,27 @@ pub fn scene_plume_document() -> Document {
         ring_noise_seed: 41,
         ..ShapeParams::ring(0.26, 0.08, 0.05, [0.0, -1.02, 0.0])
     };
-    let source = emitter(&shape, 3.4, 2.0, [0.0, 4.2, 0.0], 2.4);
+    let mut source = emitter(&shape, 1.2, 1.20, [0.0, 4.5, 0.0], 2.4);
+    source.flame_sheet = 0.60;
+    source.sheet_speed = 1.2;
+    source.sheet_height = 0.05;
+    source.soot = 0.60;
     let sim = SimulationParams {
         domains: Vec::new(),
-        buoyancy: 4.5,
-        vorticity_confinement: 4.0,
-        smoke_dissipation: 0.02,
-        temperature_dissipation: 0.6,
+        buoyancy: 5.5,
+        vorticity_confinement: 6.0,
+        smoke_dissipation: 0.0,
+        temperature_dissipation: 0.80,
         pressure_iterations: 18,
         turbulence: 2.0,
-        confinement: 1.3,
+        confinement: 2.0,
         grid_resolution: 256,
         subgrid_strength: 0.7,
         subgrid_scale: 3.0,
         subgrid_octaves: 3,
+        ignition_temperature: 0.40,
+        reaction_sheet: 12.0,
+        sheet_thickness: 0.12,
         ..base_sim()
     };
     let mut graph = crate::Graph::default();
@@ -361,25 +411,30 @@ pub fn scene_plume_document() -> Document {
         params.scene_checker = 0.85;
         params.scene_ground_size = 0.24;
         params.scene_ground_a = [0.30, 0.29, 0.28];
-        params.scene_ground_b = [0.11, 0.11, 0.12];
+        params.scene_ground_b = [0.10, 0.35, 0.60];
         params.scene_horizon = 0.18;
         params.scene_fog = 0.50;
         params.scene_sun = 1.0;
-        params.background_top = [0.045, 0.065, 0.12];
-        params.background_bottom = [0.015, 0.02, 0.035];
-        params.exposure = 1.15;
-        params.emission_strength = 5.9;
+        params.background_top = [0.16, 0.26, 0.42];
+        params.background_bottom = [0.25, 0.30, 0.38];
+        params.exposure = 1.0;
+        params.emission_strength = 3.6;
         params.tonemap = "aces".to_string();
-        params.bloom_strength = 0.22;
+        params.bloom_strength = 0.0;
         params.bloom_threshold = 1.2;
-        params.soot_density = 6.0;
+        params.soot_density = 10.0;
         params.soot_emission = 0.7;
         params.blue_emission = 2.6;
         params.blue_temperature = 1.2;
         params.fuel_burn_rate = 3.2;
         params.temperature_min_k = 900.0;
         params.temperature_max_k = 5600.0;
-        params.detail_warp = 1.6;
+        params.detail_warp = 3.0;
+        params.smoke_coloring = 1;
+        params.smoke_colour = [0.12, 0.13, 0.16];
+        params.scatter_albedo = [0.60, 0.61, 0.65];
+        params.smoke_density_scale = 1.6;
+        params.self_shadow = true;
         params.light_azimuth = -48.0;
         params.light_elevation = 38.0;
         params.key_temperature = 3200.0;
@@ -392,10 +447,10 @@ pub fn scene_plume_document() -> Document {
         params.stage_ground_color = [0.12, 0.135, 0.16];
         params.camera_on = true;
         params.camera_yaw = 32.0;
-        params.camera_radius = 2.2;
+        params.camera_radius = 2.68;
         params.camera_fov = 28.0;
-        params.camera_pitch = 8.0;
-        params.camera_target = [0.0, -0.35, 0.0];
+        params.camera_pitch = 12.0;
+        params.camera_target = [0.0, -0.30, 0.0];
         params.render_resolution = 256;
         params.render_samples = 32;
         params.supersample = 2;

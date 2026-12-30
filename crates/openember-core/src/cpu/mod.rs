@@ -718,6 +718,12 @@ fn open_top_outflow(
 
 fn combust(density: &mut [f32], temperature: &mut [f32], fuel: &mut [f32], p: &SimParams, dt: f32) {
     let burn = (FUEL_BURN_RATE * dt).min(1.0);
+    // 0.58.0 reaction sheet: a Gaussian burn band around ignition + 0.75
+    // temperature units. The width is the tunable sheet thickness. Zero
+    // strength leaves the rate at the old front term.
+    let sheet_on = p.reaction_sheet > 0.0;
+    let sheet_centre = p.ignition_temperature + 0.75;
+    let sheet_width = p.sheet_thickness.max(0.02);
     for ((d, t), f) in density
         .iter_mut()
         .zip(temperature.iter_mut())
@@ -728,8 +734,12 @@ fn combust(density: &mut [f32], temperature: &mut [f32], fuel: &mut [f32], p: &S
             // temperature over ignition (span 0.5, floor 0.25, cap 4 times
             // the base rate) so the reaction settles into a thin front.
             let over = ((*t - p.ignition_temperature) / 0.5).clamp(0.0, 4.0);
-            let front = (over * over).clamp(0.25, 4.0);
-            let burned = (*f * burn * front).min(*f);
+            let mut rate = (over * over).clamp(0.25, 4.0);
+            if sheet_on {
+                let x = (*t - sheet_centre) / sheet_width;
+                rate += p.reaction_sheet * (-x * x).exp();
+            }
+            let burned = (*f * burn * rate).min(*f);
             *f -= burned;
             *t += burned * HEAT_RELEASE;
             *d += burned * SMOKE_YIELD;

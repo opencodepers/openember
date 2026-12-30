@@ -174,10 +174,10 @@ try {
   ok("the viewport draws in an OffscreenCanvas render worker by default", st0.renderer && st0.renderer.mode === "worker" && st0.renderer.fallbackError === null && /OffscreenCanvas worker draw/.test(bootBanner || ""),
     `renderer ${st0.renderer?.mode}, banner "${String(bootBanner).slice(0, 180)}"`);
   numbers.renderWorker = { mode: st0.renderer?.mode || "", gpu: st0.gpu, api: st0.api };
-  ok("WASM is the repo's solver, not a mock", st0.build.wasmBytes > 1000000 && st0.build.coreVersion === "0.57.0",
+  ok("WASM is the repo's solver, not a mock", st0.build.wasmBytes > 1000000 && st0.build.coreVersion === "0.58.0",
     `${Math.round(st0.build.wasmBytes / 1024)} KB, openember-core ${st0.build.coreVersion}, sha256 ${String(st0.build.wasmSha256).slice(0, 16)}…, ${st0.build.version}+${st0.build.commit}`);
-  ok("WASM bridge version, web package and core versions match the v0.57.0 envelope",
-    st0.build.version === "0.57.0-web.1" && st0.build.coreVersion === "0.57.0" && st0.build.bridgeVersion === "openember-web 0.57.0" && buildInfo.version === st0.build.version && buildInfo.coreVersion === st0.build.coreVersion && Array.isArray(buildInfo.hdrs) && buildInfo.hdrs.includes("sky_dusk.hdr"),
+  ok("WASM bridge version, web package and core versions match the v0.58.0 envelope",
+    st0.build.version === "0.58.0-web.1" && st0.build.coreVersion === "0.58.0" && st0.build.bridgeVersion === "openember-web 0.58.0" && buildInfo.version === st0.build.version && buildInfo.coreVersion === st0.build.coreVersion && Array.isArray(buildInfo.hdrs) && buildInfo.hdrs.includes("sky_dusk.hdr"),
     `package ${st0.build.version}, core ${st0.build.coreVersion}, bridge "${st0.build.bridgeVersion}", hdrs ${JSON.stringify(buildInfo.hdrs)}`);
   ok("default scene is Campfire Night (18 nodes, 8 emitters, 17 wires)", st0.preset === "campfire-night" && st0.nodes === 18 && st0.links === 17 && st0.emitters === 8,
     `nodes=${st0.nodes} links=${st0.links} emitters=${st0.emitters}`);
@@ -421,7 +421,7 @@ try {
   ok("Flipbook export downloads a 1920 x 1080 4 x 4 sheet and advances the sim 60 frames", flipDim && flipDim.width === 1920 && flipDim.height === 1080 && flip.buf.length > 50000 && flip.name.includes("flipbook-4x4") && flipEnd - flipStart === 60,
     `${flip.name}, ${flipDim ? flipDim.width + "x" + flipDim.height : "not a PNG"}, ${Math.round(flip.buf.length / 1024)} KB, frames ${flipStart} → ${flipEnd}`);
 
-  // ---- 0.57.0 exports: PNG sequence ZIP, OpenEXR frame, OpenVDB volume
+  // ---- 0.58.0 exports: PNG sequence ZIP, OpenEXR frame, OpenVDB volume
   await page.selectOption("#export-zip-size", "640x360");
   await page.selectOption("#export-zip-frames", "4");
   const zipStart = await page.evaluate(() => window.__openember.status().frame);
@@ -543,7 +543,7 @@ try {
   ok("graph: dragging a node moves it, wheel zooms, Fit resets the view", Boolean(dragged && beforeDrag !== afterDrag && preWheel !== postWheel && fitted === fittedAgain && fitted !== postWheel),
     `node 3 ${beforeDrag} → ${afterDrag}; zoom ${preWheel} → ${postWheel}; fit → ${fitted}`);
 
-  // ---- remaining node kinds: add menu, schema panels, shape chain in the solver, delete and save (0.57.0)
+  // ---- remaining node kinds: add menu, schema panels, shape chain in the solver, delete and save (0.58.0)
   section("Remaining node kinds");
   await page.click("#btn-add-node");
   await page.waitForTimeout(150);
@@ -624,7 +624,7 @@ try {
   const statusText = await page.locator("#status-body").innerText();
   const statusVisible = await page.locator("#modal-status").isVisible();
   await page.click('#modal-status .oe-modal-box [data-close="status"]');
-  ok("status dialog states what works, what is missing and what is untested", statusVisible && statusText.includes("What works here") && statusText.includes("Missing against the desktop app") && statusText.includes("Not tested yet") && statusText.includes("openember-core 0.57.0") && statusText.includes("Force-cost guard, last check run"),
+  ok("status dialog states what works, what is missing and what is untested", statusVisible && statusText.includes("What works here") && statusText.includes("Missing against the desktop app") && statusText.includes("Not tested yet") && statusText.includes("openember-core 0.58.0") && statusText.includes("Force-cost guard, last check run"),
     `${statusText.split("\n").length} lines`);
 
   // ---- OffscreenCanvas render worker: main-thread responsiveness and fallbacks
@@ -839,7 +839,7 @@ try {
     `line before click: “${benchRuns.slice(0, 60)}”; after click: “${benchText.slice(0, 140)}”`);
   const hwReport = await page.evaluate(() => window.__openember.hardwareReport());
   const hwSha = String(hwReport.build?.wasmSha256 || "");
-  ok("hardware report carries build, WebGL adapter, grid, last benchmark and the desktop facts", hwReport.name === "openember-web-hardware-report" && hwReport.build.version === buildInfo.version && /^\d+\.\d+\.\d+-web\.\d+$/.test(hwReport.build.version) && hwReport.build.coreVersion === "0.57.0" && /^[0-9a-f]{64}$/.test(hwSha) && hwReport.build.wasmBytes > 1000000 && hwReport.renderer.api === "webgl2" && typeof hwReport.renderer.gpu === "string" && hwReport.renderer.gpu.length > 0 && hwReport.solver.mode === "worker" && hwReport.solver.threads === 1 && hwReport.grid.res === 32 && hwReport.benchmark && hwReport.benchmark.runs === 8 && hwReport.desktop.host === "ca68ikfvwm" && hwReport.desktop.gpuBytesPerCell.now === 88,
+  ok("hardware report carries build, WebGL adapter, grid, last benchmark and the desktop facts", hwReport.name === "openember-web-hardware-report" && hwReport.build.version === buildInfo.version && /^\d+\.\d+\.\d+-web\.\d+$/.test(hwReport.build.version) && hwReport.build.coreVersion === "0.58.0" && /^[0-9a-f]{64}$/.test(hwSha) && hwReport.build.wasmBytes > 1000000 && hwReport.renderer.api === "webgl2" && typeof hwReport.renderer.gpu === "string" && hwReport.renderer.gpu.length > 0 && hwReport.solver.mode === "worker" && hwReport.solver.threads === 1 && hwReport.grid.res === 32 && hwReport.benchmark && hwReport.benchmark.runs === 8 && hwReport.desktop.host === "ca68ikfvwm" && hwReport.desktop.gpuBytesPerCell.now === 88,
     `version ${hwReport.build.version} core ${hwReport.build.coreVersion}, wasm ${hwReport.build.wasmBytes} bytes sha256 ${hwSha.slice(0, 16)}…, adapter ${hwReport.renderer.gpu}, mode ${hwReport.solver.mode}, benchmark ${hwReport.benchmark?.median_ms_per_step} ms/step`);
   await page.click('#modal-status .oe-modal-box [data-close="status"]');
   numbers.solver = { factsHost: factsState.host, gpuBytesPerCell: factsState.gpuBytesPerCell.now, gpuBytesPerCellBefore: factsState.gpuBytesPerCell.before, gpu512DeviceBytes: factsState.gpuSolverMemory["512"].deviceBytes, gpu512DeviceGb: factsState.gpuSolverMemory["512"].deviceGb, gpu512HostGb: factsState.gpuSolverMemory["512"].hostGb, gpu512TotalGb: factsState.gpuSolverMemory["512"].totalGb, gpu768DeviceBytes: factsState.gpuSolverMemory["768"].deviceBytes, gpu768DeviceGb: factsState.gpuSolverMemory["768"].deviceGb, cpu128: factsState.cpu128, bench4x2: bench, bench8x3: benchBtnState, hardwareReport: { version: hwReport.build.version, coreVersion: hwReport.build.coreVersion, wasmBytes: hwReport.build.wasmBytes, wasmSha256: hwSha, renderer: hwReport.renderer } };

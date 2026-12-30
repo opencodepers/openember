@@ -530,6 +530,8 @@ function detailsForSim(node) {
     { value: "rk4", label: "RK4" },
   ], scheme, "Velocity backtrace scheme: Semi-Lagrangian is first order, MacCormack is second order with limiting, RK4 is four-stage Runge-Kutta with the step capped at 0.5 cells.");
   h += toggleRow(node, "adaptive_substeps", "Adaptive substeps", "Pick substeps from the flow speed, never above Substeps.");
+  h += rangeRow(node, "reaction_sheet", "Reaction sheet", 0, 32, 0.1, "Thin reaction-sheet burn boost around ignition + 0.75; 0 keeps the old flame front.");
+  h += rangeRow(node, "sheet_thickness", "Sheet thickness", 0.02, 2, 0.01, "Temperature width of the reaction sheet band.");
   h += `</div>`;
   return h;
 }

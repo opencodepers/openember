@@ -418,3 +418,40 @@ typed glyphs. Captures `web/checks/web-aov-panel-1440.png`,
 were viewed; no open UI defect is known for these surfaces. Hardware-GPU
 rendering and real phone/Safari/Firefox visual checks remain untested on this
 VM.
+
+
+## Ninth pass: flame sheets and smoke controls (v0.58.0, 2026-12-30)
+
+The Simulation Solver tab adds **Reaction sheet** and **Sheet thickness**
+sliders, Render Settings adds **Smoke absorption** (fire section) and **Sky
+top** / **Sky bottom** (scene section) colour rows, and the web Solver section
+adds the same `reaction_sheet` and `sheet_thickness` rows. All use the shared
+row primitives and generated Spectrum tokens only; no colour, size, spacing or
+radius literal was added. Octicons "sliders" and "diamond" are used for the
+two new desktop rows; no typed glyphs or emoji.
+
+The desktop workbench gains the "Flame sheets and smoke" card with default,
+disabled, error and long-label rows; the web workbench gains the same card in
+dark and light, comfortable and compact.
+
+Gates: `node design/gen-tokens.mjs --check` pass, `node design/check-literals.mjs`
+clean, `node web/scripts/check-spectrum.mjs` pass; the browser check reports
+zero page errors. Captures viewed:
+
+- `docs/measurements/workbench-desktop-dark-1440x900.png` and
+  `workbench-desktop-light-1440x900.png` (fresh, from the v0.58.0 release app,
+  software Vulkan): Reaction sheet 12.000 and Sheet thickness 0.140 rows in
+  the Fields section, labels reserved and ellipsized, focus and disabled
+  states intact. The card rows start below the 900 px fold at this scroll
+  position; the web captures show the whole "Flame sheets and smoke" card.
+- `docs/measurements/workbench-web-dark-comfortable-1440x900.png`,
+  `workbench-web-dark-compact-1440x900.png`,
+  `workbench-web-light-comfortable-1440x900.png`,
+  `workbench-web-light-compact-1440x900.png`, and the 390x844 phone set:
+  "FLAME SHEETS AND SMOKE" card visible in both themes and densities with
+  values 12, 3, 7, disabled 12, error -4 and 0.14. Some workbench sample
+  labels render smeared on this VM's headless font stack (existing specimen
+  rows too, not added by this release); the control values and states are
+  readable. No open UI defect is known for the new rows. Hardware-GPU
+  rendering and real phone/Safari/Firefox visual checks remain untested on
+  this VM.

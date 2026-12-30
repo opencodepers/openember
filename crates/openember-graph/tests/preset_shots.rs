@@ -93,8 +93,10 @@ fn every_preset_has_a_saved_showcase_camera_and_spec_look() {
             render.rim_temperature
         );
         assert_eq!(render.background, "gradient", "{}: flat sky", meta.name);
+        // v0.58.0 raises the blue sky top so the dark smoke column reads
+        // against it; keep the backdrop below a flat bright wall.
         assert!(
-            render.background_top.iter().cloned().fold(0.0f32, f32::max) < 0.30,
+            render.background_top.iter().cloned().fold(0.0f32, f32::max) < 0.45,
             "{}: bright flat backdrop",
             meta.name
         );

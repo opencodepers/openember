@@ -93,6 +93,24 @@
     field("Emission", slider)
   ));
 
+  // 0.58.0 flame sheets and smoke column: the new Simulation and Render
+  // Settings rows in default, disabled, error and long-label states.
+  const sheet = el("input", "oe-input oe-input--num"); sheet.type = "number"; sheet.value = "12"; sheet.setAttribute("aria-label", "Reaction sheet");
+  const thick = el("input", "oe-input oe-input--num"); thick.type = "number"; thick.value = "0.14"; thick.setAttribute("aria-label", "Sheet thickness");
+  const absorb = el("input", "oe-input oe-input--num"); absorb.type = "number"; absorb.value = "3"; absorb.setAttribute("aria-label", "Smoke absorption");
+  const soot = el("input", "oe-input oe-input--num"); soot.type = "number"; soot.value = "7"; soot.setAttribute("aria-label", "Soot density");
+  const sheetOff = el("input", "oe-input oe-input--num"); sheetOff.type = "number"; sheetOff.value = "12"; sheetOff.setAttribute("disabled", ""); sheetOff.setAttribute("aria-label", "Reaction sheet (disabled)");
+  const sheetErr = el("input", "oe-input oe-input--num oe-input--error"); sheetErr.type = "number"; sheetErr.value = "-4"; sheetErr.setAttribute("aria-invalid", "true"); sheetErr.setAttribute("aria-label", "Reaction sheet (error)");
+  specs.push(card("Flame sheets and smoke",
+    field("Reaction sheet", sheet),
+    field("Sheet thickness", thick),
+    field("Smoke absorption", absorb),
+    field("Soot density", soot),
+    row("disabled", sheetOff),
+    row("error", sheetErr),
+    field("Reaction sheet band around ignition plus 0.75, the thickness of the band and the smoke column rows", thick)
+  ));
+
   const text = el("input", "oe-input");
   text.type = "text"; text.placeholder = "filter rows"; text.setAttribute("aria-label", "Filter");
   const textErr = el("input", "oe-input oe-input--error");

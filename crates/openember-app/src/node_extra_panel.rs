@@ -808,6 +808,24 @@ pub(crate) fn solver_tab(ui: &mut Ui, params: &mut openember_graph::SimulationPa
         &mut params.subgrid_octaves,
         1..=4,
     );
+    // 0.58.0 flame sheets: a thin reaction-sheet term in combust. Zero keeps
+    // the old front term and the golden solver hashes.
+    changed |= icon_num_row(
+        ui,
+        "sliders",
+        "Reaction sheet",
+        &mut params.reaction_sheet,
+        0.1,
+        0.0..=32.0,
+    );
+    changed |= icon_num_row(
+        ui,
+        "diamond",
+        "Sheet thickness",
+        &mut params.sheet_thickness,
+        0.01,
+        0.02..=2.0,
+    );
     ui.label(
         RichText::new("Semi-Lagrangian advection and zero sub-grid strength are the defaults; the golden solver hashes hold there.")
             .size(theme::FONT_SMALL)

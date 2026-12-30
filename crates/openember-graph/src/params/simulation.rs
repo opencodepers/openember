@@ -88,6 +88,16 @@ pub struct SimulationParams {
     /// The ordered simulation domains. Missing in older files.
     #[serde(default)]
     pub domains: Vec<SimDomain>,
+    /// Strength of the thin reaction sheet in `combust`, 0 is off.
+    #[serde(default)]
+    pub reaction_sheet: f32,
+    /// Temperature width of the reaction sheet, 0.02 to 2.0.
+    #[serde(default = "default_sheet_thickness")]
+    pub sheet_thickness: f32,
+}
+
+fn default_sheet_thickness() -> f32 {
+    0.25
 }
 
 fn zero_u32() -> u32 {
@@ -149,6 +159,8 @@ impl SimulationParams {
                 params.substeps,
                 projection,
             )],
+            reaction_sheet: params.reaction_sheet,
+            sheet_thickness: params.sheet_thickness,
         }
     }
 
@@ -299,6 +311,12 @@ impl SimulationParams {
             pressure_iterations: self.pressure_iterations,
             mac_cormack: self.mac_cormack,
             rk4: self.rk4,
+            reaction_sheet: self.reaction_sheet,
+            sheet_thickness: if self.sheet_thickness.is_finite() {
+                self.sheet_thickness.clamp(0.02, 2.0)
+            } else {
+                0.25
+            },
             turbulence_seed: self.turbulence_seed,
             adaptive_substeps: self.adaptive_substeps,
             burner_holes: self.burner_holes,

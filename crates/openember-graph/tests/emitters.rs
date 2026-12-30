@@ -107,7 +107,7 @@ fn every_graph_preset_compiles() {
             "{name}: grid {}",
             compiled.resolution
         );
-        assert_eq!(compiled.params.ignition_temperature, 0.0, "{name} burns");
+        assert!(compiled.params.ignition_temperature < 0.75, "{name} burns");
         let field = sample::emitter_field(grid(), &compiled.emitters, 0.0);
         assert!(field.iter().any(|&value| value > 0.0), "{name} writes fuel");
     }

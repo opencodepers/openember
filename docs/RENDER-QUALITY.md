@@ -213,3 +213,27 @@ here; no hardware-GPU render or timing was measured on this VM.
 - **Not achieved**: visible dark smoke column occluding the sky, white-yellow
   (not cream) core, razor-thin flame sheets at 128^3; see
   `docs/releases/v0.54.0.md`.
+
+## v0.58.0: reaction-sheet term, sky band fix and yellow-white core
+
+- **Reaction-sheet term**: `SimParams.reaction_sheet` (default 0) adds a
+  Gaussian burn-rate term centred at `ignition_temperature + 0.75` with width
+  `sheet_thickness` (default 0.25, clamped 0.02..2.0) in CPU `combust` and GPU
+  `burn_rate`; zero keeps the old hashes.
+- **Sky**: the horizon band uses `look.scene_b.w` (horizon softness) instead
+  of checker contrast, so `background_top` / `background_bottom` show.
+- **Core**: hot gate `vec3(2.5, 1.95, 0.95) * gate`; p99 core RGB 236, 220, 175
+  at 128³ and 229, 227, 188 at 256³, 0 / 0 clipped pixels.
+- **Smoke**: presets use `smoke_coloring`, dark `smoke_colour`
+  `[0.12, 0.13, 0.16]`, `soot_density 10.0`, `smoke_density_scale 1.6`, zero
+  smoke dissipation and emitter `soot 0.60`; density AOV at frame 30 differs from the empty-sky
+  background in 43.8% of upper-frame pixels.
+- **Measured sharpness**: edge gradient 164.1 (128³) and 229.5
+  (256³) levels per 1% width (v0.54.0: 144.4 / 223.9), max 448.5 /
+  650.7.
+- **Proof files**: `docs/measurements/v0.58.0-proof-128-f30.png`,
+  `v0.58.0-proof-256-f30.png`, `v0.58.0-density-128-f30.png`,
+  `v0.58.0-comparison-sheet.png`, `v0.58.0-metrics.json`. Camera: yaw 34,
+  pitch 12, radius 2.57 m, target [0, -0.35, 0], fov 28; frame 30.
+- **Not achieved**: razor-thin curling sheets, a tall smoke stack to the top
+  of frame; hardware-GPU timings stay open. See `docs/releases/v0.58.0.md`.
