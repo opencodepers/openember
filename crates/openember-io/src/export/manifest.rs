@@ -83,7 +83,9 @@ pub struct Manifest {
     /// Frames skipped because an earlier run already wrote them.
     #[serde(default)]
     pub resumed: u32,
-    /// Identity of the scene and render inputs (web bridge; empty on desktop).
+    /// Identity of the scene and render inputs: the desktop scene-document
+    /// hash, or the web bridge identity. Checked on resume so a changed scene
+    /// with the same settings cannot reuse old frames.
     #[serde(default)]
     pub source_identity: String,
     /// Every file, in write order.

@@ -476,3 +476,106 @@ fn a_vdb_run_fills_each_ticked_extra_grid() {
     let frame = source.frame(0).expect("frame");
     assert!(frame.extras.is_empty(), "off by default");
 }
+
+
+/// A resumed export reaches the same pixels as an uninterrupted run at the
+/// same frame, keyed warm-up included, and a changed scene with the same
+/// export settings invalidates the old frames through the scene-document hash.
+#[test]
+fn resume_checks_the_scene_hash_and_matches_uninterrupted_pixels() {
+    if openember_gpu::test_support::skip_without_gpu() {
+        return;
+    }
+    openember_gpu::test_support::ensure_adapter();
+    let mut document = crate::export_util::with_grid_resolution(&presets::plume_document(), 32)
+        .expect("resolution patch");
+    document.timeline.start = 0;
+    document.timeline.end = 2;
+    document.timeline.fps = 24;
+    document.timeline.set_key("sim.buoyancy", 0, 0.5);
+    document.timeline.set_key("sim.buoyancy", 2, 3.0);
+    document.timeline.set_key("camera.fov", 0, 42.0);
+    document.timeline.set_key("camera.fov", 2, 60.0);
+    let root = std::env::temp_dir().join(format!("openember-resume-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let full_folder = root.join("full");
+    let resume_folder = root.join("resume");
+    let base = ExportSettings {
+        name: "resume".to_string(),
+        start: 0,
+        end: 2,
+        width: 32,
+        height: 18,
+        format: Format::Png,
+        pass: "beauty".to_string(),
+        quality: "low".to_string(),
+        folder: full_folder.clone(),
+        ..Default::default()
+    };
+    let cancel = AtomicBool::new(false);
+
+    // Uninterrupted run of frames 0, 1, 2.
+    let Ok(mut uninterrupted) = SceneSource::new(&document, &base) else {
+        eprintln!("SKIP: no GPU adapter");
+        return;
+    };
+    let identity = uninterrupted.source_identity();
+    assert!(!identity.is_empty(), "the desktop source has a scene hash");
+    let outcome = run_export(&base, &mut uninterrupted, &cancel, &mut |_| {}).expect("full run");
+    assert_eq!(outcome.resumed, 0);
+    let manifest = openember_io::export::manifest::read(&outcome.manifest).expect("manifest");
+    assert_eq!(manifest.source_identity, identity);
+    let full_pngs: Vec<Vec<u8>> = (0..=2)
+        .map(|frame| {
+            std::fs::read(full_folder.join("resume").join(format!("resume_{frame:04}.png")))
+                .expect("full png")
+        })
+        .collect();
+
+    // Simulate an interrupted run: keep the full manifest and frame 0, drop
+    // frames 1 and 2, then resume with a fresh source.
+    std::fs::create_dir_all(resume_folder.join("resume")).expect("resume run folder");
+    for name in ["manifest.json", "resume_0000.png"] {
+        std::fs::copy(
+            full_folder.join("resume").join(name),
+            resume_folder.join("resume").join(name),
+        )
+        .expect("copy frame 0");
+    }
+    let resumed_settings = ExportSettings {
+        folder: resume_folder.clone(),
+        ..base.clone()
+    };
+    let mut resumed_source = SceneSource::new(&document, &resumed_settings).expect("resumed");
+    let outcome =
+        run_export(&resumed_settings, &mut resumed_source, &cancel, &mut |_| {}).expect("resumed");
+    assert_eq!(outcome.resumed, 1, "frame 0 was reused");
+    let manifest = openember_io::export::manifest::read(&outcome.manifest).expect("manifest");
+    assert_eq!(manifest.resumed, 1);
+    assert_eq!(manifest.source_identity, identity);
+    for frame in 0..=2u32 {
+        let resumed =
+            std::fs::read(resume_folder.join("resume").join(format!("resume_{frame:04}.png")))
+                .expect("resumed png");
+        assert_eq!(
+            resumed, full_pngs[frame as usize],
+            "frame {frame} differs between the resumed and uninterrupted run"
+        );
+    }
+
+    // A changed scene with the same settings must not reuse the old frames.
+    document.timeline.set_key("render.exposure", 0, 3.0);
+    document.timeline.set_key("render.exposure", 2, 3.0);
+    let mut changed = SceneSource::new(&document, &resumed_settings).expect("changed source");
+    assert_ne!(changed.source_identity(), identity);
+    let outcome =
+        run_export(&resumed_settings, &mut changed, &cancel, &mut |_| {}).expect("changed run");
+    assert_eq!(outcome.resumed, 0, "a changed scene renders fresh frames");
+    let manifest = openember_io::export::manifest::read(&outcome.manifest).expect("manifest");
+    assert_eq!(manifest.source_identity, changed.source_identity());
+    assert_ne!(manifest.source_identity, identity);
+    let new_png0 = std::fs::read(resume_folder.join("resume").join("resume_0000.png"))
+        .expect("new frame 0");
+    assert_ne!(new_png0, full_pngs[0], "the changed scene rewrote frame 0");
+    let _ = std::fs::remove_dir_all(&root);
+}

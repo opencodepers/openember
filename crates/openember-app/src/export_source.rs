@@ -22,9 +22,6 @@ use crate::graph_scene::{self, GraphScene, SolidField};
 use crate::pass_kind::PassKind;
 use crate::subject_fit::{self, frame, subject_box};
 
-/// How many frames the viewport runs before it shows a scene.
-const SEED_FRAMES: u64 = graph_scene::SEED_FRAMES;
-
 /// One extra grid of the node, stepping beside the main grid.
 struct ExtraRun {
     /// The grid's name, from its role.
@@ -74,6 +71,9 @@ pub struct SceneSource {
     timeline: Timeline,
     /// The scene itself, so a keyed force can be recompiled per frame.
     document: Document,
+    /// FNV-1a hash of the compiled scene document; stored in the export
+    /// manifest and checked on resume so a changed scene cannot reuse frames.
+    identity: String,
     /// True when the camera should fit the subject instead of the volume.
     fit_subject: bool,
     /// True when the run writes EXR, so the linear radiance is read back too.
@@ -92,6 +92,9 @@ impl SceneSource {
     pub fn new(document: &Document, settings: &ExportSettings) -> Result<Self, String> {
         let mut document = document.clone();
         let compiled = crate::mesh_root::compile(&mut document, None)?;
+        let identity = serde_json::to_vec(&document)
+            .map(|bytes| openember_io::export::manifest::checksum(&bytes))
+            .map_err(|error| error.to_string())?;
         let grid = resolution_grid(compiled.resolution);
         let gpu = openember_gpu::headless().map_err(|error| error.to_string())?;
         let solver = GpuSolver::new(gpu.device.clone(), gpu.queue.clone(), grid)
@@ -206,6 +209,7 @@ impl SceneSource {
             frame: 0,
             timeline: document.timeline.clone(),
             document: document.clone(),
+            identity,
             fit_subject: settings.fit_subject,
             wants_hdr: matches!(settings.format, Format::Exr | Format::ExrLayers),
             wants_layers: settings.format == Format::ExrLayers,
@@ -229,86 +233,92 @@ impl SceneSource {
             .map(|emitter| emitter.shape.position)
     }
 
-    /// Runs the frames up to `index`, including the seed the viewport uses.
-    fn advance(&mut self, index: u32) -> Result<(), ExportFailure> {
+    /// Evaluates every keyed parameter for `index`, as an uninterrupted run
+    /// does before it steps that frame.
+    fn apply_frame_keys(&mut self, index: u32) {
+        crate::keyed_params::apply(
+            &self.timeline,
+            index,
+            &mut self.sim,
+            &mut self.render_knobs,
+            &mut self.look,
+        );
+        crate::keyed_params::apply_render_settings(&self.timeline, index, &mut self.render);
+        crate::keyed_params::apply_camera_keys(&self.timeline, index, &mut self.look);
+        if let Some(fov) = self.timeline.value("camera.fov", index as f32) {
+            self.fov = fov;
+        }
+        let particle_moved = crate::keyed_params::apply_particle_keys(
+            &self.timeline,
+            index,
+            &mut self.document.graph,
+        );
+        let force_moved =
+            crate::keyed_params::apply_force_keys(&self.timeline, index, &mut self.document.graph);
+        let shape_moved = openember_graph::shape_keys::apply(
+            &mut self.document.graph,
+            &self.timeline,
+            index as f32,
+        );
+        if (force_moved || shape_moved || particle_moved)
+            && let Ok(compiled) = crate::mesh_root::compile(&mut self.document, None)
+        {
+            self.forces = compiled.forces;
+            self.emitters = compiled.emitters;
+            self.particle_colliders = compiled.colliders;
+        }
+    }
+
+    /// Steps the main grid and every extra grid once for frame `frame`.
+    fn step_frame(&mut self, frame: u32) -> Result<(), ExportFailure> {
         let grid = self.grid;
         let sim = self.sim;
-        if self.frame == 0 && index > 0 {
+        let time = frame as f32 * self.sim.dt;
+        let scene = GraphScene {
+            emitters: &self.emitters,
+            timeline: &self.timeline,
+            forces: &self.forces,
+            masks: &self.mask_grids,
+            force_scale: self.force_scale,
+            colliders: &self.colliders,
+        };
+        graph_scene::step(&mut self.solver, grid, &scene, &sim, time, frame as f32)
+            .map_err(ExportFailure::Frames)?;
+        // Each extra grid runs its own step after the main grid, as the
+        // viewport does.
+        for extra in &mut self.extras {
+            let masks = std::mem::take(&mut extra.masks);
             let scene = GraphScene {
                 emitters: &self.emitters,
                 timeline: &self.timeline,
                 forces: &self.forces,
-                masks: &self.mask_grids,
-                force_scale: self.force_scale,
-                colliders: &self.colliders,
+                masks: &masks,
+                force_scale: extra.force_scale,
+                colliders: &extra.colliders,
             };
-            graph_scene::seed(&mut self.solver, grid, &scene, &sim, SEED_FRAMES)
-                .map_err(ExportFailure::Frames)?;
-            for extra in &mut self.extras {
-                let masks = std::mem::take(&mut extra.masks);
-                let scene = GraphScene {
-                    emitters: &self.emitters,
-                    timeline: &self.timeline,
-                    forces: &self.forces,
-                    masks: &masks,
-                    force_scale: extra.force_scale,
-                    colliders: &extra.colliders,
-                };
-                graph_scene::seed(
-                    &mut extra.solver,
-                    extra.grid,
-                    &scene,
-                    &extra.params,
-                    SEED_FRAMES,
-                )
-                .map_err(ExportFailure::Frames)?;
-                extra.masks = masks;
-            }
-            self.frame = SEED_FRAMES as u32;
-        }
-        while self.frame <= index {
-            let time = self.frame as f32 * self.sim.dt;
-            let scene = GraphScene {
-                emitters: &self.emitters,
-                timeline: &self.timeline,
-                forces: &self.forces,
-                masks: &self.mask_grids,
-                force_scale: self.force_scale,
-                colliders: &self.colliders,
-            };
+            let extra_time = frame as f32 * extra.params.dt;
             graph_scene::step(
-                &mut self.solver,
-                grid,
+                &mut extra.solver,
+                extra.grid,
                 &scene,
-                &sim,
-                time,
-                self.frame as f32,
+                &extra.params,
+                extra_time,
+                frame as f32,
             )
             .map_err(ExportFailure::Frames)?;
-            // Each extra grid runs its own step after the main grid, as the
-            // viewport does.
-            for extra in &mut self.extras {
-                let masks = std::mem::take(&mut extra.masks);
-                let scene = GraphScene {
-                    emitters: &self.emitters,
-                    timeline: &self.timeline,
-                    forces: &self.forces,
-                    masks: &masks,
-                    force_scale: extra.force_scale,
-                    colliders: &extra.colliders,
-                };
-                let extra_time = self.frame as f32 * extra.params.dt;
-                graph_scene::step(
-                    &mut extra.solver,
-                    extra.grid,
-                    &scene,
-                    &extra.params,
-                    extra_time,
-                    self.frame as f32,
-                )
-                .map_err(ExportFailure::Frames)?;
-                extra.masks = masks;
-            }
+            extra.masks = masks;
+        }
+        Ok(())
+    }
+
+    /// Runs every frame from the current position up to `index`, applying each
+    /// frame's keys first. A fresh source asked directly for frame `index`
+    /// therefore reaches the same state as an uninterrupted run at that frame.
+    fn advance(&mut self, index: u32) -> Result<(), ExportFailure> {
+        while self.frame <= index {
+            let frame = self.frame;
+            self.apply_frame_keys(frame);
+            self.step_frame(frame)?;
             self.frame += 1;
         }
         Ok(())
@@ -614,40 +624,12 @@ impl SceneSource {
 
 impl FrameSource for SceneSource {
     fn frame(&mut self, index: u32) -> Result<Frame, ExportFailure> {
-        // A keyed parameter is evaluated at the frame being exported.
-        crate::keyed_params::apply(
-            &self.timeline,
-            index,
-            &mut self.sim,
-            &mut self.render_knobs,
-            &mut self.look,
-        );
-        crate::keyed_params::apply_render_settings(&self.timeline, index, &mut self.render);
-        crate::keyed_params::apply_camera_keys(&self.timeline, index, &mut self.look);
-        if let Some(fov) = self.timeline.value("camera.fov", index as f32) {
-            self.fov = fov;
-        }
-        let particle_moved = crate::keyed_params::apply_particle_keys(
-            &self.timeline,
-            index,
-            &mut self.document.graph,
-        );
-        let force_moved =
-            crate::keyed_params::apply_force_keys(&self.timeline, index, &mut self.document.graph);
-        let shape_moved = openember_graph::shape_keys::apply(
-            &mut self.document.graph,
-            &self.timeline,
-            index as f32,
-        );
-        if (force_moved || shape_moved || particle_moved)
-            && let Ok(compiled) = crate::mesh_root::compile(&mut self.document, None)
-        {
-            self.forces = compiled.forces;
-            self.emitters = compiled.emitters;
-            self.particle_colliders = compiled.colliders;
-        }
         self.advance(index)?;
         self.render()
+    }
+
+    fn source_identity(&self) -> String {
+        self.identity.clone()
     }
 }
 

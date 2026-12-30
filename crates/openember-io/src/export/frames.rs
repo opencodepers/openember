@@ -88,6 +88,14 @@ pub struct ExtraVolume {
 pub trait FrameSource {
     /// Renders one frame by its frame number.
     fn frame(&mut self, index: u32) -> Result<Frame, ExportFailure>;
+
+    /// Identity of the scene and render inputs of this source. Stored in the
+    /// manifest and checked on resume so a changed scene with the same export
+    /// settings cannot reuse old frames. Empty means the source has no
+    /// identity and resume keeps the settings-only check.
+    fn source_identity(&self) -> String {
+        String::new()
+    }
 }
 
 /// How far a run has come.
