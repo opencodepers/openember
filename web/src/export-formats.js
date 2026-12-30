@@ -547,7 +547,8 @@ function gifLzw(indices, minCodeSize = 8) {
   const out = [];
   for (let i = 0; i < bytes.length; i += 255) {
     const chunk = bytes.slice(i, i + 255);
-    out.push(chunk.length, ...chunk);
+    out.push(chunk.length);
+    for (let j = 0; j < chunk.length; j++) out.push(chunk[j]);
   }
   out.push(0);
   return out;
@@ -577,7 +578,7 @@ export function encodeGif(width, height, frames, fps = 12, options = {}) {
   out.push(...utf8.encode("GIF89a"));
   pushLE16(w); pushLE16(h);
   out.push(0xf7, 0, 0); // global table, 256 colours, colour resolution 8 bits
-  out.push(...palette);
+  for (let i = 0; i < palette.length; i++) out.push(palette[i]);
   // NETSCAPE2.0 application extension with the loop count (0 = forever).
   out.push(0x21, 0xff, 0x0b, ...utf8.encode("NETSCAPE2.0"), 0x03, 0x01);
   pushLE16(loop);
@@ -592,7 +593,8 @@ export function encodeGif(width, height, frames, fps = 12, options = {}) {
     pushLE16(w); pushLE16(h);
     out.push(0x00);
     out.push(8);
-    out.push(...gifLzw(indices, 8));
+    const lzw = gifLzw(indices, 8);
+    for (let i = 0; i < lzw.length; i++) out.push(lzw[i]);
   }
   out.push(0x3b);
   return new Uint8Array(out);

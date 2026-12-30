@@ -336,6 +336,20 @@ print("zipfile ok", len(want))
   try { encodeGif(2, 2, []); } catch { noFrames = true; }
   try { encodeGif(2, 2, [new Uint8Array(3)]); } catch { badGif = true; }
   ok("encodeGif rejects empty and wrong-size frames", noFrames && badGif);
+  // Realistic dialog default: 640 x 360 must not hit an argument-count limit.
+  const bigW = 640, bigH = 360, bigFrame = new Uint8Array(bigW * bigH * 4);
+  for (let y = 0; y < bigH; y++) for (let x = 0; x < bigW; x++) {
+    const o = (y * bigW + x) * 4;
+    bigFrame[o] = (x * 255 / bigW) | 0; bigFrame[o + 1] = (y * 255 / bigH) | 0; bigFrame[o + 2] = ((x + y) * 127 / (bigW + bigH)) | 0; bigFrame[o + 3] = 255;
+  }
+  let bigGif = null, bigErr = "";
+  const bigStart = Date.now();
+  try { bigGif = encodeGif(bigW, bigH, [bigFrame], 12); } catch (err) { bigErr = String(err && err.message || err); }
+  const bigMs = Date.now() - bigStart;
+  const bigView = bigGif ? new DataView(bigGif.buffer, bigGif.byteOffset, bigGif.byteLength) : null;
+  ok("encodeGif encodes the 640 x 360 dialog default with a valid header and trailer",
+    Boolean(bigGif) && bigView.getUint16(6, true) === bigW && bigView.getUint16(8, true) === bigH && bigGif[0] === 0x47 && bigGif[bigGif.length - 1] === 0x3b,
+    bigGif ? `${bigGif.length} bytes in ${bigMs} ms` : bigErr);
 
   // --------------------------------------------------------------------- VDB
   const vdb = fs.readFileSync(path.join(repo, "examples", "plume.vdb"));
