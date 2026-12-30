@@ -74,12 +74,12 @@ const THEMES = ["dark", "light", "auto"];
 // per-parameter paths (``emitter.fuel``, ``shape.scale``...), so one key drives
 // that parameter on every Emitter or Shape node in the scene.
 const TIMELINE_VOLUME_PARAMS = [
-  { path: "camera.fov", label: "Camera FOV", target: "camera", min: 2, max: 150, step: 0.5 },
   { path: "render.exposure", label: "Exposure", target: "render", min: 0.05, max: 8, step: 0.01 },
   { path: "render.emission", label: "Emission", target: "render", min: 0, max: 8, step: 0.01 },
   { path: "sim.buoyancy", label: "Buoyancy", target: "sim", min: -4, max: 20, step: 0.01 },
   { path: "sim.turbulence", label: "Turbulence", target: "sim", min: 0, max: 12, step: 0.01 },
   { path: "sim.vorticity", label: "Vorticity", target: "sim", min: 0, max: 12, step: 0.01 },
+  { path: "camera.fov", label: "Camera FOV", target: "camera", min: 2, max: 150, step: 0.5 },
 ];
 const TIMELINE_EMITTER_PARAMS = [
   { path: "emitter.fuel", label: "Fuel", target: "emitter", min: 0, max: 6, step: 0.01 },
