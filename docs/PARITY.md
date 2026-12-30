@@ -118,6 +118,9 @@ node card and in the node panel:
 | --- | --- | --- | --- | --- |
 | Modulator: Constant (`mod_constant`) | `NodeKind::ModConstant`, `ModulatorParams::value`, `crates/openember-graph/src/params/modulator.rs` | `value`, `range_min`, `range_max`, `amount`, `offset` | `constantModulatorValue`: raw `value` clamped to `min(range_min, range_max)..max(range_min, range_max)`, the same clamp as desktop `modulator_value` when no source input is set. | `crates/openember-graph/tests/v061_web_node_math.rs` and `web/scripts/check-node-kinds.mjs`: 2.75 -> 2.75 at frames 0 and 42; 250 -> 100; -5 with range -2..3 -> -2. |
 | Oscillator (`oscillator`) | `NodeKind::Oscillator`, `OscillatorParams::value`, `wave`, `deterministic_noise` | `shape`, `rate`, `amplitude`, `phase`, `offset` | `oscillatorValue`: `offset + wave(shape, seconds * rate + phase) * amplitude`, with seconds = frame / fps and the six desktop waves including the 64-bit deterministic noise hash. | Same two tests: triangle, rate 2.5, amplitude 3, phase 0.1, offset 0.25 at frame 18, 60 fps -> 1.45; sine, rate 0.5, amplitude 2, phase 0, offset 0.5 at frame 15, 60 fps -> 1.91421356; wave fixtures sine 0.125 -> 0.70710677, triangle 0.125 -> 0.5, saw 0.125 -> -0.75, square 0.125 -> 1, square 0.875 -> -1, constant 0.37 -> 1, noise cycle 3 -> 0.72539854. |
+| Generic Modulator, Math mode (`modulator` with `kind="math"`) | `ModulatorKind::Math`, `MathOp::apply`, `crates/openember-graph/src/params/modulator.rs` | `kind="math"`, `operation`, `value`, `range_min`, `range_max`; two sorted wired Modulator inputs | `mathOpApply` plus sorted input reading (fallback `value` for a missing input) and the desktop final range clamp; inputs are the unique wired Modulator node ids sorted by id. | `crates/openember-graph/tests/v062_web_node_math.rs` and `web/scripts/check-node-kinds.mjs`: inputs 6 and 4 give add 10, subtract 2, multiply 24, divide 1.5, min 4, max 6, power 1296 (range -2000..2000); one input 6 with fallback value 1 gives add 7. |
+| Modulator: Combine (`mod_combine`; generic Modulator with `kind="combine"` uses the same maths) | `ModulatorKind::Combine`, `BlendKind`, `modulator.rs` | `kind="combine"`, `blend`, `weight`, `value`, `range_min`, `range_max`; two sorted wired Modulator inputs | `blendApply`: mix `a + (b - a) * clamp(weight,0,1)`, add `a + b * weight`, multiply `a * b`, max `max(a,b)`, sorted inputs with fallback `value`. | Same two tests: inputs 2 and 10 give mix weight 0.25 -> 4, add weight 0.5 -> 7, multiply -> 20, max -> 10. |
+| Generic Modulator, Time shift mode (`modulator` with `kind="time_shift"`) | `ModulatorKind::TimeShift`, `modulator.rs` | `kind="time_shift"`, `offset`, `value`, `range_min`, `range_max`; first sorted wired Modulator input | `valueDepth(child, frame - offset, fps)` recursively; with no wired input gives `value`, then the final range clamp. | Same two tests: sine oscillator (rate 1, amplitude 2, offset 1) at frame 30, 60 fps shifted back 12 frames -> frame 18 -> 2.902113; time shift with no input and value 1 -> 1. |
 
 Limits and kinds deliberately left out this round:
 
@@ -126,9 +129,12 @@ Limits and kinds deliberately left out this round:
   `ParamTarget` modulation is not implemented in the web graph), and the
   desktop `Source remap` input (a parameter read from another node) is edited
   and saved but not applied in the browser. The node panel says so.
-- `modulator` (generic), `mod_cycle`, `mod_combine`, `mod_adsr`, math, time
-  shift and the input wiring of Cycle/Math/Combine/ADSR have no browser
-  evaluation yet; they stay edit/save only with the panel note unchanged.
+- In v0.62.0 the browser evaluates the generic `modulator` Math and Time
+  shift modes and `mod_combine` with the desktop maths; the generic Modulator
+  Oscillator, Cycle and ADSR modes and `mod_cycle`/`mod_adsr` still edit and
+  save only (panel note unchanged). The browser still does not apply a
+  modulator write onto another node's parameter (desktop `ParamTarget` /
+  `WriteTarget` wiring); that stays edit/save only for now.
 - Colour graph kinds (`colour`, `colour_selector`, `colour_ramp`,
   `gradient_map`, `colour_adjust`) are edited and saved, but the web renderer
   still reads the Render node look, not a colour node graph, so they are left

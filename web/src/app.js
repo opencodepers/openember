@@ -13,7 +13,7 @@ import { WorkerRenderer } from "./render-client.js";
 import { createSolverClient } from "./solver-client.js";
 import { makeZip, encodeExrRgba, encodeExrLayers, encodeGif, srgbChannelToLinear, validateVdbHeader } from "./export-formats.js";
 import { NODE_SCHEMAS, ADD_MENU_GROUPS, NODE_TYPE_LABELS } from "./node-schemas.js";
-import { modulatorNodeValue } from "./node-math.js";
+import { modulatorNodeValue, isEvaluatedNode } from "./node-math.js";
 
 const NODE_W = 156;
 const NODE_H = 56;
@@ -167,7 +167,13 @@ function genericNodeNote(type) {
   if (type === "mod_constant" || type === "oscillator") {
     return "The browser evaluates this node with the same maths and parameter names as the desktop: Modulator: Constant gives its clamped value, and Oscillator gives offset + wave(shape, seconds * rate + phase) * amplitude at the project timeline frame rate. The desktop app can also wire the value into another node's parameter; the browser shows the value on the node card and here.";
   }
-  if (type === "modulator" || type.startsWith("mod_") || type === "oscillator") {
+  if (type === "mod_combine") {
+    return "The browser evaluates this node with the same maths and parameter names as the desktop: its sorted wired Modulator inputs are blended with mix, add, multiply or max and the node's Weight. The desktop app can also wire the value into another node's parameter; the browser shows the value on the node card and here.";
+  }
+  if (type === "modulator") {
+    return "The browser evaluates the Math and Time shift modes with the same maths and parameter names as the desktop, reading sorted wired Modulator inputs (fallback value when an input is missing). Other modes edit and save only in the browser.";
+  }
+  if (type.startsWith("mod_")) {
     return "Parameters edit and save in the project. The browser build does not evaluate this modulator kind yet; the desktop app drives keyed parameters with it.";
   }
   if (type === "colour_ramp" || type === "gradient_map" || type === "colour_adjust" || type === "colour" || type === "colour_selector") {
@@ -1403,7 +1409,7 @@ function detailsForGeneric(node) {
   const fallbackAt = (path, fallback) => { const v = getPath(defaults, path); return v === undefined ? fallback : v; };
   let h = `<p class="oe-section-note spectrum-HelpText">${esc(schema.description || "")}</p>`;
   h += `<p class="oe-info">${esc(genericNodeNote(node.type))}</p>`;
-  if (node.type === "mod_constant" || node.type === "oscillator") {
+  if (isEvaluatedNode(node)) {
     const value = nodeMathValue(node);
     const frame = Math.round(state.frame || 0);
     h += `<p class="oe-section-note spectrum-HelpText oe-node-value" id="oe-node-value">Evaluated value at frame ${frame} (${nodeValueFps()} fps): ${value === null ? "–" : value.toFixed(4)}</p>`;
@@ -2310,7 +2316,7 @@ function nodeValueFps() {
   return Number.isFinite(fps) && fps > 0 ? fps : 60;
 }
 function nodeMathValue(node) {
-  return modulatorNodeValue(node, state.frame || 0, nodeValueFps());
+  return modulatorNodeValue(node, state.frame || 0, nodeValueFps(), graph());
 }
 function nodeSubtitle(node, meta) {
   if (node.type === "simulation") {
@@ -2324,9 +2330,9 @@ function nodeSubtitle(node, meta) {
   if (node.type === "shape") return `shape · ${String(node.kind || "sphere")}`;
   if (node.type === "render") return "render · look";
   if (node.type === "force") return `force · ${String(node.kind || "force")}`;
-  if (node.type === "mod_constant" || node.type === "oscillator") {
+  if (isEvaluatedNode(node)) {
     const value = nodeMathValue(node);
-    return `${node.type === "oscillator" ? "oscillator" : "constant"} · ${value === null ? "–" : value.toFixed(2)}`;
+    return `${node.type === "oscillator" ? "oscillator" : node.type === "mod_combine" ? "combine" : String(node.kind || "constant").replace("_", " ")} · ${value === null ? "–" : value.toFixed(2)}`;
   }
   const schema = NODE_SCHEMAS[node.type];
   if (schema) return `${String(schema.category || "node").toLowerCase()} · ${String(node.kind || node.type).replace(/_/g, " ")}`;
