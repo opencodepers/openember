@@ -47,9 +47,16 @@ impl PressureLevel {
                 weights_y: Vec::new(),
                 weights_z: Vec::new(),
             });
-            if current.nx <= COARSEST as usize
+            // Stop coarsening once any axis is one cell. An axis at one cell
+            // does not coarsen further, while the restriction scales every
+            // coarse cell by h^2 x4, so extra levels on the long axes make
+            // thin shaped grids diverge (issue #68 review).
+            if (current.nx <= COARSEST as usize
                 && current.ny <= COARSEST as usize
-                && current.nz <= COARSEST as usize
+                && current.nz <= COARSEST as usize)
+                || current.nx <= 1
+                || current.ny <= 1
+                || current.nz <= 1
             {
                 break;
             }
