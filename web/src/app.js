@@ -122,7 +122,7 @@ const NODE_META = {
   particle_emitter: { label: "Particle Emitter", accepts: ["shape"], out: "emitter" },
   burst: { label: "Burst", accepts: ["shape"], out: "emitter" },
   shape: { label: "Shape", accepts: [], out: "shape" },
-  render: { label: "Render", accepts: ["simulation", "scene"], out: null },
+  render: { label: "Render", accepts: ["simulation", "scene", "colour"], out: null },
   force: { label: "Force", accepts: ["force"], out: "force" },
   collider: { label: "Collider", accepts: ["collider", "shape"], out: "collider" },
   cylinder_collider: { label: "Cylinder Collider", accepts: ["collider", "shape"], out: "collider" },
@@ -242,7 +242,7 @@ function genericNodeNote(type) {
     return "Parameters edit and save in the project. The browser build does not evaluate this modulator kind yet; the desktop app drives keyed parameters with it.";
   }
   if (type === "colour_ramp" || type === "gradient_map" || type === "colour_adjust" || type === "colour" || type === "colour_selector") {
-    return "The browser evaluates this colour node with the desktop maths and parameter names (ramp sampling/packing, selector, gradient map, hue/saturation/brightness/contrast adjust, flat colour) and shows the value here and through window.__openember.colourValue. The browser viewport still uses the Render node's look controls instead of the wired colour graph.";
+    return "The browser evaluates this colour node with the desktop maths and parameter names (ramp sampling/packing, selector, gradient map, hue/saturation/brightness/contrast adjust, flat colour) and shows the value here and through window.__openember.colourValue. When the node is wired into the Render Colour input, the evaluated colour look drives the viewport (background, smoke shade colour, and the exposed look.colourGraph ramp); without a wired colour node the viewport keeps the plain Render look.";
   }
   return `Parameters edit and save in the project. The browser viewport and CPU solver do not run a ${NODE_TYPE_LABELS[type] || type} node; the desktop app does.`;
 }
@@ -2026,12 +2026,13 @@ function timelineBaseValue(path) {
 function timelineShownValue(path, frame) {
   return keyedValue(path, timelineBaseValue(path), frame);
 }
+import { colourLook } from "./node-math.js";
 function lookFromRender() {
   const r = renderNode() || {};
   const frame = state.frame || 0;
   const baseDt = 1 / Math.max(1, num(simNode()?.frame_rate, 60) || 60);
   const keyedDt = state.engine?.timelineValue ? state.engine.timelineValue("sim.dt", frame) : NaN;
-  return {
+  const base = {
     exposure: clamp(keyedValue("render.exposure", num(r.exposure, 1.5), frame), 0.02, 20),
     emissionStrength: Math.max(0, keyedValue("render.emission", num(r.emission_strength, 0.175), frame)),
     smokeAbsorption: num(r.smoke_absorption, 2.0),
@@ -2070,6 +2071,37 @@ function lookFromRender() {
     frameSeconds: Number.isFinite(keyedDt) && keyedDt > 0 ? keyedDt : baseDt,
     volumeLights: webVolumeLights(),
   };
+  // v0.63.0: the evaluated colour graph drives the viewport look when a colour
+  // node is wired into the Render Colour pin; without one the plain Render
+  // look stays exactly as it was. colourLook uses desktop colour_map::apply.
+  const colourBase = {
+    ...base,
+    background_top: base.bgTop,
+    background_bottom: base.bgBottom,
+    shade_colour: [0.82, 0.83, 0.86],
+    shade_colour_on: 0,
+  };
+  const colour = colourLook(graph(), r.id, colourBase);
+  const look = { ...base, colourGraph: { changed: false } };
+  if (colour.changed) {
+    const c = colour.look;
+    look.bgTop = c.background_top;
+    look.bgBottom = c.background_bottom;
+    look.shadeColour = c.shade_colour;
+    look.shadeColourOn = c.shade_colour_on ? 1 : 0;
+    look.colourGraph = {
+      changed: true,
+      ramp: c.ramp.map((point) => point.slice()),
+      ramp_blackbody: c.ramp_blackbody,
+      ramp_source: c.ramp_source,
+      ramp_scale: c.ramp_scale,
+      shade_colour: c.shade_colour.slice(),
+      shade_colour_on: c.shade_colour_on,
+      background_top: c.background_top.slice(),
+      background_bottom: c.background_bottom.slice(),
+    };
+  }
+  return look;
 }
 // VolumeLight nodes in the project graph, in the desktop scene order: up to
 // four enabled lights with positive intensity, packed for the WebGL shader.
@@ -2544,10 +2576,18 @@ function selectLink(index) {
   state.selected = { kind: "link", index };
   renderGraph(); renderDetails(); updateChrome();
 }
+function linkKindFor(src, dst) {
+  const kind = nodeMeta(src.type).out;
+  const accepts = nodeMeta(dst.type).accepts || [];
+  // A Colour Ramp feeds a Colour Selector on its `gradient` input (desktop
+  // colourGradientOf reads that pin); other colour chains keep `colour`.
+  if (src.type === "colour_ramp" && dst.type === "colour_selector" && accepts.includes("gradient")) return "gradient";
+  return kind;
+}
 function tryConnect(srcId, dstId) {
   const src = nodeById(srcId); const dst = nodeById(dstId);
   if (!src || !dst) { renderGraph(); return; }
-  const kind = nodeMeta(src.type).out;
+  const kind = linkKindFor(src, dst);
   const meta = nodeMeta(dst.type);
   if (!kind || !meta.accepts.includes(kind)) {
     showToast(`A ${meta.label} node does not accept a ${kind || "wire"} wire.`, "error");
@@ -2565,7 +2605,7 @@ function tryConnect(srcId, dstId) {
 function linkNodes(fromId, toId) {
   const g = graph(); const a = nodeById(Number(fromId)); const b = nodeById(Number(toId));
   if (!g || !a || !b) return false;
-  const kind = nodeMeta(a.type).out;
+  const kind = linkKindFor(a, b);
   if (!kind || !(nodeMeta(b.type).accepts || []).includes(kind)) return false;
   if (g.links.some((l) => l.from?.node === a.id && l.to?.node === b.id && l.from?.pin?.kind === kind && l.to?.pin?.kind === kind)) return true;
   return applyEdit(() => {

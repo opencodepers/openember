@@ -112,6 +112,10 @@ uniform float uRampPos;
 uniform vec3 uLightDir;
 uniform vec3 uBgTop;
 uniform vec3 uBgBottom;
+// 0.63.0 colour graph shade colour: when a wired colour node enables shading,
+// the smoke albedo takes this tint (desktop look.shade_colour / shade_colour_on).
+uniform vec3 uShadeColour;
+uniform float uShadeOn;
 uniform int uSteps;
 uniform int uShadowSteps;
 uniform int uMode;
@@ -451,7 +455,7 @@ void main() {
           float ext = dens * (1.0 + soot * 0.9);
           float a = 1.0 - exp(-ext * uAbsorb * dt * 2.2);
           float lit = shadowAt(p, uLightDir);
-          vec3 smoke = vec3(0.82, 0.83, 0.86) * (1.0 - 0.85 * clamp(soot, 0.0, 1.0))
+          vec3 smoke = mix(vec3(0.82, 0.83, 0.86), uShadeColour, clamp(uShadeOn, 0.0, 1.0)) * (1.0 - 0.85 * clamp(soot, 0.0, 1.0))
             * (ambCol + keyCol * uScatter * (0.02 + 0.98 * lit) * 0.28
               + volumeLightAt(p, rd, jitter) * 0.28) * densitySelfShadow(p, jitter);
           smoke += fire * 0.07;
@@ -720,7 +724,7 @@ void main() {
           float weight = T * (1.0 - segment);
           optical += weight;
           float lit = shadowAt(p, uLightDir);
-          vec3 smoke = vec3(0.82, 0.83, 0.86) * (1.0 - 0.85 * clamp(soot, 0.0, 1.0))
+          vec3 smoke = mix(vec3(0.82, 0.83, 0.86), uShadeColour, clamp(uShadeOn, 0.0, 1.0)) * (1.0 - 0.85 * clamp(soot, 0.0, 1.0))
             * (ambCol + keyCol * uScatter * (0.02 + 0.98 * lit) * 0.28
               + volumeLightAt(p, rd, jitter) * 0.28) * densitySelfShadow(p, jitter);
           dataScatter += weight * smoke;
@@ -892,6 +896,10 @@ uniform float uRampPos;
 uniform vec3 uLightDir;
 uniform vec3 uBgTop;
 uniform vec3 uBgBottom;
+// 0.63.0 colour graph shade colour: when a wired colour node enables shading,
+// the smoke albedo takes this tint (desktop look.shade_colour / shade_colour_on).
+uniform vec3 uShadeColour;
+uniform float uShadeOn;
 uniform int uMode;
 uniform float uTime;
 varying vec2 vUv;
@@ -1012,7 +1020,7 @@ void main() {
         if (dens > 0.0004) {
           float a = 1.0 - exp(-dens * (1.0 + soot * 0.9) * uAbsorb * dt * 2.2);
           float lit = shadowAt(p, uLightDir);
-          vec3 smoke = vec3(0.82, 0.83, 0.86) * (1.0 - 0.85 * clamp(soot, 0.0, 1.0)) * (ambCol + keyCol * uScatter * (0.02 + 0.98 * lit) * 0.40);
+          vec3 smoke = mix(vec3(0.82, 0.83, 0.86), uShadeColour, clamp(uShadeOn, 0.0, 1.0)) * (1.0 - 0.85 * clamp(soot, 0.0, 1.0)) * (ambCol + keyCol * uScatter * (0.02 + 0.98 * lit) * 0.40);
           smoke += fire * 0.07;
           acc += T * smoke * a;
           T *= 1.0 - a;
@@ -1720,6 +1728,7 @@ export class VolumeRenderer {
       Number(look.selfShadowDistance ?? 0.65), Number(look.selfShadowStrength ?? 1.0),
       look.selfShadowHalf === true ? 1 : 0,
       Math.max(0, Math.min(4, Number(look.motionShutter ?? 0))), Number(look.frameSeconds ?? 1 / 60),
+      ...(look.shadeColour || []), look.shadeColourOn ? 1 : 0, JSON.stringify(look.colourGraph?.ramp || []),
     ].join(",");
     if (postOn) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.postTargets.scene.fbo);
@@ -1747,6 +1756,8 @@ export class VolumeRenderer {
     gl.uniform1f(u.uVignette, look.vignette ?? 0.35);
     gl.uniform1f(u.uGamma, look.gamma ?? 2.2);
     gl.uniform1f(u.uRampPos, look.rampPos ?? 1.0);
+    gl.uniform3fv(u.uShadeColour, Array.isArray(look.shadeColour) ? look.shadeColour : [0.82, 0.83, 0.86]);
+    gl.uniform1f(u.uShadeOn, look.shadeColourOn ? 1.0 : 0.0);
     if (u.uScene) gl.uniform1f(u.uScene, look.scene === false ? 0.0 : 1.0);
     if (u.uDetail) gl.uniform1f(u.uDetail, Math.max(0, Math.min(2, Number(look.detail ?? 1.0))));
     if (u.uSoot) gl.uniform1f(u.uSoot, Math.max(0, Math.min(4, Number(look.soot ?? 1.0))));

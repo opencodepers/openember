@@ -201,6 +201,9 @@ for (const [blend, weight, expected] of combineCases) {
   const mapZero = colourLook({ nodes: [{ id: 1, type: "gradient_map", strength: 0 }, { id: 2, type: "render" }], links: [wire(1, 2)] }, 2, mapBase).look;
   check("gradient_map explicit zero strength stays zero", tripleNear(mapZero.ramp[0].slice(1), [0, 0, 0]) && tripleNear(mapZero.ramp[3].slice(1), [0, 0, 0]), JSON.stringify(mapZero.ramp));
   check("colour summary rejects missing channel output", tripleNear([], [0, 0, 0]) === false && tripleNear([0, 0], [0, 0, 0]) === false);
+  const lookBase = { ...base, background_top: [0.2, 0.3, 0.4], background_bottom: [0.05, 0.06, 0.07], shade_colour: [0.82, 0.83, 0.86], shade_colour_on: 0 };
+  const rampLook = colourLook({ nodes: [{ id: 1, type: "colour_ramp", ...ramp }, { id: 2, type: "render" }], links: [wire(1, 2)] }, 2, lookBase);
+  check("colourLook wired ramp packs the look ramp and keeps background", rampLook.changed && tripleNear(rampLook.look.ramp[0].slice(1), [0, 0, 1]) && tripleNear(rampLook.look.background_top, [0.2, 0.3, 0.4]) && tripleNear(rampLook.look.background_bottom, [0.05, 0.06, 0.07]), JSON.stringify(rampLook.look.ramp));
 }
 
 if (failed) { console.log(`node kinds check failed: ${failed}`); process.exit(1); }
