@@ -32,18 +32,20 @@ fn run_solver(reaction_sheet: f32, sheet_thickness: f32) -> (f32, f32) {
     };
     let mut solver = CpuSolver::new(grid).expect("solver");
     let centre = (4 + 8 * (4 + 8 * 4)) as usize;
-    let mut params = SimParams::default();
-    params.ignition_temperature = 1.0;
-    params.reaction_sheet = reaction_sheet;
-    params.sheet_thickness = sheet_thickness;
-    params.substeps = 1;
-    params.adaptive_substeps = false;
-    params.buoyancy = 0.0;
-    params.vorticity = 0.0;
-    params.confinement = 0.0;
-    params.turbulence = 0.0;
-    params.cooling = 0.0;
-    params.density_dissipation = 0.0;
+    let params = SimParams {
+        ignition_temperature: 1.0,
+        reaction_sheet,
+        sheet_thickness,
+        substeps: 1,
+        adaptive_substeps: false,
+        buoyancy: 0.0,
+        vorticity: 0.0,
+        confinement: 0.0,
+        turbulence: 0.0,
+        cooling: 0.0,
+        density_dissipation: 0.0,
+        ..SimParams::default()
+    };
     volume.temperature[centre] = 1.75; // ignition + 0.75, the sheet centre
     solver.fuel_mut()[centre] = 1.0;
     for _ in 0..4 {
