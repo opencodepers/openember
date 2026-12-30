@@ -8,6 +8,7 @@
 import { icon } from "./icons.js";
 import { loadEngine } from "./wasm.js";
 import { VolumeRenderer } from "./renderer.js";
+import { effectiveCamera, projectPoint } from "./camera.js";
 import { WorkerRenderer } from "./render-client.js";
 import { createSolverClient } from "./solver-client.js";
 import { makeZip, encodeExrRgba, srgbChannelToLinear, validateVdbHeader } from "./export-formats.js";
@@ -3350,7 +3351,12 @@ function cameraFromProject(project) {
   const yaw = Number.isFinite(Number(r.yaw)) ? Number(r.yaw) : 0.62;
   const pitch = Number.isFinite(Number(r.pitch)) ? clamp(Number(r.pitch), -1.2, 1.25) : 0.36;
   const zoom = Number.isFinite(Number(r.zoom)) && Number(r.zoom) > 0.2 ? clamp(Number(r.zoom), 0.35, 2.6) : 0.95;
-  return { yaw, pitch, zoom };
+  // Effective lens: a project may carry its own field of view, roll and lens
+  // distance scale; the renderer and the gizmo projection both use them.
+  const fov = Number.isFinite(Number(r.camera_fov ?? r.fov)) && Number(r.camera_fov ?? r.fov) > 0 ? Number(r.camera_fov ?? r.fov) : undefined;
+  const roll = Number.isFinite(Number(r.camera_roll ?? r.roll)) ? Number(r.camera_roll ?? r.roll) : 0;
+  const lensZoom = Number.isFinite(Number(r.lens_zoom)) && Number(r.lens_zoom) > 0 ? Number(r.lens_zoom) : 1;
+  return fov === undefined ? { yaw, pitch, zoom, roll, lensZoom } : { yaw, pitch, zoom, fov, roll, lensZoom };
 }
 function resetCamera() {
   state.camera = cameraFromProject(state.project);
@@ -3375,31 +3381,11 @@ function gzRotXYZ(v, deg) {
   [x, y] = [x * c - y * s, x * s + y * c];
   return [x, y, z];
 }
-function gzCamera(cam) {
-  const yaw = Number(cam.yaw) || 0, pitch = Number(cam.pitch) || 0;
-  const zoom = Math.max(0.2, Number(cam.zoom) || 1);
-  const dist = 2.95 / zoom;
-  const target = [0, -0.22, 0];
-  const cp = Math.cos(pitch);
-  const eye = [
-    target[0] + dist * Math.sin(yaw) * cp,
-    target[1] + dist * Math.sin(pitch),
-    target[2] + dist * Math.cos(yaw) * cp,
-  ];
-  const fwd = gzNorm(gzSub(target, eye));
-  const right = gzNorm(gzCross(fwd, [0, 1, 0]));
-  const up = gzCross(right, fwd);
-  return { eye, fwd, right, up, f: 1 / Math.tan((42 * Math.PI / 180) / 2) };
+function gzCamera(cam, w, h) {
+  return effectiveCamera(cam, w, h);
 }
 function gzProject(point, cam, w, h) {
-  const d = gzSub(point, cam.eye);
-  const cz = gzDot(d, cam.fwd);
-  if (!(cz > 0.02)) return null;
-  const aspect = Math.max(0.01, w / Math.max(1, h));
-  const x = (gzDot(d, cam.right) * cam.f / aspect / cz) * 0.5 + 0.5;
-  const y = 0.5 - (gzDot(d, cam.up) * cam.f / cz) * 0.5;
-  if (!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 100 || Math.abs(y) > 100) return null;
-  return { x: x * w, y: y * h };
+  return projectPoint(point, cam, w, h);
 }
 function gzRayDir(cam, rect, clientX, clientY) {
   const nx = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
@@ -3521,7 +3507,7 @@ function renderColliderGizmo() {
   const w = wrap.clientWidth, h = wrap.clientHeight;
   if (!w || !h) { state.gizmoLayout = null; return; }
   svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
-  const cam = gzCamera(state.camera);
+  const cam = gzCamera(state.camera, w, h);
   const nodes = (graph()?.nodes || []).filter((n) => n.type === "collider" || n.type === "cylinder_collider");
   const handles = [];
   let lines = "", dots = "";
@@ -3579,7 +3565,7 @@ function startColliderDrag(hit, e) {
   const p = colliderParamsOf(node);
   const r = canvas.getBoundingClientRect();
   const rect = { left: r.left, top: r.top, width: canvas.clientWidth, height: canvas.clientHeight };
-  const cam = gzCamera(state.camera);
+  const cam = gzCamera(state.camera, canvas.clientWidth, canvas.clientHeight);
   const point = colliderHandlePoints(p).find((h) => h.axis === hit.axis);
   if (!point) return false;
   state.colliderDrag = {
@@ -3831,6 +3817,14 @@ async function openProjectFromFile(file) {
     const canonical = state.engine.normalizeProject(text);
     const project = JSON.parse(canonical);
     if (raw && raw.web && typeof raw.web === "object") project.web = raw.web;
+    // Normalization has no rows for the optional lens settings; carry them
+    // from the opened file so the camera and a later save keep them.
+    if (raw && raw.render && typeof raw.render === "object") {
+      project.render = project.render || {};
+      for (const key of ["camera_fov", "fov", "camera_roll", "roll", "lens_zoom"]) {
+        if (raw.render[key] !== undefined) project.render[key] = raw.render[key];
+      }
+    }
     await adoptProject(project, { presetId: null, title: project.document.name || file.name, description: project.document.description || "" });
     showToast(`Opened ${file.name}.`);
   } catch (err) {
@@ -4061,6 +4055,11 @@ async function saveProject() {
   const canonical = state.engine.normalizeProject(JSON.stringify({ ...p, web }));
   const out = JSON.parse(canonical);
   out.render = { ...(out.render || {}), yaw: p.render.yaw, pitch: p.render.pitch, zoom: p.render.zoom };
+  // Keep the optional lens settings the loader accepts; the canonical render
+  // struct has no rows for them, so restore what the project carried.
+  for (const key of ["camera_fov", "fov", "camera_roll", "roll", "lens_zoom"]) {
+    if (p.render?.[key] !== undefined) out.render[key] = p.render[key];
+  }
   out.web = web;
   const text = JSON.stringify(out, null, 2) + "\n";
   downloadBlob(new Blob([text], { type: "application/json" }), `${docName()}.ember`);

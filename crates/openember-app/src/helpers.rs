@@ -58,4 +58,14 @@ mod tests {
         tuned.render.smoke_sigma = 9.0;
         assert!(needs_reset(Some(&base), &RenderKey::new(&tuned, grid)));
     }
+
+    #[test]
+    pub(crate) fn accumulation_resets_on_a_pan_target_change() {
+        let ui = UiState::default();
+        let grid = ui.resolution.grid();
+        let base = RenderKey::new(&ui, grid).with_target([0.0, 0.0, 0.0]);
+        assert!(!needs_reset(Some(&base), &base));
+        let panned = RenderKey::new(&ui, grid).with_target([0.4, 0.0, -0.2]);
+        assert!(needs_reset(Some(&base), &panned));
+    }
 }

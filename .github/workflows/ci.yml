@@ -120,6 +120,8 @@ jobs:
       # index.html carries a Spectrum 2 component class.
       - name: Spectrum 2 static check
         run: node web/scripts/check-spectrum.mjs
+      - name: Effective camera check (FOV, roll, lens zoom)
+        run: node web/scripts/check-camera.mjs
       - name: Design tokens and literal gate
         run: |
           node design/gen-tokens.mjs --check

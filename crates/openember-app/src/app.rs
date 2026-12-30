@@ -555,6 +555,7 @@ pub(crate) struct RenderKey {
     zoom: f32,
     focal_length: f32,
     aperture: f32,
+    target: [f32; 3],
     sim: SimParams,
     render: RenderKnobs,
     look: LookSettings,
@@ -570,12 +571,19 @@ impl RenderKey {
             zoom: ui.zoom,
             focal_length: ui.focal_length,
             aperture: ui.aperture,
+            target: [0.0; 3],
             sim: ui.sim,
             render: ui.render,
             look: ui.look,
             frame: ui.frame,
             grid,
         }
+    }
+
+    /// Adds the document pan target to the key so panning clears history.
+    pub(crate) fn with_target(mut self, target: [f32; 3]) -> Self {
+        self.target = target;
+        self
     }
 }
 

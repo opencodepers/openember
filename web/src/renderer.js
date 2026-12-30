@@ -7,6 +7,8 @@
 // texels (one tile per z slice) and raymarched with the same shading model.
 // No framework and no dependency: plain WebGL and GLSL.
 
+import { effectiveCamera } from "./camera.js";
+
 const WORLD = 2.16;
 const HALF = WORLD / 2;
 
@@ -1332,25 +1334,17 @@ export class VolumeRenderer {
     gl.useProgram(this.program);
     const u = this.uniforms;
 
-    // Camera basis, same orbit model as the desktop camera (yaw, pitch, zoom).
+    // Camera basis: one effective camera shared with the viewport gizmos, so
+    // the field of view, lens zoom and roll line up with the volume.
+    const cam = effectiveCamera(camera, this.canvas.width, this.canvas.height);
     const yaw = camera.yaw;
     const pitch = camera.pitch;
     const zoom = Math.max(0.2, camera.zoom || 1);
-    const dist = 2.95 / zoom;
-    // The orbit looks at the box centre, dropped slightly so emitters that sit
-    // on the floor of the box are framed with room above them, as in the
-    // desktop previews.
-    const target = [0, -0.22, 0];
-    const cp = Math.cos(pitch);
-    const ro = [
-      target[0] + dist * Math.sin(yaw) * cp,
-      target[1] + dist * Math.sin(pitch),
-      target[2] + dist * Math.cos(yaw) * cp,
-    ];
-    const fwd = normalize([target[0] - ro[0], target[1] - ro[1], target[2] - ro[2]]);
-    const right = normalize(cross(fwd, [0, 1, 0]));
-    const up = cross(right, fwd);
-    const aspect = this.canvas.width / Math.max(1, this.canvas.height);
+    const ro = cam.eye;
+    const fwd = cam.fwd;
+    const right = cam.right;
+    const up = cam.up;
+    const aspect = cam.aspect;
     const beauty = view === 0;
     const wantPost = this.isGL2 && beauty;
     if (wantPost) this._ensurePostTargets(this.canvas.width, this.canvas.height);
@@ -1380,7 +1374,7 @@ export class VolumeRenderer {
     gl.uniform3fv(u.uRight, right);
     gl.uniform3fv(u.uUp, up);
     gl.uniform3fv(u.uFwd, fwd);
-    gl.uniform1f(u.uTanHalf, Math.tan((42 * Math.PI) / 360));
+    gl.uniform1f(u.uTanHalf, 1 / cam.f);
     gl.uniform1f(u.uAspect, aspect);
     gl.uniform1f(u.uExposure, look.exposure ?? 1.5);
     gl.uniform1f(u.uEmission, look.emissionStrength ?? 0.175);
@@ -1436,7 +1430,7 @@ export class VolumeRenderer {
         gl.uniform3fv(su.uRight, right);
         gl.uniform3fv(su.uUp, up);
         gl.uniform3fv(su.uFwd, fwd);
-        gl.uniform1f(su.uTanHalf, Math.tan((42 * Math.PI) / 360));
+        gl.uniform1f(su.uTanHalf, 1 / cam.f);
         gl.uniform1f(su.uAspect, aspect);
         gl.uniform1f(su.uExposure, look.exposure ?? 1.5);
         gl.uniform1f(su.uGamma, look.gamma ?? 2.2);
@@ -1450,7 +1444,7 @@ export class VolumeRenderer {
         gl.bindVertexArray(null);
         gl.useProgram(this.program);
       }
-      if (postOn) this._finishPost(this.canvas.width, this.canvas.height, look, useBloom, useTemporal, `${yaw},${pitch},${zoom},${lookKey}`);
+      if (postOn) this._finishPost(this.canvas.width, this.canvas.height, look, useBloom, useTemporal, `${yaw},${pitch},${zoom},${cam.fov},${cam.roll},${cam.lensZoom},${lookKey}`);
     } else {
       gl.uniform1f(u.uRes, this.res || 1);
       gl.uniform1f(u.uCols, this.cols || 1);
