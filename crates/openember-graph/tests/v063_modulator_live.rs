@@ -102,10 +102,12 @@ fn modulator_writes_change_compiled_emitter_fuel_and_force_strength() {
     ));
     let document = Document::new("v063-live", graph);
     let project = openember_graph::Project::new(document);
-    assert!(project
-        .document
-        .graph
-        .nodes()
-        .iter()
-        .any(|node| matches!(node.kind, NodeKind::Oscillator(_))));
+    assert!(
+        project
+            .document
+            .graph
+            .nodes()
+            .iter()
+            .any(|node| matches!(node.kind, NodeKind::Oscillator(_)))
+    );
 }

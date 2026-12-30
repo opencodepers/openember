@@ -1790,7 +1790,10 @@ mod tests {
             engine.step_once().expect("step");
         }
         let density: f32 = engine.volume.density.iter().sum();
-        assert!(density > 0.0, "modulated fuel injected no density: {density}");
+        assert!(
+            density > 0.0,
+            "modulated fuel injected no density: {density}"
+        );
         let stored_emitter = project.document.graph.node(emitter).unwrap();
         assert!(
             (read_param(&stored_emitter.kind, "fuel").unwrap() - 0.0).abs() < 1.0e-6,
