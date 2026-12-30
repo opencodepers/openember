@@ -2,6 +2,64 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.60.0] — 2026-12-30
+
+OpenEmber 0.60.0 closes five items from v0.59.0: the thin-grid restriction
+divergence, the browser solver worker measurements for larger grids and
+scrubs, web volumetric light, the desktop/web per-node curve key list with
+preset keys, and the OffscreenCanvas worker draw measurement. Hardware-GPU
+timings, Houdini round trips and real phone/Safari/Firefox visual checks stay
+blocked and unclaimed.
+
+- **Thin-grid anisotropic restriction (PR #72).** The V-cycle level list now
+  stops as soon as any axis is one cell on both the CPU `PressureLevel::build`
+  and GPU `level_dims`; `restrict_prolong_once` returns `SimError::Backend` on
+  a single-level grid. Regression test `v060_thin_grids.rs` fails before
+  (32×1×1 residual 2.355088e-1 → 9.861909e3 over 8 cycles; 128×8×128
+  5.705831e-1 → 4.434307e3; 256×16×16 6.398323e-1 → 4.477741e3) and passes
+  after (6.583390e-2 → 1.782477e-4; 2.420189e-1 → 2.873540e-4; 3.842075e-1 →
+  2.462021e-2). GPU tests need software Vulkan in CI; no hardware GPU on this
+  VM. `docs/measurements/v0.60.0-item1.md`.
+- **Browser CPU solver in a Web Worker (PR #75).** The same
+  `openember-core` CPU solver path runs in a module Web Worker by default; no
+  fork. Added the 48³ step assertion and measured one step main-thread
+  (`?worker=0`) vs worker: 32³ solve 21.6 vs 22.1 ms, main-thread gap 22.0 → 4.5
+  ms; 48³ solve 167.8 vs 143.4 ms, gap 167.9 → 9.0 ms; 64³ solve 350.6 vs
+  367.0 ms, gap 350.6 → 5.9 ms. 32³/48³ scrubs: gap 1714 → 8.7 ms and 6703.4 →
+  42.9 ms. Clean software-GL run 166/166 checks; software GL VM, no
+  hardware-GPU claim. The 250 ms software-GL gate was not moved and applies
+  only to the main-thread fallback; the worker path is judged by a frame under
+  1000 ms and a main-thread timer gap under 60 ms (`web/scripts/check-web.mjs`).
+  `docs/measurements/v0.60.0-item2.md`.
+- **Web volumetric light (PR #73).** WebGL 2 beauty and Scattering passes port
+  the desktop `volume_light_at`: up to four enabled `volume_light` graph nodes
+  (point/directional, cone, falloff, colour, four shadow taps), array uniform
+  locations fixed. 1440×900 Campfire Night + one point VolumeLight stills:
+  mean 45.89 → 49.59, bright pixels 830 → 839 (software GL). Bloom stays in
+  the WebGL 2 post chain. Limits: WebGL 2 only, four lights/four shadow taps,
+  VolumeLight nodes only; no hardware GPU/Safari/Firefox/phone check.
+  `docs/measurements/v0.60.0-item3.md` and `v0.60.0-item3-{before,after}.png`.
+- **Curve editor per-node and preset key list (PR #74).** Web key list lists
+  every keyed channel of the selected timeline node group and adds a Preset
+  keys group for arbitrary keyed paths; rows are focusable, pointer click
+  selects, Up/Down moves, Enter jumps, Delete/Backspace removes. Desktop key
+  list gets clickable row selection and Up/Down/Enter/Delete/Backspace when no
+  text field has focus. Desktop `cargo test -p openember-app key_list` 8
+  passed; focused browser run verified add/select/delete and preset-key
+  UI with no console errors; workbench states and design audit updated.
+  `docs/measurements/v0.60.0-item4.md`.
+- **OffscreenCanvas worker draw measurement (PR #76).** The worker draw
+  shipped in 0.57.0; re-measured on software GL: `?offscreen=0` main-thread
+  frame 336.4 ms vs default OffscreenCanvas worker 274.4 ms; 10-frame worker
+  check component sum 316.4 ms/frame (21.73 ms solve + 1.38 ms upload + 293.24
+  ms render-and-probe excluding upload, which is worker draw plus page-side work
+  and the canvas probe; not an end-to-end wall timer), longest main-thread gap 19.2 ms. Still on the main thread: UI/input/camera/timeline,
+  solver message glue, the visible 2D canvas `drawImage(ImageBitmap)` blit,
+  probes/captures/exports/MediaRecorder, and the full main-thread fallback.
+  `docs/measurements/v0.60.0-item5.md`.
+- **Docs and roadmap.** README, web README and ROADMAP updated to match;
+  hardware-GPU and Houdini boxes stay unticked.
+
 ## [0.59.0] — 2026-12-30
 
 OpenEmber 0.59.0 fixes issues #60 and #61 in the pressure solver, adds a fast
