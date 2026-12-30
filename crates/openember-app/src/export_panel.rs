@@ -426,9 +426,10 @@ impl ExportPanel {
             match result {
                 Ok(outcome) => {
                     let written = outcome.files.len() as f32;
-                    if written > 0.0 {
+                    let rendered = (outcome.files.len() as u32).saturating_sub(outcome.resumed);
+                    if rendered > 0 {
                         self.last_frame_seconds =
-                            Some(outcome.elapsed.as_secs_f32() / written.max(1.0));
+                            Some(outcome.elapsed.as_secs_f32() / rendered as f32);
                     }
                     self.note = format!(
                         "Wrote {} file(s) to {}{}",

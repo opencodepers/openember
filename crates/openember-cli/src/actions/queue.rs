@@ -745,6 +745,7 @@ fn run_variation_batch(
         .map(|row| variation_frames(row, fallback))
         .sum();
     let mut done_total = 0u32;
+    let mut resumed_total = 0u32;
     let mut all_files: Vec<PathBuf> = Vec::new();
     let mut written: Vec<Vec<PathBuf>> = Vec::new();
     for row in &job.variations {
@@ -827,6 +828,7 @@ fn run_variation_batch(
             break;
         }
         done_total += frames;
+        resumed_total += outcome.resumed;
         let mut files = outcome.files;
         files.push(outcome.manifest);
         all_files.extend(files.iter().cloned());
@@ -844,7 +846,7 @@ fn run_variation_batch(
         .sum();
     let _ = manifest;
     Ok(openember_io::export::Outcome {
-        resumed: 0,
+        resumed: resumed_total,
         folder: batch_folder,
         files: all_files,
         manifest: manifest_path,

@@ -35,7 +35,12 @@ pub fn export(
     // Runs with AOVs or joined frames always render fresh so no sidecar is lost.
     let mut skipped: std::collections::HashSet<u32> = std::collections::HashSet::new();
     let mut resumed: u32 = 0;
-    if !settings.format.joins_frames() && settings.resolved_aovs().is_empty() {
+    // Only plain PNG and single-part EXR sequences resume; joined movie
+    // formats, layered EXR, VDB (extra-grid sidecars) and AOV runs render fresh.
+    let resumable = matches!(settings.format, Format::Png | Format::Exr)
+        && settings.resolved_aovs().is_empty()
+        && settings.extra_grids.is_empty();
+    if resumable {
         let previous = manifest::read(&folder.join("manifest.json")).ok();
         if let Some(old) = previous
             && old.name == settings.name
@@ -47,6 +52,10 @@ pub fn export(
             && old.format == settings.format.name()
             && old.pattern == settings.pattern
             && old.bit_depth == manifest_bit_depth(settings)
+            && old.pass == settings.pass
+            && old.quality == settings.quality
+            && old.fit_subject == settings.fit_subject
+            && old.fps == settings.fps
         {
             for file in old.files {
                 let Some(frame) = file.frame else { continue };
@@ -202,11 +211,12 @@ pub fn export(
 }
 
 /// EXR bits a channel recorded in the manifest, or 0 for other formats.
+/// Layered EXR always writes 32-bit float channels, so it records 32.
 fn manifest_bit_depth(settings: &ExportSettings) -> u32 {
-    if settings.format.writes_exr() {
-        settings.bit_depth
-    } else {
-        0
+    match settings.format {
+        Format::Exr => settings.bit_depth,
+        Format::ExrLayers => 32,
+        _ => 0,
     }
 }
 

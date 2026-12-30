@@ -117,10 +117,10 @@ impl Manifest {
             file_count: files.len(),
             cancelled,
             mp4_skipped,
-            bit_depth: if settings.format.writes_exr() {
-                settings.bit_depth
-            } else {
-                0
+            bit_depth: match settings.format {
+                Format::Exr => settings.bit_depth,
+                Format::ExrLayers => 32,
+                _ => 0,
             },
             resumed: 0,
             files: files.to_vec(),

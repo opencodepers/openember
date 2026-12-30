@@ -1101,10 +1101,18 @@ pub extern "C" fn oe_export_sequence_frame(
     len: u32,
 ) -> i32 {
     let result = (|| -> Result<(), String> {
+        if width == 0 || height == 0 {
+            return Err("sequence frame needs nonzero width and height".to_string());
+        }
+        let pixels = (width as usize)
+            .checked_mul(height as usize)
+            .ok_or_else(|| "sequence frame dimensions overflow".to_string())?;
         let bytes = input_bytes(len)?;
         let encoded = match format {
             0 => {
-                let expected = width as usize * height as usize * 4;
+                let expected = pixels
+                    .checked_mul(4)
+                    .ok_or_else(|| "sequence frame dimensions overflow".to_string())?;
                 if bytes.len() != expected {
                     return Err(format!(
                         "PNG needs {expected} RGBA bytes for {width} x {height}, got {}",
@@ -1118,8 +1126,14 @@ pub extern "C" fn oe_export_sequence_frame(
                 if bit_depth != 16 && bit_depth != 32 {
                     return Err("EXR bit depth must be 16 or 32".to_string());
                 }
-                if bytes.len() % 4 != 0 {
-                    return Err("EXR input must be f32 values".to_string());
+                let expected = pixels
+                    .checked_mul(16)
+                    .ok_or_else(|| "EXR dimensions overflow".to_string())?;
+                if bytes.len() != expected {
+                    return Err(format!(
+                        "EXR needs {expected} f32 RGBA bytes for {width} x {height}, got {}",
+                        bytes.len()
+                    ));
                 }
                 let values: Vec<f32> = bytes
                     .as_chunks::<4>()
@@ -1185,9 +1199,15 @@ pub extern "C" fn oe_export_sequence_manifest(len: u32) -> i32 {
             .ok_or_else(|| "request needs files".to_string())?;
         let files: Vec<openember_io::export::manifest::ManifestFile> =
             serde_json::from_value(files_value).map_err(|error| format!("files: {error}"))?;
+        let pass = value
+            .get("pass")
+            .and_then(|item| item.as_str())
+            .unwrap_or("beauty")
+            .to_string();
         let settings = openember_io::export::ExportSettings {
             name,
             pattern,
+            pass,
             start: integer("start")?,
             end: integer("end")?,
             step: integer("step")?,
