@@ -247,6 +247,22 @@
     row("error (range 0-16)", ssErr)
   ));
 
+  // 0.61.0 motion blur controls: Render node shutter slider and states.
+  const mbSlider = (label, min, max, value, error) => {
+    const d = el("div", "oe-slider");
+    const r = el("input"); r.type = "range"; r.min = String(min); r.max = String(max); r.step = "0.01"; r.value = String(value); r.setAttribute("aria-label", label);
+    const n = el("input", "oe-input oe-input--num" + (error ? " oe-input--error" : "")); n.type = "number"; n.min = String(min); n.max = String(max); n.step = "0.01"; n.value = String(value); n.setAttribute("aria-label", label + " value");
+    if (error) n.setAttribute("aria-invalid", "true");
+    d.appendChild(r); d.appendChild(n);
+    return d;
+  };
+  specs.push(card("Motion blur controls",
+    field("Motion blur shutter (frames, 0 is off)", mbSlider("Motion blur shutter (frames)", 0, 2, 0.5, false)),
+    field("Shutter 0 (off, old image)", mbSlider("Motion blur shutter off", 0, 2, 0, false)),
+    row("disabled", (() => { const l = el("label", "oe-switch"); const c = el("input"); c.type = "checkbox"; c.checked = true; c.disabled = true; c.setAttribute("aria-label", "Motion blur shutter (disabled)"); l.appendChild(c); l.appendChild(el("span", null, "Motion blur shutter (disabled)")); return l; })()),
+    row("error (range 0-2)", (() => { const n = el("input", "oe-input oe-input--num oe-input--error"); n.type = "number"; n.min = "0"; n.max = "2"; n.step = "0.01"; n.value = "2.5"; n.setAttribute("aria-invalid", "true"); n.setAttribute("aria-label", "Motion blur shutter (error)"); return n; })())
+  ));
+
   specs.push(card("Toast, status bar, toolbar",
     el("div", "oe-toast oe-toast--positive", "Export finished: 120 frames"),
     el("div", "oe-toast oe-toast--negative", "Export failed: no ffmpeg"),
