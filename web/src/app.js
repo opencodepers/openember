@@ -1174,6 +1174,28 @@ function detailsForRender(node) {
       <span class="spectrum-Switch-track" aria-hidden="true"></span>
     </span>
   </div>`;
+  const selfShadowId = addBinding({
+    kind: "toggle", label: "Density self-shadow", rerender: false,
+    get: () => state.web.selfShadow !== false,
+    set: (v) => { state.web.selfShadow = Boolean(v); syncWeb(); state.renderer?.resetHistory?.(); state.renderDirty = true; state.lastRenderAt = 0; },
+  });
+  h += `<div class="oe-row-toggle spectrum-Switch">
+    <label class="spectrum-Switch-label" for="${selfShadowId}" title="Density-weighted self-shadow toward the key light in the WebGL 2 beauty and Scattering passes: smoke between each sample and the light blocks the light. Off gives the same image as before v0.61.0; WebGL 1 is unchanged.">Density self-shadow</label>
+    <span class="spectrum-Switch-control">
+      <input id="${selfShadowId}" class="spectrum-Switch-input" type="checkbox" role="switch" data-bind="${selfShadowId}"${state.web.selfShadow !== false ? " checked" : ""}>
+      <span class="spectrum-Switch-track" aria-hidden="true"></span>
+    </span>
+  </div>`;
+  const selfShadowStepsSpec = {
+    kind: "range", label: "Self-shadow steps", min: 0, max: 16, step: 1, decimals: 0,
+    get: () => clamp(Number.isFinite(Number(state.web.selfShadowSteps)) ? Math.round(Number(state.web.selfShadowSteps)) : 4, 0, 16),
+    set: (v) => { state.web.selfShadowSteps = clamp(Math.round(Number(v) || 0), 0, 16); syncWeb(); state.renderer?.resetHistory?.(); state.renderDirty = true; state.lastRenderAt = 0; },
+  };
+  const ssid = addBinding(selfShadowStepsSpec);
+  const ssv = String(selfShadowStepsSpec.get());
+  h += `<div class="oe-row spectrum-Slider spectrum-Slider--sizeM"><div class="oe-row-head"><label class="spectrum-FieldLabel" for="${ssid}" title="Extra density taps per shaded sample toward the key light; 0 or the switch above turns self-shadow off">Self-shadow steps</label></div>
+    <div class="oe-row-inputs"><input id="${ssid}" class="oe-range spectrum-Slider-input" type="range" data-bind="${ssid}" min="0" max="16" step="1" value="${ssv}" aria-label="Self-shadow steps">
+    <span class="spectrum-NumberField spectrum-NumberField--sizeS"><input class="spectrum-NumberField-input oe-num" type="number" data-bind="${ssid}" min="0" max="16" step="1" value="${ssv}" aria-label="Self-shadow steps value" inputmode="numeric"></span></div></div>`;
   const tid = addBinding({
     kind: "select", label: "Tone map", rerender: false,
     get: () => state.web.tonemap,
@@ -1514,7 +1536,7 @@ function renderDetails() {
 
 // ---------- state sync with the engine ----------
 function syncWeb() {
-  const web = { version: 1, resolution: state.web.resolution, quality: state.web.quality, tonemap: state.web.tonemap, aov: state.web.aov, domainView: state.web.domainView, scene: state.web.scene !== false, bloom: state.web.bloom !== false, temporal: state.web.temporal !== false };
+  const web = { version: 1, resolution: state.web.resolution, quality: state.web.quality, tonemap: state.web.tonemap, aov: state.web.aov, domainView: state.web.domainView, scene: state.web.scene !== false, bloom: state.web.bloom !== false, temporal: state.web.temporal !== false, selfShadow: state.web.selfShadow !== false, selfShadowSteps: clamp(Number.isFinite(Number(state.web.selfShadowSteps)) ? Math.round(Number(state.web.selfShadowSteps)) : 4, 0, 16) };
   if (Number.isFinite(Number(state.web.gamma)) && state.web.gamma !== null) web.gamma = Number(state.web.gamma);
   state.project.web = web;
 }
@@ -1906,6 +1928,10 @@ function lookFromRender() {
     soot: clamp(num(r.soot_density, 1.0), 0, 4),
     bloom: state.web.bloom !== false,
     temporal: state.web.temporal !== false,
+    selfShadow: state.web.selfShadow !== false,
+    selfShadowSteps: clamp(Number.isFinite(Number(state.web.selfShadowSteps)) ? Math.round(Number(state.web.selfShadowSteps)) : 4, 0, 16),
+    selfShadowDistance: 0.65,
+    selfShadowStrength: 1.0,
     volumeLights: webVolumeLights(),
   };
 }
@@ -3795,6 +3821,8 @@ async function adoptProject(project, { presetId = null, description = "", title 
     scene: project.web?.scene !== false,
     bloom: project.web?.bloom !== undefined ? project.web.bloom !== false : !state.renderer?.software,
     temporal: project.web?.temporal !== undefined ? project.web.temporal !== false : !state.renderer?.software,
+    selfShadow: project.web?.selfShadow !== undefined ? project.web.selfShadow !== false : true,
+    selfShadowSteps: Number.isFinite(Number(project.web?.selfShadowSteps)) ? clamp(Math.round(Number(project.web.selfShadowSteps)), 0, 16) : 4,
   };
   syncWeb();
   syncSkyHdr();
@@ -4368,6 +4396,7 @@ async function saveProject() {
     tonemap: state.web.tonemap, gamma: state.web.gamma, aov: state.web.aov,
     domainView: state.web.domainView, scene: state.web.scene !== false,
     bloom: state.web.bloom !== false, temporal: state.web.temporal !== false,
+    selfShadow: state.web.selfShadow !== false, selfShadowSteps: state.web.selfShadowSteps,
     app: "openember-web", appVersion: state.build.version,
   };
   const canonical = state.engine.normalizeProject(JSON.stringify({ ...p, web }));

@@ -118,6 +118,11 @@ uniform float uScene;
 // Render-time curl-noise detail pass strength (0 turns it off).
 uniform float uDetail;
 uniform float uSoot;
+// 0.61.0 density self-shadow (desktop density_self_shadow): a density-weighted
+// march from each shaded sample toward the key light. Steps 0 turns it off.
+uniform int uSelfShadowSteps;
+uniform float uSelfShadowDistance;
+uniform float uSelfShadowStrength;
 // Scene material and sky: 0.55.4 parity. Ground presets Studio, Concrete and
 // Charred, the shadow-catcher floor, and the Radiance HDR sky bands.
 uniform float uGroundChecker;
@@ -268,6 +273,29 @@ float shadowAt(vec3 p, vec3 ld) {
   return exp(-tau * 4.6);
 }
 
+// 0.61.0: density-weighted self-shadow toward the key light, ported from the
+// desktop raymarch.wgsl density_self_shadow. Thick smoke darkens its own
+// interior more than thin smoke, so the lit side stays bright while the core
+// goes deep. Returns 1.0 when disabled (steps 0) or strength 0.
+float densitySelfShadow(vec3 position, float jitter) {
+  if (uSelfShadowSteps <= 0 || uSelfShadowStrength <= 0.0) return 1.0;
+  vec3 light = normalize(uLightDir);
+  float extent = WORLD * 1.7320508;
+  int steps = uSelfShadowSteps;
+  float stepLen = extent * uSelfShadowDistance / float(steps);
+  vec3 point = position + light * stepLen * (0.15 + 0.5 * jitter);
+  float optical = 0.0;
+  for (int i = 0; i < 16; i++) {
+    if (i >= steps) break;
+    if (any(lessThan(point, vec3(-HALF_BOX))) || any(greaterThan(point, vec3(HALF_BOX)))) break;
+    float d = max(texture(uFields, point / WORLD + 0.5).r, 0.0);
+    optical += d * (1.0 + 0.8 * d) * (1.0 + 0.5 * uAbsorb);
+    point += light * stepLen;
+  }
+  float term = exp(-optical * stepLen * uAbsorb * 1.60);
+  return mix(1.0, term, clamp(uSelfShadowStrength, 0.0, 1.0));
+}
+
 // The light a VolumeLight node puts into a smoke sample, ported from the
 // desktop raymarch.wgsl volume_light_at: a point light falls off with
 // distance, a directional light crosses the box, an optional cone shapes the
@@ -413,7 +441,7 @@ void main() {
           float lit = shadowAt(p, uLightDir);
           vec3 smoke = vec3(0.82, 0.83, 0.86) * (1.0 - 0.85 * clamp(soot, 0.0, 1.0))
             * (ambCol + keyCol * uScatter * (0.02 + 0.98 * lit) * 0.28
-              + volumeLightAt(p, rd, jitter) * 0.28);
+              + volumeLightAt(p, rd, jitter) * 0.28) * densitySelfShadow(p, jitter);
           smoke += fire * 0.07;
           acc += T * (fire * uEmission * 13.0 * dt + smoke * a);
           T *= 1.0 - a;
@@ -633,7 +661,7 @@ void main() {
           float lit = shadowAt(p, uLightDir);
           vec3 smoke = vec3(0.82, 0.83, 0.86) * (1.0 - 0.85 * clamp(soot, 0.0, 1.0))
             * (ambCol + keyCol * uScatter * (0.02 + 0.98 * lit) * 0.28
-              + volumeLightAt(p, rd, jitter) * 0.28);
+              + volumeLightAt(p, rd, jitter) * 0.28) * densitySelfShadow(p, jitter);
           dataScatter += weight * smoke;
           T *= segment;
           if (T < 0.012) break;
@@ -1439,7 +1467,9 @@ export class VolumeRenderer {
       ...(look.bgTop || []), ...(look.bgBottom || []), look.scene, look.detail, look.soot,
       ...(look.groundA || []), ...(look.groundB || []), look.groundChecker, look.groundRoughness, look.shadowCatcher,
       look.skyHdrOn, ...(look.skyTop || []), ...(look.skyHorizon || []), ...(look.skyBottom || []), toneMap,
-      JSON.stringify(look.volumeLights || []),
+      JSON.stringify(look.volumeLights || []), look.selfShadow !== false ? 1 : 0,
+      Math.max(0, Math.min(16, Math.round(Number(look.selfShadowSteps ?? 4)))),
+      Number(look.selfShadowDistance ?? 0.65), Number(look.selfShadowStrength ?? 1.0),
     ].join(",");
     if (postOn) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.postTargets.scene.fbo);
@@ -1497,6 +1527,10 @@ export class VolumeRenderer {
       if (u.uVolLightDir) gl.uniform4fv(u.uVolLightDir, ld);
       if (u.uVolLightCol) gl.uniform4fv(u.uVolLightCol, lc);
       if (u.uVolLightShape) gl.uniform4fv(u.uVolLightShape, ls);
+      const selfShadowSteps = look.selfShadow === false ? 0 : Math.max(0, Math.min(16, Math.round(Number(look.selfShadowSteps ?? 4))));
+      if (u.uSelfShadowSteps) gl.uniform1i(u.uSelfShadowSteps, selfShadowSteps);
+      if (u.uSelfShadowDistance) gl.uniform1f(u.uSelfShadowDistance, Math.max(0.05, Math.min(4, Number(look.selfShadowDistance ?? 0.65))));
+      if (u.uSelfShadowStrength) gl.uniform1f(u.uSelfShadowStrength, Math.max(0, Math.min(1, Number(look.selfShadowStrength ?? 1.0))));
     }
     gl.uniform3fv(u.uLightDir, light);
     gl.uniform3fv(u.uBgTop, look.bgTop ?? [0.1, 0.13, 0.17]);
