@@ -105,11 +105,8 @@ fn custom_three_sweep_count_keeps_the_last_sweep() {
     let (solver_three, _) = run_with(three, Some((0.0, 1)), 2);
     let p2 = solver_two.pressure();
     let p3 = solver_three.pressure();
-    assert!(peak_pressure(&p2) > 1.0e-6, "two sweeps projected nothing");
-    assert!(
-        peak_pressure(&p3) > 1.0e-6,
-        "three sweeps projected nothing"
-    );
+    assert!(peak_pressure(p2) > 1.0e-6, "two sweeps projected nothing");
+    assert!(peak_pressure(p3) > 1.0e-6, "three sweeps projected nothing");
     assert!(
         p2.iter().zip(p3).any(|(a, b)| a != b),
         "a three-sweep count gave the same pressure as two sweeps"
