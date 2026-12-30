@@ -230,13 +230,13 @@ function genericNodeNote(type) {
     return "Parameters edit and save in the project. The browser build does not read local OBJ, VDB, camera or MIDI files; the desktop app runs the import.";
   }
   if (type === "mod_constant" || type === "oscillator") {
-    return "The browser evaluates this node with the same maths and parameter names as the desktop: Modulator: Constant gives its clamped value, and Oscillator gives offset + wave(shape, seconds * rate + phase) * amplitude at the project timeline frame rate. The Output rows set a target node and parameter with desktop parameter names; the browser evaluates the write shown below the rows and exposes it through window.__openember.modulatorWrites.";
+    return "The browser evaluates this node with the same maths and parameter names as the desktop: Modulator: Constant gives its clamped value, and Oscillator gives offset + wave(shape, seconds * rate + phase) * amplitude at the project timeline frame rate. The Output rows set a target node and parameter with desktop parameter names; the evaluated write is applied to a runtime copy of the graph for the solver on every step (for example emitter Fuel and Force strength), without changing the saved project, and is exposed through window.__openember.modulatorWrites.";
   }
   if (type === "mod_combine") {
-    return "The browser evaluates this node with the same maths and parameter names as the desktop: its sorted wired Modulator inputs are blended with mix, add, multiply or max and the node's Weight. The Output rows set a target node and parameter with desktop parameter names; the browser evaluates the write shown below the rows.";
+    return "The browser evaluates this node with the same maths and parameter names as the desktop: its sorted wired Modulator inputs are blended with mix, add, multiply or max and the node's Weight. The Output rows set a target node and parameter with desktop parameter names; the evaluated write is applied to a runtime copy of the graph for the solver on every step, without changing the saved project.";
   }
   if (type === "modulator") {
-    return "The browser evaluates the Math and Time shift modes with the same maths and parameter names as the desktop, reading sorted wired Modulator inputs (fallback value when an input is missing). Other modes edit and save only in the browser.";
+    return "The browser evaluates the Math and Time shift modes with the same maths and parameter names as the desktop, reading sorted wired Modulator inputs (fallback value when an input is missing). Applied Output targets reach the solver through a runtime graph copy each step; other modes edit and save only in the browser.";
   }
   if (type.startsWith("mod_")) {
     return "Parameters edit and save in the project. The browser build does not evaluate this modulator kind yet; the desktop app drives keyed parameters with it.";
@@ -1678,7 +1678,17 @@ function applyDomainView(view) {
   }
 }
 function projectForEngine() {
-  return JSON.stringify({ ...state.project, history: { undo: [], redo: [] }, web: undefined });
+  return JSON.stringify({ ...state.project, document: clone(state.project.document), history: { undo: [], redo: [] }, web: undefined });
+}
+import { applyGenericWrites } from "./node-math.js";
+// Probe helper: the graph the Rust web engine compiles for the current frame
+// (runtime copy with generic modulator writes applied). The engine itself
+// applies these per step in Engine::step_once, so projectForEngine sends the
+// stored graph unchanged.
+function projectWithModulation() {
+  const document = clone(state.project.document);
+  if (document && document.graph) applyGenericWrites(document.graph, state.frame || 0, nodeValueFps());
+  return JSON.stringify({ ...state.project, document, history: { undo: [], redo: [] }, web: undefined });
 }
 function snapshot() {
   return { document: clone(state.project.document), render: clone(state.project.render || {}), web: clone(state.web) };
@@ -5266,6 +5276,7 @@ const api = {
   },
   linkList: () => (graph()?.links || []).map((l) => ({ from: l.from?.node, kind: l.from?.pin?.kind || "", to: l.to?.node })),
   modulatorWrites: () => genericWrites(graph(), state.frame || 0, nodeValueFps()).map((w) => ({ node: w.node, param: w.param, value: w.value })),
+  solverProject: () => JSON.parse(projectWithModulation()),
   colourValue: (id) => colourNodeValue(graph(), Number(id)),
   benchmarkSolver,
   hardwareReport,
