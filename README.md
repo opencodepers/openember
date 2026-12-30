@@ -97,7 +97,7 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > open.
 > The v0.61.0 round adds density self-shadow (4 extra taps by default; software
 > GL frame 281.0 → 330.3 ms) and velocity-based motion blur with shutter in
-> frames (default 0; software GL 311.0 → 476.2 ms at shutter 0.5) to the web
+> frames (default 0; software GL 204.4 → 308.2 ms at shutter 0.5) to the web
 > WebGL 2 beauty path; closes three reachable web export gaps (animated GIF,
 > multi-layer AOV EXR, half-float EXR); evaluates Modulator: Constant and
 > Oscillator in the web graph with the desktop maths; and fixes Spectrum 2

@@ -25,9 +25,13 @@ phone check was done.
   velocity/depth pass (uMode 11: screen-space velocity per frame, normalized
   depth, coverage) and runs an 8-tap reconstruction blur along that velocity
   with Render Settings **Motion blur shutter (frames)** 0..2 (default 0; 0
-  skips both passes so the existing image is unchanged). WebGL 1 unchanged;
-  sprites do not write velocity. 1440×900 stills at shutter 0 and 0.5; median
-  frame time software GL 311.0 ms -> 476.2 ms (+165.2 ms, +53.1%).
+  skips both passes so the existing image is unchanged). WebGL 1 unchanged.
+  Velocity uses the effective `sim.dt` timeline key (else `1/frame_rate`);
+  coverage includes flame emission so emissive gas blurs at
+  `smoke_absorption=0`; motion targets exist only at shutter > 0; sprites are
+  composited after reconstruction so they stay sharp; RGBA8 post fallback skips
+  motion blur. 1440×900 stills at shutter 0 and 0.5; median frame time software
+  GL 204.4 ms -> 308.2 ms (+103.8 ms, +50.8%).
   `docs/measurements/v0.61.0-item2.md`.
 - **Web export parity (PR #79).** Added animated GIF89a (shared 256-colour
   median-cut palette, infinite loop), multi-layer OpenEXR with all 11
