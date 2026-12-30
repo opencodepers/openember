@@ -1607,11 +1607,8 @@ impl GpuRunner {
         if !asked.is_empty() {
             // Each AOV reuses the same volume, camera and look settings and only
             // swaps the pass, so every image matches the beauty frame.
-            if self.solver.is_some() {
-                self.renderer.set_age_gpu(
-                    device,
-                    self.solver.as_ref().expect("gpu solver").age_texture(),
-                );
+            if let Some(solver) = &self.solver {
+                self.renderer.set_age_gpu(device, solver.age_texture());
             }
             let fuel: Vec<f32> = if let Some(cpu) = &self.cpu {
                 cpu.solver.fuel().to_vec()
