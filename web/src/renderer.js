@@ -658,10 +658,23 @@ void main() {
         float dens = max(f.r, 0.0);
         if (dens > 0.0004) {
           float temp = max(f.g, 0.0);
+          float fuel = max(f.b, 0.0);
+          float reaction = clamp(fuel * 3.0, 0.0, 1.0);
           float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
           float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
           float segment = exp(-dens * (1.0 + soot * 0.9) * uAbsorb * 0.35 * dt);
-          float weight = T * (1.0 - segment);
+          // Absorption coverage plus the visible flame emission weight, so
+          // emissive gas still carries motion when smoke_absorption is zero.
+          float tnormE = clamp(temp / 4.0, 0.0, 1.0);
+          float heatGate = smoothstep(0.12, 0.50, tnormE) * smoothstep(0.0004, 0.012, dens);
+          float coolingE = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
+          float sootE = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * coolingE * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
+          vec3 fire = flameSpectrum(temp) * (heatGate * (1.0 - 0.45 * sootE) * (0.55 + 0.45 * reaction));
+          float blueBand = exp(-pow((temp - 1.2) / 0.6, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
+          fire += vec3(0.10, 0.36, 1.0) * (blueBand * 1.6 * heatGate);
+          fire *= 1.0 - 0.45 * sootE;
+          float emitW = T * max(fire.r, max(fire.g, fire.b)) * uEmission * 13.0 * dt;
+          float weight = T * (1.0 - segment) + emitW;
           optical += weight;
           vec3 vel = texture(uVel, uv).xyz;
           vec3 p1 = p + vel * uFrameSeconds;
@@ -1238,25 +1251,27 @@ export class VolumeRenderer {
     this.postTargets = null;
   }
 
-  _ensurePostTargets(w, h) {
-    if (this.postTargets && this.postTargets.w === w && this.postTargets.h === h) return;
+  _ensurePostTargets(w, h, needMotion = false) {
+    const withMotion = Boolean(needMotion);
+    if (this.postTargets && this.postTargets.w === w && this.postTargets.h === h && this.postTargets.motionWanted === withMotion) return;
     this._deletePostTargets();
     const bw = Math.max(2, Math.floor(w / 2));
     const bh = Math.max(2, Math.floor(h / 2));
-    const build = (format, type) => {
+    const build = (format, type, motionOn) => {
       const scene = this._createPostTarget(w, h, format, type);
       const hist = [this._createPostTarget(w, h, format, type), this._createPostTarget(w, h, format, type)];
       const bloom = [this._createPostTarget(bw, bh, format, type), this._createPostTarget(bw, bh, format, type)];
-      const velocity = this._createPostTarget(w, h, format, type);
-      const motion = this._createPostTarget(w, h, format, type);
-      return { w, h, bw, bh, scene, hist, bloom, velocity, motion, bloomIndex: 0, histIndex: 0, ok: scene.ok && hist.every((t) => t.ok) && bloom.every((t) => t.ok) && velocity.ok && motion.ok };
+      const velocity = motionOn ? this._createPostTarget(w, h, format, type) : null;
+      const motion = motionOn ? this._createPostTarget(w, h, format, type) : null;
+      return { w, h, bw, bh, scene, hist, bloom, velocity, motion, motionWanted: motionOn, bloomIndex: 0, histIndex: 0, ok: scene.ok && hist.every((t) => t.ok) && bloom.every((t) => t.ok) && (!motionOn || (velocity.ok && motion.ok)) };
     };
-    let T = build(this.postFormat, this.postType);
+    const hdr = this.postFormat !== this.gl.RGBA8;
+    let T = build(this.postFormat, this.postType, withMotion && hdr);
     if (!T.ok && this.postFormat !== this.gl.RGBA8) {
       for (const target of [T.scene, T.hist[0], T.hist[1], T.bloom[0], T.bloom[1], T.velocity, T.motion]) { if (target && target.tex) { this.gl.deleteTexture(target.tex); this.gl.deleteFramebuffer(target.fbo); } }
       this.postFormat = this.gl.RGBA8;
       this.postType = this.gl.UNSIGNED_BYTE;
-      T = build(this.postFormat, this.postType);
+      T = build(this.postFormat, this.postType, false);
     }
     this.postTargets = T;
     this.historyReset = true;
@@ -1267,7 +1282,7 @@ export class VolumeRenderer {
     this.historyReset = true;
   }
 
-  _finishPost(width, height, look, bloom, temporal, cameraKey, motionShutter = 0) {
+  _finishPost(width, height, look, bloom, temporal, cameraKey, motionShutter = 0, drawSprites = null) {
     const gl = this.gl;
     const T = this.postTargets;
     const U = this.postUniforms;
@@ -1276,6 +1291,7 @@ export class VolumeRenderer {
     gl.disable(gl.BLEND);
     gl.bindVertexArray(this.postVao);
     let finalTex = T.scene.tex;
+    let finalTarget = T.scene;
     let historyWeight = 0;
     if (motionShutter > 0 && T.velocity && T.motion && T.motion.ok) {
       // Reconstruction blur: scene + velocity/depth pass -> motion target.
@@ -1292,8 +1308,17 @@ export class VolumeRenderer {
       gl.uniform2f(U.motion.uTexel, 1 / width, 1 / height);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       finalTex = T.motion.tex;
-    } else if (T.motion) {
-      finalTex = T.scene.tex;
+      finalTarget = T.motion;
+    }
+    if (drawSprites) {
+      // Sprites stay sharp: composite them after volume motion reconstruction
+      // and before temporal accumulation and bloom.
+      gl.bindFramebuffer(gl.FRAMEBUFFER, finalTarget.fbo);
+      gl.viewport(0, 0, width, height);
+      drawSprites();
+      gl.bindVertexArray(this.postVao);
+      gl.useProgram(this.postPrograms.accum);
+      gl.disable(gl.BLEND);
     }
     if (temporal) {
       const cur = T.histIndex;
@@ -1555,11 +1580,13 @@ export class VolumeRenderer {
     const aspect = cam.aspect;
     const beauty = view === 0;
     const wantPost = this.isGL2 && beauty;
-    if (wantPost) this._ensurePostTargets(this.canvas.width, this.canvas.height);
+    const wantMotionShutter = Math.max(0, Math.min(4, Number(look.motionShutter ?? 0) || 0));
+    if (wantPost) this._ensurePostTargets(this.canvas.width, this.canvas.height, wantMotionShutter > 0);
     const postOn = wantPost && Boolean(this.postTargets && this.postTargets.ok);
     const useBloom = postOn && look.bloom !== false;
     const useTemporal = postOn && look.temporal !== false;
-    const motionShutter = postOn && beauty ? Math.max(0, Math.min(4, Number(look.motionShutter ?? 0) || 0)) : 0;
+    // RGBA8 fallback cannot store signed velocity, so motion blur is skipped.
+    const motionShutter = postOn && beauty && this.postFormat !== this.gl.RGBA8 && this.postTargets.velocity && this.postTargets.motion ? wantMotionShutter : 0;
     const lookKey = [
       look.exposure, look.emissionStrength, look.smokeAbsorption, look.scatter, look.ambient,
       look.vignette, look.gamma, look.rampPos, look.lightAzimuth, look.lightElevation,
@@ -1672,7 +1699,7 @@ export class VolumeRenderer {
       }
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.bindVertexArray(null);
-      if (sprites && sprites.count > 0 && sprites.data && sprites.data.length >= sprites.count * 11) {
+      const drawSprites = (sprites && sprites.count > 0 && sprites.data && sprites.data.length >= sprites.count * 11) ? () => {
         const su = this.spriteUniforms;
         gl.useProgram(this.spriteProgram);
         gl.uniform3fv(su.uRo, ro);
@@ -1692,8 +1719,12 @@ export class VolumeRenderer {
         gl.disable(gl.BLEND);
         gl.bindVertexArray(null);
         gl.useProgram(this.program);
+      } : null;
+      if (postOn) {
+        this._finishPost(this.canvas.width, this.canvas.height, look, useBloom, useTemporal, `${yaw},${pitch},${zoom},${cam.fov},${cam.roll},${cam.lensZoom},${lookKey}`, motionShutter, drawSprites);
+      } else if (drawSprites) {
+        drawSprites();
       }
-      if (postOn) this._finishPost(this.canvas.width, this.canvas.height, look, useBloom, useTemporal, `${yaw},${pitch},${zoom},${cam.fov},${cam.roll},${cam.lensZoom},${lookKey}`, motionShutter);
     } else {
       gl.uniform1f(u.uRes, this.res || 1);
       gl.uniform1f(u.uCols, this.cols || 1);
