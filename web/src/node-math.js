@@ -364,3 +364,264 @@ export function applyGenericWrites(graph, frame, fps) {
   }
   return count;
 }
+
+// ---------- colour graph kinds (desktop params/colour.rs and colour_map.rs) ----------
+export const RAMP_CHANNELS = ["age", "density", "temperature", "speed"];
+
+function colour3(value, fallback = [0, 0, 0]) {
+  if (!Array.isArray(value) || value.length < 3) return fallback.slice();
+  return [Number(value[0]) || 0, Number(value[1]) || 0, Number(value[2]) || 0];
+}
+
+// ColourRampParams::ordered: clamp stop positions to 0..1 and sort by position.
+export function colourRampOrdered(params) {
+  const p = params || {};
+  const stops = (Array.isArray(p.stops) ? p.stops : []).map((stop) => ({
+    at: clamp(Number(stop?.at) || 0, 0, 1),
+    color: colour3(stop?.color),
+  }));
+  stops.sort((a, b) => a.at - b.at);
+  return stops;
+}
+
+// ColourRampParams::sample: colour at `t`, held flat outside the first and last stop.
+export function colourRampSample(params, t) {
+  const stops = colourRampOrdered(params);
+  if (!stops.length) return [0, 0, 0];
+  const first = stops[0];
+  const last = stops[stops.length - 1];
+  if (t <= first.at || stops.length === 1) return first.color.slice();
+  if (t >= last.at) return last.color.slice();
+  for (let i = 0; i < stops.length - 1; i++) {
+    const low = stops[i], high = stops[i + 1];
+    if (t >= low.at && t <= high.at) {
+      const span = high.at - low.at;
+      const frac = span > 0 ? (t - low.at) / span : 0;
+      return [0, 1, 2].map((c) => low.color[c] + (high.color[c] - low.color[c]) * frac);
+    }
+  }
+  return last.color.slice();
+}
+
+// ColourRampParams::packed: four control points [position, r, g, b] at 0, 1/3, 2/3, 1.
+export function colourRampPacked(params) {
+  return [0, 1, 2, 3].map((i) => {
+    const at = i / 3;
+    const color = colourRampSample(params, at);
+    return [at, color[0], color[1], color[2]];
+  });
+}
+
+// ColourRampParams::source_code: temperature 0, density 1, age 2 (smoke age 4), speed 3.
+export function colourRampSourceCode(params) {
+  const p = params || {};
+  const channel = RAMP_CHANNELS.includes(p.channel) ? p.channel : "age";
+  if (channel === "age" && p.age_field) return 4;
+  return { temperature: 0, density: 1, age: 2, speed: 3 }[channel];
+}
+
+// ColourSelectorParams::sample_with: a wired ramp is sampled at `position`;
+// otherwise the fixed ember ramp is used.
+export function colourSelectorSample(params, gradientStops = null) {
+  const p = params || {};
+  const position = Number.isFinite(Number(p.position)) ? Number(p.position) : 0.5;
+  if (Array.isArray(gradientStops) && gradientStops.length) {
+    return colourRampSample({ stops: gradientStops }, position);
+  }
+  const t = clamp(position, 0, 1);
+  const stops = [
+    [0.0, [0.08, 0.02, 0.12]],
+    [0.35, [0.85, 0.14, 0.05]],
+    [0.70, [1.0, 0.62, 0.12]],
+    [1.0, [1.0, 0.96, 0.82]],
+  ];
+  for (let i = 0; i < stops.length - 1; i++) {
+    const left = stops[i], right = stops[i + 1];
+    if (t <= right[0]) {
+      const span = Math.max(right[0] - left[0], 1.0e-5);
+      const k = clamp((t - left[0]) / span, 0, 1);
+      return [0, 1, 2].map((c) => left[1][c] + (right[1][c] - left[1][c]) * k);
+    }
+  }
+  return stops[3][1].slice();
+}
+
+// ColourAdjustParams::is_identity.
+export function colourAdjustIsIdentity(params) {
+  const p = params || {};
+  const strength = Number.isFinite(Number(p.strength)) ? Number(p.strength) : 1;
+  const hue = Number.isFinite(Number(p.hue)) ? Number(p.hue) : 0;
+  const saturation = Number.isFinite(Number(p.saturation)) ? Number(p.saturation) : 1;
+  const brightness = Number.isFinite(Number(p.brightness)) ? Number(p.brightness) : 1;
+  const contrast = Number.isFinite(Number(p.contrast)) ? Number(p.contrast) : 1;
+  return strength <= 0 || (hue === 0 && saturation === 1 && brightness === 1 && contrast === 1);
+}
+
+// params::colour::turn_hue, the usual hue rotation matrix around the grey axis.
+export function turnHue(color, degrees) {
+  const rgb = colour3(color);
+  const deg = Number(degrees) || 0;
+  if (deg === 0) return rgb;
+  const angle = deg * Math.PI / 180;
+  const sin = Math.sin(angle), cos = Math.cos(angle);
+  const matrix = [
+    [0.213 + cos * 0.787 - sin * 0.213, 0.715 - cos * 0.715 - sin * 0.715, 0.072 - cos * 0.072 + sin * 0.928],
+    [0.213 - cos * 0.213 + sin * 0.143, 0.715 + cos * 0.285 + sin * 0.140, 0.072 - cos * 0.072 - sin * 0.283],
+    [0.213 - cos * 0.213 - sin * 0.787, 0.715 - cos * 0.715 + sin * 0.715, 0.072 + cos * 0.928 + sin * 0.072],
+  ];
+  return matrix.map((row) => row[0] * rgb[0] + row[1] * rgb[1] + row[2] * rgb[2]);
+}
+
+// ColourAdjustParams::apply: hue turn, saturation, contrast, brightness and
+// strength mix. Values above 1 are kept; negative channels clamp to 0.
+export function colourAdjustApply(params, color) {
+  const p = params || {};
+  const rgb = colour3(color);
+  if (colourAdjustIsIdentity(p)) return rgb;
+  const hue = Number.isFinite(Number(p.hue)) ? Number(p.hue) : 0;
+  const saturation = Number.isFinite(Number(p.saturation)) ? Number(p.saturation) : 1;
+  const brightness = Number.isFinite(Number(p.brightness)) ? Number(p.brightness) : 1;
+  const contrast = Number.isFinite(Number(p.contrast)) ? Number(p.contrast) : 1;
+  const strength = Number.isFinite(Number(p.strength)) ? Number(p.strength) : 1;
+  const turned = turnHue(rgb, hue);
+  const luma = turned[0] * 0.2126 + turned[1] * 0.7152 + turned[2] * 0.0722;
+  const out = turned.map((channel) => {
+    const saturated = luma + (channel - luma) * Math.max(saturation, 0);
+    const contrasted = (saturated - 0.5) * Math.max(contrast, 0) + 0.5;
+    return Math.max(contrasted * Math.max(brightness, 0), 0);
+  });
+  const mix = clamp(strength, 0, 1);
+  return [0, 1, 2].map((c) => rgb[c] + (out[c] - rgb[c]) * mix);
+}
+
+// Desktop colour_map::chain: colour nodes wired into the Render Colour pin,
+// nearest first, stopping at a loop after at most 8 hops.
+export function colourChain(graph, renderId) {
+  const g = graphOf(graph);
+  if (!g) return [];
+  const out = [];
+  let current = Number(renderId);
+  for (let step = 0; step < 8; step++) {
+    const link = (g.links || []).find((l) => l && Number(l.to?.node) === current
+      && (l.to?.pin?.kind || "") === "colour"
+      && (l.to?.pin?.direction || "input") === "input");
+    if (!link) break;
+    const next = Number(link.from?.node);
+    if (!Number.isFinite(next) || out.includes(next)) break;
+    out.push(next);
+    current = next;
+  }
+  return out;
+}
+
+function colourGradientOf(graph, selectorId) {
+  const g = graphOf(graph);
+  if (!g) return null;
+  const link = (g.links || []).find((l) => l && Number(l.to?.node) === Number(selectorId)
+    && (l.to?.pin?.kind || "") === "gradient"
+    && (l.to?.pin?.direction || "input") === "input");
+  if (!link) return null;
+  const node = nodeById(g, link.from?.node);
+  return node && node.type === "colour_ramp" && Array.isArray(node.stops) ? node.stops : null;
+}
+
+// Packed ramp positions with desktop kelvin or 0..1000 scaling.
+function packRampParams(params) {
+  const out = colourRampPacked(params);
+  const channel = RAMP_CHANNELS.includes(params.channel) ? params.channel : "age";
+  for (const point of out) point[0] = channel === "temperature" ? 300 + point[0] * 620 : point[0] * 1000;
+  return out;
+}
+
+// Pure port of desktop colour_map::apply on a small look object. `base` has
+// `ramp` (4 x [position, r, g, b]), `ramp_blackbody`, `ramp_source`,
+// `ramp_scale`, `shade_colour`, `shade_colour_on`, `background_top`,
+// `background_bottom` (same names as desktop LookSettings). Returns
+// `{ changed, look }`; the input is not mutated.
+export function colourLook(graph, renderId, base = {}) {
+  const g = graphOf(graph);
+  const look = {
+    ramp: Array.isArray(base.ramp) ? base.ramp.map((p) => p.slice()) : [[0, 0, 0, 0], [333.3333, 0, 0, 0], [666.6667, 0, 0, 0], [1000, 0, 0, 0]],
+    ramp_blackbody: base.ramp_blackbody ?? 1,
+    ramp_source: base.ramp_source ?? 0,
+    ramp_scale: base.ramp_scale ?? 1,
+    shade_colour: colour3(base.shade_colour, [0.88, 0.92, 0.96]),
+    shade_colour_on: base.shade_colour_on ?? 0,
+    background_top: colour3(base.background_top, [0.1, 0.13, 0.17]),
+    background_bottom: colour3(base.background_bottom, [0.03, 0.04, 0.055]),
+  };
+  let changed = false;
+  const chain = colourChain(g, renderId);
+  for (const id of chain.slice().reverse()) {
+    const node = nodeById(g, id);
+    if (!node) continue;
+    if (node.type === "colour_ramp") {
+      look.ramp = packRampParams(node);
+      look.ramp_blackbody = 0;
+      const channel = RAMP_CHANNELS.includes(node.channel) ? node.channel : "age";
+      look.ramp_source = node.age_field && channel === "age" ? 4 : colourRampSourceCode(node);
+      look.ramp_scale = channel === "temperature" || colourRampSourceCode(node) === 4 ? 1 : 1000;
+      changed = true;
+    } else if (node.type === "gradient_map") {
+      const gain = Math.max(Number(node.strength) || 0, 0);
+      for (const point of look.ramp) { point[1] *= gain; point[2] *= gain; point[3] *= gain; }
+      if (node.invert) {
+        for (const point of look.ramp) point[0] = 1000 - point[0];
+        look.ramp.reverse();
+      }
+      changed = true;
+    } else if (node.type === "colour_adjust") {
+      for (const point of look.ramp) {
+        const colour = colourAdjustApply(node, [point[1], point[2], point[3]]);
+        point[1] = colour[0]; point[2] = colour[1]; point[3] = colour[2];
+      }
+      look.background_top = colourAdjustApply(node, look.background_top);
+      look.background_bottom = colourAdjustApply(node, look.background_bottom);
+      changed = true;
+    } else if (node.type === "colour") {
+      if (node.enabled !== false) {
+        look.shade_colour = colour3(node.color, [0.9, 0.36, 0.12]);
+        look.shade_colour_on = 1;
+      } else {
+        look.shade_colour_on = 0;
+      }
+      changed = true;
+    } else if (node.type === "colour_selector") {
+      if (node.enabled !== false) {
+        look.shade_colour = colourSelectorSample(node, colourGradientOf(g, id));
+        look.shade_colour_on = 1;
+      } else {
+        look.shade_colour_on = 0;
+      }
+      changed = true;
+    }
+  }
+  return { changed, look };
+}
+
+// Evaluated summary for one colour node, shown in the web node panel and
+// exposed by window.__openember.colourValue. `graph` is needed for a Colour
+// Selector wired to a Colour Ramp.
+export function colourNodeValue(graph, nodeOrId) {
+  const g = graphOf(graph);
+  const node = typeof nodeOrId === "object" ? nodeOrId : nodeById(g, nodeOrId);
+  if (!node) return null;
+  switch (node.type) {
+    case "colour":
+      return { kind: "colour", enabled: node.enabled !== false, color: colour3(node.color, [0.9, 0.36, 0.12]) };
+    case "colour_selector":
+      return { kind: "colour_selector", enabled: node.enabled !== false, position: Number(node.position ?? 0.5), color: colourSelectorSample(node, colourGradientOf(g, node.id)) };
+    case "colour_ramp":
+      return { kind: "colour_ramp", source: node.age_field && (node.channel || "age") === "age" ? 4 : colourRampSourceCode(node), packed: colourRampPacked(node), ordered: colourRampOrdered(node) };
+    case "gradient_map":
+      return { kind: "gradient_map", strength: Number(node.strength ?? 1), invert: Boolean(node.invert) };
+    case "colour_adjust":
+      return { kind: "colour_adjust", identity: colourAdjustIsIdentity(node), hue: Number(node.hue ?? 0), saturation: Number(node.saturation ?? 1), brightness: Number(node.brightness ?? 1), contrast: Number(node.contrast ?? 1), strength: Number(node.strength ?? 1) };
+    default:
+      return null;
+  }
+}
+
+export function isColourNode(node) {
+  return Boolean(node && ["colour", "colour_selector", "colour_ramp", "gradient_map", "colour_adjust"].includes(node.type));
+}

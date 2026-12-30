@@ -3,7 +3,7 @@
 // Modulator: Constant, Oscillator, Combine and the generic Math and Time
 // shift modes. The Rust twin tests are
 // crates/openember-graph/tests/v061_web_node_math.rs and v062_web_node_math.rs.
-import { wave, oscillatorValue, constantModulatorValue, modulatorNodeValue, genericWrites, applyGenericWrites } from "../src/node-math.js";
+import { wave, oscillatorValue, constantModulatorValue, modulatorNodeValue, genericWrites, applyGenericWrites, colourRampSample, colourRampPacked, colourRampSourceCode, colourSelectorSample, colourAdjustApply, colourAdjustIsIdentity, colourChain, colourLook, colourNodeValue } from "../src/node-math.js";
 
 const near = (a, b) => Math.abs(a - b) < 1e-4;
 let failed = 0;
@@ -108,5 +108,79 @@ for (const [blend, weight, expected] of combineCases) {
   check("ParamTarget JSON fields are node and param", JSON.stringify({ node: 7, param: "gravity.1" }) === '{"node":7,"param":"gravity.1"}');
 }
 
+// ---- v0.62.0 item 4: colour graph kinds --------------------------------
+// Fixtures shared with crates/openember-app/src/colour_map.rs
+// (`v062_colour_fixtures_match_the_web_check`).
+{
+  const tripleNear = (a, b, tol = 2e-3) => a.every((v, i) => near(v, b[i], tol));
+  const ramp = { stops: [{ at: 0, color: [0, 0, 1] }, { at: 1, color: [0.8, 0.6, 0.4] }, { at: 0.5, color: [1, 0.5, 0] }], channel: "age", age_field: false, strength: 1 };
+  const sample25 = colourRampSample(ramp, 0.25);
+  const sample75 = colourRampSample(ramp, 0.75);
+  check("colour_ramp ordered sample .25", tripleNear(sample25, [0.5, 0.25, 0.5]), JSON.stringify(sample25));
+  check("colour_ramp ordered sample .75", tripleNear(sample75, [0.9, 0.55, 0.2]), JSON.stringify(sample75));
+  check("colour_ramp holds flat below first stop", tripleNear(colourRampSample(ramp, -0.1), [0, 0, 1]));
+  check("colour_ramp holds flat above last stop", tripleNear(colourRampSample(ramp, 2), [0.8, 0.6, 0.4]));
+  const packed = colourRampPacked(ramp);
+  check("colour_ramp packed four points", packed.length === 4 && tripleNear(packed[1].slice(1), [0.6666667, 0.33333334, 0.33333334]) && tripleNear(packed[2].slice(1), [0.93333334, 0.53333336, 0.13333334]), JSON.stringify(packed));
+  check("colour_ramp source codes age/temperature/age_field", colourRampSourceCode(ramp) === 2 && colourRampSourceCode({ channel: "temperature" }) === 0 && colourRampSourceCode({ channel: "density" }) === 1 && colourRampSourceCode({ channel: "speed" }) === 3 && colourRampSourceCode({ channel: "age", age_field: true }) === 4);
+  const sel5 = colourSelectorSample({ position: 0.5 }, null);
+  const sel85 = colourSelectorSample({ position: 0.85 }, null);
+  check("colour_selector fixed ember ramp at .5", tripleNear(sel5, [0.9142857, 0.3457143, 0.08]), JSON.stringify(sel5));
+  check("colour_selector fixed ember ramp at .85", tripleNear(sel85, [1.0, 0.79, 0.47]), JSON.stringify(sel85));
+  const selGrad = colourSelectorSample({ position: 0.25 }, ramp.stops);
+  check("colour_selector wired ramp at .25", tripleNear(selGrad, [0.5, 0.25, 0.5]), JSON.stringify(selGrad));
+  const grey = colourAdjustApply({ saturation: 0, hue: 0, brightness: 1, contrast: 1, strength: 1 }, [0.2, 0.6, 0.9]);
+  check("colour_adjust saturation 0 gives luma grey", tripleNear(grey, [0.53662, 0.53662, 0.53662]), JSON.stringify(grey));
+  check("colour_adjust identity is identity", colourAdjustIsIdentity({ hue: 0, saturation: 1, brightness: 1, contrast: 1, strength: 1 }) && tripleNear(colourAdjustApply({}, [0.2, 0.6, 0.9]), [0.2, 0.6, 0.9]));
+  const hue90 = colourAdjustApply({ hue: 90, saturation: 1, brightness: 1, contrast: 1, strength: 1 }, [0.2, 0.6, 0.9]);
+  check("colour_adjust hue 90 turn", tripleNear(hue90, [0.9, 0.3943, 0.8728]), JSON.stringify(hue90));
+  const contrast0 = colourAdjustApply({ contrast: 0, saturation: 1, brightness: 1, hue: 0, strength: 1 }, [0.2, 0.6, 0.9]);
+  check("colour_adjust contrast 0 flattens to .5", tripleNear(contrast0, [0.5, 0.5, 0.5]), JSON.stringify(contrast0));
+
+  const wire = (from, to, kind = "colour") => ({ from: { node: from, pin: { kind: "colour" } }, to: { node: to, pin: { kind } } });
+  const base = { ramp: [[0, 0, 0, 0], [1000, 0, 0, 0], [2000, 0, 0, 0], [3000, 0, 0, 0]], ramp_blackbody: 1, ramp_source: 0, ramp_scale: 1, shade_colour: [0.88, 0.92, 0.96], shade_colour_on: 0, background_top: [0.1, 0.13, 0.17], background_bottom: [0.03, 0.04, 0.055] };
+  const chainGraph = {
+    nodes: [{ id: 1, type: "colour_ramp", ...ramp }, { id: 2, type: "colour_adjust", hue: 0, saturation: 0, brightness: 1, contrast: 1, strength: 1 }, { id: 3, type: "gradient_map", strength: 0.5, invert: false }, { id: 4, type: "render" }],
+    links: [wire(1, 2), wire(2, 3), wire(3, 4)],
+  };
+  check("colour chain order nearest first", JSON.stringify(colourChain(chainGraph, 4)) === "[3,2,1]");
+  const look = colourLook(chainGraph, 4, base);
+  check("colour chain changes look and clears blackbody", look.changed && look.look.ramp_blackbody === 0 && look.look.ramp_source === 2 && near(look.look.ramp_scale, 1000), JSON.stringify({ b: look.look.ramp_blackbody, s: look.look.ramp_source, sc: look.look.ramp_scale }));
+  const r0 = look.look.ramp[0], r3 = look.look.ramp[3];
+  check("gradient_map halves end colour and adjust greys it", tripleNear([r0[1], r0[2], r0[3]], [0.0361, 0.0361, 0.0361]) && tripleNear([r3[1], r3[2], r3[3]], [0.31404, 0.31404, 0.31404]) && near(r3[0], 1000), JSON.stringify(look.look.ramp));
+
+  const invertGraph = {
+    nodes: [{ id: 1, type: "colour_ramp", ...ramp }, { id: 2, type: "gradient_map", strength: 1, invert: true }, { id: 3, type: "render" }],
+    links: [wire(1, 2), wire(2, 3)],
+  };
+  const inv = colourLook(invertGraph, 3, base).look;
+  check("gradient_map invert swaps ramp ends", tripleNear(inv.ramp[0].slice(1), [0.8, 0.6, 0.4]) && tripleNear(inv.ramp[3].slice(1), [0, 0, 1]) && near(inv.ramp[3][0], 1000), JSON.stringify(inv.ramp));
+
+  const colourGraph = { nodes: [{ id: 1, type: "colour", color: [0.2, 0.6, 0.9], enabled: true }, { id: 2, type: "render" }], links: [wire(1, 2)] };
+  const cOn = colourLook(colourGraph, 2, base).look;
+  check("colour enabled sets shade colour", cOn.shade_colour_on === 1 && tripleNear(cOn.shade_colour, [0.2, 0.6, 0.9]), JSON.stringify(cOn.shade_colour));
+  colourGraph.nodes[0].enabled = false;
+  check("colour disabled turns shading off", colourLook(colourGraph, 2, base).look.shade_colour_on === 0);
+
+  const selectorGraph = {
+    nodes: [{ id: 1, type: "colour_ramp", ...ramp }, { id: 2, type: "colour_selector", position: 0.25, enabled: true }, { id: 3, type: "render" }],
+    links: [{ from: { node: 1, pin: { kind: "gradient" } }, to: { node: 2, pin: { kind: "gradient" } } }, wire(2, 3)],
+  };
+  check("colour_selector chain reaches selector", JSON.stringify(colourChain(selectorGraph, 3)) === "[2]");
+  const sOn = colourLook(selectorGraph, 3, base).look;
+  check("colour_selector wired ramp sets shade colour", sOn.shade_colour_on === 1 && tripleNear(sOn.shade_colour, [0.5, 0.25, 0.5]), JSON.stringify(sOn.shade_colour));
+  selectorGraph.nodes[1].position = 0.5;
+  selectorGraph.nodes[1].enabled = true;
+  selectorGraph.links.splice(0, 1);
+  const sFixed = colourLook(selectorGraph, 3, base).look;
+  check("colour_selector fixed ramp sets shade colour", sFixed.shade_colour_on === 1 && tripleNear(sFixed.shade_colour, [0.9142857, 0.3457143, 0.08]), JSON.stringify(sFixed.shade_colour));
+
+  const summary = colourNodeValue(colourGraph, 1);
+  check("colour node summary reports enabled/color", summary && summary.kind === "colour" && summary.enabled === false && tripleNear(summary.color, [0.2, 0.6, 0.9]), JSON.stringify(summary));
+  check("colour ramp summary reports source and packed", colourNodeValue({ nodes: [{ id: 1, type: "colour_ramp", ...ramp }], links: [] }, 1).source === 2);
+  check("colour selector summary samples fixed ramp", tripleNear(colourNodeValue({ nodes: [{ id: 1, type: "colour_selector", position: 0.5, enabled: true }], links: [] }, 1).color, [0.9142857, 0.3457143, 0.08]));
+  check("gradient map and adjust summaries", colourNodeValue({ nodes: [{ id: 1, type: "gradient_map", strength: 0.5, invert: true }], links: [] }, 1).invert === true && colourNodeValue({ nodes: [{ id: 2, type: "colour_adjust", saturation: 0, hue: 0, brightness: 1, contrast: 1, strength: 1 }], links: [] }, 2).identity === false);
+}
+
 if (failed) { console.log(`node kinds check failed: ${failed}`); process.exit(1); }
-console.log("node kinds check passed: mod_constant, oscillator, generic math, combine, time shift and parameter wiring match the desktop fixtures");
+console.log("node kinds check passed: mod_constant, oscillator, generic math, combine, time shift, parameter wiring and colour graph kinds match the desktop fixtures");
