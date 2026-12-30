@@ -701,13 +701,15 @@ button, input, select { font-family: inherit; }
 .oe-add-card[hidden], .oe-add-group[hidden] { display: none; }
 .oe-add-label { font-size: var(--spectrum-font-size-75); font-weight: var(--spectrum-bold-font-weight); line-height: var(--spectrum-line-height-font-size-75); }
 .oe-add-desc { font-size: var(--spectrum-font-size-50); line-height: var(--spectrum-line-height-font-size-50); color: var(--spectrum-neutral-subdued-content-color-default); }
-.oe-export-item { display: flex; gap: var(--spectrum-spacing-200); align-items: flex-start; justify-content: space-between; padding: var(--spectrum-spacing-200) 0; border-bottom: var(--spectrum-border-width-100) solid var(--spectrum-gray-300); }
+.oe-export-item { display: flex; flex-wrap: wrap; gap: var(--spectrum-spacing-200); align-items: flex-start; justify-content: space-between; padding: var(--spectrum-spacing-200) 0; border-bottom: var(--spectrum-border-width-100) solid var(--spectrum-gray-300); }
 .oe-export-item:last-of-type { border-bottom: 0; }
-.oe-export-text { min-width: 0; }
+.oe-export-text { flex: 1 1 100%; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .oe-export-text h3 { font-size: var(--spectrum-font-size-100); font-weight: var(--spectrum-bold-font-weight); line-height: var(--spectrum-line-height-font-size-100); margin: 0 0 var(--spectrum-spacing-25); }
 .oe-export-text p { margin: 0; font-size: var(--spectrum-font-size-75); line-height: var(--spectrum-line-height-font-size-75); color: var(--spectrum-neutral-subdued-content-color-default); }
-.oe-export-controls { display: flex; gap: var(--spectrum-spacing-75); align-items: center; flex: none; flex-wrap: wrap; }
+.oe-export-controls { display: flex; gap: var(--spectrum-spacing-75); align-items: center; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-start; min-width: 0; max-width: 100%; }
+.oe-export-controls > * { min-width: 0; max-width: 100%; }
 .oe-export-controls .spectrum-Picker-input { width: auto; max-width: 170px; }
+.oe-export-controls .oe-text { flex: 1 1 var(--oe-t3-field-value-col); width: auto; min-width: 0; max-width: 100%; }
 .oe-export-foot { margin: var(--spectrum-spacing-100) 0 0; font-size: var(--spectrum-font-size-75); line-height: var(--spectrum-line-height-font-size-75); color: var(--spectrum-neutral-subdued-content-color-default); }
 #export-flash { margin: var(--spectrum-spacing-100) 0 0; }
 #export-flash[hidden] { display: none; }
