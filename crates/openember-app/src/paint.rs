@@ -7,6 +7,25 @@ use openember_ui::{ScenePreset, UiOutput};
 use crate::app::{AppError, RenderKey, State, ViewMode, needs_reset};
 
 impl State {
+    /// True when a floating egui window is open over the viewport. Viewport
+    /// gizmos are appended after the egui paint jobs, so they must be hidden
+    /// while one of these windows is up or they draw over its controls.
+    pub(crate) fn floating_window_open(&self) -> bool {
+        self.profiler_panel_open
+            || self.render_settings_open
+            || self.statistics_open
+            || self.shortcuts.open
+            || self.hotkeys.open
+            || self.preferences_ui.open
+            || self.palette.open.is_some()
+            || self.queue_ui.open
+            || self.project_manager.open
+            || self.library.open
+            || self.variations.open
+            || self.export.open
+            || self.start_state
+    }
+
     /// Reads the solver volume and rebuilds the Preview tab's channel tiles
     /// when the Preview tab is up and the frame or grid changed.
     pub(crate) fn refresh_preview(&mut self) {
@@ -166,9 +185,10 @@ impl State {
         };
         let mut jobs: Vec<egui::ClippedPrimitive> = paint_jobs.to_vec();
         let overlay_camera = self.overlay_camera(points);
-        // The Performance panel is a full overlay; keep the viewport gizmos from
-        // painting on top of it.
-        if draw_scene && !self.profiler_panel_open {
+        // Floating windows (Performance, Render Settings, palettes, dialogs)
+        // paint before these appended jobs; keep the viewport gizmos from
+        // drawing on top of their controls.
+        if draw_scene && !self.floating_window_open() {
             let colliders = crate::collider_gizmo::shapes(&self.document.graph);
             let mesh_root = crate::mesh_root::root_for(self.document_path.as_deref());
             jobs.extend(crate::collider_gizmo::jobs(
