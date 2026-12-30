@@ -2,6 +2,89 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.63.0] — 2026-12-30
+
+OpenEmber 0.63.0 closes the v0.62.0 "not verified" web and UI list: generic
+modulator writes now reach the live web solver, the evaluated colour graph
+drives the web viewport look when wired, particle range ZIP exports resume from
+a previous ZIP, narrow-panel wrapping defects are fixed with before/after
+stills, and the desktop workbench CI artifact was compared with the UI system
+(fixing viewport gizmos that drew over floating windows). Software GL/Vulkan
+only; no hardware GPU, hardware Vulkan adapter, display server, Houdini, Safari,
+Firefox or phone check was done.
+
+- **Generic modulator output reaches the live web solver (PR #93).** The Rust
+  web engine `Engine::step_once` compiles a per-frame runtime copy of the graph
+  with `apply_modulation` (desktop runtime-copy rule), so an oscillator or
+  modulator targeting a real parameter (`emitter.fuel`, `emitter.temperature`,
+  `force.strength`) changes the solver each step without changing the stored
+  project. Desktop-pinned tests: `crates/openember-graph/tests/v063_modulator_live.rs`
+  (1 passed: compiled emitter fuel 0.25 -> 2.0 and force strength 0.5 -> 3.0
+  after `apply_modulation`, stored graph unchanged) and `openember-web` 11
+  passed including the live engine test (fuel/strength 0 -> 2.0/3.0, density
+  > 0 after 8 steps, stored values stay 0). Chromium probe: constant value
+  3 -> 0.2 and oscillator amplitude 2 -> 6 changed `solverProject()` fuel from
+  3 to 0.2 and temperature from 2 to 6; 12-step `densitySum` 372.28 -> 276.28,
+  `temperatureSum` 1015.12 -> 1159.28; stored project fuel/temperature stayed
+  0.75/2.4. Limits: generic writes use 60 fps; particle sprite flight still
+  reads stored compiled emitters/forces; collider-derived solids and domain
+  configurations still come from the stored graph; the JS probe helper does
+  not type-check integer targets (the Rust runtime does). Known limits are
+  recorded in `docs/PARITY.md`; `docs/measurements/v0.63.0-item1.md`.
+- **Colour graph drives the web viewport look (PR #94).** `lookFromRender()`
+  uses `colourLook` when a colour node is wired into the Render Colour pin;
+  without one the plain Render look is returned unchanged (`colourGraph.changed`
+  false, bgTop [0.1,0.13,0.17], bgBottom [0.03,0.04,0.055], shade off).
+  `background_top/bottom` and `shade_colour/on` map to shader look fields
+  (`uShadeColour`/`uShadeOn` added to WebGL 2 and WebGL 1); the full evaluated
+  result is exposed as `look.colourGraph`. Chromium probe edited saved ramp
+  stops to red/blue: `look.colourGraph.ramp` became
+  `[[0,1,0,0],[333.3333,0.6667,0,0.3333],[666.6667,0.3333,0,0.6667],[1000,0,0,1]]`;
+  `renderNow()` ran WebGL 2 worker with no page errors (first frame 458.7 ms).
+  Web node-kind checks 68 passed. Limit: the flame shader still uses the
+  gas-temperature blackbody curve; ramp control points are exposed and cache
+  keyed, while background and smoke shade colour drive the shader.
+  `docs/measurements/v0.63.0-item2.md`.
+- **Resumable particle range ZIP exports (PR #95).** `web/src/export-formats.js`
+  adds `readZip` (STORE, CRC/size checks), `buildParticleRangeZip` and
+  `particleZipResumePlan`; the manifest is the first archive entry and a
+  re-export reuses matching frames from a previous ZIP and re-encodes only
+  missing or corrupt frames. `window.__openember.exportParticlesRangeZip`
+  accepts `previousZip` (Uint8Array/ArrayBuffer/Blob) and caches the last ZIP
+  for same-session resume; the Export dialog ZIP button uses it. Real-file test
+  in `web/scripts/check-export-formats.mjs`: first ZIP 221,981 bytes; after
+  deleting `spark.4.json` the damaged ZIP was 148,272 bytes; rerun reused
+  frames 2 and 6, encoded only frame 4 (checksum `3987c540a5502a96`), output
+  221,981 bytes, manifest `resumed: 2`, `unzip -t` clean; corrupt frame reused
+  only frame 2; step change encoded 5 frames. Chromium probe first ZIP 221,981
+  bytes with manifest first; previousZip/Blob/session reuse 3 frames. Limits:
+  real folder picker still not driven; manifest is authored after frame
+  encoding/reuse and written first in the archive, not streamed to disk before
+  frames; `readZip` is STORE-only; after reload pass `previousZip` (no
+  persisted-file UI yet). `docs/measurements/v0.63.0-item3.md`.
+- **Narrow-panel wrapping fix (PR #96).** `.oe-export-item`, `.oe-export-text`
+  and `.oe-export-controls` now wrap and shrink in a 240 px panel;
+  `.oe-node-value, .oe-node-write` wrap inside the panel/card. Measured at
+  240 px in a 1440x900 viewport: export panel `scrollWidth`/`clientWidth`
+  326/238 -> 238/238, content height 3,336 -> 477 px, overflowing controls
+  1 -> 0; workbench colour lines 305/257 px (+78/+30 overflow) -> 214 px
+  (-13 inside the 240 px card). Dark/light before/after 1440x900 stills in
+  `docs/measurements/v0.63.0-item4-*.png`; `docs/DESIGN_AUDIT.md` updated.
+- **Desktop workbench comparison and gizmo fix (PR #97).** The main CI artifact
+  `workbench-desktop-shots` (run 52828866792, 19 PNGs) was compared with the
+  desktop primitives/tokens. Real defect: viewport rotation gizmo rings drew
+  over the foreground Render Settings window in every materials capture. Added
+  `State::floating_window_open()` (`paint.rs`) and used it for gizmo painting
+  and `camera.rs` ring picking. Render Settings body saturated-pixel probe:
+  dark 4,959 -> 860 (remaining = colour swatches), light 3,032 -> 0. Release
+  build passed; `rotation_gizmo` tests 5 passed. Before/after 1440x900 stills
+  in `docs/measurements/v0.63.0-item5-*.png`; `docs/DESIGN_AUDIT.md` updated.
+  Limit: local captures used software Vulkan (Lavapipe); other materials after
+  states are refreshed by CI `workbench-shots` after merge.
+- **Docs batch (PR #98).** README, web/README.md, ROADMAP, PARITY rows for
+  items 1-3 and CHANGELOG updated; hardware-GPU, Houdini, Safari, Firefox and
+  phone boxes stay open.
+
 ## [0.62.0] — 2026-12-30
 
 OpenEmber 0.62.0 closes the v0.62.0 web parity round: multi-frame particle

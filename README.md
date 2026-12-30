@@ -117,6 +117,20 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > `docs/PARITY.md` and `docs/ROADMAP.md`. Measurements are under
 > `docs/measurements/v0.62.0-item*.md`; the hardware-GPU and Houdini boxes stay
 > open and no hardware-GPU claim is made.
+> The v0.63.0 round feeds generic modulator writes into the live web solver
+> (emitter fuel/temperature and force strength; Chrome probe density sum
+> 372.28 -> 276.28), makes the evaluated colour graph drive the viewport look
+> when wired (background and smoke shade colour, exposed `look.colourGraph`
+> ramp; plain Render look stays the fallback), adds resumable particle range
+> ZIP downloads (real-file test deleted one frame: 2 frames reused, 1 encoded,
+> ZIP 221,981 bytes), fixes narrow-panel wrapping of the export row and colour
+> value line (240 px panel: overflow 87 px -> 0), and fixes viewport gizmos
+> drawing over Render Settings (materials dark saturated pixels 4,959 -> 860).
+> Limits left open: the flame shader still uses the gas-temperature blackbody
+> curve rather than the ramp control points, generic writes use 60 fps, ZIP
+> resume is in-memory/session plus `previousZip` and still needs a real folder
+> picker check, and no hardware-GPU/Safari/Firefox/phone check is made.
+> Measurements are under `docs/measurements/v0.63.0-item*.md`.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window in the Adobe Spectrum 2 dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_spectrum2_dark_1600x1200.png)
