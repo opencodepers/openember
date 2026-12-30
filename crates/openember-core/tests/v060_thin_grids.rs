@@ -86,10 +86,7 @@ fn thin_grids_keep_the_pressure_residual_bounded_over_eight_cycles() {
             grid.size
         );
         if eight > one * 1.5 {
-            grew.push(format!(
-                "{:?} {one:e} -> {eight:e}",
-                grid.size
-            ));
+            grew.push(format!("{:?} {one:e} -> {eight:e}", grid.size));
         }
     }
     assert!(
