@@ -40,9 +40,11 @@ pub fn export(
     let resumable = matches!(settings.format, Format::Png | Format::Exr)
         && settings.resolved_aovs().is_empty()
         && settings.extra_grids.is_empty();
+    let identity = source.source_identity();
     if resumable {
         let previous = manifest::read(&folder.join("manifest.json")).ok();
         if let Some(old) = previous
+            && old.source_identity == identity
             && old.name == settings.name
             && old.start == settings.start
             && old.end == settings.end
@@ -184,6 +186,7 @@ pub fn export(
     let manifest_path = folder.join("manifest.json");
     let mut manifest = Manifest::new(settings, &written, cancelled, mp4_skipped);
     manifest.resumed = resumed;
+    manifest.source_identity = identity;
     manifest.aovs = aov_paths
         .into_iter()
         .map(|(name, paths)| ManifestAov {
