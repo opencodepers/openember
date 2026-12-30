@@ -1190,6 +1190,18 @@ function detailsForRender(node) {
       <span class="spectrum-Switch-track" aria-hidden="true"></span>
     </span>
   </div>`;
+  const selfShadowHalfId = addBinding({
+    kind: "toggle", label: "Half-res density shadow", rerender: false,
+    get: () => state.web.selfShadowHalf === true,
+    set: (v) => { state.web.selfShadowHalf = Boolean(v); syncWeb(); state.renderer?.resetHistory?.(); state.renderDirty = true; state.lastRenderAt = 0; },
+  });
+  h += `<div class="oe-row-toggle spectrum-Switch">
+    <label class="spectrum-Switch-label" for="${selfShadowHalfId}" title="March density self-shadow toward the key light from a baked half-resolution transmittance volume sampled from the solver density: fewer texture reads in the beauty shader, approximate penumbra from the half grid. Off keeps the full-resolution density march and is the default for quality. WebGL 1 is unchanged.">Half-res density shadow</label>
+    <span class="spectrum-Switch-control">
+      <input id="${selfShadowHalfId}" class="spectrum-Switch-input" type="checkbox" role="switch" data-bind="${selfShadowHalfId}"${state.web.selfShadowHalf === true ? " checked" : ""}>
+      <span class="spectrum-Switch-track" aria-hidden="true"></span>
+    </span>
+  </div>`;
   const selfShadowStepsSpec = {
     kind: "range", label: "Self-shadow steps", min: 0, max: 16, step: 1, decimals: 0,
     get: () => clamp(Number.isFinite(Number(state.web.selfShadowSteps)) ? Math.round(Number(state.web.selfShadowSteps)) : 4, 0, 16),
@@ -1561,7 +1573,7 @@ function renderDetails() {
 
 // ---------- state sync with the engine ----------
 function syncWeb() {
-  const web = { version: 1, resolution: state.web.resolution, quality: state.web.quality, tonemap: state.web.tonemap, aov: state.web.aov, domainView: state.web.domainView, scene: state.web.scene !== false, bloom: state.web.bloom !== false, temporal: state.web.temporal !== false, selfShadow: state.web.selfShadow !== false, selfShadowSteps: clamp(Number.isFinite(Number(state.web.selfShadowSteps)) ? Math.round(Number(state.web.selfShadowSteps)) : 4, 0, 16), motionShutter: clamp(Number.isFinite(Number(state.web.motionShutter)) ? Number(state.web.motionShutter) : 0, 0, 4) };
+  const web = { version: 1, resolution: state.web.resolution, quality: state.web.quality, tonemap: state.web.tonemap, aov: state.web.aov, domainView: state.web.domainView, scene: state.web.scene !== false, bloom: state.web.bloom !== false, temporal: state.web.temporal !== false, selfShadow: state.web.selfShadow !== false, selfShadowSteps: clamp(Number.isFinite(Number(state.web.selfShadowSteps)) ? Math.round(Number(state.web.selfShadowSteps)) : 4, 0, 16), selfShadowHalf: state.web.selfShadowHalf === true, motionShutter: clamp(Number.isFinite(Number(state.web.motionShutter)) ? Number(state.web.motionShutter) : 0, 0, 4) };
   if (Number.isFinite(Number(state.web.gamma)) && state.web.gamma !== null) web.gamma = Number(state.web.gamma);
   state.project.web = web;
 }
@@ -1957,6 +1969,7 @@ function lookFromRender() {
     temporal: state.web.temporal !== false,
     selfShadow: state.web.selfShadow !== false,
     selfShadowSteps: clamp(Number.isFinite(Number(state.web.selfShadowSteps)) ? Math.round(Number(state.web.selfShadowSteps)) : 4, 0, 16),
+    selfShadowHalf: state.web.selfShadowHalf === true,
     selfShadowDistance: 0.65,
     selfShadowStrength: 1.0,
     motionShutter: clamp(Number.isFinite(Number(state.web.motionShutter)) ? Number(state.web.motionShutter) : 0, 0, 4),
@@ -3865,6 +3878,7 @@ async function adoptProject(project, { presetId = null, description = "", title 
     temporal: project.web?.temporal !== undefined ? project.web.temporal !== false : !state.renderer?.software,
     selfShadow: project.web?.selfShadow !== undefined ? project.web.selfShadow !== false : true,
     selfShadowSteps: Number.isFinite(Number(project.web?.selfShadowSteps)) ? clamp(Math.round(Number(project.web.selfShadowSteps)), 0, 16) : 4,
+    selfShadowHalf: project.web?.selfShadowHalf === true,
     motionShutter: Number.isFinite(Number(project.web?.motionShutter)) ? clamp(Number(project.web.motionShutter), 0, 4) : 0,
   };
   syncWeb();
@@ -4531,6 +4545,7 @@ async function saveProject() {
     domainView: state.web.domainView, scene: state.web.scene !== false,
     bloom: state.web.bloom !== false, temporal: state.web.temporal !== false,
     selfShadow: state.web.selfShadow !== false, selfShadowSteps: state.web.selfShadowSteps,
+    selfShadowHalf: state.web.selfShadowHalf === true,
     motionShutter: state.web.motionShutter,
     app: "openember-web", appVersion: state.build.version,
   };
@@ -4817,7 +4832,7 @@ const api = {
     nodes: graph()?.nodes.length || 0, links: graph()?.links.length || 0, emitters: emitterNodes().length,
     substeps: state.substeps || 0, stepMs: +(state.stepMs || 0).toFixed(2), renderMs: +(state.renderMs || 0).toFixed(1), frameMs: +(state.frameMs || 0).toFixed(1), quality: state.web.quality,
     web: { ...state.web }, aov: state.web.aov, tonemap: state.web.tonemap,
-    limits: state.limits || null, renderPost: state.renderer?.lastPost || null, rendererHdr: state.renderer?.postFormat || null, renderer: { mode: state.renderer?.mode || "main", fallbackError: state.rendererFallback || null },
+    limits: state.limits || null, renderPost: state.renderer?.lastPost || null, rendererHdr: state.renderer?.postFormat || null, renderer: { mode: state.renderer?.mode || "main", fallbackError: state.rendererFallback || null, shadowBuildMs: +(state.renderer?.lastShadowBuildMs || 0).toFixed(2) },
     domains: (() => {
       const engine = state.engine;
       const worker = state.solver.enabled ? state.solver.domains : null;
@@ -4944,6 +4959,7 @@ const api = {
       p.uploadMs = +upload.toFixed(2);
       p.drawMs = +(total - upload).toFixed(2);
       p.frameMs = +total.toFixed(2);
+      p.shadowBuildMs = +(state.renderer?.shadowBuildMsThisFrame || 0).toFixed(2);
       state.lastFrame = { ...(state.lastFrame || {}), frameMs: p.frameMs, uploadMs: p.uploadMs, drawMs: p.drawMs };
       p.rendererMode = state.renderer?.mode || "main";
       return p;

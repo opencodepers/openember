@@ -91,6 +91,10 @@ const float HALF_BOX = ${HALF.toFixed(3)};
 const float WORLD = ${WORLD.toFixed(3)};
 uniform sampler3D uFields;
 uniform sampler3D uVel;
+// 0.62.0 half-resolution density shadow volume: a transmittance volume baked
+// from the solver density on a half-resolution grid, sampled only by densitySelfShadow.
+uniform sampler3D uShadowFields;
+uniform int uSelfShadowHalf;
 uniform vec3 uRo;
 uniform vec3 uRight;
 uniform vec3 uUp;
@@ -287,6 +291,11 @@ float densitySelfShadow(vec3 position, float jitter) {
   float stepLen = extent * uSelfShadowDistance / float(steps);
   vec3 point = position + light * stepLen * (0.15 + 0.5 * jitter);
   float optical = 0.0;
+  if (uSelfShadowHalf != 0) {
+    // Half-resolution transmittance volume, baked on the CPU from the same
+    // density light march: one tap replaces the step loop for this sample.
+    return clamp(texture(uShadowFields, position / WORLD + 0.5).r, 0.0, 1.0);
+  }
   for (int i = 0; i < 16; i++) {
     if (i >= steps) break;
     if (any(lessThan(point, vec3(-HALF_BOX))) || any(greaterThan(point, vec3(HALF_BOX)))) break;
@@ -1159,6 +1168,9 @@ export class VolumeRenderer {
       this._setupPost();
       this.fields3d = null;
       this.vel3d = null;
+      this.shadow3d = null;
+      this.shadowPack = null;
+      this.shadowChannels = 1;
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     } else {
       const hp = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
@@ -1420,7 +1432,7 @@ export class VolumeRenderer {
     this.historyReset = true;
   }
 
-  _make3DTexture(internalFormat) {
+  _make3DTexture(internalFormat, res = this.res) {
     const gl = this.gl;
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_3D, tex);
@@ -1429,7 +1441,7 @@ export class VolumeRenderer {
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
-    gl.texStorage3D(gl.TEXTURE_3D, 1, internalFormat, this.res, this.res, this.res);
+    gl.texStorage3D(gl.TEXTURE_3D, 1, internalFormat, res, res, res);
     return tex;
   }
 
@@ -1454,6 +1466,109 @@ export class VolumeRenderer {
         this.textureNote = "nearest sampling";
       }
     }
+    // Half-resolution transmittance volume for the optional density self-shadow
+    // march, baked from the full density field sampled at half-cell steps.
+    const shadowRes = Math.max(1, this.res >> 1);
+    // R16F holds one density channel in a quarter of the RGBA16F storage and
+    // is filterable in core WebGL 2. Fall back to RGBA16F/32F if the driver
+    // rejects it.
+    gl.getError();
+    this.shadow3d = this._make3DTexture(gl.R16F, shadowRes);
+    this.shadowChannels = 1;
+    if (gl.getError() !== gl.NO_ERROR) {
+      gl.deleteTexture(this.shadow3d);
+      const shadowFormat = this.floatFormat === "rgba32f" ? gl.RGBA32F : gl.RGBA16F;
+      this.shadow3d = this._make3DTexture(shadowFormat, shadowRes);
+      this.shadowChannels = 4;
+      if (gl.getError() !== gl.NO_ERROR) {
+        gl.deleteTexture(this.shadow3d);
+        this.shadow3d = null;
+      }
+    }
+    this.shadowRes = shadowRes;
+    this.shadowPack = null;
+    this.shadowKey = "";
+  }
+
+  // Copies the full density field so the half-resolution shadow volume can be
+  // baked when the key light, absorption or shadow steps change.
+  _storeShadowDensity(densityAt, res) {
+    const cells = res * res * res;
+    if (!this.shadowDensity || this.shadowDensity.length !== cells) this.shadowDensity = new Float32Array(cells);
+    const out = this.shadowDensity;
+    for (let i = 0; i < cells; i++) out[i] = Math.max(0, densityAt(i));
+    this.shadowDensityRes = res;
+    this.shadowKey = "";
+  }
+
+  // Nearest full-resolution density cell at a world point. The baked table is
+  // half resolution and is sampled linearly by the shader, so the bake avoids
+  // a trilinear read per tap and stays cheap on the worker.
+  _sampleShadowDensity(px, py, pz) {
+    const res = this.shadowDensityRes;
+    const ix = Math.max(0, Math.min(res - 1, Math.round((px / WORLD + 0.5) * res - 0.5)));
+    const iy = Math.max(0, Math.min(res - 1, Math.round((py / WORLD + 0.5) * res - 0.5)));
+    const iz = Math.max(0, Math.min(res - 1, Math.round((pz / WORLD + 0.5) * res - 0.5)));
+    return this.shadowDensity[ix + iy * res + iz * res * res];
+  }
+
+  // Bakes the half-resolution density self-shadow volume: for every half cell
+  // the same density-weighted march toward the key light as the beauty shader,
+  // stored as one transmittance value per cell.
+  _buildHalfShadowVolume(light, absorb, steps, distance, strength) {
+    const res = this.shadowDensityRes;
+    if (!this.shadowDensity || !res || !this.shadow3d || steps <= 0 || strength <= 0) return;
+    const key = [res, light[0].toFixed(4), light[1].toFixed(4), light[2].toFixed(4),
+      absorb.toFixed(3), steps, distance.toFixed(3), strength.toFixed(3)].join(",");
+    if (this.shadowKey === key) return;
+    const gl = this.gl;
+    const hr = Math.max(1, res >> 1);
+    const channels = this.shadowChannels === 4 ? 4 : 1;
+    if (this.shadowRes !== hr || !this.shadowPack || this.shadowPack.length !== hr * hr * hr * channels) {
+      if (this.shadow3d) gl.deleteTexture(this.shadow3d);
+      const shadowFormat = channels === 1 ? gl.R16F : (this.floatFormat === "rgba32f" ? gl.RGBA32F : gl.RGBA16F);
+      this.shadow3d = this._make3DTexture(shadowFormat, hr);
+      this.shadowRes = hr;
+      this.shadowPack = new Float32Array(hr * hr * hr * channels);
+    }
+    const t0 = performance.now();
+    const pack = this.shadowPack;
+    const extent = WORLD * 1.7320508;
+    const stepLen = extent * distance / steps;
+    const lx = light[0], ly = light[1], lz = light[2];
+    const clampStrength = Math.max(0, Math.min(1, strength));
+    for (let hz = 0; hz < hr; hz++) {
+      const pz = ((hz + 0.5) / hr - 0.5) * WORLD;
+      for (let hy = 0; hy < hr; hy++) {
+        const py = ((hy + 0.5) / hr - 0.5) * WORLD;
+        for (let hx = 0; hx < hr; hx++) {
+          const px = ((hx + 0.5) / hr - 0.5) * WORLD;
+          let qx = px + lx * stepLen * 0.4;
+          let qy = py + ly * stepLen * 0.4;
+          let qz = pz + lz * stepLen * 0.4;
+          let optical = 0.0;
+          for (let i = 0; i < steps; i++) {
+            if (qx < -HALF || qx > HALF || qy < -HALF || qy > HALF || qz < -HALF || qz > HALF) break;
+            const d = Math.max(0, this._sampleShadowDensity(qx, qy, qz));
+            optical += d * (1.0 + 0.8 * d) * (1.0 + 0.5 * absorb);
+            qx += lx * stepLen; qy += ly * stepLen; qz += lz * stepLen;
+          }
+          const term = Math.exp(-optical * stepLen * absorb * 1.60);
+          const o = (hx + hy * hr + hz * hr * hr) * channels;
+          pack[o] = 1.0 + (term - 1.0) * clampStrength;
+          if (channels === 4) {
+            pack[o + 1] = 0.0;
+            pack[o + 2] = 0.0;
+            pack[o + 3] = 0.0;
+          }
+        }
+      }
+    }
+    gl.bindTexture(gl.TEXTURE_3D, this.shadow3d);
+    gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, hr, hr, hr, channels === 1 ? gl.RED : gl.RGBA, gl.FLOAT, pack);
+    this.shadowKey = key;
+    this.lastShadowBuildMs = performance.now() - t0;
+    this.shadowBuildMsThisFrame = this.lastShadowBuildMs;
   }
 
   /**
@@ -1472,8 +1587,11 @@ export class VolumeRenderer {
           gl.deleteTexture(this.fields3d);
           gl.deleteTexture(this.vel3d);
         }
+        if (this.shadow3d) gl.deleteTexture(this.shadow3d);
         this.fields3d = null;
         this.vel3d = null;
+        this.shadow3d = null;
+        this.shadowPack = null;
         this._ensure3DTextures();
       } else {
         this.cols = Math.ceil(Math.sqrt(res));
@@ -1497,6 +1615,8 @@ export class VolumeRenderer {
         gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, res, res, res, gl.RGBA, gl.FLOAT, fields.fields);
         gl.bindTexture(gl.TEXTURE_3D, this.vel3d);
         gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, res, res, res, gl.RGBA, gl.FLOAT, fields.velocity);
+        const packedFields = fields.fields;
+        this._storeShadowDensity((i) => packedFields[i * 4], res);
         return;
       }
       const { density, temperature, velocity, fuel } = fields;
@@ -1517,6 +1637,7 @@ export class VolumeRenderer {
       }
       gl.bindTexture(gl.TEXTURE_3D, this.vel3d);
       gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, res, res, res, gl.RGBA, gl.FLOAT, packed);
+      this._storeShadowDensity((i) => density[i], res);
     } else {
       const { density, temperature, velocity, fuel } = fields;
       this._uploadGL1(density, temperature, fuel, velocity, res);
@@ -1564,6 +1685,7 @@ export class VolumeRenderer {
    */
   render({ camera, look, view = 0, steps = 64, shadowSteps = 2, time = 0, sprites = null, toneMap = 0 }) {
     const gl = this.gl;
+    this.shadowBuildMsThisFrame = 0;
     gl.useProgram(this.program);
     const u = this.uniforms;
 
@@ -1596,6 +1718,7 @@ export class VolumeRenderer {
       JSON.stringify(look.volumeLights || []), look.selfShadow !== false ? 1 : 0,
       Math.max(0, Math.min(16, Math.round(Number(look.selfShadowSteps ?? 4)))),
       Number(look.selfShadowDistance ?? 0.65), Number(look.selfShadowStrength ?? 1.0),
+      look.selfShadowHalf === true ? 1 : 0,
       Math.max(0, Math.min(4, Number(look.motionShutter ?? 0))), Number(look.frameSeconds ?? 1 / 60),
     ].join(",");
     if (postOn) {
@@ -1658,6 +1781,14 @@ export class VolumeRenderer {
       if (u.uSelfShadowSteps) gl.uniform1i(u.uSelfShadowSteps, selfShadowSteps);
       if (u.uSelfShadowDistance) gl.uniform1f(u.uSelfShadowDistance, Math.max(0.05, Math.min(4, Number(look.selfShadowDistance ?? 0.65))));
       if (u.uSelfShadowStrength) gl.uniform1f(u.uSelfShadowStrength, Math.max(0, Math.min(1, Number(look.selfShadowStrength ?? 1.0))));
+      const halfShadowReady = look.selfShadowHalf === true && Boolean(this.shadow3d);
+      if (u.uSelfShadowHalf) gl.uniform1i(u.uSelfShadowHalf, halfShadowReady ? 1 : 0);
+      if (halfShadowReady && selfShadowSteps > 0) {
+        const selfShadowAbsorb = Math.max(0, Number(look.smokeAbsorption ?? 2.0));
+        const selfShadowDistance = Math.max(0.05, Math.min(4, Number(look.selfShadowDistance ?? 0.65)));
+        const selfShadowStrength = Math.max(0, Math.min(1, Number(look.selfShadowStrength ?? 1.0)));
+        this._buildHalfShadowVolume(light, selfShadowAbsorb, selfShadowSteps, selfShadowDistance, selfShadowStrength);
+      }
     }
     if (this.isGL2 && u.uFrameSeconds) gl.uniform1f(u.uFrameSeconds, Math.max(1.0e-4, Number(look.frameSeconds ?? 1 / 60)));
     gl.uniform3fv(u.uLightDir, light);
@@ -1681,6 +1812,11 @@ export class VolumeRenderer {
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_3D, this.vel3d);
         gl.uniform1i(u.uVel, 1);
+        if (this.shadow3d) {
+          gl.activeTexture(gl.TEXTURE2);
+          gl.bindTexture(gl.TEXTURE_3D, this.shadow3d);
+          gl.uniform1i(u.uShadowFields, 2);
+        }
       }
       gl.bindVertexArray(this.vao);
       if (motionShutter > 0 && postOn && this.postTargets.velocity && this.postTargets.velocity.ok) {

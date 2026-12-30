@@ -298,6 +298,8 @@ import { ICONS } from "./icons.js";
     ssSwitch("wb-self-shadow-on", "Density self-shadow", true, false),
     ssSwitch("wb-self-shadow-off", "Density self-shadow (off)", false, false),
     ssSwitch("wb-self-shadow-dis", "Density self-shadow (disabled)", true, true),
+    ssSwitch("wb-self-shadow-half", "Half-res density shadow", true, false),
+    ssSwitch("wb-self-shadow-half-off", "Half-res density shadow (off)", false, false),
     ssSlider("wb-self-shadow-steps", "Self-shadow steps (0-16, 4 extra taps)", 4, 0, 16, 1),
     row("error (range 0-16)", ssErrField)
   ));

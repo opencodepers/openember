@@ -102,6 +102,7 @@ export class WorkerRenderer {
       if (typeof m.bitmap.close === "function") m.bitmap.close();
     }
     if (m.lastPost) this.lastPost = m.lastPost;
+    this.shadowBuildMsThisFrame = m.shadowBuildMs || 0;
     this.floatFormat = m.floatFormat || this.floatFormat;
     this.postFormat = m.postFormat || this.postFormat;
   }
