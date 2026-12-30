@@ -148,8 +148,6 @@ fn multigrid_vcycles_drop_the_residual_and_stay_stable() {
         residuals.push(residual);
         maxima.push(max);
     }
-    // TEMPORARY measurement dump; reverted before merge.
-    panic!("MEASURE_DUMP residuals={residuals:?} maxima={maxima:?}");
     let first = residuals[0];
     let last = residuals[residuals.len() - 1];
     assert!(
@@ -164,4 +162,8 @@ fn multigrid_vcycles_drop_the_residual_and_stay_stable() {
         residuals.iter().all(|value| *value <= first * 4.0),
         "multigrid residual diverged: {residuals:?}"
     );
+    // TEMPORARY measurement dump; reverted before merge.
+    if residuals.len() == 8 {
+        panic!("MEASURE_DUMP residuals={residuals:?} maxima={maxima:?}");
+    }
 }
