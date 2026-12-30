@@ -466,7 +466,14 @@ and web workbenches gain a "Fast projection" card with on/off, disabled, error
 and long-label states. All use existing row primitives, Spectrum 2 tokens and
 Octicons only; `node design/check-literals.mjs` is clean, and
 `node design/gen-tokens.mjs --check` and `node web/scripts/check-spectrum.mjs`
-pass. No new screenshot was captured for this pass on this VM; the rows and
-workbench cards are verified by the static gates and tests, and fresh captures
-remain for the next desktop/web capture run. Hardware-GPU rendering and real
-phone/Safari/Firefox visual checks remain untested on this VM.
+pass. Fresh captures from the CI workbench-shots job were copied into
+`docs/measurements/` and viewed: `workbench-web-dark-comfortable-1440x900.png`
+shows the **FAST PROJECTION** card with the on switch, the disabled switch,
+the Pressure tolerance field 0.05, the disabled field and the error field -1;
+the other web theme/density and phone captures come from the same job.
+`workbench-desktop-dark-1440x900.png` and
+`workbench-desktop-light-1440x900.png` were refreshed from the same job; the
+new desktop rows sit below the 900 px fold at this scroll position, so the
+desktop cards are verified by the code and the web capture, not by a visible
+desktop screenshot. Hardware-GPU rendering and real phone/Safari/Firefox visual
+checks remain untested on this VM.
