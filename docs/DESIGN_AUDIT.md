@@ -470,3 +470,15 @@ pass. No new screenshot was captured for this pass on this VM; the rows and
 workbench cards are verified by the static gates and tests, and fresh captures
 remain for the next desktop/web capture run. Hardware-GPU rendering and real
 phone/Safari/Firefox visual checks remain untested on this VM.
+
+
+## Eleventh pass: review fixes on the v0.59.0 solver branch (2026-12-30)
+
+The solver branch keeps the existing Solver rows and workbench cards; the web
+hint text now says the pressure tolerance is CPU-only, and the browser app
+rebuilds after the Chromium check so the published page embeds the fresh
+`web/checks/report.json` instead of the previous release's report. No new row
+or layout was added, so no new UI screenshot was captured on this VM; the
+static gates (`node design/gen-tokens.mjs --check`,
+`node design/check-literals.mjs`) pass. Fresh captures remain for the next
+desktop/web capture run, and hardware-GPU rendering was not viewed by eye.

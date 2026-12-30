@@ -544,10 +544,10 @@ pub const CATALOGUE: [PresetMeta; 67] = [
     PresetMeta {
         name: "scene_column",
         title: "Scene Column",
-        description: "A tall bending smoke column that reaches the top of frame, with a short flame at its base.",
+        description: "A tall smoke column that reaches the top of frame, with a short flame at its base.",
         tags: &["smoke", "column", "scene", "preset"],
-        resolution: 128,
-        frames: 91,
+        resolution: 64,
+        frames: 121,
     },
     PresetMeta {
         name: "scene_plume",

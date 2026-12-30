@@ -103,6 +103,12 @@ pub struct SceneSim {
     /// Time scale of the built-in turbulence force's slow twist and shear.
     #[serde(default = "default_turbulence_time_scale")]
     pub turbulence_time_scale: f32,
+    /// Fast single-level pressure projection switch (v0.59.0).
+    #[serde(default)]
+    pub fast_projection: bool,
+    /// Pressure residual tolerance for the CPU solver (v0.59.0).
+    #[serde(default = "default_pressure_tolerance")]
+    pub pressure_tolerance: f32,
 }
 
 fn default_subgrid_octaves() -> u32 {
@@ -127,6 +133,10 @@ fn default_turbulence_octaves() -> u32 {
 
 fn default_turbulence_time_scale() -> f32 {
     1.0
+}
+
+fn default_pressure_tolerance() -> f32 {
+    0.05
 }
 
 fn default_relax() -> f32 {
@@ -177,6 +187,8 @@ impl From<&SimParams> for SceneSim {
             turbulence_frequency: params.turbulence_frequency,
             turbulence_octaves: params.turbulence_octaves,
             turbulence_time_scale: params.turbulence_time_scale,
+            fast_projection: params.fast_projection,
+            pressure_tolerance: params.pressure_tolerance,
         }
     }
 }
@@ -234,8 +246,12 @@ impl SceneSim {
             },
             reaction_sheet: 0.0,
             sheet_thickness: 0.25,
-            fast_projection: false,
-            pressure_tolerance: 0.05,
+            fast_projection: self.fast_projection,
+            pressure_tolerance: if self.pressure_tolerance.is_finite() {
+                self.pressure_tolerance.clamp(0.0, 10.0)
+            } else {
+                0.05
+            },
         }
     }
 }

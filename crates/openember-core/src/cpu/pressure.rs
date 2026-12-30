@@ -118,6 +118,8 @@ impl Default for PressureOptions {
 pub(crate) struct PressureOutcome {
     pub cycles: u32,
     pub residual: f32,
+    /// Single-level fast sweeps that ran; zero on the V-cycle path.
+    pub fast_sweeps: u32,
 }
 
 /// Makes `velocity` divergence free with a recursive V-cycle.
@@ -156,6 +158,7 @@ pub(crate) fn project_with_relax(
         // from the previous substep pressure, up to `sweeps` red-black Jacobi
         // sweeps, stopping early when the residual reaches the tolerance.
         let mut residual = 0.0f32;
+        let mut fast_sweeps = 0u32;
         for _ in 0..sweeps.max(1) {
             let PressureLevel {
                 dims,
@@ -164,8 +167,9 @@ pub(crate) fn project_with_relax(
                 ..
             } = &mut levels[0];
             smooth(pressure, next, divergence, *dims, 1, relax, pool);
+            fast_sweeps += 1;
             residual = residual_max(&levels[0].pressure, divergence, d);
-            if residual <= options.tolerance {
+            if options.tolerance > 0.0 && residual <= options.tolerance {
                 break;
             }
         }
@@ -180,6 +184,7 @@ pub(crate) fn project_with_relax(
         return PressureOutcome {
             cycles: 1,
             residual,
+            fast_sweeps,
         };
     }
     if !options.warm_start {
@@ -242,6 +247,7 @@ pub(crate) fn project_with_relax(
     PressureOutcome {
         cycles,
         residual: if measure { residual } else { 0.0 },
+        fast_sweeps: 0,
     }
 }
 

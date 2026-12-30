@@ -1,7 +1,7 @@
-//! 0.59.0 solver checks: issue #60 fast projection switch and issue #61
+//! 0.59.0 solver checks: issue #60 fast projection and odd sweeps, issue #61
 //! corrected multigrid coarse correction.
 
-use openember_core::{CpuSolver, Grid, SimParams, Solver, Volume};
+use openember_core::{CpuSolver, Grid, ProjectionPreset, SimParams, Solver, Volume};
 
 fn seeded(grid: Grid) -> Volume {
     let cells = grid.cell_count();
@@ -38,66 +38,134 @@ fn params() -> SimParams {
     }
 }
 
-fn run(fast: bool, tolerance: f32, cycles: u32) -> (Vec<f32>, f32, u32) {
-    let grid = Grid {
+fn grid() -> Grid {
+    Grid {
         size: [32; 3],
         cell_size: 2.16 / 32.0,
-    };
+    }
+}
+
+fn run_with(
+    p: SimParams,
+    convergence: Option<(f32, u32)>,
+    steps: u32,
+) -> (CpuSolver, Volume) {
+    let grid = grid();
     let mut solver = CpuSolver::with_threads(grid, 2).expect("solver builds");
-    solver.set_pressure_convergence(tolerance, cycles);
-    let mut p = params();
-    p.fast_projection = fast;
-    p.pressure_tolerance = 0.05;
+    if let Some((tolerance, cycles)) = convergence {
+        solver.set_pressure_convergence(tolerance, cycles);
+    }
     let mut volume = seeded(grid);
-    for _ in 0..3 {
+    for _ in 0..steps {
         solver.step(&mut volume, &p).expect("step");
     }
-    let residual = solver.pressure_residual();
-    let used = solver.pressure_cycles();
-    let mut out = Vec::with_capacity(volume.velocity.len() * 3);
-    for v in &volume.velocity {
-        out.extend_from_slice(v);
-    }
-    (out, residual, used)
+    (solver, volume)
+}
+
+fn peak_pressure(pressure: &[f32]) -> f32 {
+    pressure.iter().fold(0.0f32, |m, value| m.max(value.abs()))
 }
 
 #[test]
-fn fast_projection_runs_and_keeps_the_old_switch() {
-    // Fast projection (issue #60) does real work: with one sweep per level it
-    // no longer leaves the pressure at zero, so the velocity differs from the
-    // zero-pressure path and stays finite.
-    let (off, _, _) = run(false, 0.0, 1);
-    let (on, residual, used) = run(true, 0.0, 1);
-    assert!(on.iter().all(|v| v.is_finite()), "fast projection diverged");
-    assert!(residual.is_finite() && residual >= 0.0);
-    assert_eq!(used, 1, "the fast path is one bounded pass");
-    let diff = off
-        .iter()
-        .zip(&on)
-        .map(|(a, b)| (a - b).abs())
-        .fold(0.0f32, f32::max);
+fn fast_preset_projects_pressure_with_its_single_sweep() {
+    // Issue #60: the Fast preset runs one sweep per level. Before the fix the
+    // only sweep was dropped and the pressure stayed at zero. Check both the
+    // recursive preset path and the fast single-level switch.
+    for fast_switch in [false, true] {
+        let mut p = params();
+        ProjectionPreset::Draft.apply(&mut p);
+        p.fast_projection = fast_switch;
+        let (solver, volume) = run_with(p, Some((0.05, 1)), 3);
+        assert!(volume.velocity.iter().flatten().all(|v| v.is_finite()));
+        let pressure = solver.pressure();
+        let peak = peak_pressure(pressure);
+        let nonzero = pressure.iter().filter(|value| **value != 0.0).count();
+        assert!(
+            nonzero > 0 && peak > 1.0e-6,
+            "Fast preset (fast switch {fast_switch}) left pressure at zero: {nonzero} cells, peak {peak:e}"
+        );
+        if fast_switch {
+            assert!(
+                solver.pressure_sweeps() > 0,
+                "the fast switch must report its performed sweeps"
+            );
+        }
+    }
+}
+
+#[test]
+fn custom_three_sweep_count_keeps_the_last_sweep() {
+    // Issue #60: 25 pressure iterations map to three sweeps. Before the fix,
+    // 25 iterations produced the same pressure as 20 bit for bit because the
+    // odd last sweep stayed in the second buffer.
+    assert_eq!(openember_core::level_sweeps(20, 1.0), 2);
+    assert_eq!(openember_core::level_sweeps(25, 1.0), 3);
+    let mut two = params();
+    two.pressure_iterations = 20;
+    two.projection_relax = 1.0;
+    let mut three = two;
+    three.pressure_iterations = 25;
+    let (solver_two, _) = run_with(two, Some((0.0, 1)), 2);
+    let (solver_three, _) = run_with(three, Some((0.0, 1)), 2);
+    let p2 = solver_two.pressure();
+    let p3 = solver_three.pressure();
+    assert!(peak_pressure(&p2) > 1.0e-6, "two sweeps projected nothing");
+    assert!(peak_pressure(&p3) > 1.0e-6, "three sweeps projected nothing");
     assert!(
-        diff > 1.0e-5,
-        "fast projection changed nothing: max velocity difference {diff:e}"
+        p2.iter().zip(p3).any(|(a, b)| a != b),
+        "a three-sweep count gave the same pressure as two sweeps"
     );
 }
 
 #[test]
-fn fast_projection_stops_early_when_the_tolerance_is_met() {
-    // A huge tolerance stops the fast solve after the first residual check.
-    let (_, residual, used) = run(true, 1.0e30, 1);
-    assert_eq!(used, 1);
-    assert!(residual.is_finite() && residual <= 1.0e30);
+fn fast_projection_stops_early_and_reports_performed_sweeps() {
+    // A huge tolerance stops the fast solve after the first sweep check; an
+    // explicit zero tolerance never stops early, so a two-sweep budget runs
+    // both sweeps.
+    let mut p = params();
+    p.fast_projection = true;
+    p.pressure_iterations = 20;
+    p.projection_relax = 1.0;
+    let (early, _) = run_with(p, Some((1.0e30, 1)), 3);
+    assert_eq!(early.pressure_sweeps(), 1);
+    assert!(early.pressure_residual().is_finite() && early.pressure_residual() <= 1.0e30);
+    assert!(peak_pressure(early.pressure()) > 1.0e-6);
+
+    let (full, _) = run_with(p, Some((0.0, 1)), 3);
+    assert_eq!(
+        full.pressure_sweeps(),
+        2,
+        "a zero tolerance must run the full two-sweep budget"
+    );
+    assert_eq!(full.pressure_residual(), 0.0);
+    assert!(peak_pressure(full.pressure()) > 1.0e-6);
+}
+
+#[test]
+fn explicit_zero_tolerance_keeps_all_cycles() {
+    // set_pressure_convergence(0.0, 4) promises four cycles without residual
+    // measurement; the scene default tolerance must not replace that zero.
+    let mut p = params();
+    p.pressure_tolerance = 0.05;
+    let (solver, _) = run_with(p, Some((0.0, 4)), 1);
+    assert_eq!(solver.pressure_cycles(), 4);
+    assert_eq!(
+        solver.pressure_residual(),
+        0.0,
+        "a zero tolerance runs no residual measurement"
+    );
 }
 
 #[test]
 fn corrected_multigrid_lowers_the_residual_with_more_cycles() {
     // Issue #61: the corrected restricted residual, h^2 scale and open-top
     // prolongation make repeated V-cycles converge instead of diverging.
-    let (_, one, used_one) = run(false, 1.0e-9, 1);
-    let (_, eight, used_eight) = run(false, 1.0e-9, 8);
-    assert_eq!(used_one, 1);
-    assert_eq!(used_eight, 8);
+    let (solver_one, _) = run_with(params(), Some((1.0e-12, 1)), 3);
+    let (solver_eight, _) = run_with(params(), Some((1.0e-12, 8)), 3);
+    assert_eq!(solver_one.pressure_cycles(), 1);
+    assert_eq!(solver_eight.pressure_cycles(), 8);
+    let one = solver_one.pressure_residual();
+    let eight = solver_eight.pressure_residual();
     assert!(one.is_finite() && eight.is_finite());
     assert!(
         eight < one,

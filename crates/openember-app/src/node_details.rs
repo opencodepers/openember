@@ -726,6 +726,8 @@ pub fn all_labels() -> Vec<&'static str> {
         .collect();
     labels.push("Blur radius");
     labels.push("Light intensity");
+    labels.push("Fast projection");
+    labels.push("Pressure tolerance");
     labels.sort_unstable();
     labels.dedup();
     labels
