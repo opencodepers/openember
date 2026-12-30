@@ -2347,11 +2347,12 @@ try {
     await pickRes(48);
     // Campfire Night's timeline starts at frame 45, so seek to 60 here.
     const seek48 = await probe("seek", 60);
+    const step48 = await probe("step", 1);
     await pickRes(64);
     const step64 = await probe("step", 1);
     const st64 = await wp.evaluate(() => { const s = window.__openember.status(); return { res: s.res, cells: s.cells, frame: s.frame, mode: s.solver.mode, stepMs: s.stepMs }; });
     await wCtx.close();
-    return { label, mode: steps32.mode, grids, seek32, steps32, seek48, step64, st64, errors: wErrors };
+    return { label, mode: steps32.mode, grids, seek32, steps32, seek48, step48, step64, st64, errors: wErrors };
   };
   const workerBefore = await workerRun(`${base}&worker=0&autoplay=0`, "main thread");
   const workerAfter = await workerRun(`${base}&autoplay=0`, "worker");
@@ -2369,6 +2370,9 @@ try {
   ok("one solver step blocks the main thread only for the worker round trip; the solve cost matches the main-thread run",
     workerAfter.steps32.maxGapMs < 15 && workerBefore.steps32.maxGapMs >= 3 && workerAfter.steps32.solveMs > 0.2 && workerBefore.steps32.solveMs > 0.2 && workerAfter.steps32.solveMs < workerBefore.steps32.solveMs * 3,
     `32³ one step: solver ${workerBefore.steps32.solveMs} ms (main thread) vs ${workerAfter.steps32.solveMs} ms (worker); longest main-thread gap ${workerBefore.steps32.maxGapMs} ms vs ${workerAfter.steps32.maxGapMs} ms`);
+  ok("one 48³ step blocks the main thread only for the worker round trip",
+    workerAfter.step48.res === 48 && workerAfter.step48.cells === 110592 && workerAfter.step48.solveMs > 0.2 && workerAfter.step48.maxGapMs < 40 && workerBefore.step48.maxGapMs >= Math.max(8, workerBefore.step48.solveMs * 0.5) && workerAfter.step48.solveMs < workerBefore.step48.solveMs * 3,
+    `48³ one step: solver ${workerBefore.step48.solveMs} ms (main thread) with longest main-thread gap ${workerBefore.step48.maxGapMs} ms vs solver ${workerAfter.step48.solveMs} ms (worker) with longest main-thread gap ${workerAfter.step48.maxGapMs} ms`);
   ok("the grid picker offers 56³ and 64³, and a 64³ frame steps in the worker without blocking the main thread",
     workerBefore.grids.join(",") === "24,32,40,48,56,64,72,80,96,128,256" && workerAfter.grids.join(",") === "24,32,40,48,56,64,72,80,96,128,256" && workerAfter.st64.res === 64 && workerAfter.st64.cells === 262144 && workerAfter.st64.frame === 1 && workerAfter.step64.solveMs > 0.2 && workerAfter.step64.maxGapMs < 60 && workerBefore.step64.maxGapMs >= Math.max(20, workerBefore.step64.solveMs * 0.5),
     `grid options ${workerBefore.grids.join("/")} (main thread page) and ${workerAfter.grids.join("/")} (worker page); 64³ one step: solver ${workerBefore.step64.solveMs} ms (main thread) with longest main-thread gap ${workerBefore.step64.maxGapMs} ms vs solver ${workerAfter.step64.solveMs} ms (worker) with longest main-thread gap ${workerAfter.step64.maxGapMs} ms; worker 64³ fields density ${workerAfter.step64.densitySum}`);
