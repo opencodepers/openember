@@ -1746,7 +1746,15 @@ function applyEdit(mutator, opts = {}) {
   if (opts.structural) { renderGraph(); renderDetails(); }
   else if (opts.rerender) renderDetails();
   updateChrome();
+  refreshColourSummary();
   return true;
+}
+function refreshColourSummary() {
+  const el = document.getElementById("oe-colour-value");
+  if (!el) return;
+  const node = state.selected?.kind === "node" ? nodeById(state.selected.id) : null;
+  if (!node || !isColourNode(node)) return;
+  el.textContent = `Evaluated colour graph value: ${JSON.stringify(colourNodeValue(graph(), node))}`;
 }
 function undo() {
   if (!state.undo.length) return;

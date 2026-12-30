@@ -112,7 +112,7 @@ for (const [blend, weight, expected] of combineCases) {
 // Fixtures shared with crates/openember-app/src/colour_map.rs
 // (`v062_colour_fixtures_match_the_web_check`).
 {
-  const tripleNear = (a, b, tol = 2e-3) => a.every((v, i) => near(v, b[i], tol));
+  const tripleNear = (a, b, tol = 2e-3) => Array.isArray(a) && a.length === 3 && a.every((v, i) => near(v, b[i], tol));
   const ramp = { stops: [{ at: 0, color: [0, 0, 1] }, { at: 1, color: [0.8, 0.6, 0.4] }, { at: 0.5, color: [1, 0.5, 0] }], channel: "age", age_field: false, strength: 1 };
   const sample25 = colourRampSample(ramp, 0.25);
   const sample75 = colourRampSample(ramp, 0.75);
@@ -180,6 +180,27 @@ for (const [blend, weight, expected] of combineCases) {
   check("colour ramp summary reports source and packed", colourNodeValue({ nodes: [{ id: 1, type: "colour_ramp", ...ramp }], links: [] }, 1).source === 2);
   check("colour selector summary samples fixed ramp", tripleNear(colourNodeValue({ nodes: [{ id: 1, type: "colour_selector", position: 0.5, enabled: true }], links: [] }, 1).color, [0.9142857, 0.3457143, 0.08]));
   check("gradient map and adjust summaries", colourNodeValue({ nodes: [{ id: 1, type: "gradient_map", strength: 0.5, invert: true }], links: [] }, 1).invert === true && colourNodeValue({ nodes: [{ id: 2, type: "colour_adjust", saturation: 0, hue: 0, brightness: 1, contrast: 1, strength: 1 }], links: [] }, 2).identity === false);
+
+  // Missing-field defaults match desktop serde defaults; explicit empty/zero stay explicit.
+  const defaultRampSample = colourRampSample({}, 0.5);
+  check("colour_ramp missing stops uses desktop default ramp", tripleNear(defaultRampSample, [0.5, 0.485, 0.465]), JSON.stringify(defaultRampSample));
+  const emptyRampSample = colourRampSample({ stops: [] }, 0.5);
+  check("colour_ramp explicit empty stops stays black", tripleNear(emptyRampSample, [0, 0, 0]), JSON.stringify(emptyRampSample));
+  const defaultRampGraph = {
+    nodes: [{ id: 1, type: "colour_ramp" }, { id: 2, type: "colour_selector", position: 0.5, enabled: true }, { id: 3, type: "render" }],
+    links: [{ from: { node: 1, pin: { kind: "gradient" } }, to: { node: 2, pin: { kind: "gradient" } } }, wire(2, 3)],
+  };
+  const defaultSel = colourNodeValue(defaultRampGraph, 2);
+  check("colour_selector wired ramp without stops uses desktop default ramp", defaultSel && tripleNear(defaultSel.color, [0.5, 0.485, 0.465]), JSON.stringify(defaultSel));
+  defaultRampGraph.nodes[0].stops = [];
+  const emptySel = colourNodeValue(defaultRampGraph, 2);
+  check("colour_selector wired empty stops falls back to fixed ember ramp", emptySel && tripleNear(emptySel.color, [0.9142857, 0.3457143, 0.08]), JSON.stringify(emptySel));
+  const mapBase = { ...base, ramp: [[0, 0.2, 0.4, 0.6], [1000, 0.3, 0.5, 0.7], [2000, 0.4, 0.6, 0.8], [3000, 0.5, 0.7, 0.9]] };
+  const mapNoStrength = colourLook({ nodes: [{ id: 1, type: "gradient_map" }, { id: 2, type: "render" }], links: [wire(1, 2)] }, 2, mapBase).look;
+  check("gradient_map missing strength defaults to 1", tripleNear(mapNoStrength.ramp[0].slice(1), [0.2, 0.4, 0.6]) && tripleNear(mapNoStrength.ramp[3].slice(1), [0.5, 0.7, 0.9]), JSON.stringify(mapNoStrength.ramp));
+  const mapZero = colourLook({ nodes: [{ id: 1, type: "gradient_map", strength: 0 }, { id: 2, type: "render" }], links: [wire(1, 2)] }, 2, mapBase).look;
+  check("gradient_map explicit zero strength stays zero", tripleNear(mapZero.ramp[0].slice(1), [0, 0, 0]) && tripleNear(mapZero.ramp[3].slice(1), [0, 0, 0]), JSON.stringify(mapZero.ramp));
+  check("colour summary rejects missing channel output", tripleNear([], [0, 0, 0]) === false && tripleNear([0, 0], [0, 0, 0]) === false);
 }
 
 if (failed) { console.log(`node kinds check failed: ${failed}`); process.exit(1); }

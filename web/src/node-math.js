@@ -373,10 +373,18 @@ function colour3(value, fallback = [0, 0, 0]) {
   return [Number(value[0]) || 0, Number(value[1]) || 0, Number(value[2]) || 0];
 }
 
+// Desktop ColourRampParams default stops (serde default when `stops` is absent).
+export const DEFAULT_COLOUR_RAMP_STOPS = [
+  { at: 0, color: [0.02, 0.02, 0.03] },
+  { at: 1, color: [0.98, 0.95, 0.90] },
+];
+
 // ColourRampParams::ordered: clamp stop positions to 0..1 and sort by position.
+// A missing `stops` field uses the desktop default; explicit `stops: []` stays empty.
 export function colourRampOrdered(params) {
   const p = params || {};
-  const stops = (Array.isArray(p.stops) ? p.stops : []).map((stop) => ({
+  const rawStops = p.stops === undefined ? DEFAULT_COLOUR_RAMP_STOPS : (Array.isArray(p.stops) ? p.stops : []);
+  const stops = rawStops.map((stop) => ({
     at: clamp(Number(stop?.at) || 0, 0, 1),
     color: colour3(stop?.color),
   }));
@@ -522,7 +530,9 @@ function colourGradientOf(graph, selectorId) {
     && (l.to?.pin?.direction || "input") === "input");
   if (!link) return null;
   const node = nodeById(g, link.from?.node);
-  return node && node.type === "colour_ramp" && Array.isArray(node.stops) ? node.stops : null;
+  if (!node || node.type !== "colour_ramp") return null;
+  if (node.stops === undefined) return DEFAULT_COLOUR_RAMP_STOPS;
+  return Array.isArray(node.stops) ? node.stops : null;
 }
 
 // Packed ramp positions with desktop kelvin or 0..1000 scaling.
@@ -563,7 +573,8 @@ export function colourLook(graph, renderId, base = {}) {
       look.ramp_scale = channel === "temperature" || colourRampSourceCode(node) === 4 ? 1 : 1000;
       changed = true;
     } else if (node.type === "gradient_map") {
-      const gain = Math.max(Number(node.strength) || 0, 0);
+      const rawStrength = node.strength ?? 1;
+      const gain = Math.max(Number.isFinite(Number(rawStrength)) ? Number(rawStrength) : 1, 0);
       for (const point of look.ramp) { point[1] *= gain; point[2] *= gain; point[3] *= gain; }
       if (node.invert) {
         for (const point of look.ramp) point[0] = 1000 - point[0];
