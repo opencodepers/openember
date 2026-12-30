@@ -299,3 +299,68 @@ export function isEvaluatedNode(node) {
   }
   return false;
 }
+
+// Write `value` at a dotted numeric path on a web node, matching desktop
+// write_target: only an existing finite numeric slot is written.
+function paramWrite(node, path, value) {
+  if (!node || !Number.isFinite(value)) return false;
+  const parts = String(path || "").split(".");
+  let cur = node;
+  for (let i = 0; i < parts.length - 1; i++) {
+    const part = parts[i];
+    cur = Array.isArray(cur) ? cur[Number(part)] : cur?.[part];
+    if (cur === null || cur === undefined) return false;
+  }
+  const last = parts[parts.length - 1];
+  const old = Array.isArray(cur) ? cur[Number(last)] : cur?.[last];
+  if (typeof old !== "number" || !Number.isFinite(old)) return false;
+  if (Array.isArray(cur)) cur[Number(last)] = value;
+  else cur[last] = value;
+  return true;
+}
+
+// The desktop `generic_writes` list: oscillator `target` and modulator
+// `target_param` writes onto another node's numeric parameter, in node order.
+// Both use desktop parameter paths such as `strength` or `gravity.1`.
+export function genericWrites(graph, frame, fps) {
+  const g = graphOf(graph);
+  if (!g) return [];
+  const out = [];
+  const seconds = Number(frame) / Math.max(1.0e-3, Number(fps) || 60);
+  for (const node of g.nodes || []) {
+    if (node.type === "oscillator") {
+      const target = node.target;
+      if (target && typeof target === "object" && Number(target.node) !== Number(node.id)) {
+        const other = nodeById(g, target.node);
+        if (other && paramRead(other, target.param) !== undefined) {
+          out.push({ node: Number(target.node), param: String(target.param), value: oscillatorValue(node, seconds) });
+        }
+      }
+      continue;
+    }
+    const params = modulatorParams(node);
+    if (!params) continue;
+    const target = params.target_param;
+    if (!target || typeof target !== "object" || Number(target.node) === Number(node.id)) continue;
+    const other = nodeById(g, target.node);
+    if (!other || paramRead(other, target.param) === undefined) continue;
+    const value = modulatorValue(g, node, frame, fps);
+    if (value === null) continue;
+    out.push({ node: Number(target.node), param: String(target.param), value });
+  }
+  return out;
+}
+
+// Applies the generic writes onto the graph (desktop `apply_generic`). Each
+// write is absolute, so calling it again on the same frame gives the same
+// value. Returns the number of parameters written.
+export function applyGenericWrites(graph, frame, fps) {
+  const g = graphOf(graph);
+  if (!g) return 0;
+  let count = 0;
+  for (const write of genericWrites(g, frame, fps)) {
+    const other = nodeById(g, write.node);
+    if (other && paramWrite(other, write.param, write.value)) count++;
+  }
+  return count;
+}

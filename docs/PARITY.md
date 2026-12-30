@@ -137,9 +137,24 @@ Limits and kinds deliberately left out this round:
 - In v0.62.0 the browser evaluates the generic `modulator` Math and Time
   shift modes and `mod_combine` with the desktop maths; the generic Modulator
   Oscillator, Cycle and ADSR modes and `mod_cycle`/`mod_adsr` still edit and
-  save only (panel note unchanged). The browser still does not apply a
-  modulator write onto another node's parameter (desktop `ParamTarget` /
-  `WriteTarget` wiring); that stays edit/save only for now.
+  save only (panel note unchanged).
+- Modulator parameter wiring (v0.62.0): the browser node inspector for
+  `oscillator`, `modulator`, `mod_constant`, `mod_cycle`, `mod_combine` and
+  `mod_adsr` has an Output section with **Target node** and **Target parameter**
+  pickers. It stores desktop `ParamTarget` objects (`target` on Oscillator,
+  `target_param` on modulators) with desktop numeric field names such as
+  `strength`, `fuel` or `gravity.1`. `genericWrites` / `applyGenericWrites` in
+  `web/src/node-math.js` port desktop `generic_writes` / `apply_generic`; the
+  panel shows the evaluated write at the current frame and
+  `window.__openember.modulatorWrites` returns it. Worked example
+  (`crates/openember-graph/tests/v062_modulator_wiring.rs` and
+  `web/scripts/check-node-kinds.mjs`): sine oscillator rate 1 amplitude 2
+  targeting emitter `fuel` gives 2.0 at frame 15; constant 3 targeting force
+  `strength` gives 3.0; applying both sets force `strength` 3.0 and emitter
+  `fuel` 2.0 and a repeated frame is stable. Limit: the browser evaluates and
+  shows the write but does not yet feed generic writes into its live solver
+  step or compiled force/emitter list; no legacy `WriteTarget` picker (the old
+  fixed Force/Emitter list) is exposed in the browser.
 - Colour graph kinds (`colour`, `colour_selector`, `colour_ramp`,
   `gradient_map`, `colour_adjust`) are edited and saved, but the web renderer
   still reads the Render node look, not a colour node graph, so they are left
