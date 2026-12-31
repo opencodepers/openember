@@ -457,7 +457,7 @@
       <div class="oe-export-item">
         <div class="oe-export-text">
           <h3>Particle stream</h3>
-          <p>Emitter particle rows as JSON or CSV, using the desktop <code>rows_for_frame</code> sampler. <strong>Download particles</strong> saves the current frame and keeps the old single-file download. The range controls write <code>&lt;name&gt;.&lt;frame&gt;.&lt;ext&gt;</code> files (or one combined <code>&lt;name&gt;.&lt;ext&gt;</code>) and a shared <code>&lt;name&gt;.manifest.json</code>, the same frame range, step, naming and manifest/resume format as the desktop Export: Particles node. A folder export resumes only files whose manifest settings, size and checksum still match.</p>
+          <p>Emitter particle rows as JSON or CSV, using the desktop <code>rows_for_frame</code> sampler. <strong>Download particles</strong> saves the current frame and keeps the old single-file download. The range controls write <code>&lt;name&gt;.&lt;frame&gt;.&lt;ext&gt;</code> files (or one combined <code>&lt;name&gt;.&lt;ext&gt;</code>) and a shared <code>&lt;name&gt;.manifest.json</code>, the same frame range, step, naming and manifest/resume format as the desktop Export: Particles node. A folder export resumes only files whose manifest settings, size and checksum still match. <strong>Download range ZIP</strong> keeps the last ZIP in IndexedDB and offers it back after a reload with its manifest so matching frames are reused; the real native folder picker is still not browser-driven in tests.</p>
         </div>
         <div class="oe-export-controls">
           <label class="sr-only" for="export-particle-format">Particle format</label>
@@ -498,6 +498,11 @@
           </select></span>
           <button class="spectrum-Button spectrum-Button--fill spectrum-Button--accent spectrum-Button--sizeS oe-btn oe-btn--accent" id="btn-export-particles-folder" type="button"><span data-icon="download"></span> Choose folder</button>
           <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="btn-export-particles-zip" type="button"><span data-icon="image"></span> Download range ZIP</button>
+        </div>
+        <div class="oe-export-controls" id="export-particle-zip-saved" hidden>
+          <p class="oe-export-foot oe-export-saved-text" id="export-particle-zip-saved-text"></p>
+          <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="btn-export-particles-zip-use" type="button"><span data-icon="upload"></span> Use saved ZIP</button>
+          <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="btn-export-particles-zip-forget" type="button"><span data-icon="trash"></span> Forget saved ZIP</button>
         </div>
       </div>
       <div class="oe-export-item">
