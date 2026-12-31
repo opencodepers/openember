@@ -435,6 +435,18 @@ pub const COMMANDS: &[CommandSpec] = &[
                 help: "Destination project file; defaults to --project.",
             },
             FlagSpec {
+                name: "--unit-scale",
+                kind: Some(ArgKind::Text),
+                default: Some("1"),
+                help: "Metres per VDB unit stored in the file (default 1.0; use 0.01 for a centimetre file).",
+            },
+            FlagSpec {
+                name: "--up-axis",
+                kind: Some(ArgKind::Text),
+                default: Some("y"),
+                help: "Up axis of the file: y (default) or z.",
+            },
+            FlagSpec {
                 name: "--source",
                 kind: Some(ArgKind::Text),
                 default: Some("density"),

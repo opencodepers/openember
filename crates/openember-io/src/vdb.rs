@@ -176,6 +176,19 @@ impl VdbTransform {
     pub fn world_cell_size(&self, file_voxel: f32) -> f32 {
         file_voxel * self.unit_scale
     }
+
+    /// File voxel size for a world cell size, rejecting a quotient that is
+    /// not finite and positive at this unit scale.
+    pub fn checked_file_voxel_size(&self, cell_size: f32) -> Result<f32, String> {
+        let file = self.file_voxel_size(cell_size);
+        if !file.is_finite() || file <= 0.0 {
+            return Err(format!(
+                "unit scale {} turns cell size {cell_size} metres into a file voxel size of {file}; it must be finite and positive",
+                self.unit_scale
+            ));
+        }
+        Ok(file)
+    }
 }
 
 /// One simulation field that a VDB export can write as a grid.
@@ -301,6 +314,9 @@ pub fn write_vdb_with_fields_transform(
     validate_fields(grid, data, background)?;
     transform
         .validate()
+        .map_err(|message| ExportError::VdbEncode { message })?;
+    transform
+        .checked_file_voxel_size(grid.cell_size)
         .map_err(|message| ExportError::VdbEncode { message })?;
     check_limits(grid.size)?;
     let fields = canonical_fields(data.fields);
@@ -499,6 +515,9 @@ pub fn write_vdb_with_options_transform(
     transform
         .validate()
         .map_err(|message| ExportError::VdbEncode { message })?;
+    transform
+        .checked_file_voxel_size(grid.cell_size)
+        .map_err(|message| ExportError::VdbEncode { message })?;
     check_limits(grid.size)?;
     let has_velocity = volume
         .velocity
@@ -630,6 +649,72 @@ pub fn encode_vdb_compact(
         });
     }
     encode_compact(grid, density, temperature, background)
+}
+
+/// Encodes the compact two-grid layout with a scene unit scale and up axis.
+///
+/// The stored voxel size is `cell_size / unit_scale` and a Z-up transform
+/// swaps Y and Z in the grid shape and values, matching the desktop writer.
+pub fn encode_vdb_compact_with_transform(
+    grid: &Grid,
+    density: &[f32],
+    temperature: &[f32],
+    background: f32,
+    transform: VdbTransform,
+) -> Result<Vec<u8>, ExportError> {
+    transform
+        .validate()
+        .map_err(|message| ExportError::VdbEncode { message })?;
+    transform
+        .checked_file_voxel_size(grid.cell_size)
+        .map_err(|message| ExportError::VdbEncode { message })?;
+    if transform.is_default() {
+        return encode_vdb_compact(grid, density, temperature, background);
+    }
+    let cells = grid.cell_count();
+    let volume = Volume {
+        density: density.to_vec(),
+        temperature: temperature.to_vec(),
+        velocity: vec![[0.0; 3]; cells],
+    };
+    validate(grid, &volume)?;
+    check_limits(grid.size)?;
+    if grid.size.iter().any(|&n| n > MAX_SIZE) {
+        return Err(ExportError::VdbEncode {
+            message: format!(
+                "compact VDB encoding supports up to {MAX_SIZE} cells on an axis, got {:?}",
+                grid.size
+            ),
+        });
+    }
+    let file_size = transform_file_grid(grid, transform.up_axis).size;
+    let file_grid = Grid {
+        size: file_size,
+        cell_size: transform.file_voxel_size(grid.cell_size),
+    };
+    let reorder = |values: &[f32]| -> Vec<f32> {
+        if transform.up_axis == VdbUpAxis::Y {
+            return values.to_vec();
+        }
+        let [nx, ny, nz] = grid.size;
+        let mut out = vec![background; values.len()];
+        for z in 0..nz {
+            for y in 0..ny {
+                for x in 0..nx {
+                    let scene = (x + nx * (y + ny * z)) as usize;
+                    let file = (x + nx * (z + nz * y)) as usize;
+                    out[file] = values[scene];
+                }
+            }
+        }
+        out
+    };
+    encode_compact(
+        &file_grid,
+        &reorder(density),
+        &reorder(temperature),
+        background,
+    )
 }
 
 /// Encodes a VDB file in memory with a chosen compression.

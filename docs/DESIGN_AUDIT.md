@@ -695,3 +695,31 @@ before/after screenshots remain unverified (no display/Vulkan on this VM).
   and commands: `docs/measurements/v0.63.0-item4.md`. No hardware GPU,
   Vulkan, Houdini, Safari, Firefox or phone check; no live WASM app click for
   the export panel (harness uses exact index.html markup and app.css).
+
+
+## v0.65.0 VDB unit scale and HDR streaming (item 2, 2026-12-31)
+
+- **New controls.** Desktop VDB Import adds **Unit scale** (metres per VDB
+  unit, default 1.0) and **Up axis** (Y or Z) rows beside the import
+  transform. The web Export panel adds the same two controls to the OpenVDB
+  volume row. Both use the existing Spectrum 2 NumberField and Picker
+  primitives and tokens only; `node design/gen-tokens.mjs --check`,
+  `node design/check-literals.mjs` and `node web/scripts/check-spectrum.mjs`
+  pass.
+- **Defects fixed in this PR.** Loading a project now writes the saved unit
+  scale and up axis back into the web Export controls, so an untouched
+  centimetre Z-up project exports with its saved transform instead of
+  default `1`/Y. `syncWeb` and `saveProject` now carry both settings, and the
+  controls update `state.web` on change. The VDB-lite reader now applies the
+  unit scale and Z-up axis swap instead of ignoring non-default transforms,
+  and extreme scales that would produce non-finite voxel sizes are rejected
+  on import and export. Restored the missing `hdrUrlFor` helper that blocked
+  every uncached sky HDR load.
+- **Workbench and evidence.** Workbench case **VDB export transform controls**
+  covers default, centimetres/Z-up, error (non-positive scale) and disabled
+  states. I could not regenerate the 1440x900 captures on this VM: Playwright
+  Chromium failed to launch (exit 127, missing host libraries). CI
+  `workbench-shots` captures the workbench states as an uploaded artifact, and
+  I did not view the new web or desktop controls by eye. The owner should
+  check the web Export row alignment, error outline and disabled contrast in
+  dark and light, and the desktop VDB Import Transform rows.

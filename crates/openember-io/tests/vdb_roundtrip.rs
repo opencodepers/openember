@@ -10,7 +10,8 @@ use OpenVDB_rs::metadata::{MetaMap, MetaValue};
 use openember_core::{Grid, Volume};
 use openember_io::{
     VdbCompression, VdbField, VdbFieldData, VdbSlabWriter, VdbTransform, VdbUpAxis, decode_vdb,
-    encode_vdb, encode_vdb_with_options, read_vdb, read_vdb_with_transform, write_vdb,
+    decode_vdb_with_transform, encode_vdb, encode_vdb_compact_with_transform,
+    encode_vdb_with_options, read_vdb, read_vdb_with_transform, write_vdb,
     write_vdb_with_background, write_vdb_with_fields_transform, write_vdb_with_options,
 };
 
@@ -695,4 +696,38 @@ fn the_example_files_read_with_the_expected_grids() {
     assert_eq!(level.density.grid_class, "level set");
     assert_eq!(level.density.name, "levelset");
     assert!(level.volume.density.iter().any(|v| *v < 0.0));
+}
+
+#[test]
+fn extreme_unit_scales_are_rejected_instead_of_writing_unusable_transforms() {
+    let grid = Grid {
+        size: [1, 1, 1],
+        cell_size: 0.1,
+    };
+    let tiny = VdbTransform {
+        unit_scale: 1.0e-40,
+        up_axis: VdbUpAxis::Y,
+    };
+    let error = encode_vdb_compact_with_transform(&grid, &[0.0], &[0.0], 0.0, tiny)
+        .expect_err("tiny unit scale must not encode an infinite voxel size");
+    assert!(
+        matches!(error, openember_io::ExportError::VdbEncode { .. }),
+        "unexpected error: {error:?}"
+    );
+
+    let large_grid = Grid {
+        size: [1, 1, 1],
+        cell_size: 12.5,
+    };
+    let bytes = encode_vdb(&large_grid, &plume(large_grid), 0.0).expect("default encode");
+    let huge = VdbTransform {
+        unit_scale: 3.0e38,
+        up_axis: VdbUpAxis::Y,
+    };
+    let error = decode_vdb_with_transform(&bytes, huge)
+        .expect_err("huge unit scale must not decode an infinite cell size");
+    assert!(
+        matches!(error, openember_io::ExportError::VdbUnsupported { .. }),
+        "unexpected error: {error:?}"
+    );
 }

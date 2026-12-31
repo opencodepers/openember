@@ -1506,6 +1506,45 @@ fn vdb_import(ui: &mut Ui, params: &mut VdbImportParams, _tab: usize) -> bool {
     let mut changed = false;
     changed |= file_row(ui, "Filepath", &mut params.path);
 
+    section(ui, "Transform", "scene unit scale and up axis of the file");
+    changed |= row(
+        ui,
+        "Unit scale",
+        &mut params.unit_scale,
+        0.01,
+        0.001..=100.0,
+    );
+    ui.label(
+        RichText::new("Metres per VDB unit: reading multiplies the stored voxel size by this value (0.01 for a centimetre file).")
+            .size(theme::FONT_SMALL)
+            .color(theme::faint()),
+    );
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new("Up axis")
+                .size(theme::FONT_LABEL)
+                .color(theme::muted()),
+        );
+        ui.add_space(theme::SPACE_8);
+        for axis in ["y", "z"] {
+            let active = params.up_axis.eq_ignore_ascii_case(axis);
+            let label = if axis == "y" { "Y up" } else { "Z up" };
+            if ui
+                .selectable_label(active, label)
+                .on_hover_text(if axis == "y" {
+                    "file keeps its Y-up axes"
+                } else {
+                    "file is Z up; reading swaps Y and Z back to Y up"
+                })
+                .clicked()
+                && !active
+            {
+                params.up_axis = axis.to_string();
+                changed = true;
+            }
+        }
+    });
+
     section(ui, "File sequence", "numbered .vdb frames and timing");
     ui.horizontal(|ui| {
         openember_ui::icons::icon(ui, "clock", 14.0, theme::muted());
