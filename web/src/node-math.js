@@ -561,23 +561,33 @@ export function colourLook(graph, renderId, base = {}) {
     background_bottom: colour3(base.background_bottom, [0.03, 0.04, 0.055]),
   };
   let changed = false;
+  let rampTemperature = false;
   const chain = colourChain(g, renderId);
   for (const id of chain.slice().reverse()) {
     const node = nodeById(g, id);
     if (!node) continue;
     if (node.type === "colour_ramp") {
+      const rawStrength = node.strength ?? 1;
+      const strength = Number.isFinite(Number(rawStrength)) ? Number(rawStrength) : 1;
+      // Explicit zero strength turns the ramp off and leaves the prior look
+      // unchanged (including the blackbody fallback).
+      if (strength <= 0) continue;
       look.ramp = packRampParams(node);
       look.ramp_blackbody = 0;
       const channel = RAMP_CHANNELS.includes(node.channel) ? node.channel : "age";
+      rampTemperature = channel === "temperature";
       look.ramp_source = node.age_field && channel === "age" ? 4 : colourRampSourceCode(node);
-      look.ramp_scale = channel === "temperature" || colourRampSourceCode(node) === 4 ? 1 : 1000;
+      // Only temperature packs kelvin control points (300..920); every other
+      // source, including smoke age source 4, uses the 0..1000 axis.
+      look.ramp_scale = rampTemperature ? 1 : 1000;
       changed = true;
     } else if (node.type === "gradient_map") {
       const rawStrength = node.strength ?? 1;
       const gain = Math.max(Number.isFinite(Number(rawStrength)) ? Number(rawStrength) : 1, 0);
       for (const point of look.ramp) { point[1] *= gain; point[2] *= gain; point[3] *= gain; }
       if (node.invert) {
-        for (const point of look.ramp) point[0] = 1000 - point[0];
+        const span = rampTemperature ? 1220 : 1000;
+        for (const point of look.ramp) point[0] = span - point[0];
         look.ramp.reverse();
       }
       changed = true;

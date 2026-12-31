@@ -222,6 +222,26 @@ for (const [blend, weight, expected] of combineCases) {
   check("flame ramp temperature ends 300/920", tripleNear(flameRampColour(temp.ramp, 300), [0, 0, 1]) && tripleNear(flameRampColour(temp.ramp, 920), [0.8, 0.6, 0.4]), JSON.stringify([flameRampColour(temp.ramp, 300), flameRampColour(temp.ramp, 920)]));
   check("flame ramp density/speed/height coordinates", near(flameRampCoordinate(1, 1000, { density: 0.5 }), 500) && near(flameRampCoordinate(2, 1000, { height: 0.25 }), 250) && near(flameRampCoordinate(3, 1000, { speed: 2 }), 500) && near(flameRampCoordinate(4, 1000, { height: 0.25 }), 250), "500/250/500/250");
   check("flame ramp blackbody fallback ramp untouched", age.ramp_blackbody === 0 && colourLook({ nodes: [{ id: 2, type: "render" }], links: [] }, 2, base).look.ramp_blackbody === 1, JSON.stringify([age.ramp_blackbody, colourLook({ nodes: [{ id: 2, type: "render" }], links: [] }, 2, base).look.ramp_blackbody]));
+
+  // Review follow-ups: age_field source/scale, ramp strength 0, inverted
+  // temperature reflection pivot. Shared with desktop colour_map.rs
+  // (`v064_review_colour_ramp_edges_match_the_web_check`).
+  const rbRamp = { stops: [{ at: 0, color: [1, 0, 0] }, { at: 1, color: [0, 0, 1] }], channel: "age", age_field: true, strength: 1 };
+  const ageField = colourLook({ nodes: [{ id: 1, type: "colour_ramp", ...rbRamp }, { id: 2, type: "render" }], links: [wire(1, 2)] }, 2, base).look;
+  check("flame ramp age_field source/scale derives 4/1000", ageField.ramp_source === 4 && near(ageField.ramp_scale, 1000), JSON.stringify([ageField.ramp_source, ageField.ramp_scale]));
+  check("flame ramp age_field height 0.25 red-to-blue", tripleNear(flameRampColour(ageField.ramp, flameRampCoordinate(ageField.ramp_source, ageField.ramp_scale, { height: 0.25 })), [0.75, 0, 0.25]), JSON.stringify([ageField.ramp_source, ageField.ramp_scale]));
+  const zeroRamp = { ...rbRamp, strength: 0, age_field: false };
+  const zeroLook = colourLook({ nodes: [{ id: 1, type: "colour_ramp", ...zeroRamp }, { id: 2, type: "render" }], links: [wire(1, 2)] }, 2, base);
+  check("flame ramp explicit zero strength leaves look unchanged", !zeroLook.changed && zeroLook.look.ramp_blackbody === 1 && JSON.stringify(zeroLook.look.ramp) === JSON.stringify(base.ramp), JSON.stringify([zeroLook.changed, zeroLook.look.ramp_blackbody]));
+  const missingStrength = { ...rbRamp, age_field: false };
+  delete missingStrength.strength;
+  const missingLook = colourLook({ nodes: [{ id: 1, type: "colour_ramp", ...missingStrength }, { id: 2, type: "render" }], links: [wire(1, 2)] }, 2, base);
+  check("flame ramp missing strength defaults to 1", missingLook.changed && missingLook.look.ramp_blackbody === 0);
+  const tempRamp = { ...rbRamp, channel: "temperature", age_field: false };
+  const invGraph = { nodes: [{ id: 1, type: "colour_ramp", ...tempRamp }, { id: 2, type: "gradient_map", invert: true, strength: 1 }, { id: 3, type: "render" }], links: [wire(1, 2), wire(2, 3)] };
+  const inv = colourLook(invGraph, 3, base).look;
+  const tcoordInv = flameRampCoordinate(inv.ramp_source, inv.ramp_scale, { temperature: 0.5 });
+  check("inverted temperature ramp reflects about 1220", near(inv.ramp[0][0], 300) && near(inv.ramp[3][0], 920) && near(tcoordInv, 610) && tripleNear(flameRampColour(inv.ramp, 300), [0, 0, 1]) && tripleNear(flameRampColour(inv.ramp, 920), [1, 0, 0]) && tripleNear(flameRampColour(inv.ramp, tcoordInv), [0.5, 0, 0.5]), JSON.stringify([inv.ramp.map(p => p[0]), tcoordInv, flameRampColour(inv.ramp, tcoordInv)]));
 }
 
 if (failed) { console.log(`node kinds check failed: ${failed}`); process.exit(1); }
