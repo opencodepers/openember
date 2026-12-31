@@ -122,11 +122,11 @@ for (const [blend, weight, expected] of combineCases) {
   // (`shape_and_other_integer_paths_refuse_float_writes`): every integer path
   // rejects the write and leaves the value unchanged.
   const intPaths = [
-    ["shape_noise", "seed", {}],
-    ["volume_remap", "noise_seed", {}],
-    ["volume_remap", "noise_octaves", {}],
+    ["shape_noise", "seed", { seed: 1 }, "1"],
+    ["volume_remap", "noise_seed", { noise_seed: 1 }, "1"],
+    ["volume_remap", "noise_octaves", { noise_octaves: 3 }, "3"],
     ["modulator", "cycle_modes.0", { cycle_modes: [1, 0, 0] }, "1"],
-    ["camera_look_at", "coordinate_space", {}],
+    ["camera_look_at", "coordinate_space", { coordinate_space: 1 }, "1"],
     ["shape", "noise.seed", { noise: { seed: 1 } }, "1"],
     ["shape", "mesh.samples", { mesh: { samples: 1 } }, "1"],
     ["collider", "shape.blend.other.clip.noise.seed", { shape: { blend: { other: { clip: { noise: { seed: 1 } } } } } }, "1"],

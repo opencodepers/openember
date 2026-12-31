@@ -192,20 +192,38 @@ mod tests {
     fn shape_and_other_integer_paths_refuse_float_writes() {
         use crate::params::{
             CameraLookAtParams, ColliderParams, EmitterParams, ModulatorParams, ParticleParams,
-            ShapeNoiseParams, ShapeParams, VolumeMaskParams, VolumeRemapParams,
+            ShapeBlend, ShapeNoiseParams, ShapeParams, VolumeMaskParams, VolumeRemapParams,
         };
-        let mut shape = ShapeParams::default();
-        let mut other = ShapeParams::default();
-        other.clip = Some(Box::new(ShapeParams::default()));
-        shape.blend.other = Some(Box::new(other));
-        let mut collider = ColliderParams::default();
-        collider.shape = shape;
-        let mut mask = VolumeMaskParams::default();
-        mask.shape = ShapeParams::default();
-        let mut emitter = EmitterParams::default();
-        emitter.shape = ShapeParams::default();
-        let mut particle = ParticleParams::default();
-        particle.shape = ShapeParams::default();
+        let other = ShapeParams {
+            clip: Some(Box::new(ShapeParams::default())),
+            ..Default::default()
+        };
+        let shape = ShapeParams {
+            blend: ShapeBlend {
+                other: Some(Box::new(other)),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let collider = ColliderParams {
+            shape,
+            ..Default::default()
+        };
+        let mask = VolumeMaskParams {
+            shape: ShapeParams::default(),
+            ..Default::default()
+        };
+        let emitter = EmitterParams {
+            shape: ShapeParams::default(),
+            ..Default::default()
+        };
+        let particle = ParticleParams {
+            shape: ShapeParams {
+                clip: Some(Box::new(ShapeParams::default())),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
         let cases: Vec<(NodeKind, &str)> = vec![
             (NodeKind::ShapeNoise(ShapeNoiseParams::default()), "seed"),
             (
@@ -238,16 +256,17 @@ mod tests {
             (NodeKind::Emitter(emitter), "shape.mesh.seed"),
             (
                 NodeKind::ParticleEmitter(particle),
-                "particle.shape.clip.mesh.samples",
+                "shape.clip.mesh.samples",
             ),
         ];
         for (mut kind, path) in cases {
-            let before = read_param(&kind, path);
+            let before = read_param(&kind, path)
+                .unwrap_or_else(|| panic!("{path} must be an existing numeric field"));
             assert!(
-                !write_param(&mut kind, path, 1.0),
+                !write_param(&mut kind, path, before + 1.0),
                 "{path} must reject float writes"
             );
-            assert_eq!(read_param(&kind, path), before, "{path} changed");
+            assert_eq!(read_param(&kind, path), Some(before), "{path} changed");
         }
     }
 
