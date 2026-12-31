@@ -10,7 +10,8 @@ use OpenVDB_rs::metadata::{MetaMap, MetaValue};
 use openember_core::{Grid, Volume};
 use openember_io::{
     VdbCompression, VdbField, VdbFieldData, VdbSlabWriter, VdbTransform, VdbUpAxis, decode_vdb,
-    decode_vdb_with_transform, encode_vdb, encode_vdb_compact_with_transform, encode_vdb_with_options, read_vdb, read_vdb_with_transform, write_vdb,
+    decode_vdb_with_transform, encode_vdb, encode_vdb_compact_with_transform,
+    encode_vdb_with_options, read_vdb, read_vdb_with_transform, write_vdb,
     write_vdb_with_background, write_vdb_with_fields_transform, write_vdb_with_options,
 };
 
