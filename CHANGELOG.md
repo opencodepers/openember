@@ -312,7 +312,11 @@ blocked and unclaimed.
   GPU): 256³ 1256.049 / 899.018 / 553.960 ms/step at 1/2/4 threads, sparse
   72.548, dense 75.897, VDB write 6.966 / read 4.324 ms/frame, viewport
   skipped. Shared-VM difference against v0.58.0 is not claimed as a solver
-  speedup.
+  speedup. Close-out ABBA run with projection timing
+  (`docs/measurements/v0.59.0-release-timing.md`): fast 5% faster at 128³,
+  9% at 256³ 1 thread, 24% at 256³ 2 threads, 0.9% slower at 256³ 4 threads
+  (no gain claimed); 512³ killed by OOM on the 15 GiB host, skipped not
+  estimated.
 - **Flame sheets.** A thinner reaction sheet (18 / 0.07, cooling 0.70,
   turbulence 4.8, detail_warp 4.0) was rendered at 128³ and rejected: edge
   mean 116.0 (bright variant) and 91.9 (preset) against 164.1, edge max 330.8 /
