@@ -609,6 +609,7 @@ pub fn scene_column_document() -> Document {
         params.render_resolution = 128;
         params.render_samples = 32;
         params.supersample = 2;
+        params.smoke_fire_split = 0.9;
     }
     document
 }

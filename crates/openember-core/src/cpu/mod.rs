@@ -827,6 +827,11 @@ fn combust_sheet(
     let sheet_centre = p.ignition_temperature + 0.75;
     let sheet_width = p.sheet_thickness.max(0.02);
     let inv = 1.0 / cell_size.max(1.0e-4);
+    // Gradients and shear read the fields as they were when combustion
+    // started, so a cell burned earlier in this pass does not invent a
+    // gradient or a swirl for its neighbours.
+    let temperature_src = temperature.to_vec();
+    let velocity_src = velocity.to_vec();
     for z in 0..d.nz {
         for y in 0..d.ny {
             for x in 0..d.nx {
@@ -844,11 +849,11 @@ fn combust_sheet(
                 let zm = if z > 0 { i - d.sz } else { i };
                 let zp = if z + 1 < d.nz { i + d.sz } else { i };
                 let gt = [
-                    (temperature[xp] - temperature[xm]) * 0.5 * inv,
-                    (temperature[yp] - temperature[ym]) * 0.5 * inv,
-                    (temperature[zp] - temperature[zm]) * 0.5 * inv,
+                    (temperature_src[xp] - temperature_src[xm]) * 0.5 * inv,
+                    (temperature_src[yp] - temperature_src[ym]) * 0.5 * inv,
+                    (temperature_src[zp] - temperature_src[zm]) * 0.5 * inv,
                 ];
-                let v = |a: usize, b: usize, c: usize| velocity[d.index(a, b, c)];
+                let v = |a: usize, b: usize, c: usize| velocity_src[d.index(a, b, c)];
                 let vxm = v(x.saturating_sub(1), y, z);
                 let vxp = v((x + 1).min(d.nx - 1), y, z);
                 let vym = v(x, y.saturating_sub(1), z);
@@ -1093,6 +1098,11 @@ mod sheet_combust_tests {
                 }
             }
         }
+        // A real temperature gradient along z gives the swirl something to
+        // push against; the old test only passed because burned cells mutated
+        // the neighbours mid-pass.
+        t0[d.index(2, 2, 3)] = 2.5;
+        t0[d.index(2, 2, 1)] = 1.5;
         let mut d1 = d0.clone();
         let mut t1 = t0.clone();
         let mut f1 = f0.clone();

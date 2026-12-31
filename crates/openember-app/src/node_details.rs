@@ -745,6 +745,9 @@ pub fn all_labels() -> Vec<&'static str> {
     labels.push("Light intensity");
     labels.push("Fast projection");
     labels.push("Pressure tolerance");
+    labels.push("Curl strength (1/s)");
+    labels.push("Tear threshold (1/s)");
+    labels.push("Lean angle (deg)");
     labels.sort_unstable();
     labels.dedup();
     labels

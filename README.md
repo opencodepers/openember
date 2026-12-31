@@ -666,7 +666,7 @@ Version 0.60.0 adds the flame look controls:
   split 0.9.
 - **Smoke/fire separation:** `RenderParams.smoke_fire_split` (0..1) in
   `smoke_pad.x` sheds up to 85% of hot-core absorption and boosts emission up
-  to 2.2x, so smoke above carries the dark body without shrouding the flame.
+  to 3.2x before the highlight shoulder, so smoke above carries the dark body without shrouding the flame.
 - **Controls:** Solver panel Sheet thickness (T), Curl strength (1/s), Tear
   threshold (1/s); Emitter panel Lean angle (deg); Render Settings Smoke/fire
   split, mirrored in the web workbench with disabled states.

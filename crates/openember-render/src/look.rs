@@ -1637,8 +1637,9 @@ impl LookSettings {
         out[284] = self.smoke_min_limit.max(0.0);
         out[285] = self.smoke_density_clamp.max(0.0);
         out[286] = self.smoke_density_scale.max(0.0);
-        // 0.60.0 emissive/absorption split lives in the unused smoke_pad lane.
-        out[288] = self.smoke_fire_split.clamp(0.0, 1.0);
+        // 0.60.0 emissive/absorption split lives in the unused flames_d.y lane
+        // (smoke_pad is density stop 0 when the density ramp is on).
+        out[269] = self.smoke_fire_split.clamp(0.0, 1.0);
         // 0.15.0 block, appended so the 0.14.0 floats keep their values.
         out[292] = f32::from(u8::from(self.spot_on > 0));
         out[293..296].copy_from_slice(&self.spot_position);

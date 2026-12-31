@@ -275,7 +275,7 @@ here; no hardware-GPU render or timing was measured on this VM.
 
 `smoke_fire_split` (0..1, default 0) packs into the unused `smoke_pad.x` lane
 of the look uniform. In the physical-fire raymarch, hot cells (temperature
-smoothstep 1.35..2.35) reduce absorption by up to 85% and gain up to 2.2x
+smoothstep 1.35..2.35) reduce absorption by up to 85% and gain up to 3.2x before the highlight shoulder
 emission; cooler smoke keeps full absorption, so the flame core stays bright
 under a dark rolling smoke body. The default 0 leaves the old image unchanged.
 The sheet solver adds `flame_curl` (0..8, 1/s) and `flame_tear` (0..50, 1/s);

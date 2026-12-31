@@ -490,7 +490,7 @@ void main() {
           float blueBand = exp(-pow((temp - 1.2) / 0.6, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
           fire += vec3(0.10, 0.36, 1.0) * (blueBand * 1.6 * heatGate);
           float hotCore = smoothstep(1.35, 2.35, temp);
-          fire *= (1.0 - 0.45 * soot) * (1.0 + 2.2 * uSplit * hotCore);
+          fire *= (1.0 - 0.45 * soot) * (1.0 + 2.2 * uSplit * hotCore) / max(0.15, 1.0 - 0.85 * uSplit * hotCore);
           float ext = dens * (1.0 + soot * 0.9) * (1.0 - 0.85 * uSplit * hotCore);
           float a = 1.0 - exp(-ext * uAbsorb * dt * 2.2);
           float lit = shadowAt(p, uLightDir);
@@ -568,7 +568,7 @@ void main() {
           float blueBand = exp(-pow((temp - 1.2) / 0.6, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
           fire += vec3(0.10, 0.36, 1.0) * (blueBand * 1.6 * heatGate);
           float hotCore = smoothstep(1.35, 2.35, temp);
-          fire *= (1.0 - 0.45 * soot) * (1.0 + 2.2 * uSplit * hotCore);
+          fire *= (1.0 - 0.45 * soot) * (1.0 + 2.2 * uSplit * hotCore) / max(0.15, 1.0 - 0.85 * uSplit * hotCore);
           acc += T * fire * uEmission * 13.0 * dt;
           T *= exp(-dens * (1.0 + soot * 0.9) * (1.0 - 0.85 * uSplit * hotCore) * 0.35 * dt);
         }
@@ -1094,7 +1094,7 @@ void main() {
         float blueBand = exp(-pow((temp - 1.2) / 0.6, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
         fire += vec3(0.10, 0.36, 1.0) * (blueBand * 1.6 * heatGate);
         float hotCore = smoothstep(1.35, 2.35, temp);
-        fire *= (1.0 - 0.45 * soot) * (1.0 + 2.2 * uSplit * hotCore);
+        fire *= (1.0 - 0.45 * soot) * (1.0 + 2.2 * uSplit * hotCore) / max(0.15, 1.0 - 0.85 * uSplit * hotCore);
         acc += T * fire * uEmission * 13.0 * dt;
         if (dens > 0.0004) {
           float a = 1.0 - exp(-dens * (1.0 + soot * 0.9) * (1.0 - 0.85 * uSplit * hotCore) * uAbsorb * dt * 2.2);

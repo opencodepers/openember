@@ -98,7 +98,12 @@ import { ICONS } from "./icons.js";
   // Settings rows in default, disabled, error and long-label states.
   const sheet = el("input", "oe-input oe-input--num"); sheet.type = "number"; sheet.value = "12"; sheet.setAttribute("aria-label", "Reaction sheet");
   const thick = el("input", "oe-input oe-input--num"); thick.type = "number"; thick.value = "0.14"; thick.setAttribute("aria-label", "Sheet thickness");
-  const curl = el("input", "oe-input oe-input--num"); curl.type = "number"; curl.value = "3.2"; curl.step = "0.1"; curl.setAttribute("aria-label", "Curl strength (1/s)");
+  const curlNum = el("input", "oe-input oe-input--num"); curlNum.type = "number"; curlNum.value = "3.2"; curlNum.min = "0"; curlNum.max = "8"; curlNum.step = "0.1"; curlNum.setAttribute("aria-label", "Curl strength (1/s)");
+  const curl = el("div", "oe-slider");
+  const curlRange = el("input"); curlRange.type = "range"; curlRange.min = "0"; curlRange.max = "8"; curlRange.step = "0.1"; curlRange.value = "3.2"; curlRange.setAttribute("aria-label", "Curl strength (1/s) range");
+  curl.appendChild(curlRange); curl.appendChild(curlNum);
+  const curlOff = el("input", "oe-input oe-input--num"); curlOff.type = "number"; curlOff.value = "3.2"; curlOff.setAttribute("disabled", ""); curlOff.setAttribute("aria-label", "Curl strength (1/s) (disabled)");
+  const curlErr = el("input", "oe-input oe-input--num oe-input--error"); curlErr.type = "number"; curlErr.value = "-4"; curlErr.setAttribute("aria-invalid", "true"); curlErr.setAttribute("aria-label", "Curl strength (1/s) (error)");
   const tear = el("input", "oe-input oe-input--num"); tear.type = "number"; tear.value = "6"; tear.step = "0.5"; tear.setAttribute("aria-label", "Tear threshold (1/s)");
   const lean = el("input", "oe-input oe-input--num"); lean.type = "number"; lean.value = "14"; lean.step = "0.5"; lean.setAttribute("aria-label", "Lean angle (deg)");
   const split = el("input", "oe-input oe-input--num"); split.type = "number"; split.value = "0.9"; split.step = "0.02"; split.setAttribute("aria-label", "Smoke/fire split");
@@ -117,6 +122,8 @@ import { ICONS } from "./icons.js";
     field("Soot density", soot),
     row("disabled", sheetOff),
     row("error", sheetErr),
+    row("disabled", curlOff),
+    row("error", curlErr),
     field("Reaction sheet band around ignition plus 0.75, the thickness of the band and the smoke column rows", thick)
   ));
 

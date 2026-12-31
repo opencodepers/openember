@@ -1513,7 +1513,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 // 0.60.0 smoke/fire split: hot flame cells shed their
                 // absorption and gain emission, so the smoke above carries
                 // the dark rolling body without shrouding the core.
-                let split = clamp(look.smoke_pad.x, 0.0, 1.0);
+                let split = clamp(look.flames_d.y, 0.0, 1.0);
                 let hot_core = smoothstep(1.35, 2.35, temperature);
                 let absorb_density = density * (1.0 - 0.85 * split * hot_core);
                 let segment = exp(-absorb_density * (1.0 + soot) * camera.settings.y * step);
@@ -1736,7 +1736,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                         let band = exp(-pow((temperature - look.fire_b.y) / 0.6, 2.0));
                         let blue = vec3<f32>(0.10, 0.36, 1.0) * (look.fire_b.x * band * reaction * 0.9);
                         emission = emission + blue;
-                        emission = emission * (1.0 + 2.2 * split * hot_core);
+                        // Keep the emitted light a thin hot cell gave before
+                        // the absorption drop: optical depth is smaller, so
+                        // the same emission would reach the eye dimmer.
+                        let split_compensation = 1.0 / max(0.15, 1.0 - 0.85 * split * hot_core);
+                        emission = emission * (1.0 + 2.2 * split * hot_core) * split_compensation;
                         // A luminance-preserving shoulder: the hot core rolls off
                         // in brightness while it keeps its colour instead of
                         // pushing every channel to white.
