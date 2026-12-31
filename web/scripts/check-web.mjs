@@ -3100,6 +3100,9 @@ try {
     await vPage.waitForTimeout(200);
     const vdbExportFlash = await vPage.locator("#export-flash").textContent();
     const vdbHeader = validateVdbHeader(vdbFile.buf);
+    await vPage.click("#btn-reset");
+    await vPage.waitForFunction(() => window.__openember.fields().densitySum === 0, null, { timeout: 30000 });
+    const vdbReset = await vPage.evaluate(() => window.__openember.fields());
     await vPage.setInputFiles("#file-vdb-import", vdbFile.path);
     await vPage.waitForFunction(() => /Imported /.test(document.querySelector("#export-flash")?.textContent || ""), null, { timeout: 30000 });
     await vPage.waitForTimeout(150);
@@ -3108,9 +3111,9 @@ try {
     const vdbTf = await vPage.evaluate(() => window.__openember.vdbTransform());
     const vdbStatus = await vPage.evaluate(() => window.__openember.status());
     const closeSum = (a, b) => Math.abs(a - b) <= Math.max(0.02, Math.abs(a) * 0.01);
-    numbers.vdbImport = { bytes: vdbFile.buf.length, header: vdbHeader, exportFlash: vdbExportFlash, importFlash: vdbImportFlash, before: vdbBefore, after: vdbAfter, transform: vdbTf, web: vdbStatus.web };
+    numbers.vdbImport = { bytes: vdbFile.buf.length, header: vdbHeader, exportFlash: vdbExportFlash, importFlash: vdbImportFlash, before: vdbBefore, reset: vdbReset, after: vdbAfter, transform: vdbTf, web: vdbStatus.web };
     ok("browser VDB export then import honours a centimetre Z-up transform and keeps the field sums",
-      vdbHeader.ok && /unit scale 0.01, Z up/.test(vdbExportFlash || "") && /Imported /.test(vdbImportFlash || "") && /unit scale 0.01, Z up/.test(vdbImportFlash || "") && vdbTf.unitScale === 0.01 && vdbTf.upAxis === "z" && vdbStatus.web.vdbUnitScale === 0.01 && vdbStatus.web.vdbUpAxis === "z" && vdbBefore.densitySum > 0 && closeSum(vdbBefore.densitySum, vdbAfter.densitySum) && closeSum(vdbBefore.temperatureSum, vdbAfter.temperatureSum),
+      vdbHeader.ok && /unit scale 0.01, Z up/.test(vdbExportFlash || "") && /Imported /.test(vdbImportFlash || "") && /unit scale 0.01, Z up/.test(vdbImportFlash || "") && vdbTf.unitScale === 0.01 && vdbTf.upAxis === "z" && vdbStatus.web.vdbUnitScale === 0.01 && vdbStatus.web.vdbUpAxis === "z" && vdbBefore.densitySum > 0 && vdbReset.densitySum === 0 && vdbReset.temperatureSum === 0 && closeSum(vdbBefore.densitySum, vdbAfter.densitySum) && closeSum(vdbBefore.temperatureSum, vdbAfter.temperatureSum),
       `${vdbFile.name} ${Math.round(vdbFile.buf.length / 1024)} KB; export "${vdbExportFlash}"; import "${vdbImportFlash}"; density ${vdbBefore.densitySum} -> ${vdbAfter.densitySum}, temperature ${vdbBefore.temperatureSum} -> ${vdbAfter.temperatureSum}`);
 
     // The VDB Import node exposes the same unit scale and up axis rows.

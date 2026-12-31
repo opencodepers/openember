@@ -328,6 +328,9 @@ impl Engine {
         transform
             .validate()
             .map_err(|error| format!("vdb import: {error}"))?;
+        if self.domains_active() {
+            return Err("vdb import: imported volumes cannot be applied while simulation domains are active; import in a single-domain project".to_string());
+        }
         let decoded = openember_io::decode_vdb_with_transform(bytes, transform)
             .map_err(|error| format!("vdb import: {error}"))?;
         let source = decoded.grid;

@@ -4588,6 +4588,7 @@ async function importVdbBytes(bytes, options = {}) {
     state.lastRenderAt = 0;
     updateReadout();
   }
+  state.renderer?.resetHistory?.();
   updateChrome();
   return { info, report, unitScale, upAxis };
 }
