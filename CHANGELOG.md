@@ -67,12 +67,13 @@ adapter, display server, Houdini, Safari, Firefox or phone check was done.
   (`resumed: 0`); without IndexedDB the ZIP still downloaded fresh (221,981
   bytes). The real native folder picker is still not browser-driven.
   `docs/measurements/v0.64.0-item5.md`.
-- **Generic modulator writes at the simulation rate (PR #104).** Desktop
+- **Generic modulator writes at the simulation rate (PR #105).** Desktop
   stepping, the CLI profile and the Rust web engine use
   `document.timeline.fps` instead of fixed 60 fps. At frame 5 a sine oscillator
   targeting `emitter.fuel` gives fuel 1 at 60 fps, 1.7320509 at 30 fps and
-  1.9318516 at 24 fps; `openember-web` 12 tests passed. `docs/measurements/v0.64.0-item6.md`.
-- **Docs batch (PR #104).** README, web/README.md, ROADMAP, PARITY rows for
+  1.9318516 at 24 fps; `openember-web` 15 tests passed (live-engine, domain and rate tests);
+  `docs/measurements/v0.64.0-item6.md`.
+- **Docs batch (PR #105).** README, web/README.md, ROADMAP, PARITY rows for
   items 1-6, CHANGELOG and measurement notes updated.
 
 ## [0.63.0] — 2026-12-30
