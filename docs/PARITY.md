@@ -132,6 +132,9 @@ node card and in the node panel:
 | Generic Modulator, Math mode (`modulator` with `kind="math"`) | `ModulatorKind::Math`, `MathOp::apply`, `crates/openember-graph/src/params/modulator.rs` | `kind="math"`, `operation`, `value`, `range_min`, `range_max`; two sorted wired Modulator inputs | `mathOpApply` plus sorted input reading (fallback `value` for a missing input) and the desktop final range clamp; inputs are the unique wired Modulator node ids sorted by id. | `crates/openember-graph/tests/v062_web_node_math.rs` and `web/scripts/check-node-kinds.mjs`: inputs 6 and 4 give add 10, subtract 2, multiply 24, divide 1.5, min 4, max 6, power 1296 (range -2000..2000); one input 6 with fallback value 1 gives add 7. |
 | Modulator: Combine (`mod_combine`; generic Modulator with `kind="combine"` uses the same maths) | `ModulatorKind::Combine`, `BlendKind`, `modulator.rs` | `kind="combine"`, `blend`, `weight`, `value`, `range_min`, `range_max`; two sorted wired Modulator inputs | `blendApply`: mix `a + (b - a) * clamp(weight,0,1)`, add `a + b * weight`, multiply `a * b`, max `max(a,b)`, sorted inputs with fallback `value`. | Same two tests: inputs 2 and 10 give mix weight 0.25 -> 4, add weight 0.5 -> 7, multiply -> 20, max -> 10. |
 | Generic Modulator, Time shift mode (`modulator` with `kind="time_shift"`) | `ModulatorKind::TimeShift`, `modulator.rs` | `kind="time_shift"`, `offset`, `value`, `range_min`, `range_max`; first sorted wired Modulator input | `valueDepth(child, frame - offset, fps)` recursively; with no wired input gives `value`, then the final range clamp. | Same two tests: sine oscillator (rate 1, amplitude 2, offset 1) at frame 30, 60 fps shifted back 12 frames -> frame 18 -> 2.902113; time shift with no input and value 1 -> 1. |
+| Mesh Import (`mesh_import`) | `NodeKind::MeshImport`, `MeshFlowParams::frame_at` / `frame_path`, `crates/openember-graph/src/params/import.rs` | `animation_frames`, `first_frame`, `frame_padding`, `animation_fps`, `playback_enabled`, `playback_rate`, `playback_mode`, `playback_offset`, `mesh.path` | `meshImportFrameAt` / `meshImportFramePath`: same loop/once/ping-pong, fps fallback 24, absolute rate and offset and `{frame}` token or padded suffix; selected frame and path shown on the node card/panel and returned by `window.__openember.nodeValue`. Saved parameters only; no local OBJ read. | `crates/openember-graph/tests/v066_web_import_math.rs` and `web/scripts/check-node-kinds.mjs`: 4 frames at 24 fps -> 0 at 0 s, 2 at 0.1 s, loop 0 at 0.5 s, once 3, ping-pong 2 at 0.2 s and 0 at 0.25 s; rate 2 offset 0.05 -> 0 at 0.05 s and 2 at 0.15 s; paused -> 0; `pulse.obj` -> `pulse_0000.obj`/`pulse_0003.obj`; `frame_{frame}.obj` first_frame 10 index 2 -> `frame_0012.obj`. |
+| VDB Import (`vdb_import`) | `NodeKind::VdbImport`, `VdbImportParams::frame_at` / `frame_path` / `path_at` / `sequence_count`, `import.rs` | `path`, `sequence`, `first_frame`, `last_frame`, `frame_padding`, `playback` | `vdbImportSequenceCount` / `vdbImportFrameAt` / `vdbImportFramePath` / `vdbImportPathAt`: same absolute frame timing, loop/once/ping-pong and padded path replacement; card/panel shows the selected frame and path. Saved parameters only; this evaluator does not read VDB file bytes. | Same Rust test and JS check: sequence 2..4 has 3 files; timeline 3 -> frame 3 `fireball_0003.vdb`; before start holds 2; loop 5 -> 2 and 7 -> 4; once 1 -> 2 and 9 -> 4; once 0..2 -> 0,1,2,2; ping-pong 0..6 -> 0,1,2,1,0,1,2; token path frame 12 -> `fireball_0012.vdb`; `plume.vdb` -> `plume_0012.vdb`; non-sequence stays `plume.vdb`. |
+| Import (`import`) | `NodeKind::Import`, `ImportParams` (mesh flow + nested `volume`), `import.rs` | flattened mesh playback fields, `mesh.path`, `volume.*`, `use_mesh`, `use_volume` | `importNodeValue`: evaluates the mesh and volume halves together at the timeline frame (same functions above) and reports each half's `active` flag; card/panel and `nodeValue` show both. Saved parameters only; no local OBJ or VDB or camera/MIDI file read. | Same Rust test and JS check: frame 3 at 24 fps gives mesh `pulse_0003.obj` (frame 3) and volume `fireball_0003.vdb` (frame 3). |
 
 Limits and kinds deliberately left out this round:
 
@@ -219,9 +222,21 @@ Limits and kinds deliberately left out this round:
   applied; colour-chain links are followed by `colour` pin input only, and no
   colour editor UI beyond the existing node rows is added.
   `docs/measurements/v0.63.0-item2.md`.
-- Import kinds (`import`, `mesh_import`, `vdb_import`, `camera_import`,
-  `midi_import`) need local files the browser does not read; they stay
-  edit/save only.
+- Import kinds (v0.66.0 item 5):
+  - `mesh_import`, `vdb_import` and `import` evaluate saved playback state in
+    the live web graph (selected sequence frame, file path and active flags).
+    They do **not** read local OBJ/VDB file bytes in the browser; file
+    contents, meshes, grids, viewport display and solver sources remain
+    desktop import work. See the table above and
+    `docs/measurements/v0.66.0-item5.md`.
+  - `camera_import` stays edit and save only: desktop reads a local camera JSON
+    file, and the loaded `position`, `target` and `field_of_view` are
+    `#[serde(skip)]` (not saved), so the browser has no saved transform to
+    evaluate without that file. Its Asset/Transform rows edit and save.
+  - `midi_import` stays edit and save only: desktop reads a local `.mid` or
+    JSON note file; `tempo`, `tracks` and `notes` are `#[serde(skip)]` (not
+    saved), so without the file the browser has no note timeline to evaluate.
+    Its path/tempo rows edit and save.
 - `render`, `simulation`, `emitter`, `particle_emitter`, `burst`, `shape`,
   `force`, `collider` and `cylinder_collider` are handled by the web app's own
   panels and solver path; they are not duplicated here.

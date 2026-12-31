@@ -13,7 +13,7 @@ import { WorkerRenderer } from "./render-client.js";
 import { createSolverClient } from "./solver-client.js";
 import { makeZip, encodeExrRgba, encodeExrLayers, encodeGif, srgbChannelToLinear, validateVdbHeader, fnv1a64Hex, particleFrameList, particleExpectedFiles, particleManifestPath, particleResumePlan, combineParticleFrames } from "./export-formats.js";
 import { NODE_SCHEMAS, ADD_MENU_GROUPS, NODE_TYPE_LABELS } from "./node-schemas.js";
-import { modulatorNodeValue, isEvaluatedNode, genericWrites, colourNodeValue, isColourNode } from "./node-math.js";
+import { modulatorNodeValue, importNodeValue, isEvaluatedNode, genericWrites, colourNodeValue, isColourNode } from "./node-math.js";
 import { hdrUrlFor, parseSkyHdr, parseSkyHdrStream } from "./sky-hdr.js";
 
 const NODE_W = 156;
@@ -227,8 +227,11 @@ function targetWiringHtml(node) {
 }
 function genericNodeNote(type) {
   if (BROWSER_NODE_NOTES[type]) return BROWSER_NODE_NOTES[type];
-  if (type === "import" || type === "mesh_import" || type === "vdb_import" || type === "camera_import" || type === "midi_import") {
-    return "Parameters edit and save in the project. The browser build does not read local OBJ, VDB, camera or MIDI files; the desktop app runs the import.";
+  if (type === "import" || type === "mesh_import" || type === "vdb_import") {
+    return "Playback is evaluated live in the browser: the selected sequence frame and file path follow the node's saved playback parameters and the project timeline. The browser build does not read local OBJ or VDB file contents; the desktop app runs the file import, viewport and solver source.";
+  }
+  if (type === "camera_import" || type === "midi_import") {
+    return "Parameters edit and save in the project. This kind stays edit and save only in the browser: the desktop app reads a local camera or MIDI file, and the loaded camera/MIDI data is not saved in the project, so there is nothing to evaluate without the file.";
   }
   if (type === "mod_constant" || type === "oscillator") {
     return "The browser evaluates this node with the same maths and parameter names as the desktop: Modulator: Constant gives its clamped value, and Oscillator gives offset + wave(shape, seconds * rate + phase) * amplitude at the project timeline frame rate. The Output rows set a target node and parameter with desktop parameter names; the evaluated write is applied to a runtime copy of the graph for the solver on every step (for example emitter Fuel and Force strength), without changing the saved project, and is exposed through window.__openember.modulatorWrites.";
@@ -1426,7 +1429,7 @@ function detailsForGeneric(node) {
   if (isEvaluatedNode(node)) {
     const value = nodeMathValue(node);
     const frame = Math.round(state.frame || 0);
-    h += `<p class="oe-section-note spectrum-HelpText oe-node-value" id="oe-node-value">Evaluated value at frame ${frame} (${nodeValueFps()} fps): ${value === null ? "–" : value.toFixed(4)}</p>`;
+    h += `<p class="oe-section-note spectrum-HelpText oe-node-value" id="oe-node-value">Evaluated value at frame ${frame} (${nodeValueFps()} fps): ${esc(formatNodeValue(value))}</p>`;
     const sec = schema.sections.find((x) => x.title === "Source remap");
     if (sec) {
       // Source remap is listed for parameter parity with the desktop schema,
@@ -2400,7 +2403,29 @@ function nodeValueFps() {
   return Number.isFinite(fps) && fps > 0 ? fps : 60;
 }
 function nodeMathValue(node) {
-  return modulatorNodeValue(node, state.frame || 0, nodeValueFps(), graph());
+  const m = modulatorNodeValue(node, state.frame || 0, nodeValueFps(), graph());
+  if (m !== null) return m;
+  return importNodeValue(node, state.frame || 0, nodeValueFps());
+}
+function importNodeValueText(value) {
+  if (!value || typeof value !== "object") return "–";
+  if (value.kind === "mesh") {
+    if (!value.path) return "no mesh path";
+    return value.animated ? `mesh frame ${value.frame} -> ${value.path}` : `mesh ${value.path}`;
+  }
+  if (value.kind === "vdb") {
+    if (!value.path) return "no VDB path";
+    return value.sequence ? `VDB frame ${value.frame} (${value.sequence_count} frame sequence) -> ${value.path}` : `VDB ${value.path}`;
+  }
+  if (value.kind === "import") {
+    return `mesh: ${importNodeValueText(value.mesh)}; volume: ${importNodeValueText(value.volume)}`;
+  }
+  return "–";
+}
+function formatNodeValue(value) {
+  if (value === null || value === undefined) return "–";
+  if (typeof value === "number") return value.toFixed(4);
+  return importNodeValueText(value);
 }
 function nodeSubtitle(node, meta) {
   if (node.type === "simulation") {
@@ -2416,7 +2441,13 @@ function nodeSubtitle(node, meta) {
   if (node.type === "force") return `force · ${String(node.kind || "force")}`;
   if (isEvaluatedNode(node)) {
     const value = nodeMathValue(node);
-    return `${node.type === "oscillator" ? "oscillator" : node.type === "mod_combine" ? "combine" : String(node.kind || "constant").replace("_", " ")} · ${value === null ? "–" : value.toFixed(2)}`;
+    if (typeof value === "number") {
+      return `${node.type === "oscillator" ? "oscillator" : node.type === "mod_combine" ? "combine" : String(node.kind || "constant").replace("_", " ")} · ${value.toFixed(2)}`;
+    }
+    if (value && value.kind === "mesh") return `mesh import · frame ${value.frame}${value.animated ? "" : " (static)"}`;
+    if (value && value.kind === "vdb") return `VDB import · ${value.sequence ? `frame ${value.frame}` : "single file"}`;
+    if (value && value.kind === "import") return `import · mesh frame ${value.mesh?.frame ?? 0}, VDB frame ${value.volume?.frame ?? 0}`;
+    return `${String(node.type || "node").replace(/_/g, " ")} · –`;
   }
   const schema = NODE_SCHEMAS[node.type];
   if (schema) return `${String(schema.category || "node").toLowerCase()} · ${String(node.kind || node.type).replace(/_/g, " ")}`;
