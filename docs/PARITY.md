@@ -159,7 +159,7 @@ Limits and kinds deliberately left out this round:
   `strength` gives 3.0; applying both sets force `strength` 3.0 and emitter
   `fuel` 2.0 and a repeated frame is stable. v0.63.0 live solver feed: the Rust
   web engine `Engine::step_once` compiles a per-frame runtime graph copy with
-  `apply_modulation` at the project timeline simulation rate
+  `apply_modulation` at the project timeline `fps`
   (`document.timeline.fps` in v0.64.0; it was fixed 60 fps in v0.63.0), so
   writes reach real solver parameters (`emitter.fuel`, `emitter.temperature`,
   `force.strength`) each step without mutating the stored project. Desktop-pinned tests:

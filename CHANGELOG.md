@@ -5,7 +5,7 @@ All notable changes to OpenEmber go here. The project uses semantic versioning.
 ## [0.64.0] — 2026-12-30
 
 OpenEmber 0.64.0 closes several v0.63.0 limits (colour ramp flame pixels,
-generic modulator writes at the timeline simulation rate, and particle ZIP
+generic modulator writes at the timeline fps `document.timeline.fps`, and particle ZIP
 resume across a page reload) and the two remaining solver "Next" rows, plus
 PR #93 review follow-ups, GPU residual early exit for `pressure_tolerance`
 and anisotropic restriction on thin grids. Particle sprite flight still reads
