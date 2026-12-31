@@ -314,8 +314,7 @@ const state = {
   bench: null,
   presets: [],
   project: null,
-  web: { EAD
-  web: { version: 1, resolution: 32, quality: "auto", tonemap: "aces", gamma: null, aov: "beauty", domainView: 0, scene: true, bloom: true, temporal: true, volumeLightsOff: {}, version: 1, resolution: 32, quality: "auto", tonemap: "aces", gamma: null, aov: "beauty", domainView: 0, scene: true, bloom: true, temporal: true, vdbUnitScale: 1, vdbUpAxis: "y" },
+  web: { version: 1, resolution: 32, quality: "auto", tonemap: "aces", gamma: null, aov: "beauty", domainView: 0, scene: true, bloom: true, temporal: true, volumeLightsOff: {}, vdbUnitScale: 1, vdbUpAxis: "y" },
   camera: { yaw: 0.62, pitch: 0.36, zoom: 0.95 },
   selected: null,
   bindings: [],
@@ -3966,7 +3965,6 @@ async function adoptProject(project, { presetId = null, description = "", title 
     selfShadowSteps: Number.isFinite(Number(project.web?.selfShadowSteps)) ? clamp(Math.round(Number(project.web.selfShadowSteps)), 0, 16) : 4,
     selfShadowHalf: project.web?.selfShadowHalf === true,
     motionShutter: Number.isFinite(Number(project.web?.motionShutter)) ? clamp(Number(project.web.motionShutter), 0, 4) : 0,
-EAD
     volumeLightsOff: project.web?.volumeLightsOff && typeof project.web.volumeLightsOff === "object" ? { ...project.web.volumeLightsOff } : {},
     vdbUnitScale: Number.isFinite(Number(project.web?.vdbUnitScale)) && Number(project.web.vdbUnitScale) > 0 ? Number(project.web.vdbUnitScale) : 1,
     vdbUpAxis: String(project.web?.vdbUpAxis || "y").toLowerCase() === "z" ? "z" : "y",
