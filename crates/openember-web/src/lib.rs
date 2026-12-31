@@ -242,8 +242,26 @@ impl Engine {
     /// `[x, y, z, radius, opacity, blend, roundness, sharpness, r, g, b]`.
     /// The same forces, colliders and masks shape the flight as on desktop.
     fn sprites(&self, time: f32) -> Vec<f32> {
+        // Sprite flight reads the same runtime copy as the solver step:
+        // generic modulator writes to emitters, forces and colliders apply at
+        // the frame for this time without mutating the stored project.
+        let fps = self.project.document.timeline.fps.max(1) as f32;
+        let frame = (time * fps).round().max(0.0) as u32;
+        let runtime = runtime_compiled(&self.project, frame).ok().flatten();
+        let emitters = runtime
+            .as_ref()
+            .map(|(_, compiled)| compiled.emitters.as_slice())
+            .unwrap_or(self.emitters.as_slice());
+        let forces = runtime
+            .as_ref()
+            .map(|(_, compiled)| compiled.forces.as_slice())
+            .unwrap_or(self.forces.as_slice());
+        let colliders = runtime
+            .as_ref()
+            .map(|(_, compiled)| compiled.colliders.as_slice())
+            .unwrap_or(self.colliders.as_slice());
         let mut out = Vec::new();
-        for emitter in &self.emitters {
+        for emitter in emitters {
             let Some(params) = emitter.particles.as_ref() else {
                 continue;
             };
@@ -254,7 +272,7 @@ impl Engine {
             {
                 continue;
             }
-            let mut local_forces: Vec<CompiledForce> = self.forces.clone();
+            let mut local_forces: Vec<CompiledForce> = forces.to_vec();
             for force in &emitter.forces {
                 if !local_forces.iter().any(|f| f.node == force.node) {
                     local_forces.push(force.clone());
@@ -265,7 +283,7 @@ impl Engine {
                 time,
                 &emitter.samples,
                 &local_forces,
-                &self.colliders,
+                colliders,
                 None,
                 &emitter.masks,
             ) {
@@ -2541,5 +2559,71 @@ mod tests {
             "{err}"
         );
         assert_eq!(oe_set_limits(DEFAULT_MAX_TEXTURE, DEFAULT_MEMORY_BYTES), 0);
+    }
+    #[test]
+    fn sprite_flight_reads_live_modulated_emitter_values() {
+        use openember_graph::params::{ModulatorParams, ParticleParams, ParticleRender};
+        use openember_graph::{
+            Document, EmitterParams, Graph, NodeKind, ParamTarget, Pin, PinKind, PinRef, Project,
+        };
+        fn project(particle_size: f32, modulate: bool) -> Project {
+            let mut graph = Graph::default();
+            let sim = graph
+                .add_node(NodeKind::Simulation(Default::default()))
+                .unwrap();
+            let particles = graph
+                .add_node(NodeKind::ParticleEmitter(ParticleParams {
+                    render: ParticleRender::Sprite,
+                    render_particles: true,
+                    continuous_emission: true,
+                    rate: 4.0,
+                    life: 1.0,
+                    size: particle_size,
+                    size_scale: 1.0,
+                    size_min: 0.0,
+                    size_max: particle_size,
+                    size_over_life: [1.0; 4],
+                    brightness: 1.0,
+                    opacity: 1.0,
+                    velocity: [0.0, 0.0, 0.0],
+                    velocity_rate: 0.0,
+                    gravity: 0.0,
+                    spread: 0.0,
+                    ..ParticleParams::default()
+                }))
+                .unwrap();
+            graph
+                .add_link(
+                    PinRef::new(particles, Pin::output(PinKind::Emitter)),
+                    PinRef::new(sim, Pin::input(PinKind::Emitter)),
+                )
+                .unwrap();
+            if modulate {
+                graph
+                    .add_node(NodeKind::Modulator(ModulatorParams {
+                        target_param: Some(ParamTarget::new(particles, "size_max")),
+                        ..ModulatorParams::constant(4.0)
+                    }))
+                    .unwrap();
+            }
+            Project::new(Document::new("sprite-live", graph))
+        }
+        let base = Engine::new(project(0.1, false), 8).expect("base engine");
+        let live = Engine::new(project(0.1, true), 8).expect("live engine");
+        let base_sprites = base.sprites(0.25);
+        let live_sprites = live.sprites(0.25);
+        assert_eq!(base_sprites.len() % 11, 0);
+        assert!(base_sprites.len() >= 11, "expected at least one sprite");
+        assert!(
+            live_sprites[3] > base_sprites[3] * 2.0,
+            "live radius {} vs stored {}",
+            live_sprites[3],
+            base_sprites[3]
+        );
+        assert!(
+            (live.emitters[0].particles.as_ref().unwrap().size_max - 0.1).abs() < 1.0e-6,
+            "stored project must not be mutated"
+        );
+        let _ = EmitterParams::default();
     }
 }
