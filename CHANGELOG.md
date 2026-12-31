@@ -4,11 +4,12 @@ All notable changes to OpenEmber go here. The project uses semantic versioning.
 
 ## [0.64.0] — 2026-12-30
 
-OpenEmber 0.64.0 closes the open v0.63.0 limits and the two remaining solver
-"Next" rows: PR #93 review follow-ups, colour ramp flame pixels, GPU residual
-early exit for `pressure_tolerance`, anisotropic restriction on thin grids,
-ZIP resume across a page reload, and generic modulator writes at the timeline
-simulation rate. Software GL/Vulkan only; no hardware GPU, hardware Vulkan
+OpenEmber 0.64.0 closes several v0.63.0 limits (colour ramp flame pixels,
+generic modulator writes at the timeline simulation rate, and particle ZIP
+resume across a page reload) and the two remaining solver "Next" rows, plus
+PR #93 review follow-ups, GPU residual early exit for `pressure_tolerance`
+and anisotropic restriction on thin grids. Particle sprite flight still reads
+stored compiled emitters and forces. Software GL/Vulkan only; no hardware GPU, hardware Vulkan
 adapter, display server, Houdini, Safari, Firefox or phone check was done.
 
 - **PR #93 review follow-ups (PR #99).** Engine-test assertions now read
@@ -55,8 +56,9 @@ adapter, display server, Houdini, Safari, Firefox or phone check was done.
   cycles: 32x1x1 4.506853e-2 -> 3.151444e-2, 128x8x128 2.771182e-1 ->
   1.829803e-2, 256x16x16 4.193427e-1 -> 3.496419e-1 (the old blanket ×4 run
   diverged to 9.861909e3 / 4.434307e3 / 4.477741e3). Standard cubic grids stay
-  bit-identical: golden hash `0x6847f2ecfced4c1b` unchanged; the existing
-  `solver_tuning` golden hash test passes. `docs/measurements/v0.64.0-item4.md`.
+  bit-identical (the 16³ default golden test): hash `0x6847f2ecfced4c1b`
+  unchanged; the existing `solver_tuning` golden hash test passes. Uneven
+  cubic levels use their actual per-axis spacing ratio. `docs/measurements/v0.64.0-item4.md`.
 - **ZIP resume survives a reload (PR #103).** The last particle range ZIP is
   kept in IndexedDB and offered back after a reload with its manifest, reusing
   frames it already holds. Real Chromium reload test 8/8 checks: first ZIP
