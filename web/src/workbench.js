@@ -408,6 +408,31 @@ import { ICONS } from "./icons.js";
       ))
   ));
 
+  specs.push(card("VDB import transform controls",
+    row("default",
+      wbRange(
+        wbInput("wb-vdb-import-scale", "VDB import unit scale", "1", "number", { min: "0.001", max: "100", step: "0.01" }),
+        wbPicker("wb-vdb-import-axis", "VDB import up axis", [["y", "Y up"], ["z", "Z up"]], "y"),
+        button("Import VDB", "spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn")
+      )),
+    row("centimetres, Z up",
+      wbRange(
+        wbInput("wb-vdb-import-scale-cm", "VDB import unit scale (centimetres)", "0.01", "number", { min: "0.001", max: "100", step: "0.01" }),
+        wbPicker("wb-vdb-import-axis-z", "VDB import up axis (Z up)", [["y", "Y up"], ["z", "Z up"]], "z"),
+        button("Import VDB", "spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn")
+      )),
+    row("error (positive scale)",
+      wbRange(
+        wbInput("wb-vdb-import-scale-e", "VDB import unit scale (error)", "0", "number", { min: "0.001", max: "100", step: "0.01", "aria-invalid": "true" })
+      )),
+    row("disabled",
+      wbRange(
+        wbInput("wb-vdb-import-scale-d", "VDB import unit scale (disabled)", "1", "number", { disabled: "" }),
+        wbPicker("wb-vdb-import-axis-d", "VDB import up axis (disabled)", [["y", "Y up"], ["z", "Z up"]], "y", { disabled: "" }),
+        button("Import VDB", "spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn", { disabled: "" })
+      ))
+  ));
+
   const wbCheck = (id, label, checked = false, disabled = false) => {
     const l = el("label", "oe-tl-field spectrum-Checkbox");
     const c = el("input"); c.type = "checkbox"; c.id = id; c.className = "spectrum-Checkbox-input"; c.checked = checked; c.disabled = disabled;

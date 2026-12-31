@@ -315,6 +315,133 @@ impl Engine {
         out
     }
 
+    /// Decodes an OpenVDB file with a scene unit scale and up axis and
+    /// resamples its density, temperature and velocity into the live grid.
+    /// The same shared reader the desktop import uses validates the transform
+    /// and rejects non-finite values or a non-finite/non-positive world voxel
+    /// size before any field is replaced.
+    fn import_vdb(
+        &mut self,
+        bytes: &[u8],
+        transform: openember_io::VdbTransform,
+    ) -> Result<serde_json::Value, String> {
+        transform
+            .validate()
+            .map_err(|error| format!("vdb import: {error}"))?;
+        if self.domains_active() {
+            return Err("vdb import: imported volumes cannot be applied while simulation domains are active; import in a single-domain project".to_string());
+        }
+        let decoded = openember_io::decode_vdb_with_transform(bytes, transform)
+            .map_err(|error| format!("vdb import: {error}"))?;
+        let source = decoded.grid;
+        if !source.cell_size.is_finite() || source.cell_size <= 0.0 {
+            return Err(format!(
+                "vdb import: scaled voxel size {} must be finite and positive at unit scale {}",
+                source.cell_size, transform.unit_scale
+            ));
+        }
+        let dst = self.grid;
+        let [snx, sny, snz] = source.size;
+        if snx == 0 || sny == 0 || snz == 0 {
+            return Err("vdb import: the decoded grid has a zero extent".to_string());
+        }
+        let [dnx, dny, dnz] = dst.size;
+        // World-space nearest sample into the live box, centered: the same
+        // default resample rule the desktop VDB Import uses.
+        let mut map: Vec<Option<usize>> = Vec::with_capacity(dst.cell_count());
+        for z in 0..dnz {
+            let wz = (z as f32 + 0.5 - dnz as f32 * 0.5) * dst.cell_size;
+            let sz = (wz / source.cell_size + snz as f32 * 0.5 - 0.5).round() as i32;
+            for y in 0..dny {
+                let wy = (y as f32 + 0.5 - dny as f32 * 0.5) * dst.cell_size;
+                let sy = (wy / source.cell_size + sny as f32 * 0.5 - 0.5).round() as i32;
+                for x in 0..dnx {
+                    let wx = (x as f32 + 0.5 - dnx as f32 * 0.5) * dst.cell_size;
+                    let sx = (wx / source.cell_size + snx as f32 * 0.5 - 0.5).round() as i32;
+                    if sx < 0
+                        || sx >= snx as i32
+                        || sy < 0
+                        || sy >= sny as i32
+                        || sz < 0
+                        || sz >= snz as i32
+                    {
+                        map.push(None);
+                    } else {
+                        map.push(Some(
+                            sx as usize + snx as usize * (sy as usize + sny as usize * sz as usize),
+                        ));
+                    }
+                }
+            }
+        }
+        let sample_scalar = |values: &[f32]| -> Vec<f32> {
+            map.iter()
+                .map(|index| index.map(|i| values[i]).unwrap_or(0.0))
+                .collect()
+        };
+        let sample_velocity = |values: &[[f32; 3]]| -> Vec<[f32; 3]> {
+            map.iter()
+                .map(|index| index.map(|i| values[i]).unwrap_or([0.0; 3]))
+                .collect()
+        };
+        let density = sample_scalar(&decoded.volume.density);
+        let temperature = sample_scalar(&decoded.volume.temperature);
+        let velocity = sample_velocity(&decoded.volume.velocity);
+        let scalar_stats = |values: &[f32]| {
+            let min = values.iter().copied().fold(f32::INFINITY, f32::min);
+            let max = values.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            let sum: f32 = values.iter().sum();
+            serde_json::json!({
+                "min": if min.is_finite() { min } else { 0.0 },
+                "max": if max.is_finite() { max } else { 0.0 },
+                "sum": sum,
+            })
+        };
+        let max_speed = velocity
+            .iter()
+            .map(|v| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt())
+            .fold(0.0f32, f32::max);
+        let density_stats = scalar_stats(&density);
+        let temperature_stats = scalar_stats(&temperature);
+        self.volume = Volume {
+            density,
+            temperature,
+            velocity,
+        };
+        let mut names = vec![decoded.density.name.clone()];
+        if let Some(info) = &decoded.temperature {
+            names.push(info.name.clone());
+        }
+        if let Some(info) = &decoded.fuel {
+            names.push(info.name.clone());
+        }
+        if let Some(info) = &decoded.velocity {
+            names.push(info.name.clone());
+        }
+        for name in &decoded.other_grids {
+            if !names.contains(name) {
+                names.push(name.clone());
+            }
+        }
+        Ok(serde_json::json!({
+            "unit_scale": transform.unit_scale,
+            "up_axis": transform.up_axis.name(),
+            "source": {
+                "size": source.size,
+                "cell_size": source.cell_size,
+            },
+            "grid": {
+                "size": dst.size,
+                "cell_size": dst.cell_size,
+            },
+            "grids": names,
+            "density": density_stats,
+            "temperature": temperature_stats,
+            "max_speed": max_speed,
+            "has_fuel": decoded.fuel_values.is_some(),
+        }))
+    }
+
     /// Clears the fields and starts again at frame 0 with the same project.
     fn reset(&mut self) -> Result<(), String> {
         let solver = CpuSolver::new(self.grid).map_err(|error| format!("solver: {error}"))?;
@@ -1167,20 +1294,24 @@ pub extern "C" fn oe_export_vdb_transform(unit_scale: f32, up_axis_z: u32) -> i3
     export_vdb_with(unit_scale, up_axis_z)
 }
 
+fn vdb_transform(unit_scale: f32, up_axis_z: u32) -> openember_io::VdbTransform {
+    openember_io::VdbTransform {
+        unit_scale,
+        up_axis: if up_axis_z != 0 {
+            openember_io::VdbUpAxis::Z
+        } else {
+            openember_io::VdbUpAxis::Y
+        },
+    }
+}
+
 fn export_vdb_with(unit_scale: f32, up_axis_z: u32) -> i32 {
     let result = SHARED.with(|shared| {
         let mut shared = shared.borrow_mut();
         let Some(engine) = shared.engine.as_ref() else {
             return Err("there is no loaded project to export".to_string());
         };
-        let transform = openember_io::VdbTransform {
-            unit_scale,
-            up_axis: if up_axis_z != 0 {
-                openember_io::VdbUpAxis::Z
-            } else {
-                openember_io::VdbUpAxis::Y
-            },
-        };
+        let transform = vdb_transform(unit_scale, up_axis_z);
         // The browser build uses the compact density + temperature layout:
         // OpenVDB-rs reads the system clock for its file UUID, which traps on
         // wasm32-unknown-unknown. The host test build uses the same encoder so
@@ -1196,6 +1327,32 @@ fn export_vdb_with(unit_scale: f32, up_axis_z: u32) -> i32 {
         shared.vdb = bytes;
         Ok(())
     });
+    finish(result)
+}
+
+/// Decodes OpenVDB bytes from the shared input buffer and replaces the live
+/// volume with the resampled fields, applying the same unit scale (`metres per
+/// VDB unit`) and up axis (`up_axis_z` 1 for Z up) as the export. Writes a JSON
+/// summary (transform, source grid, grids, density/temperature/velocity
+/// stats) to the output buffer. Rejects a non-finite or non-positive unit scale
+/// and any scaled voxel size that is not finite and positive.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_import_vdb(len: u32, unit_scale: f32, up_axis_z: u32) -> i32 {
+    let result = (|| -> Result<(), String> {
+        let bytes = input_bytes(len)?;
+        let transform = vdb_transform(unit_scale, up_axis_z);
+        let info = SHARED.with(|shared| {
+            let mut shared = shared.borrow_mut();
+            let Some(engine) = shared.engine.as_mut() else {
+                return Err("there is no loaded project to import into".to_string());
+            };
+            engine.import_vdb(&bytes, transform)
+        })?;
+        SHARED.with(|shared| {
+            shared.borrow_mut().output = info.to_string().into_bytes();
+        });
+        Ok(())
+    })();
     finish(result)
 }
 
@@ -2940,5 +3097,84 @@ mod tests {
             .map(|(a, b)| (a - b).abs())
             .fold(0.0f32, f32::max);
         assert!(diff < 1.0e-5, "decoded density differs by {diff}");
+    }
+
+    #[test]
+    fn vdb_import_applies_the_scene_unit_scale_and_up_axis_in_the_browser() {
+        let project = Project::new_empty("vdb-import-transform");
+        let mut engine = Engine::new(project, 16).expect("16^3");
+        let grid = engine.grid;
+        let density: Vec<f32> = (0..grid.cell_count())
+            .map(|index| index as f32 * 0.25 + 1.0)
+            .collect();
+        let temperature: Vec<f32> = (0..grid.cell_count()).map(|index| index as f32).collect();
+        let transform = openember_io::VdbTransform {
+            unit_scale: 0.01,
+            up_axis: openember_io::VdbUpAxis::Z,
+        };
+        let bytes = openember_io::encode_vdb_compact_with_transform(
+            &grid,
+            &density,
+            &temperature,
+            0.0,
+            transform,
+        )
+        .expect("scaled cm Z-up file");
+        let info = engine
+            .import_vdb(&bytes, transform)
+            .expect("browser import");
+        let got_scale = info["unit_scale"].as_f64().expect("unit scale");
+        assert!((got_scale - 0.01).abs() < 1.0e-6, "unit scale {got_scale}");
+        assert_eq!(info["up_axis"], "z");
+        assert_eq!(info["grid"]["size"], serde_json::json!([16, 16, 16]));
+        let source_cell = info["source"]["cell_size"].as_f64().expect("source cell");
+        let world_cell = grid.cell_size as f64;
+        assert!(
+            (source_cell - world_cell).abs() < 1.0e-3,
+            "source cell {source_cell} should map to world cell {world_cell}"
+        );
+        let imported_max = engine.volume.density.iter().copied().fold(0.0f32, f32::max);
+        let want_max = density.iter().copied().fold(0.0f32, f32::max);
+        assert!(
+            (imported_max - want_max).abs() < 1.0e-4,
+            "imported density max {imported_max} vs {want_max}"
+        );
+        // A swapped Z-up file round-trips back to the original Y-up values
+        // once the same transform is applied on import.
+        for (index, (&got, &want)) in engine
+            .volume
+            .temperature
+            .iter()
+            .zip(temperature.iter())
+            .enumerate()
+        {
+            assert!(
+                (got - want).abs() < 1.0e-4,
+                "temperature cell {index}: {got} vs {want}"
+            );
+        }
+        for (bad, label) in [
+            (f32::NAN, "NaN"),
+            (f32::INFINITY, "infinity"),
+            (0.0, "zero"),
+            (-0.01, "negative"),
+            (3.0e38, "overflow"),
+        ] {
+            let bad_transform = openember_io::VdbTransform {
+                unit_scale: bad,
+                up_axis: openember_io::VdbUpAxis::Y,
+            };
+            let error = engine
+                .import_vdb(&bytes, bad_transform)
+                .expect_err(&format!("{label} unit scale must be rejected"));
+            assert!(
+                error.contains("vdb import"),
+                "{label}: unexpected error {error}"
+            );
+        }
+        let error = engine
+            .import_vdb(b"not an OpenVDB file", transform)
+            .expect_err("garbage must be rejected");
+        assert!(error.contains("vdb import"), "unexpected error {error}");
     }
 }
