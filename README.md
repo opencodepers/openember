@@ -667,7 +667,12 @@ sheet tune from 0.58.0 because a sharper variant measured worse.
   `rh0l6v20ah` (llvmpipe): 256³ 1256.049 / 899.018 / 553.960 ms/step at
   1/2/4 threads, sparse 72.548, dense 75.897, VDB write 6.966 / read 4.324
   ms/frame, viewport skipped. The difference against the 0.58.0 report is a
-  shared-VM measurement and is not claimed as a pure solver speedup.
+  shared-VM measurement and is not claimed as a pure solver speedup. A later
+  ABBA close-out run measured the projection pass beside the step
+  (`docs/measurements/v0.59.0-release-timing.md`): fast was 5% faster at 128³,
+  9% at 256³ 1 thread and 24% at 256³ 2 threads, and 0.9% slower at 256³ 4
+  threads (no gain claimed); 512³ was killed by OOM on the 15 GiB host and is
+  skipped, not estimated.
 - **Flame sheets: tried and rejected.** A thinner reaction sheet (18 / 0.07,
   cooling 0.70, turbulence 4.8, detail_warp 4.0) was rendered at 128³ and cut
   the edge-gradient mean to 116.0 (bright variant) and 91.9 (preset) against
