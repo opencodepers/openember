@@ -3097,6 +3097,96 @@ try {
     numbers.renderQuality = { grid: { res: qs.res, cells: qs.cells }, scene: { on: withScene, off: noScene }, errors: qErrors };
     await qCtx.close();
   }
+
+  // ------------------------------------------------- VDB import transform (0.66.0 item 3)
+  section("VDB import transform and centimetre Z-up project round trip");
+  {
+    const vErrors = [];
+    const { context: vCtx, page: vPage } = await boot(browser, `http://127.0.0.1:${port}/`, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, vErrors);
+    await pause(vPage);
+    await vPage.click("#btn-reset");
+    await vPage.evaluate(() => window.__openember.stepFrames(12));
+    await vPage.click("#btn-export");
+    await vPage.locator("#export-vdb-unit-scale").fill("0.01");
+    await vPage.locator("#export-vdb-unit-scale").dispatchEvent("change");
+    await vPage.selectOption("#export-vdb-up-axis", "z");
+    await vPage.locator("#export-vdb-up-axis").dispatchEvent("change");
+    const vdbBefore = await vPage.evaluate(() => window.__openember.fields());
+    const vdbFile = await grabDownload(vPage, () => vPage.click("#btn-export-vdb"), 180000);
+    await vPage.waitForTimeout(200);
+    const vdbExportFlash = await vPage.locator("#export-flash").textContent();
+    const vdbHeader = validateVdbHeader(vdbFile.buf);
+    await vPage.keyboard.press("Escape");
+    await vPage.waitForFunction(() => document.querySelector("#modal-export")?.hidden === true, null, { timeout: 30000 });
+    await vPage.click("#btn-reset");
+    await vPage.waitForFunction(() => window.__openember.fields().densitySum === 0, null, { timeout: 30000 });
+    const vdbReset = await vPage.evaluate(() => window.__openember.fields());
+    await vPage.click("#btn-export");
+    await vPage.waitForFunction(() => document.querySelector("#modal-export")?.hidden === false, null, { timeout: 30000 });
+    await vPage.setInputFiles("#file-vdb-import", vdbFile.path);
+    await vPage.waitForFunction(() => /Imported /.test(document.querySelector("#export-flash")?.textContent || ""), null, { timeout: 30000 });
+    await vPage.waitForTimeout(150);
+    const vdbImportFlash = await vPage.locator("#export-flash").textContent();
+    const vdbAfter = await vPage.evaluate(() => window.__openember.fields());
+    const vdbTf = await vPage.evaluate(() => window.__openember.vdbTransform());
+    const vdbStatus = await vPage.evaluate(() => window.__openember.status());
+    const closeSum = (a, b) => Math.abs(a - b) <= Math.max(0.02, Math.abs(a) * 0.01);
+    numbers.vdbImport = { bytes: vdbFile.buf.length, header: vdbHeader, exportFlash: vdbExportFlash, importFlash: vdbImportFlash, before: vdbBefore, reset: vdbReset, after: vdbAfter, transform: vdbTf, web: vdbStatus.web };
+    ok("browser VDB export then import honours a centimetre Z-up transform and keeps the field sums",
+      vdbHeader.ok && /unit scale 0.01, Z up/.test(vdbExportFlash || "") && /Imported /.test(vdbImportFlash || "") && /unit scale 0.01, Z up/.test(vdbImportFlash || "") && vdbTf.unitScale === 0.01 && vdbTf.upAxis === "z" && vdbStatus.web.vdbUnitScale === 0.01 && vdbStatus.web.vdbUpAxis === "z" && vdbBefore.densitySum > 0 && vdbReset.densitySum === 0 && vdbReset.temperatureSum === 0 && closeSum(vdbBefore.densitySum, vdbAfter.densitySum) && closeSum(vdbBefore.temperatureSum, vdbAfter.temperatureSum),
+      `${vdbFile.name} ${Math.round(vdbFile.buf.length / 1024)} KB; export "${vdbExportFlash}"; import "${vdbImportFlash}"; density ${vdbBefore.densitySum} -> ${vdbAfter.densitySum}, temperature ${vdbBefore.temperatureSum} -> ${vdbAfter.temperatureSum}`);
+
+    // The VDB Import node exposes the same unit scale and up axis rows.
+    await vPage.evaluate(() => window.__openember.addNode("vdb_import"));
+    await vPage.waitForTimeout(120);
+    const vdbNode = await vPage.evaluate(() => window.__openember.nodeList().find((n) => n.type === "vdb_import"));
+    let nodeEdited = null;
+    if (vdbNode) {
+      await vPage.evaluate((id) => window.__openember.selectNode(id), vdbNode.id);
+      await vPage.waitForTimeout(120);
+      await vPage.locator('input[aria-label="Unit scale (m per VDB unit) value"]').fill("0.01");
+      await vPage.locator('input[aria-label="Unit scale (m per VDB unit) value"]').dispatchEvent("change");
+      await vPage.evaluate(() => {
+        const sel = Array.from(document.querySelectorAll("#details select")).find((s) => Array.from(s.options).some((o) => o.textContent === "Z up"));
+        if (sel) { sel.value = "z"; sel.dispatchEvent(new Event("change", { bubbles: true })); }
+      });
+      await vPage.waitForTimeout(120);
+      nodeEdited = await vPage.evaluate((id) => window.__openember.node(id), vdbNode.id);
+    }
+    ok("VDB Import node panel exposes unit scale and up axis and edits them",
+      Boolean(vdbNode) && nodeEdited && Math.abs(Number(nodeEdited.unit_scale) - 0.01) < 1e-6 && nodeEdited.up_axis === "z",
+      nodeEdited ? `unit_scale ${nodeEdited.unit_scale}, up_axis ${nodeEdited.up_axis}` : "no VDB Import node");
+
+    // Save the centimetre Z-up project and reopen it: both the web transform
+    // and the VDB Import node rows survive the round trip.
+    const cmSaved = await grabDownload(vPage, () => vPage.click("#btn-save-project"));
+    const cmJson = JSON.parse(cmSaved.buf.toString("utf8"));
+    const cmNode = (cmJson.document?.graph?.nodes || []).find((n) => n.type === "vdb_import");
+    await vPage.setInputFiles("#file-open", cmSaved.path);
+    await vPage.waitForFunction(() => { const s = window.__openember.status(); return !s.loading && s.preset === null && s.web?.vdbUpAxis === "z"; }, null, { timeout: 30000 });
+    await pause(vPage);
+    const cmOpen = await vPage.evaluate(() => window.__openember.status());
+    const cmOpenNode = await vPage.evaluate(() => { const n = window.__openember.nodeList().find((x) => x.type === "vdb_import"); return n ? window.__openember.node(n.id) : null; });
+    const cmInputs = { scale: await vPage.locator("#export-vdb-unit-scale").inputValue(), axis: await vPage.locator("#export-vdb-up-axis").inputValue() };
+    numbers.vdbRoundTrip = { savedBytes: cmSaved.buf.length, web: cmJson.web, node: cmNode ? { unit_scale: cmNode.unit_scale, up_axis: cmNode.up_axis } : null, reopenedWeb: { vdbUnitScale: cmOpen.web.vdbUnitScale, vdbUpAxis: cmOpen.web.vdbUpAxis }, reopenedNode: cmOpenNode ? { unit_scale: cmOpenNode.unit_scale, up_axis: cmOpenNode.up_axis } : null, inputs: cmInputs };
+    ok("centimetre Z-up project round-trips through save and reopen",
+      cmJson.web?.vdbUnitScale === 0.01 && cmJson.web?.vdbUpAxis === "z" && cmNode && Math.abs(Number(cmNode.unit_scale) - 0.01) < 1e-6 && cmNode.up_axis === "z" && cmOpen.web.vdbUnitScale === 0.01 && cmOpen.web.vdbUpAxis === "z" && cmOpenNode && Math.abs(Number(cmOpenNode.unit_scale) - 0.01) < 1e-6 && cmOpenNode.up_axis === "z" && cmInputs.scale === "0.01" && cmInputs.axis === "z",
+      `saved web ${cmJson.web?.vdbUnitScale}/${cmJson.web?.vdbUpAxis}, node ${cmNode?.unit_scale}/${cmNode?.up_axis}; reopened web ${cmOpen.web.vdbUnitScale}/${cmOpen.web.vdbUpAxis}, node ${cmOpenNode?.unit_scale}/${cmOpenNode?.up_axis}; inputs ${cmInputs.scale}/${cmInputs.axis}`);
+
+    // Invalid scales are rejected by the browser import path before any field changes.
+    const badVdb = await vPage.evaluate(async () => {
+      const bytes = (await window.__openember.exportVdb({ unitScale: 1, upAxis: "y" })).bytes;
+      const out = [];
+      for (const [label, scale] of [["0", 0], ["-0.01", -0.01], ["NaN", Number.NaN], ["Infinity", Number.POSITIVE_INFINITY]]) {
+        try { await window.__openember.importVdbBytes(bytes, { unitScale: scale, upAxis: "y" }); out.push(`${label}:accepted`); }
+        catch (err) { out.push(/unit scale|finite|positive/i.test(String(err.message || err)) ? "ok" : `wrong:${err.message}`); }
+      }
+      return out;
+    });
+    ok("browser VDB import rejects zero, negative and non-finite unit scales", badVdb.length === 4 && badVdb.every((r) => r === "ok"), badVdb.join(" "));
+    ok("VDB import page has no console errors", vErrors.length === 0, vErrors.join(" | ").slice(0, 220));
+    await vCtx.close();
+  }
 } finally {
   await browser.close();
   server.close();

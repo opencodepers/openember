@@ -456,7 +456,7 @@
       <div class="oe-export-item">
         <div class="oe-export-text">
           <h3>OpenVDB volume</h3>
-          <p>The live solver grid as an OpenVDB 224 file, checked with the same header validator as the desktop examples. Density and temperature are always selected; tick Fuel and Velocity to add those grids. Compression applies to the whole file, and the shared Rust encoder writes the same layout as desktop.</p>
+<p>The live solver grid as an OpenVDB 224 file, checked with the same header validator as the desktop examples. Density and temperature are always selected; tick Fuel and Velocity to add those grids. Compression applies to the whole file, and the shared Rust encoder writes the same layout as desktop. <strong>Import VDB</strong> reads a local <code>.vdb</code> into the live volume with the same unit scale and up axis transform; a non-finite or non-positive scaled voxel size is rejected.</p>
         </div>
         <div class="oe-export-controls">
           <span class="spectrum-NumberField spectrum-NumberField--sizeS"><input class="spectrum-NumberField-input oe-num" id="export-vdb-unit-scale" type="number" min="0.001" max="100" step="0.01" value="1" aria-label="VDB unit scale" title="Metres per VDB unit: the stored voxel size is cell size divided by this value. Use 0.01 for a centimetre file."></span>
@@ -474,6 +474,8 @@
             <option value="blosc">Blosc</option>
           </select></span>
           <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="btn-export-vdb" type="button"><span data-icon="table"></span> Download VDB</button>
+          <input type="file" id="file-vdb-import" accept=".vdb,application/octet-stream" hidden>
+          <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="btn-import-vdb" type="button"><span data-icon="upload"></span> Import VDB</button>
         </div>
       </div>
       <div class="oe-export-item">

@@ -731,3 +731,42 @@ fn extreme_unit_scales_are_rejected_instead_of_writing_unusable_transforms() {
         "unexpected error: {error:?}"
     );
 }
+
+#[test]
+fn import_rejects_non_finite_zero_and_underflowing_unit_scales() {
+    let grid = Grid {
+        size: [1, 1, 1],
+        cell_size: 0.1,
+    };
+    let bytes = encode_vdb(&grid, &plume(grid), 0.0).expect("default encode");
+    for (unit_scale, label) in [
+        (f32::NAN, "NaN"),
+        (f32::INFINITY, "infinity"),
+        (f32::NEG_INFINITY, "negative infinity"),
+        (0.0, "zero"),
+        (-0.01, "negative"),
+    ] {
+        let transform = VdbTransform {
+            unit_scale,
+            up_axis: VdbUpAxis::Y,
+        };
+        let error = decode_vdb_with_transform(&bytes, transform)
+            .expect_err(&format!("{label} unit scale must be rejected"));
+        assert!(
+            matches!(error, openember_io::ExportError::VdbUnsupported { .. }),
+            "{label}: unexpected error {error:?}"
+        );
+    }
+    // A positive unit scale so tiny that the scaled voxel size underflows to
+    // zero is rejected by the same finite/positive check as the export.
+    let underflow = VdbTransform {
+        unit_scale: 1.0e-45,
+        up_axis: VdbUpAxis::Y,
+    };
+    let error = decode_vdb_with_transform(&bytes, underflow)
+        .expect_err("zero scaled voxel size must be rejected");
+    assert!(
+        matches!(error, openember_io::ExportError::VdbUnsupported { .. }),
+        "underflow: unexpected error {error:?}"
+    );
+}

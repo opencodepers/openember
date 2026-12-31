@@ -135,7 +135,7 @@ pub fn decode_vdb_with_transform(
 fn decode_grids(grids: &[AnyGrid], transform: VdbTransform) -> Result<VdbVolume, ExportError> {
     let mut density: Option<DecodedScalar> = None;
     let mut level_set: Option<DecodedScalar> = None;
-    let mut temperature: Option<(Vec<f32>, VdbGridInfo)> = None;
+    let mut temperature: Option<(Vec<f32>, VdbGridInfo, Grid)> = None;
     let mut fuel: Option<(Vec<f32>, VdbGridInfo)> = None;
     let mut velocity: Option<(Vec<[f32; 3]>, VdbGridInfo, Grid)> = None;
     let mut other_grids = Vec::new();
@@ -155,7 +155,7 @@ fn decode_grids(grids: &[AnyGrid], transform: VdbTransform) -> Result<VdbVolume,
                     return Err(wrong_type(&name, grid, "a 32-bit float grid"));
                 }
                 let decoded = extract_scalar(grid, transform)?;
-                temperature = Some((decoded.values, decoded.info));
+                temperature = Some((decoded.values, decoded.info, decoded.grid));
             }
             "fuel" if fuel.is_none() => {
                 if !matches!(grid, AnyGrid::Float(_)) {
@@ -204,13 +204,13 @@ fn decode_grids(grids: &[AnyGrid], transform: VdbTransform) -> Result<VdbVolume,
     };
     let cells = grid.cell_count();
     let (temperature_values, temperature_info) = match temperature {
-        Some((values, info)) => {
-            if values.len() != cells {
+        Some((values, info, shape)) => {
+            if values.len() != cells
+                || shape.size != grid.size
+                || info.bbox_min != density_info.bbox_min
+            {
                 return Err(ExportError::VdbUnsupported {
-                    message: format!(
-                        "temperature grid has {} cells but density has {cells}; both grids must have the same extent",
-                        values.len()
-                    ),
+                    message: "temperature grid extent differs from density; both grids must have the same extent".to_string(),
                 });
             }
             (values, Some(info))

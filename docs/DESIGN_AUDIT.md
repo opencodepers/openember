@@ -724,6 +724,32 @@ before/after screenshots remain unverified (no display/Vulkan on this VM).
   check the web Export row alignment, error outline and disabled contrast in
   dark and light, and the desktop VDB Import Transform rows.
 
+## v0.66.0 web VDB import transform (item 3, 2026-12-31)
+
+- **New controls.** The web Export panel's OpenVDB volume row now has an
+  **Import VDB** button and hidden `.vdb` file input using the existing
+  Spectrum 2 secondary button and tokens; VDB Import and Import node panels
+  add **Unit scale (m per VDB unit)** and **Up axis** rows (Spectrum 2 range
+  field and picker, defaults 1.0 and Y up) matching the desktop VDB Import
+  Transform rows. No new CSS or ad-hoc painting was added.
+- **Defects fixed.** Browser VDB import had no transform path: a centimetre
+  Z-up file could be exported with the transform but not decoded with it. The
+  new shared Rust `oe_import_vdb` wrapper applies `VdbTransform` on decode,
+  resamples density/temperature/velocity into the live grid, rejects
+  non-finite/non-positive unit scales and non-finite/non-positive scaled
+  voxel sizes, and the browser project saves/reopens `web.vdbUnitScale`/
+  `web.vdbUpAxis` and the VDB Import node rows.
+- **Workbench and evidence.** New workbench card **VDB import transform
+  controls** covers default, centimetres/Z up, error (non-positive scale) and
+  disabled states, and the existing **VDB export transform controls** card is
+  unchanged. I could not regenerate 1440x900 captures on this VM: Playwright
+  Chromium fails to launch on the cloud image; CI `workbench-shots` captures
+  the workbench artifact, and I did not view the new controls by eye. The
+  owner should check the web Export row wrapping and the Import VDB button
+  focus/disabled contrast in dark and light, and the VDB Import node panel
+  unit-scale/up-axis rows. Numbers and commands:
+  `docs/measurements/v0.66.0-item3.md`.
+
 
 ## v0.66.0 web VDB grids and GIF/layer EXR folders (item 4, 2026-12-31)
 
