@@ -19,19 +19,27 @@ adapter, display server, Houdini, Safari, Firefox or phone check was done.
   `step_domains()`. Collider radius 0.2 -> 0.8: solid cells 8 -> 912, post-step
   density sum 4088 -> 3184, stored radius stays 0.2, second frame reuses the
   cached mask pointer; domain `step_scale` 1.0 -> 0.05: composite density sum
-  99.19378 -> 99.735535, stored `step_scale` stays 1.0. Tests: `openember-web`
-  13 passed, `openember-graph` param tests 3 passed, node-kind checks 74 ok.
-  `docs/measurements/v0.64.0-item1.md`.
+  99.19378 -> 99.735535, stored `step_scale` stays 1.0. Review follow-up keeps
+  runtime domain configs across view-only rebuilds (density sum 76.89729
+  before/after view switch vs 99.19378 stored bounds), covers all ShapeParams
+  integer paths recursively plus Shape Noise, Volume Remap, camera look-at and
+  modulator cycle modes, and fixes the node notes and limits wording. Tests:
+  `openember-web` domain tests 3 passed, `openember-graph` param tests 4
+  passed, node-kind checks 107 ok. `docs/measurements/v0.64.0-item1.md`.
 - **Colour ramp drives flame pixels (PR #100).** The wired colour graph's
   evaluated ramp drives flame colour in WebGL 2 and WebGL 1, with the
   gas-temperature blackbody curve as the fallback when nothing is wired.
   Chromium flame probe (Campfire Night 24³, frame 30): red->blue vs
   green->yellow ramp changed 0 pixels before and 763 pixels after (meanAbs 0 ->
   0.00458, maxDelta 0 -> 0.4235); fallback warm-pixel RGB stayed
-  `[0.6597, 0.4327, 0.3207]`; WebGL 1 changed 925 pixels (meanAbs 0.00627);
-  `colour_map` tests 9 passed, node-kind checks 75 ok. 12 before/after 1440x900
-  dark/light stills and desktop cross-check fixtures are in
-  `docs/measurements/v0.64.0-item2.md`.
+  `[0.6597, 0.4327, 0.3207]`; WebGL 1 changed 925 pixels (meanAbs 0.00627).
+  Review follow-up makes ramp strength 0 an off gate (prior look and blackbody
+  unchanged, missing strength defaults to 1), keeps 0..1000 scale for age_field
+  source 4 (height 0.25 red->blue gives [0.75, 0, 0.25]) and reflects inverted
+  temperature ramps about 1220 (temperature 0.5 gives [0.5, 0, 0.5]) on web
+  and desktop. `colour_map` tests 10 passed, node-kind checks 80 ok. 12
+  before/after 1440x900 dark/light stills and desktop cross-check fixtures are
+  in `docs/measurements/v0.64.0-item2.md`.
 - **GPU residual early exit for `pressure_tolerance` (PR #101).** The GPU fast
   single-level projection reads the pressure residual back and exits at the
   same tolerance as the unchanged CPU path; tolerance 0 still runs the full

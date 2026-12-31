@@ -173,10 +173,13 @@ Limits and kinds deliberately left out this round:
   engine tests assert `engine.project`, the JS probe helper rejects
   non-integer writes to integer targets, node notes separate display from live
   Rust evaluation, runtime collider geometry is voxelised each modulated step
-  and runtime domain configurations feed `step_domains()`. Limitation left:
-  particle sprite flight still reads stored compiled emitters/forces; no legacy
-  `WriteTarget` picker is exposed in the browser. Measurements and commands:
-  `docs/measurements/v0.63.0-item1.md` and `docs/measurements/v0.64.0-item1.md`.
+  and runtime domain configurations feed `step_domains()` and survive
+  view-only rebuilds via a runtime cache; the JS typed probe covers shape,
+  remap, camera look-at, modulator cycle and recursive clip/blend integer
+  paths. Limitation left: particle sprite flight still reads stored compiled
+  emitters/forces; no legacy `WriteTarget` picker is exposed in the browser.
+  Measurements and commands: `docs/measurements/v0.63.0-item1.md` and
+  `docs/measurements/v0.64.0-item1.md`.
 - Colour graph kinds (v0.62.0): the browser evaluates all five reachable kinds
   with the desktop maths from `params/colour.rs` and `colour_map.rs`, using
   desktop JSON field names. `web/src/node-math.js` has `colourRampOrdered`,
@@ -207,11 +210,14 @@ Limits and kinds deliberately left out this round:
   evaluated ramp drives flame colour in the web shader, and the
   gas-temperature blackbody curve remains the fallback when nothing is wired.
   Before/after 1440x900 stills, flame-region pixel probe and desktop
-  cross-check fixtures are in `docs/measurements/v0.64.0-item2.md`. Limits:
-  the `OPENEMBER_AGE` environment override and node `strength` on a ramp are
-  not applied (desktop `colour_map::apply` also does not use ramp `strength`);
-  colour-chain links are followed by `colour` pin input only, and no colour
-  editor UI beyond the existing node rows is added.
+  cross-check fixtures are in `docs/measurements/v0.64.0-item2.md`. v0.64.0
+  review follow-up: ramp `strength` 0 (or negative) leaves the prior look
+  unchanged on web and desktop, missing strength defaults to 1, positive
+  strength is treated as 1 and does not scale the ramp; `age_field` source 4
+  uses scale 1000 and inverted temperature ramps reflect about 1220 (other
+  sources 1000). Limits: the `OPENEMBER_AGE` environment override is not
+  applied; colour-chain links are followed by `colour` pin input only, and no
+  colour editor UI beyond the existing node rows is added.
   `docs/measurements/v0.63.0-item2.md`.
 - Import kinds (`import`, `mesh_import`, `vdb_import`, `camera_import`,
   `midi_import`) need local files the browser does not read; they stay
@@ -225,8 +231,8 @@ Limits and kinds deliberately left out this round:
 
 | Area | Web before v0.64.0 | Web now | Desktop parity | Still differs / limits | Proof |
 | --- | --- | --- | --- | --- | --- |
-| Modulator writes, rate and follow-ups | Fixed 60 fps; stored collider solids/domain configs; probe accepted 1.5 for integer targets; test read caller project | Timeline simulation rate `document.timeline.fps`; runtime collider voxelisation and domain configs feed each step; typed JS probe validation; engine test reads `engine.project`; notes separate display and live Rust evaluation | Same `apply_modulation` maths and timeline fps on desktop stepping and CLI profile; desktop-pinned tests | Sprite flight still reads stored compiled emitters/forces; normal UI keeps Simulation `frame_rate` and timeline `fps` in sync | `crates/openember-graph/tests/v064_modulator_rate.rs`; `openember-web` 13 live-engine tests + 12 rate tests; collider solid cells 8 -> 912 and density sum 4088 -> 3184; domain density sum 99.19378 -> 99.735535; `docs/measurements/v0.64.0-item1.md`, `v0.64.0-item6.md` |
-| Flame colour ramp | Flame shader used only gas-temperature blackbody; ramp changed exposed look only | Wired colour graph's evaluated ramp drives flame colour; blackbody fallback when unwired | Desktop cross-check fixtures for ramp colour sampling | No hardware GPU claim | `web/src/renderer.js`; flame probe 0 -> 763 changed pixels (meanAbs 0 -> 0.00458, maxDelta 0 -> 0.4235; WebGL 1 925 pixels); 12 before/after 1440x900 stills; `docs/measurements/v0.64.0-item2.md` |
+| Modulator writes, rate and follow-ups | Fixed 60 fps; stored collider solids/domain configs; probe accepted 1.5 for integer targets; test read caller project | Timeline simulation rate `document.timeline.fps`; runtime collider voxelisation and domain configs feed each step and survive view-only rebuilds; typed JS probe validation including all shape/remap/camera/cycle paths; engine test reads `engine.project`; notes separate display and live Rust evaluation | Same `apply_modulation` maths and timeline fps on desktop stepping and CLI profile; desktop-pinned tests | Sprite flight still reads stored compiled emitters/forces; normal UI keeps Simulation `frame_rate` and timeline `fps` in sync | `crates/openember-graph/tests/v064_modulator_rate.rs`; `openember-web` live-engine/domain tests + 12 rate tests; collider solid cells 8 -> 912 and density sum 4088 -> 3184; domain density sum 99.19378 -> 99.735535, view switch 76.89729 unchanged; param tests 4, node-kind checks 107; `docs/measurements/v0.64.0-item1.md`, `v0.64.0-item6.md` |
+| Flame colour ramp | Flame shader used only gas-temperature blackbody; ramp changed exposed look only | Wired colour graph's evaluated ramp drives flame colour; blackbody fallback when unwired; zero strength leaves prior look, age_field uses 0..1000, inverted temperature reflects about 1220 | Desktop cross-check fixtures for ramp colour sampling and review edge cases | No hardware GPU claim; positive ramp strength is treated as 1, not a scale | `web/src/renderer.js`; flame probe 0 -> 763 changed pixels (meanAbs 0 -> 0.00458, maxDelta 0 -> 0.4235; WebGL 1 925 pixels); colour_map tests 10, node-kind checks 80; 12 before/after 1440x900 stills; `docs/measurements/v0.64.0-item2.md` |
 | `pressure_tolerance` on GPU | CPU-only early exit; GPU ran every configured sweep | GPU residual readback and early exit with the same tolerance semantics; CPU unchanged | Same tolerance rule as CPU | Software Vulkan only; no hardware Vulkan adapter claim | `docs/measurements/v0.64.0-item3.md`: 128³ software-Vulkan 13 interleaved frames per mode, median / min / max CPU tolerance 73.505 / 61.892 / 88.093 ms, CPU full 78.289 / 65.463 / 85.332 ms, GPU tolerance 1727.663 / 1533.459 / 1860.365 ms, GPU full 2168.687 / 1986.007 / 2267.341 ms |
 | Restriction on thin grids | Issue #61 factor `h² × 4` on all axes diverges for one-cell axes | Per-axis restriction factor with thin-grid regression test | Standard 3D grids bit-identical; golden hash result in measurement | Thin-shaped grids covered by regression test, not a visual production claim; GPU thin path not run locally (CI software Vulkan only) | `docs/measurements/v0.64.0-item4.md`: 32x1x1 4.506853e-2 -> 3.151444e-2, 128x8x128 2.771182e-1 -> 1.829803e-2, golden hash `0x6847f2ecfced4c1b` unchanged |
 | Particle ZIP resume after reload | Session-only `previousZip` cache; reload lost the archive | Last particle ZIP kept in IndexedDB, offered back after reload with manifest, existing frames reused; real-file reload test | Same ZIP/manifest format and resume rule as desktop folder export | Real native folder picker still not browser-driven; STORE archives only; only the last ZIP in this browser profile is stored | `docs/measurements/v0.64.0-item5.md`: 8/8 checks, 221,981-byte ZIP reused 3 frames (manifest `resumed: 3`), fresh fallback 221,981 bytes |
