@@ -3,7 +3,7 @@
 // Modulator: Constant, Oscillator, Combine and the generic Math and Time
 // shift modes. The Rust twin tests are
 // crates/openember-graph/tests/v061_web_node_math.rs and v062_web_node_math.rs.
-import { wave, oscillatorValue, constantModulatorValue, modulatorNodeValue, genericWrites, applyGenericWrites, isIntegerTarget, colourRampSample, colourRampPacked, colourRampSourceCode, colourSelectorSample, colourAdjustApply, colourAdjustIsIdentity, colourChain, colourLook, colourNodeValue, flameRampColour, flameRampCoordinate } from "../src/node-math.js";
+import { wave, oscillatorValue, constantModulatorValue, modulatorNodeValue, isEvaluatedNode, genericWrites, applyGenericWrites, isIntegerTarget, colourRampSample, colourRampPacked, colourRampSourceCode, colourSelectorSample, colourAdjustApply, colourAdjustIsIdentity, colourChain, colourLook, colourNodeValue, flameRampColour, flameRampCoordinate } from "../src/node-math.js";
 
 const near = (a, b) => Math.abs(a - b) < 1e-4;
 let failed = 0;
@@ -81,6 +81,36 @@ for (const [blend, weight, expected] of combineCases) {
   check("time shift with no input gives own value 1", near(gotSolo, 1.0), String(gotSolo));
 }
 
+// ---- v0.65.0: generic Modulator Oscillator, Cycle and ADSR modes ------
+// The same formulas as desktop modulator.rs; fixed frame/fps inputs.
+{
+  // Generic oscillator: value 2 depth, sine 1 Hz, frame 15 at 60 fps = 90 deg.
+  const osc = { id: 1, type: "modulator", ...baseMod("oscillator", { shape: "sine", rate: 1.0, phase: 0, value: 2.0 }) };
+  const gotOsc = modulatorNodeValue(osc, 15, 60, { nodes: [osc], links: [] });
+  check("generic modulator oscillator frame 15 sine 1 Hz depth 2 -> 2", near(gotOsc, 2.0), String(gotOsc));
+  check("generic modulator oscillator is evaluated", isEvaluatedNode(osc));
+  // Cycle mode 1 normal, period 60 frames, depth 3: frame 15 -> raw .25 -> w=-.5.
+  const cyc = { id: 2, type: "mod_cycle", ...baseMod("cycle", { cycle_modes: [1, 0, 0], period: 60, frequency: 0, value: 3.0 }) };
+  const gotCyc = modulatorNodeValue(cyc, 15, 60, { nodes: [cyc], links: [] });
+  check("mod_cycle normal frame 15/60 depth 3 -> -1.5", near(gotCyc, -1.5), String(gotCyc));
+  check("mod_cycle is evaluated", isEvaluatedNode(cyc));
+  // Cycle mode 2 inverted: w=1-raw*2 = .5 -> 1.5; frequency 2 Hz at 0.3 s
+  // gives raw .6 -> w=-.2 -> -0.6.
+  const cycInv = { id: 3, type: "modulator", ...baseMod("cycle", { cycle_modes: [2, 0, 0], period: 60, frequency: 0, value: 3.0 }) };
+  const gotInv = modulatorNodeValue(cycInv, 15, 60, { nodes: [cycInv], links: [] });
+  check("generic modulator cycle inverted frame 15/60 depth 3 -> 1.5", near(gotInv, 1.5), String(gotInv));
+  const cycHz = { id: 4, type: "mod_cycle", ...baseMod("cycle", { cycle_modes: [2, 0, 0], period: 60, frequency: 2.0, value: 3.0 }) };
+  const gotHz = modulatorNodeValue(cycHz, 18, 60, { nodes: [cycHz], links: [] });
+  check("mod_cycle inverted 2 Hz at 0.3 s depth 3 -> -0.6", near(gotHz, -0.6), String(gotHz));
+  // ADSR: attack 20, decay 30, sustain 0.4, release 40.
+  const adsr = { id: 5, type: "mod_adsr", ...baseMod("adsr", { attack: 20, decay: 30, sustain: 0.4, release: 40 }) };
+  const gotAdsr = modulatorNodeValue(adsr, 25, 60, { nodes: [adsr], links: [] });
+  const wantAdsr = 1 + (0.4 - 1) * ((25 - 20) / 30);
+  check("mod_adsr frame 25 decay -> 0.9", near(gotAdsr, wantAdsr), String(gotAdsr));
+  check("mod_adsr is evaluated", isEvaluatedNode(adsr));
+  const adsrA = { id: 6, type: "modulator", ...baseMod("adsr", { attack: 20, decay: 30, sustain: 0.4, release: 40 }) };
+  check("generic modulator adsr attack frame 10 -> 0.5", near(modulatorNodeValue(adsrA, 10, 60, { nodes: [adsrA], links: [] }), 0.5));
+}
 // ---- v0.62.0 item 3: modulator parameter wiring -------------------------
 // Worked example shared with crates/openember-graph/tests/v062_modulator_wiring.rs.
 {
