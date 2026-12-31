@@ -146,11 +146,25 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > timeline fps, `document.timeline.fps` (30 fps fuel 1.7320509 vs 60 fps fuel 1
 > at frame 5); the Simulation node Timestep control can change `frame_rate`
 > independently.
-> Still open: particle sprite flight reads stored compiled emitters and forces;
-> the native folder picker is still not browser-driven; no hardware-GPU,
-> hardware Vulkan adapter, display server, Houdini, Safari, Firefox or phone
-> check is made. Measurements and commands are under
-> `docs/measurements/v0.64.0-item*.md`.
+> The v0.65.0 round ships the PR #106 flame-look triage and review fixes,
+> item 2 VDB unit scale on desktop/CLI/web export plus streaming HDR sky loads
+> (2048x1024 8,388,659-byte HDR, 13 loads: median 26.892 ms, min 22.910 ms,
+> max 46.890 ms, peak RSS 10,440 KiB), and swaps requested items 3, 4 and 5
+> (already shipped in v0.63.0, 0.58.0 and PR #52) for the next open roadmap
+> gaps: generic Modulator Oscillator/Cycle/ADSR evaluation and
+> `mod_cycle`/`mod_adsr` in the web graph (fixed inputs match desktop:
+> oscillator 2.0, cycle -1.5 / 1.5 / -0.6, ADSR 0.9 / 0.5), web particle sprite
+> flight reading live runtime emitters and forces (sprite radius 0.1 -> 4.0
+> with a live modifier, stored project unchanged), and the browser Render
+> Settings volume-light list with the four-light cap and skipped reason shown.
+> Limits left open: GPU `flame_curl`/`flame_tear` are CPU-only, the browser
+> Render Settings volume-light list still ignores desktop-only light node
+> kinds and web VDB import has no unit-scale/up-axis transform yet, the native folder picker is still not
+> browser-driven, and no hardware-GPU, hardware Vulkan adapter, display server,
+> Houdini, Safari, Firefox or phone check is made. The web `domain view picker`
+> check flaked in CI on this round with Boxes bright pixels 128 instead of 0;
+> it was rerun without loosening the check. Measurements and commands are under
+> `docs/measurements/v0.65.0-item*.md`.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window in the Adobe Spectrum 2 dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_spectrum2_dark_1600x1200.png)
