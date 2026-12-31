@@ -89,13 +89,16 @@ real files to a temp folder and checks their bytes) and the evidence in
 | Half-float single-frame EXR | Single-frame EXR was 32-bit float only (half-float existed only in the shared sequence exporter). | `encodeExrRgba(..., { bitDepth: 16 })` + **Float 32-bit / Half-float 16-bit** picker on OpenEXR frame: A/B/G/R HALF channels (pixel type 1), round-to-nearest-even `toHalf`, half the bytes of float32. | Single-part scanline EXR, channel order A/B/G/R, pixel type 1 for 16-bit, no compression, dataWindow/displayWindow, half conversion rounding ties to even (`exr/mod.rs` `encode_half` / `to_half`). | Still one frame of the current AOV only; no frame sequence, folder picker, resume or manifest from this control (use Frame sequence for those); values are linearised from 8-bit sRGB pixels, not scene-linear HDR; no zip-like layer options. |
 | Multi-frame particle range (JSON/CSV) | Current frame only as one JSON or CSV download. | Export dialog **Particle stream** range controls: first frame, last frame, frame step, base name, one file per frame (`<name>.<frame>.<ext>`) or one combined file, spawn frame per particle, format JSON/CSV, stream full/points, resume and folder/ZIP export. Writes a `<name>.manifest.json` from the shared Rust `ParticleManifest` type through the WASM bridge; resume keeps only files whose manifest settings, frame, byte size and FNV-1a 64 checksum still match. Real-file test in `web/scripts/check-export-formats.mjs` (frames 2,4,6 at step 2; JSON file bytes 73613+73609+73606; combined CSV 78245 bytes, 1440 rows) and desktop pin test `particle_manifest_and_resume_format_are_pinned` in `crates/openember-app/src/particle_export.rs`. | Frame list (`start..=end` by `step`, reversed range walked from the lower value, step 0 acts as 1), `rows_for_frame` row stream, `<name>.<frame>.<ext>` / `<name>.<ext>` naming, manifest fields and order, FNV-1a 64 file checksums, resume rule, JSON and CSV text (`crates/openember-io/src/export/particle.rs`, `crates/openember-graph/src/particle_stream.rs`). | Web places the controls in the Export dialog instead of the saved Export: Particles node, keeps `spawn_range` at the desktop default 0..60 (no control for it yet), and writes to a chosen folder or a ZIP download; v0.63.0 ZIP resume (`buildParticleRangeZip`/`particleZipResumePlan`/`readZip`, `exportParticlesRangeZip({ previousZip })`) puts the manifest first and reuses matching frames from a previous ZIP (real-file test deleted `spark.4.json`: 2 reused, 1 encoded, ZIP 221,981 bytes, manifest `resumed: 2`); v0.64.0 stores the last ZIP in IndexedDB (`web/src/particle-zip-store.js`), offers it after reload with its manifest fields and Use/Forget saved ZIP controls, and a reload probe reused all 3 frames (221,981-byte ZIP, manifest `resumed: 3`) while IndexedDB-unavailable still writes a fresh ZIP. The real native folder picker still has no browser-driven test. Desktop writes relative to `assets/exports` or its absolute node filename. |
 
-Still different after v0.64.0 (honest open web export gaps):
+Still different after v0.66.0 (honest open web export gaps):
 
 - MP4 through ffmpeg is desktop only; the web viewport clip records WebM or
   MP4 with the browser `MediaRecorder` and has no ffmpeg fallback.
-- OpenVDB from the browser is still the compact two-grid layout (density and
-  temperature, no velocity/fuel fields, no compression); desktop writes the
-  selected grids including velocity with none/zip/blosc options.
+- OpenVDB from the browser (closed in v0.66.0 item 4): the browser now selects
+  density/temperature plus optional fuel and velocity grids and none/zip/blosc
+  compression through the shared Rust `encode_vdb_with_fields_transform`
+  encoder; one wasm-safe OpenVDB-rs UUID path is vendored so the browser does
+  not trap on the missing wasm32 system clock. Open limit: hostile 512³ VDB
+  sources still have no source-memory budget in the browser reader.
 - Particle range export is in the web Export dialog, not driven by the saved
   Export: Particles node, and its spawn range stays at the desktop default
   0..60. ZIP downloads resume from a previous ZIP (manifest first, matching
@@ -107,11 +110,13 @@ Still different after v0.64.0 (honest open web export gaps):
   for a ZIP from another machine. The frame range, step, file naming, row
   stream, manifest format and folder resume match the desktop node.
 - The browser writes a chosen folder/range with manifest and resume through
-  the shared frame sequence exporter (PNG/half-float/float EXR) and the
-  particle range exporter (`exportParticlesRangeFolder`: selected range, step,
-  naming, shared `<name>.manifest.json`, reusing only matching files whose
-  manifest settings, byte size and checksum still match). GIF and multi-layer
-  EXR are single-download actions.
+  the shared frame sequence exporter (PNG/half-float/float EXR), the particle
+  range exporter (`exportParticlesRangeFolder`), and v0.66.0 item 4 GIF and
+  multi-layer EXR folder actions (`exportGifFolder`, `exportExrLayersFolder`):
+  selected range, step, naming, shared `<name>.manifest.json`, reusing only
+  matching files whose manifest settings, byte size and checksum still match.
+  The single-download GIF and layer EXR buttons remain. The real native folder
+  picker still has no browser-driven test, and the owner must check it by eye.
 - The two extra desktop AOVs (`pressure`, `six-point`) are not drawable in the
   web renderer, so no web PNG, EXR or multi-layer EXR carries them.
 
@@ -119,7 +124,7 @@ Still different after v0.64.0 (honest open web export gaps):
 
 The web graph lists all 50 desktop node kinds with the desktop parameter names
 and defaults (`web/src/node-schemas.js`, `web/scripts/check-node-schemas.mjs`:
-41 schemas plus 9 handled kinds, 50 menu entries, 540 fields). The browser
+41 schemas plus 9 handled kinds, 50 menu entries, 544 fields after the item 3 import transform rows). The browser
 compiles the five shape/volume-mask kinds in the solver. In v0.61.0 the
 browser also evaluates two more desktop node kinds with the same maths and the
 same parameter names, in `web/src/node-math.js`, and shows the value on the
