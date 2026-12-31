@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use openember_graph::Project;
 use serde_json::{Value, json};
 
 fn binary() -> &'static str {
@@ -895,6 +896,96 @@ fn vdb_unit_scale_and_z_up_round_trip_through_the_cli() {
         json(&bad_axis)["error"]["message"]
             .to_string()
             .contains("--up-axis")
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn import_vdb_honours_unit_scale_and_up_axis() {
+    let root = temp_root("import-transform");
+    let source = volume([4, 3, 5], 0.125);
+    let input = root.join("volume.json");
+    std::fs::write(&input, serde_json::to_string(&source).unwrap()).expect("write input");
+    let out = root.join("zup.vdb");
+    let written = run(
+        &root,
+        &[
+            "vdb",
+            "write",
+            input.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--unit-scale",
+            "0.01",
+            "--up-axis",
+            "z",
+            "--json",
+        ],
+    );
+    assert!(written.status.success(), "write failed: {written:?}");
+
+    // Without the transform the file reads back as 4 x 5 x 3 at 12.5 m cells.
+    let raw = run(&root, &["import", "vdb", out.to_str().unwrap(), "--json"]);
+    assert!(raw.status.success(), "raw import failed: {raw:?}");
+    assert_eq!(json(&raw)["grid"]["size"], json!([4, 5, 3]));
+
+    // With the scene unit scale and Z up it comes back as the original volume.
+    let scene = root.join("scene.ember");
+    std::fs::write(&scene, serde_json::to_string(&Project::default()).unwrap()).unwrap();
+    let import = run(
+        &root,
+        &[
+            "import",
+            "vdb",
+            out.to_str().unwrap(),
+            "--project",
+            scene.to_str().unwrap(),
+            "--unit-scale",
+            "0.01",
+            "--up-axis",
+            "z",
+            "--json",
+        ],
+    );
+    assert!(import.status.success(), "import failed: {import:?}");
+    let value = json(&import);
+    assert_eq!(value["grid"]["size"], json!([4, 3, 5]));
+    assert!((value["grid"]["cell_size"].as_f64().unwrap() - 0.125).abs() < 1.0e-6);
+    assert!((value["unit_scale"].as_f64().unwrap() - 0.01).abs() < 1.0e-6);
+    assert_eq!(value["up_axis"], "z");
+    let saved: Value = serde_json::from_str(&std::fs::read_to_string(&scene).unwrap()).unwrap();
+    let node = saved["document"]["graph"]["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|node| node["kind"]["type"] == "vdb_import" || node["kind"]["vdb_import"].is_object())
+        .cloned();
+    let text = saved.to_string();
+    assert!(
+        text.contains("\"unit_scale\":0.01"),
+        "saved node keeps unit scale: {node:?}"
+    );
+    assert!(
+        text.contains("\"up_axis\":\"z\""),
+        "saved node keeps up axis"
+    );
+
+    let bad = run(
+        &root,
+        &[
+            "import",
+            "vdb",
+            out.to_str().unwrap(),
+            "--unit-scale",
+            "0",
+            "--json",
+        ],
+    );
+    assert!(!bad.status.success());
+    assert!(
+        json(&bad)["error"]["message"]
+            .to_string()
+            .contains("--unit-scale")
     );
     let _ = std::fs::remove_dir_all(root);
 }

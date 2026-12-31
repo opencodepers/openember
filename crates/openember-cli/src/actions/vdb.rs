@@ -57,6 +57,7 @@ pub fn import_vdb(parsed: &Parsed) -> Result<Output, CliError> {
         VdbSource::from_name(parsed.flag("--source").unwrap_or("density")).ok_or_else(|| {
             CliError::usage("unknown --source; expected density, temperature or fuel")
         })?;
+    let transform = parse_vdb_transform(parsed)?;
     let parsed_number = |flag: &str, default: f32, what: &str| -> Result<f32, CliError> {
         let text = parsed.flag(flag).unwrap_or("");
         if text.is_empty() {
@@ -175,7 +176,7 @@ pub fn import_vdb(parsed: &Parsed) -> Result<Output, CliError> {
     let mut first_names = Vec::new();
     for (index, file) in sequence_files.iter().enumerate() {
         let frame = first_frame + index as u32;
-        let decoded = read_vdb(file).map_err(export_error)?;
+        let decoded = read_vdb_with_transform(file, transform).map_err(export_error)?;
         validate_field_map(&decoded, &field_map, source, file)?;
         let grid_name = field_map.grid_for(source);
         let grid_values = named_grid(&decoded, grid_name, file)?;
@@ -231,8 +232,12 @@ pub fn import_vdb(parsed: &Parsed) -> Result<Output, CliError> {
         "file": path,
         "bytes": if is_sequence { total_bytes } else { std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0) },
         "grid": { "size": grid.size, "cell_size": grid.cell_size },
-        "grids": grid_list(&read_vdb(&sequence_files[0]).map_err(export_error)?),
+        "grids": grid_list(
+            &read_vdb_with_transform(&sequence_files[0], transform).map_err(export_error)?,
+        ),
         "scalar_grids": first_names,
+        "unit_scale": transform.unit_scale,
+        "up_axis": transform.up_axis.name(),
         "source": source.name(),
         "source_grid": grid_name,
         "field_map": map_json,
@@ -305,6 +310,8 @@ pub fn import_vdb(parsed: &Parsed) -> Result<Output, CliError> {
             scale,
             threshold,
             offset,
+            unit_scale: transform.unit_scale,
+            up_axis: transform.up_axis.name().to_string(),
             ..VdbImportParams::default()
         }))
         .map_err(|error| CliError::new("project", error.to_string()))?;

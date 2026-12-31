@@ -116,9 +116,14 @@ export async function loadEngine(url) {
       return output();
     },
 
-    /** Encodes the live volume as OpenVDB bytes (copy survives later calls). */
-    exportVdb() {
-      call(ex.oe_export_vdb());
+    /** Encodes the live volume as OpenVDB bytes (copy survives later calls).
+     *  `options.unitScale` is metres per VDB unit and `options.upAxis` is "y" or "z". */
+    exportVdb(options = {}) {
+      const unitScale = Number(options.unitScale);
+      const scale = Number.isFinite(unitScale) && unitScale > 0 ? unitScale : 1;
+      const z = String(options.upAxis || "y").toLowerCase() === "z";
+      if (typeof ex.oe_export_vdb_transform === "function") call(ex.oe_export_vdb_transform(scale, z ? 1 : 0));
+      else call(ex.oe_export_vdb());
       const len = ex.oe_vdb_len();
       return new Uint8Array(memory(), ex.oe_vdb_ptr(), len).slice();
     },

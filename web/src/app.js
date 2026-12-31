@@ -14,6 +14,7 @@ import { createSolverClient } from "./solver-client.js";
 import { makeZip, encodeExrRgba, encodeExrLayers, encodeGif, srgbChannelToLinear, validateVdbHeader, fnv1a64Hex, particleFrameList, particleExpectedFiles, particleManifestPath, particleResumePlan, combineParticleFrames } from "./export-formats.js";
 import { NODE_SCHEMAS, ADD_MENU_GROUPS, NODE_TYPE_LABELS } from "./node-schemas.js";
 import { modulatorNodeValue, isEvaluatedNode, genericWrites, colourNodeValue, isColourNode } from "./node-math.js";
+import { parseSkyHdr, parseSkyHdrStream } from "./sky-hdr.js";
 
 const NODE_W = 156;
 const NODE_H = 56;
@@ -313,7 +314,8 @@ const state = {
   bench: null,
   presets: [],
   project: null,
-  web: { version: 1, resolution: 32, quality: "auto", tonemap: "aces", gamma: null, aov: "beauty", domainView: 0, scene: true, bloom: true, temporal: true, volumeLightsOff: {} },
+  web: { EAD
+  web: { version: 1, resolution: 32, quality: "auto", tonemap: "aces", gamma: null, aov: "beauty", domainView: 0, scene: true, bloom: true, temporal: true, volumeLightsOff: {}, version: 1, resolution: 32, quality: "auto", tonemap: "aces", gamma: null, aov: "beauty", domainView: 0, scene: true, bloom: true, temporal: true, vdbUnitScale: 1, vdbUpAxis: "y" },
   camera: { yaw: 0.62, pitch: 0.36, zoom: 0.95 },
   selected: null,
   bindings: [],
@@ -1001,124 +1003,7 @@ function detailsForShape(node) {
   return h;
 }
 
-// ---------- Radiance sky HDR (JS port of openember-render/src/sky_hdr.rs) ----------
-function hdrUrlFor(path) {
-  const text = String(path || "").trim();
-  if (!text) return "";
-  if (/^(https?:|data:|blob:)/i.test(text)) return text;
-  if (text.startsWith("hdr/")) return text;
-  return "hdr/" + encodeURIComponent(text.replace(/\\/g, "/").split("/").pop());
-}
-function parseSkyHdr(bytes, path) {
-  const len = bytes.length;
-  let cursor = 0;
-  const decoder = new TextDecoder("utf-8");
-  const readLine = () => {
-    if (cursor >= len) return null;
-    let end = cursor;
-    while (end < len && bytes[end] !== 10) end++;
-    if (end >= len) return null;
-    const line = decoder.decode(bytes.subarray(cursor, end)).replace(/\r$/, "");
-    cursor = end + 1;
-    return line;
-  };
-  const formatError = (msg) => { throw new Error(`wrong sky HDR format for ${path}: ${msg}`); };
-  const dataError = (msg) => { throw new Error(`invalid sky HDR ${path}: ${msg}`); };
-  const first = readLine();
-  if (first === null) formatError("missing Radiance signature line");
-  if (first !== "#?RADIANCE" && first !== "#?RGBE") formatError(`first line is "${first}", not #?RADIANCE`);
-  let sawFormat = false;
-  let line;
-  while ((line = readLine()) !== null) {
-    if (!line) break;
-    if (line.startsWith("FORMAT=")) {
-      sawFormat = true;
-      const value = line.slice("FORMAT=".length).trim();
-      if (value !== "32-bit_rle_rgbe") formatError(`FORMAT is "${value}", not 32-bit_rle_rgbe`);
-    }
-  }
-  if (line === null) formatError("unterminated HDR header");
-  if (!sawFormat) formatError("no FORMAT=32-bit_rle_rgbe line");
-  const res = readLine();
-  if (res === null) formatError("missing resolution line");
-  const parts = res.trim().split(/\s+/);
-  if (parts.length !== 4 || parts[0] !== "-Y" || parts[2] !== "+X") formatError(`unsupported resolution line "${res.trim()}"; expected -Y height +X width`);
-  const height = Number(parts[1]);
-  const width = Number(parts[3]);
-  if (!Number.isInteger(height) || !Number.isInteger(width) || width <= 0 || height <= 0 || width > 16384 || height > 16384) formatError(`unsupported HDR size ${parts[3]}x${parts[1]}`);
-  const third = Math.max(1, Math.floor(height / 3));
-  const sums = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-  const counts = [0, 0, 0];
-  const rgbeToFloat = (r, g, b, e) => {
-    if (e === 0) return [0, 0, 0];
-    const scale = Math.pow(2, e - 136);
-    return [r * scale, g * scale, b * scale];
-  };
-  for (let y = 0; y < height; y++) {
-    const w = width;
-    if (cursor + 4 > len) dataError("truncated scanline header");
-    const h0 = bytes[cursor], h1 = bytes[cursor + 1], h2 = bytes[cursor + 2], h3 = bytes[cursor + 3];
-    let row;
-    if (h0 === 2 && h1 === 2 && (h2 & 0x80) === 0) {
-      const scanWidth = (h2 << 8) | h3;
-      if (scanWidth !== w) dataError(`scanline width ${scanWidth} does not match ${w}`);
-      cursor += 4;
-      const channels = [new Uint8Array(w), new Uint8Array(w), new Uint8Array(w), new Uint8Array(w)];
-      for (const channel of channels) {
-        let x = 0;
-        while (x < w) {
-          if (cursor >= len) dataError("truncated RLE scanline");
-          const count = bytes[cursor++];
-          if (count > 128) {
-            const run = count - 128;
-            if (x + run > w || cursor >= len) dataError("bad RLE run");
-            const value = bytes[cursor++];
-            channel.fill(value, x, x + run);
-            x += run;
-          } else if (count > 0) {
-            if (x + count > w || cursor + count > len) dataError("bad RLE literal");
-            channel.set(bytes.subarray(cursor, cursor + count), x);
-            cursor += count;
-            x += count;
-          } else {
-            dataError("zero RLE count");
-          }
-        }
-      }
-      row = new Array(w);
-      for (let x = 0; x < w; x++) row[x] = rgbeToFloat(channels[0][x], channels[1][x], channels[2][x], channels[3][x]);
-    } else {
-      if (cursor + w * 4 > len) dataError("truncated flat scanline");
-      row = new Array(w);
-      for (let x = 0; x < w; x++) {
-        row[x] = rgbeToFloat(bytes[cursor], bytes[cursor + 1], bytes[cursor + 2], bytes[cursor + 3]);
-        cursor += 4;
-      }
-    }
-    const band = y < third ? 0 : (y >= height - third ? 2 : 1);
-    for (const pixel of row) {
-      sums[band][0] += pixel[0]; sums[band][1] += pixel[1]; sums[band][2] += pixel[2];
-    }
-    counts[band] += w;
-  }
-  const average = (band) => {
-    const n = Math.max(1, counts[band]);
-    return [sums[band][0] / n, sums[band][1] / n, sums[band][2] / n];
-  };
-  const nearest = (band) => {
-    if (counts[band] > 0) return average(band);
-    for (let d = 1; d < 3; d++) {
-      if (band - d >= 0 && counts[band - d] > 0) return average(band - d);
-      if (band + d < 3 && counts[band + d] > 0) return average(band + d);
-    }
-    return [0, 0, 0];
-  };
-  const bands = { top: nearest(0), horizon: nearest(1), bottom: nearest(2), width, height };
-  for (const key of ["top", "horizon", "bottom"]) {
-    if (!bands[key].every((v) => Number.isFinite(v))) dataError("non-finite radiance value");
-  }
-  return bands;
-}
+// ---------- Radiance sky HDR (see sky-hdr.js) ----------
 function hdrStatusText() {
   const r = renderNode();
   const path = String(r?.sky_hdr ?? "").trim();
@@ -1167,8 +1052,14 @@ function syncSkyHdr() {
     try {
       const res = await fetch(hdrUrlFor(path), { cache: "no-cache" });
       if (!res.ok) throw new Error(`sky HDR file is missing: ${path} (HTTP ${res.status})`);
-      const bytes = new Uint8Array(await res.arrayBuffer());
-      const bands = parseSkyHdr(bytes, path);
+      // Stream the scanlines from the response body; only fall back to one
+      // buffer when the browser has no readable body stream.
+      let bands;
+      if (res.body && typeof res.body.getReader === "function") {
+        bands = (await parseSkyHdrStream(res.body, path)).bands;
+      } else {
+        bands = await parseSkyHdr(new Uint8Array(await res.arrayBuffer()), path);
+      }
       state.hdrCache[path] = { bands, error: "" };
       if (token !== state.hdrToken) return;
       state.hdrSlot = { path, loading: false, error: "", bands };
@@ -4075,7 +3966,10 @@ async function adoptProject(project, { presetId = null, description = "", title 
     selfShadowSteps: Number.isFinite(Number(project.web?.selfShadowSteps)) ? clamp(Math.round(Number(project.web.selfShadowSteps)), 0, 16) : 4,
     selfShadowHalf: project.web?.selfShadowHalf === true,
     motionShutter: Number.isFinite(Number(project.web?.motionShutter)) ? clamp(Number(project.web.motionShutter), 0, 4) : 0,
+EAD
     volumeLightsOff: project.web?.volumeLightsOff && typeof project.web.volumeLightsOff === "object" ? { ...project.web.volumeLightsOff } : {},
+    vdbUnitScale: Number.isFinite(Number(project.web?.vdbUnitScale)) && Number(project.web.vdbUnitScale) > 0 ? Number(project.web.vdbUnitScale) : 1,
+    vdbUpAxis: String(project.web?.vdbUpAxis || "y").toLowerCase() === "z" ? "z" : "y",
   };
   syncWeb();
   syncSkyHdr();
@@ -4632,10 +4526,17 @@ async function exportSequenceFolder(width, height, count, enc) {
     updateChrome();
   }
 }
-async function exportVdb() {
+async function exportVdb(options = null) {
+  const scaleInput = $("#export-vdb-unit-scale");
+  const axisInput = $("#export-vdb-up-axis");
+  const unitScale = Number(options?.unitScale ?? scaleInput?.value ?? state.web.vdbUnitScale ?? 1);
+  const upAxis = String(options?.upAxis ?? axisInput?.value ?? state.web.vdbUpAxis ?? "y").toLowerCase() === "z" ? "z" : "y";
+  if (!(Number.isFinite(unitScale) && unitScale > 0)) throw new Error("VDB unit scale must be a positive number of metres per VDB unit");
+  state.web.vdbUnitScale = unitScale;
+  state.web.vdbUpAxis = upAxis;
   const bytes = state.solver.enabled
-    ? (await state.solver.client.call("vdb")).bytes
-    : state.engine.exportVdb();
+    ? (await state.solver.client.call("vdb", { unitScale, upAxis })).bytes
+    : state.engine.exportVdb({ unitScale, upAxis });
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const report = validateVdbHeader(u8);
   const blob = new Blob([u8], { type: "application/octet-stream" });

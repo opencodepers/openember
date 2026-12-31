@@ -81,17 +81,22 @@ impl SkyRadiance {
 }
 
 /// Loads a Radiance `.hdr` file and reduces it to the three sky bands.
+///
+/// The file is streamed: the header and one scanline at a time, so a large
+/// HDR image never sits in memory as one buffer. Only the nine band sums are
+/// kept.
 pub fn load_sky_hdr(path: &Path) -> Result<SkyRadiance, SkyHdrError> {
     if !path.exists() {
         return Err(SkyHdrError::Missing {
             path: path.to_path_buf(),
         });
     }
-    let bytes = std::fs::read(path).map_err(|source| SkyHdrError::Io {
+    let file = std::fs::File::open(path).map_err(|source| SkyHdrError::Io {
         path: path.to_path_buf(),
         source,
     })?;
-    parse_sky_hdr(&bytes).map_err(|reason| match reason {
+    let mut reader = std::io::BufReader::with_capacity(64 * 1024, file);
+    parse_sky_hdr_stream(&mut reader).map_err(|reason| match reason {
         ParseError::Header(message) => SkyHdrError::UnsupportedFormat {
             path: path.to_path_buf(),
             reason: message,
@@ -109,31 +114,100 @@ enum ParseError {
     Data(String),
 }
 
+#[cfg(test)]
 fn parse_sky_hdr(bytes: &[u8]) -> Result<SkyRadiance, ParseError> {
+    parse_sky_hdr_stream(&mut &bytes[..])
+}
+
+/// A byte stream over any reader. Nothing past the scanline being decoded is
+/// requested, so a file loaded from disk or a network stream is consumed one
+/// row at a time.
+struct Stream<R> {
+    inner: R,
+}
+
+impl<R: std::io::Read> Stream<R> {
+    fn byte(&mut self) -> Result<Option<u8>, ParseError> {
+        let mut one = [0u8; 1];
+        loop {
+            match self.inner.read(&mut one) {
+                Ok(0) => return Ok(None),
+                Ok(_) => return Ok(Some(one[0])),
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) => {
+                    return Err(ParseError::Data(format!("cannot read sky HDR: {error}")));
+                }
+            }
+        }
+    }
+
+    /// One CRLF or LF line without the newline. `None` is a clean end of
+    /// stream before any byte of the line.
+    fn line(&mut self) -> Result<Option<String>, ParseError> {
+        let mut out = Vec::new();
+        loop {
+            match self.byte()? {
+                None if out.is_empty() => return Ok(None),
+                None => {
+                    return Err(ParseError::Header("unterminated HDR header".to_string()));
+                }
+                Some(b'\n') => {
+                    let text = String::from_utf8_lossy(&out);
+                    return Ok(Some(text.trim_end_matches('\r').to_string()));
+                }
+                Some(byte) => {
+                    out.push(byte);
+                    if out.len() > 4096 {
+                        return Err(ParseError::Header(
+                            "HDR header line is too long".to_string(),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Fills `buf`. `false` means the stream ended before the first byte.
+    fn exact(&mut self, buf: &mut [u8]) -> Result<bool, ParseError> {
+        let mut filled = 0;
+        while filled < buf.len() {
+            match self.inner.read(&mut buf[filled..]) {
+                Ok(0) if filled == 0 => return Ok(false),
+                Ok(0) => return Err(ParseError::Data("truncated scanline".to_string())),
+                Ok(n) => filled += n,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) => {
+                    return Err(ParseError::Data(format!("cannot read sky HDR: {error}")));
+                }
+            }
+        }
+        Ok(true)
+    }
+
+    /// One byte of scanline data; end of stream is a truncated scanline.
+    fn scan_byte(&mut self, what: &str) -> Result<u8, ParseError> {
+        self.byte()?
+            .ok_or_else(|| ParseError::Data(format!("truncated {what}")))
+    }
+}
+
+fn parse_sky_hdr_stream<R: std::io::Read>(reader: &mut R) -> Result<SkyRadiance, ParseError> {
+    let mut stream = Stream { inner: reader };
     // The first line is the Radiance signature.
-    let first_end = bytes
-        .iter()
-        .position(|b| *b == b'\n')
+    let first = stream
+        .line()?
         .ok_or_else(|| ParseError::Header("missing Radiance signature line".to_string()))?;
-    let first = String::from_utf8_lossy(&bytes[..first_end]);
-    let first = first.trim_end_matches('\r');
     if first != "#?RADIANCE" && first != "#?RGBE" {
         return Err(ParseError::Header(format!(
             "first line is {first:?}, not #?RADIANCE"
         )));
     }
     // Header lines up to the empty line. A FORMAT line must name RGBE.
-    let mut cursor = first_end + 1;
     let mut saw_format = false;
     loop {
-        let end = bytes[cursor..]
-            .iter()
-            .position(|b| *b == b'\n')
-            .map(|at| cursor + at)
+        let line = stream
+            .line()?
             .ok_or_else(|| ParseError::Header("unterminated HDR header".to_string()))?;
-        let line = String::from_utf8_lossy(&bytes[cursor..end]);
-        let line = line.trim_end_matches('\r');
-        cursor = end + 1;
         if line.is_empty() {
             break;
         }
@@ -152,12 +226,9 @@ fn parse_sky_hdr(bytes: &[u8]) -> Result<SkyRadiance, ParseError> {
         ));
     }
     // Resolution line: -Y height +X width.
-    let end = bytes[cursor..]
-        .iter()
-        .position(|b| *b == b'\n')
-        .map(|at| cursor + at)
+    let line = stream
+        .line()?
         .ok_or_else(|| ParseError::Header("missing resolution line".to_string()))?;
-    let line = String::from_utf8_lossy(&bytes[cursor..end]);
     let line = line.trim();
     let parts: Vec<&str> = line.split_whitespace().collect();
     if parts.len() != 4 || parts[0] != "-Y" || parts[2] != "+X" {
@@ -176,14 +247,13 @@ fn parse_sky_hdr(bytes: &[u8]) -> Result<SkyRadiance, ParseError> {
             "unsupported HDR size {width}x{height}"
         )));
     }
-    cursor = end + 1;
     let third = (height / 3).max(1);
     let mut bands = [[0.0f64; 3]; 3];
     let mut counts = [0u32; 3];
     // Decode one row at a time and fold it into its band; only the nine band
     // sums are kept, not every decoded pixel.
     for y in 0..height {
-        let row = read_scanline(bytes, &mut cursor, width)?;
+        let row = read_scanline(&mut stream, width)?;
         let band = if y < third {
             0
         } else if y >= height.saturating_sub(third) {
@@ -243,16 +313,18 @@ fn parse_sky_hdr(bytes: &[u8]) -> Result<SkyRadiance, ParseError> {
     })
 }
 
-fn read_scanline(
-    bytes: &[u8],
-    cursor: &mut usize,
+fn read_scanline<R: std::io::Read>(
+    stream: &mut Stream<R>,
     width: u32,
 ) -> Result<Vec<[f32; 3]>, ParseError> {
     let w = width as usize;
-    if *cursor + 4 > bytes.len() {
+    let mut head = [0u8; 4];
+    if !stream
+        .exact(&mut head)
+        .map_err(|_| ParseError::Data("truncated scanline header".to_string()))?
+    {
         return Err(ParseError::Data("truncated scanline header".to_string()));
     }
-    let head = &bytes[*cursor..*cursor + 4];
     // New-style adaptive RLE scanline: 2 2 hi lo with width in the last two.
     if head[0] == 2 && head[1] == 2 && (head[2] & 0x80) == 0 {
         let scan_width = (usize::from(head[2]) << 8) | usize::from(head[3]);
@@ -261,33 +333,30 @@ fn read_scanline(
                 "scanline width {scan_width} does not match {w}"
             )));
         }
-        *cursor += 4;
         let mut channels = vec![vec![0u8; w]; 4];
         for channel in &mut channels {
             let mut x = 0usize;
             while x < w {
-                if *cursor >= bytes.len() {
-                    return Err(ParseError::Data("truncated RLE scanline".to_string()));
-                }
-                let count = bytes[*cursor] as usize;
-                *cursor += 1;
+                let count = stream.scan_byte("RLE scanline")? as usize;
                 if count > 128 {
                     let run = count - 128;
-                    if x + run > w || *cursor >= bytes.len() {
+                    if x + run > w {
                         return Err(ParseError::Data("bad RLE run".to_string()));
                     }
-                    let value = bytes[*cursor];
-                    *cursor += 1;
+                    let value = stream.scan_byte("RLE scanline")?;
                     for slot in &mut channel[x..x + run] {
                         *slot = value;
                     }
                     x += run;
                 } else if count > 0 {
-                    if x + count > w || *cursor + count > bytes.len() {
+                    if x + count > w {
                         return Err(ParseError::Data("bad RLE literal".to_string()));
                     }
-                    channel[x..x + count].copy_from_slice(&bytes[*cursor..*cursor + count]);
-                    *cursor += count;
+                    let mut literal = vec![0u8; count];
+                    stream
+                        .exact(&mut literal)
+                        .map_err(|_| ParseError::Data("bad RLE literal".to_string()))?;
+                    channel[x..x + count].copy_from_slice(&literal);
                     x += count;
                 } else {
                     return Err(ParseError::Data("zero RLE count".to_string()));
@@ -305,19 +374,15 @@ fn read_scanline(
             })
             .collect());
     }
-    // Old flat RGBE scanline, four bytes per pixel.
-    if *cursor + w * 4 > bytes.len() {
-        return Err(ParseError::Data("truncated flat scanline".to_string()));
-    }
+    // Old flat RGBE scanline, four bytes per pixel; the header bytes are the
+    // first pixel.
     let mut row = Vec::with_capacity(w);
-    for _ in 0..w {
-        let pixel = [
-            bytes[*cursor],
-            bytes[*cursor + 1],
-            bytes[*cursor + 2],
-            bytes[*cursor + 3],
-        ];
-        *cursor += 4;
+    row.push(rgbe_to_float(head));
+    for _ in 1..w {
+        let mut pixel = [0u8; 4];
+        stream
+            .exact(&mut pixel)
+            .map_err(|_| ParseError::Data("truncated flat scanline".to_string()))?;
         row.push(rgbe_to_float(pixel));
     }
     Ok(row)
@@ -432,6 +497,68 @@ mod tests {
         assert_eq!(sky.top, [1.0, 0.0, 0.0]);
         assert_eq!(sky.horizon, [0.0, 1.0, 0.0]);
         assert_eq!(sky.bottom, [0.0, 0.0, 1.0]);
+    }
+
+    fn rle_hdr() -> Vec<u8> {
+        let mut out = b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 3 +X 4\n".to_vec();
+        for pixel in [[128u8, 0, 0, 129], [0, 128, 0, 129], [0, 0, 128, 129]] {
+            out.extend_from_slice(&[2, 2, 0, 4]);
+            for value in pixel {
+                out.push(132); // run of 4
+                out.push(value);
+            }
+        }
+        out
+    }
+
+    struct Counting<'a> {
+        data: &'a [u8],
+        pos: usize,
+        reads: usize,
+    }
+
+    impl std::io::Read for Counting<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            self.reads += 1;
+            assert!(
+                self.pos < self.data.len(),
+                "the parser asked for bytes past the last scanline"
+            );
+            let n = buf.len().min(self.data.len() - self.pos).min(3);
+            buf[..n].copy_from_slice(&self.data[self.pos..self.pos + n]);
+            self.pos += n;
+            Ok(n)
+        }
+    }
+
+    #[test]
+    fn streaming_reader_decodes_rle_scanlines_and_stops_at_the_last_pixel() {
+        let data = rle_hdr();
+        let mut reader = Counting {
+            data: &data,
+            pos: 0,
+            reads: 0,
+        };
+        let sky = parse_sky_hdr_stream(&mut reader).expect("streamed hdr");
+        assert_eq!(sky.width, 4);
+        assert_eq!(sky.height, 3);
+        assert_eq!(sky.top, [1.0, 0.0, 0.0]);
+        assert_eq!(sky.horizon, [0.0, 1.0, 0.0]);
+        assert_eq!(sky.bottom, [0.0, 0.0, 1.0]);
+        assert_eq!(reader.pos, data.len(), "every byte was read");
+        assert!(reader.reads > 1, "small chunks were streamed");
+    }
+
+    #[test]
+    fn streaming_file_matches_the_byte_parser() {
+        let data = rle_hdr();
+        let path =
+            std::env::temp_dir().join(format!("openember-stream-sky-{}.hdr", std::process::id()));
+        std::fs::write(&path, &data).unwrap();
+        let streamed = load_sky_hdr(&path).expect("streamed file");
+        std::fs::remove_file(&path).ok();
+        let parsed = parse_sky_hdr(&data).expect("bytes");
+        assert_eq!(streamed, parsed);
     }
 
     #[test]

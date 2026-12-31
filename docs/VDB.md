@@ -211,6 +211,12 @@ openember-cli export vdb scene.json --frames 0..1 --fields density,temperature,f
 - **App `--export vdb`:** `--fields density,temperature,fuel` chooses the same
   grids; `--start`, `--end`, `--step` choose the range; `--compression`,
   `--vdb-background`, `--out` and `--resolution` work as before.
+- **VDB Import transform:** the desktop VDB Import panel and `import vdb` take
+  **Unit scale** (metres per VDB unit, default `1.0`) and **Up axis** (`y` or
+  `z`, default `y`). Import scales voxel size by `1 / unit_scale` and a `z`
+  file is turned into the Y-up scene at decode time. On the web, the VDB
+  export row carries the same **Unit scale** and **Up axis** controls, and the
+  sandbox export applies them through `oe_export_vdb_transform`.
 - **PNG, EXR and particle exports are unchanged.**
 
 The internal fuel field is now filled by the same source injection as density

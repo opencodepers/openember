@@ -1157,25 +1157,42 @@ pub extern "C" fn oe_particles_export_spawn(
 /// out with `oe_vdb_ptr` and `oe_vdb_len`.
 #[unsafe(no_mangle)]
 pub extern "C" fn oe_export_vdb() -> i32 {
+    export_vdb_with(1.0, 0)
+}
+
+/// Encodes the live volume as an OpenVDB file with a scene unit scale
+/// (`unit_scale` metres per VDB unit) and up axis (`up_axis_z` 1 for Z up).
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_export_vdb_transform(unit_scale: f32, up_axis_z: u32) -> i32 {
+    export_vdb_with(unit_scale, up_axis_z)
+}
+
+fn export_vdb_with(unit_scale: f32, up_axis_z: u32) -> i32 {
     let result = SHARED.with(|shared| {
         let mut shared = shared.borrow_mut();
         let Some(engine) = shared.engine.as_ref() else {
             return Err("there is no loaded project to export".to_string());
         };
+        let transform = openember_io::VdbTransform {
+            unit_scale,
+            up_axis: if up_axis_z != 0 {
+                openember_io::VdbUpAxis::Z
+            } else {
+                openember_io::VdbUpAxis::Y
+            },
+        };
         // The browser build uses the compact density + temperature layout:
         // OpenVDB-rs reads the system clock for its file UUID, which traps on
-        // wasm32-unknown-unknown. Desktop exports keep the full velocity grid.
-        #[cfg(target_arch = "wasm32")]
-        let bytes = openember_io::encode_vdb_compact(
+        // wasm32-unknown-unknown. The host test build uses the same encoder so
+        // the transform path is covered by cargo test.
+        let bytes = openember_io::encode_vdb_compact_with_transform(
             &engine.grid,
             &engine.volume.density,
             &engine.volume.temperature,
             0.0,
+            transform,
         )
         .map_err(|error| format!("vdb export: {error}"))?;
-        #[cfg(not(target_arch = "wasm32"))]
-        let bytes = openember_io::encode_vdb(&engine.grid, &engine.volume, 0.0)
-            .map_err(|error| format!("vdb export: {error}"))?;
         shared.vdb = bytes;
         Ok(())
     });
@@ -2625,5 +2642,55 @@ mod tests {
             "stored project must not be mutated"
         );
         let _ = EmitterParams::default();
+    }
+
+    #[test]
+    fn vdb_export_honours_the_scene_unit_scale_and_up_axis() {
+        let project = Project::new_empty("vdb-transform");
+        let engine = Engine::new(project, 16).expect("16^3");
+        let grid = engine.grid;
+        let density: Vec<f32> = (0..grid.cell_count())
+            .map(|index| index as f32 * 0.25 + 1.0)
+            .collect();
+        let temperature: Vec<f32> = (0..grid.cell_count()).map(|index| index as f32).collect();
+        let default = openember_io::encode_vdb_compact_with_transform(
+            &grid,
+            &density,
+            &temperature,
+            0.0,
+            openember_io::VdbTransform::default(),
+        )
+        .expect("default");
+        let scaled = openember_io::encode_vdb_compact_with_transform(
+            &grid,
+            &density,
+            &temperature,
+            0.0,
+            openember_io::VdbTransform {
+                unit_scale: 0.01,
+                up_axis: openember_io::VdbUpAxis::Z,
+            },
+        )
+        .expect("scaled");
+        let raw = openember_io::decode_vdb(&default).expect("raw density");
+        let raw_grid = raw.grid;
+        let back = openember_io::decode_vdb_with_transform(
+            &scaled,
+            openember_io::VdbTransform {
+                unit_scale: 0.01,
+                up_axis: openember_io::VdbUpAxis::Z,
+            },
+        )
+        .expect("scaled density");
+        assert_eq!(back.grid.size, raw_grid.size);
+        assert!((back.grid.cell_size - raw_grid.cell_size).abs() < 1.0e-6);
+        let diff = back
+            .volume
+            .density
+            .iter()
+            .zip(raw.volume.density.iter())
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(diff < 1.0e-5, "decoded density differs by {diff}");
     }
 }

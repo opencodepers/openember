@@ -75,7 +75,7 @@ function post(id, out, transfer) {
 async function handle({ id, cmd, args = {} }) {
   try {
     if (cmd === "vdb") {
-      const bytes = engine.exportVdb();
+      const bytes = engine.exportVdb({ unitScale: args.unitScale, upAxis: args.upAxis });
       post(id, { ok: true, bytes }, [bytes.buffer]);
       return;
     }
