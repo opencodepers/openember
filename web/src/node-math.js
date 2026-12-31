@@ -299,7 +299,162 @@ export function isEvaluatedNode(node) {
     const kind = String(node.kind || "oscillator");
     return kind === "oscillator" || kind === "cycle" || kind === "math" || kind === "time_shift" || kind === "combine" || kind === "adsr";
   }
+  if (node.type === "import" || node.type === "mesh_import" || node.type === "vdb_import") return true;
   return false;
+}
+
+// ---- v0.66.0 import node playback ---------------------------------------
+// Import node file contents stay desktop-only in the browser (the browser
+// does not read local OBJ, VDB, camera or MIDI files), but mesh and VDB
+// playback are pure functions of saved parameters. These port
+// MeshFlowParams::frame_at / frame_path and VdbImportParams::frame_at /
+// frame_path / path_at from crates/openember-graph/src/params/import.rs.
+
+function finiteOr(value, fallback) {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function uintOf(value, fallback = 0) {
+  const n = finiteOr(value, fallback);
+  return Math.max(0, Math.min(4294967295, Math.trunc(n)));
+}
+
+function playbackMode(value) {
+  const mode = String(value || "loop");
+  return mode === "once" || mode === "ping_pong" ? mode : "loop";
+}
+
+function pickPlayback(raw, count, mode) {
+  if (mode === "once") return Math.min(raw, count - 1);
+  if (mode === "ping_pong") {
+    const period = (count - 1) * 2;
+    const phase = raw % period;
+    return phase < count ? phase : period - phase;
+  }
+  return raw % count;
+}
+
+// MeshFlowParams::frame_at at scene `time` seconds.
+export function meshImportFrameAt(params, time) {
+  const p = params || {};
+  const frames = uintOf(p.animation_frames, 0);
+  if (frames <= 1 || p.playback_enabled === false) return 0;
+  const fps = finiteOr(p.animation_fps, 24) > 0 ? finiteOr(p.animation_fps, 24) : 24;
+  const rate = finiteOr(p.playback_rate, 1);
+  const offset = finiteOr(p.playback_offset, 0);
+  const t = finiteOr(time, 0);
+  const seconds = Math.max(0, t - offset);
+  const step = Math.floor(seconds * fps * Math.abs(rate));
+  const raw = step < 0 ? 0 : Math.min(4294967295, step);
+  return pickPlayback(raw, frames, playbackMode(p.playback_mode));
+}
+
+// MeshFlowParams::frame_path for one sequence index.
+export function meshImportFramePath(params, index) {
+  const p = params || {};
+  const base = p.path === undefined || p.path === null ? "" : String(p.path);
+  const frames = uintOf(p.animation_frames, 0);
+  if (frames <= 1 || !base.trim()) return base;
+  const number = Math.min(4294967295, uintOf(p.first_frame, 0) + uintOf(index, 0));
+  const width = Math.max(1, Math.min(8, uintOf(p.frame_padding, 4)));
+  const padded = String(number).padStart(width, "0");
+  if (base.includes("{frame}")) return base.split("{frame}").join(padded);
+  const slash = base.lastIndexOf("/");
+  const folder = slash >= 0 ? base.slice(0, slash + 1) : "";
+  const name = slash >= 0 ? base.slice(slash + 1) : base;
+  const dot = name.lastIndexOf(".");
+  if (dot >= 0) return `${folder}${name.slice(0, dot)}_${padded}${name.slice(dot)}`;
+  return `${folder}${name}_${padded}`;
+}
+
+// VdbImportParams::sequence_count.
+export function vdbImportSequenceCount(params) {
+  const p = params || {};
+  const first = uintOf(p.first_frame, 0);
+  const last = uintOf(p.last_frame, 0);
+  return p.sequence ? Math.max(last, first) - first + 1 : 1;
+}
+
+// VdbImportParams::frame_at for a timeline frame.
+export function vdbImportFrameAt(params, timelineFrame) {
+  const p = params || {};
+  const first = uintOf(p.first_frame, 0);
+  const count = vdbImportSequenceCount(p);
+  if (!p.sequence || count <= 1) return first;
+  const timeline = uintOf(timelineFrame, 0);
+  const raw = Math.max(0, timeline - first);
+  const phase = pickPlayback(raw, count, playbackMode(p.playback));
+  return Math.min(4294967295, first + phase);
+}
+
+// VdbImportParams::frame_path for one absolute file number.
+export function vdbImportFramePath(params, frame) {
+  const p = params || {};
+  const base = p.path === undefined || p.path === null ? "" : String(p.path);
+  if (!p.sequence) return base;
+  const number = uintOf(frame, 0);
+  const width = Math.max(1, Math.min(8, uintOf(p.frame_padding, 4)));
+  const padded = String(number).padStart(width, "0");
+  if (base.includes("{frame}")) return base.split("{frame}").join(padded);
+  const slash = Math.max(base.lastIndexOf("/"), base.lastIndexOf("\\"));
+  const folder = slash >= 0 ? base.slice(0, slash + 1) : "";
+  const name = slash >= 0 ? base.slice(slash + 1) : base;
+  const dot = name.lastIndexOf(".");
+  const stem = dot >= 0 ? name.slice(0, dot) : name;
+  const extension = dot >= 0 ? name.slice(dot) : "";
+  const digits = (stem.match(/[0-9]*$/) || [""])[0].length;
+  if (digits > 0) {
+    return `${folder}${stem.slice(0, stem.length - digits)}${padded}${extension}`;
+  }
+  return `${folder}${stem}_${padded}${extension}`;
+}
+
+// VdbImportParams::path_at: frame number and path for a timeline frame.
+export function vdbImportPathAt(params, timelineFrame) {
+  const p = params || {};
+  const first = uintOf(p.first_frame, 0);
+  const base = p.path === undefined || p.path === null ? "" : String(p.path);
+  if (!p.sequence) return { frame: first, path: base };
+  const frame = vdbImportFrameAt(p, timelineFrame);
+  return { frame, path: vdbImportFramePath(p, frame) };
+}
+
+function meshState(node, frame, fps) {
+  const p = node || {};
+  const base = p.mesh && typeof p.mesh === "object" && p.mesh.path !== undefined ? String(p.mesh.path) : "";
+  const frames = uintOf(p.animation_frames, 0);
+  const animated = frames > 1;
+  const seconds = Number(frame) / Math.max(1.0e-3, Number(fps) || 60);
+  const index = meshImportFrameAt({ ...p, path: base }, seconds);
+  const path = meshImportFramePath({ ...p, path: base }, index);
+  const active = p.use_mesh === undefined ? base.trim() !== "" : Boolean(p.use_mesh) && base.trim() !== "";
+  return { kind: "mesh", frame: index, path, animated, active, time: seconds };
+}
+
+function vdbState(params, timeline, activeOverride) {
+  const p = params || {};
+  const count = vdbImportSequenceCount(p);
+  const at = vdbImportPathAt(p, timeline);
+  const active = activeOverride === undefined ? String(p.path || "").trim() !== "" : activeOverride && String(p.path || "").trim() !== "";
+  return { kind: "vdb", frame: at.frame, path: at.path, sequence: Boolean(p.sequence), sequence_count: count, active };
+}
+
+// Evaluated import state at `frame` with `fps`. Mesh Import and VDB Import
+// return their selected file number and path; Import returns both the mesh
+// and volume halves. File contents are not read in the browser.
+export function importNodeValue(node, frame, fps = 60) {
+  if (!node) return null;
+  const timeline = Math.max(0, Math.trunc(finiteOr(frame, 0)));
+  if (node.type === "mesh_import") return meshState(node, frame, fps);
+  if (node.type === "vdb_import") return vdbState(node, timeline);
+  if (node.type !== "import") return null;
+  const volume = node.volume && typeof node.volume === "object" ? node.volume : {};
+  return {
+    kind: "import",
+    mesh: meshState(node, frame, fps),
+    volume: vdbState(volume, timeline, node.use_volume === true),
+  };
 }
 
 // Rust integer fields (u32/u64/usize). `write_param` sends every value as a

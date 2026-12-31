@@ -11,9 +11,9 @@ import { VolumeRenderer } from "./renderer.js";
 import { cameraLens, effectiveCamera, projectPoint } from "./camera.js";
 import { WorkerRenderer } from "./render-client.js";
 import { createSolverClient } from "./solver-client.js";
-import { makeZip, encodeExrRgba, encodeExrLayers, encodeGif, srgbChannelToLinear, validateVdbHeader, fnv1a64Hex, particleFrameList, particleExpectedFiles, particleManifestPath, particleResumePlan, combineParticleFrames } from "./export-formats.js";
+import { makeZip, encodeExrRgba, encodeExrLayers, encodeGif, srgbChannelToLinear, validateVdbHeader, fnv1a64Hex, particleFrameList, particleExpectedFiles, particleManifestPath, particleResumePlan, combineParticleFrames, rangeManifestPath, rangeFrameFileName, rangeExpectedFiles, rangeResumePlan, rangeManifest } from "./export-formats.js";
 import { NODE_SCHEMAS, ADD_MENU_GROUPS, NODE_TYPE_LABELS } from "./node-schemas.js";
-import { modulatorNodeValue, isEvaluatedNode, genericWrites, colourNodeValue, isColourNode } from "./node-math.js";
+import { modulatorNodeValue, importNodeValue, isEvaluatedNode, genericWrites, colourNodeValue, isColourNode } from "./node-math.js";
 import { hdrUrlFor, parseSkyHdr, parseSkyHdrStream } from "./sky-hdr.js";
 
 const NODE_W = 156;
@@ -227,8 +227,11 @@ function targetWiringHtml(node) {
 }
 function genericNodeNote(type) {
   if (BROWSER_NODE_NOTES[type]) return BROWSER_NODE_NOTES[type];
-  if (type === "import" || type === "mesh_import" || type === "vdb_import" || type === "camera_import" || type === "midi_import") {
-    return "Parameters edit and save in the project. The browser build does not read local OBJ, VDB, camera or MIDI files; the desktop app runs the import.";
+  if (type === "import" || type === "mesh_import" || type === "vdb_import") {
+    return "Playback is evaluated live in the browser: the selected sequence frame and file path follow the node's saved playback parameters and the project timeline. The browser build does not read local OBJ or VDB file contents; the desktop app runs the file import, viewport and solver source.";
+  }
+  if (type === "camera_import" || type === "midi_import") {
+    return "Parameters edit and save in the project. This kind stays edit and save only in the browser: the desktop app reads a local camera or MIDI file, and the loaded camera/MIDI data is not saved in the project, so there is nothing to evaluate without the file.";
   }
   if (type === "mod_constant" || type === "oscillator") {
     return "The browser evaluates this node with the same maths and parameter names as the desktop: Modulator: Constant gives its clamped value, and Oscillator gives offset + wave(shape, seconds * rate + phase) * amplitude at the project timeline frame rate. The Output rows set a target node and parameter with desktop parameter names; the evaluated write is applied to a runtime copy of the graph for the solver on every step (for example emitter Fuel and Force strength), without changing the saved project, and is exposed through window.__openember.modulatorWrites.";
@@ -1426,7 +1429,7 @@ function detailsForGeneric(node) {
   if (isEvaluatedNode(node)) {
     const value = nodeMathValue(node);
     const frame = Math.round(state.frame || 0);
-    h += `<p class="oe-section-note spectrum-HelpText oe-node-value" id="oe-node-value">Evaluated value at frame ${frame} (${nodeValueFps()} fps): ${value === null ? "–" : value.toFixed(4)}</p>`;
+    h += `<p class="oe-section-note spectrum-HelpText oe-node-value" id="oe-node-value">Evaluated value at frame ${frame} (${nodeValueFps()} fps): ${esc(formatNodeValue(value))}</p>`;
     const sec = schema.sections.find((x) => x.title === "Source remap");
     if (sec) {
       // Source remap is listed for parameter parity with the desktop schema,
@@ -2400,7 +2403,29 @@ function nodeValueFps() {
   return Number.isFinite(fps) && fps > 0 ? fps : 60;
 }
 function nodeMathValue(node) {
-  return modulatorNodeValue(node, state.frame || 0, nodeValueFps(), graph());
+  const m = modulatorNodeValue(node, state.frame || 0, nodeValueFps(), graph());
+  if (m !== null) return m;
+  return importNodeValue(node, state.frame || 0, nodeValueFps());
+}
+function importNodeValueText(value) {
+  if (!value || typeof value !== "object") return "–";
+  if (value.kind === "mesh") {
+    if (!value.path) return "no mesh path";
+    return value.animated ? `mesh frame ${value.frame} -> ${value.path}` : `mesh ${value.path}`;
+  }
+  if (value.kind === "vdb") {
+    if (!value.path) return "no VDB path";
+    return value.sequence ? `VDB frame ${value.frame} (${value.sequence_count} frame sequence) -> ${value.path}` : `VDB ${value.path}`;
+  }
+  if (value.kind === "import") {
+    return `mesh: ${importNodeValueText(value.mesh)}; volume: ${importNodeValueText(value.volume)}`;
+  }
+  return "–";
+}
+function formatNodeValue(value) {
+  if (value === null || value === undefined) return "–";
+  if (typeof value === "number") return value.toFixed(4);
+  return importNodeValueText(value);
 }
 function nodeSubtitle(node, meta) {
   if (node.type === "simulation") {
@@ -2416,7 +2441,13 @@ function nodeSubtitle(node, meta) {
   if (node.type === "force") return `force · ${String(node.kind || "force")}`;
   if (isEvaluatedNode(node)) {
     const value = nodeMathValue(node);
-    return `${node.type === "oscillator" ? "oscillator" : node.type === "mod_combine" ? "combine" : String(node.kind || "constant").replace("_", " ")} · ${value === null ? "–" : value.toFixed(2)}`;
+    if (typeof value === "number") {
+      return `${node.type === "oscillator" ? "oscillator" : node.type === "mod_combine" ? "combine" : String(node.kind || "constant").replace("_", " ")} · ${value.toFixed(2)}`;
+    }
+    if (value && value.kind === "mesh") return `mesh import · frame ${value.frame}${value.animated ? "" : " (static)"}`;
+    if (value && value.kind === "vdb") return `VDB import · ${value.sequence ? `frame ${value.frame}` : "single file"}`;
+    if (value && value.kind === "import") return `import · mesh frame ${value.mesh?.frame ?? 0}, VDB frame ${value.volume?.frame ?? 0}`;
+    return `${String(node.type || "node").replace(/_/g, " ")} · –`;
   }
   const schema = NODE_SCHEMAS[node.type];
   if (schema) return `${String(schema.category || "node").toLowerCase()} · ${String(node.kind || node.type).replace(/_/g, " ")}`;
@@ -4191,6 +4222,32 @@ function viewForPass(pass, fallbackView) {
   const mode = AOV_MODES[pass];
   return mode == null ? fallbackView : mode;
 }
+async function captureExrLayers(width, height, passes = AOVS) {
+  const savedView = state.view;
+  const names = Array.isArray(passes) && passes.length ? passes.filter((p) => AOVS.includes(p)) : AOVS.slice();
+  const layers = [];
+  for (const pass of names) {
+    // Pass the pass view explicitly so a view-tab or AOV click during the
+    // worker round trips cannot change the pixels stored under this name.
+    const canvasEl = await renderStill(width, height, 120, viewForPass(pass, savedView));
+    const tmp = document.createElement("canvas");
+    tmp.width = width; tmp.height = height;
+    const ctx = tmp.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(canvasEl, 0, 0, width, height);
+    const px = ctx.getImageData(0, 0, width, height).data;
+    const rgba = new Float32Array(width * height * 4);
+    for (let i = 0, n = width * height; i < n; i++) {
+      const o = i * 4;
+      rgba[o] = srgbChannelToLinear(px[o] / 255);
+      rgba[o + 1] = srgbChannelToLinear(px[o + 1] / 255);
+      rgba[o + 2] = srgbChannelToLinear(px[o + 2] / 255);
+      rgba[o + 3] = 1;
+    }
+    layers.push({ name: pass, rgba });
+  }
+  const bytes = encodeExrLayers(width, height, layers);
+  return { bytes, layers: layers.map((layer) => layer.name), bitDepth: 32 };
+}
 async function exportExrLayersFrame(width, height, passes = AOVS) {
   if (state.busy) throw new Error("another export is running");
   if (!state.renderer) throw new Error("no renderer");
@@ -4198,33 +4255,11 @@ async function exportExrLayersFrame(width, height, passes = AOVS) {
   if (state.busy) throw new Error("another export is running");
   state.busy = true;
   const startFrame = state.frame;
-  const savedView = state.view;
-  const names = Array.isArray(passes) && passes.length ? passes.filter((p) => AOVS.includes(p)) : AOVS.slice();
   try {
-    const layers = [];
-    for (const pass of names) {
-      // Pass the pass view explicitly so a view-tab or AOV click during the
-      // worker round trips cannot change the pixels stored under this name.
-      const canvasEl = await renderStill(width, height, 120, viewForPass(pass, savedView));
-      const tmp = document.createElement("canvas");
-      tmp.width = width; tmp.height = height;
-      const ctx = tmp.getContext("2d", { willReadFrequently: true });
-      ctx.drawImage(canvasEl, 0, 0, width, height);
-      const px = ctx.getImageData(0, 0, width, height).data;
-      const rgba = new Float32Array(width * height * 4);
-      for (let i = 0, n = width * height; i < n; i++) {
-        const o = i * 4;
-        rgba[o] = srgbChannelToLinear(px[o] / 255);
-        rgba[o + 1] = srgbChannelToLinear(px[o + 1] / 255);
-        rgba[o + 2] = srgbChannelToLinear(px[o + 2] / 255);
-        rgba[o + 3] = 1;
-      }
-      layers.push({ name: pass, rgba });
-    }
-    const bytes = encodeExrLayers(width, height, layers);
-    const blob = new Blob([bytes], { type: "image/x-exr" });
+    const out = await captureExrLayers(width, height, passes);
+    const blob = new Blob([out.bytes], { type: "image/x-exr" });
     downloadBlob(blob, `${docName()}-all-passes-frame-${String(startFrame).padStart(4, "0")}-${width}x${height}.exr`);
-    return { blob, bytes, layers: layers.map((layer) => layer.name), bitDepth: 32 };
+    return { blob, ...out };
   } finally {
     state.busy = false;
     resizeCanvas();
@@ -4235,37 +4270,201 @@ async function exportExrLayersFrame(width, height, passes = AOVS) {
 }
 // Animated GIF: the same 256-colour median-cut palette, no dithering, infinite
 // loop and frame delay as desktop Format::Gif. Frames step the simulation.
+async function captureGif(width, height, count, fps = 12) {
+  const frames = [];
+  const startFrame = state.frame;
+  let endFrame = startFrame;
+  for (let i = 0; i < count; i++) {
+    const frameNumber = startFrame + i;
+    const canvasEl = await renderStill(width, height, i === 0 ? 120 : 96);
+    const tmp = document.createElement("canvas");
+    tmp.width = width; tmp.height = height;
+    const ctx = tmp.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(canvasEl, 0, 0, width, height);
+    const px = ctx.getImageData(0, 0, width, height).data;
+    frames.push(new Uint8Array(px));
+    endFrame = frameNumber;
+    if (i < count - 1) {
+      const next = await stepExportFrame();
+      if (next !== frameNumber + 1) {
+        throw new Error(`the solver stopped at frame ${next} (wanted ${frameNumber + 1})`);
+      }
+    }
+  }
+  const bytes = encodeGif(width, height, frames, fps);
+  return { bytes, frames: frames.length, fps: Math.max(1, Math.round(Number(fps) || 12)), startFrame, endFrame };
+}
 async function exportGif(width, height, count, fps = 12) {
   if (state.busy) throw new Error("another export is running");
   if (!state.renderer) throw new Error("no renderer");
   await settlePlayback();
   if (state.busy) throw new Error("another export is running");
   state.busy = true;
-  const frames = [];
-  const startFrame = state.frame;
-  let endFrame = startFrame;
   try {
-    for (let i = 0; i < count; i++) {
-      const frameNumber = startFrame + i;
-      const canvasEl = await renderStill(width, height, i === 0 ? 120 : 96);
-      const tmp = document.createElement("canvas");
-      tmp.width = width; tmp.height = height;
-      const ctx = tmp.getContext("2d", { willReadFrequently: true });
-      ctx.drawImage(canvasEl, 0, 0, width, height);
-      const px = ctx.getImageData(0, 0, width, height).data;
-      frames.push(new Uint8Array(px));
-      endFrame = frameNumber;
-      if (i < count - 1) {
+    const out = await captureGif(width, height, count, fps);
+    const blob = new Blob([out.bytes], { type: "image/gif" });
+    downloadBlob(blob, `${docName()}${exportPassSuffix()}-f${String(out.startFrame).padStart(4, "0")}-to-f${String(out.endFrame).padStart(4, "0")}-${width}x${height}.gif`);
+    return { blob, ...out };
+  } finally {
+    state.busy = false;
+    resizeCanvas();
+    state.lastRenderAt = 0;
+    state.renderDirty = true;
+    updateChrome();
+  }
+}
+function folderSafeName(raw, fallback) {
+  const name = String(raw || "").trim().replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+/, "");
+  return name || fallback;
+}
+async function readFolderManifest(dir, name) {
+  try {
+    const handle = await dir.getFileHandle(rangeManifestPath(name));
+    const file = await handle.getFile();
+    if (file.size > 0) return JSON.parse(await file.text());
+  } catch (err) { /* missing or unreadable manifest: write fresh */ }
+  return null;
+}
+async function readFolderDiskFiles(dir, expected) {
+  const diskFiles = new Map();
+  for (const want of expected) {
+    try {
+      const handle = await dir.getFileHandle(want.path);
+      const file = await handle.getFile();
+      diskFiles.set(want.path, new Uint8Array(await file.arrayBuffer()));
+    } catch (err) { /* missing: written below */ }
+  }
+  return diskFiles;
+}
+async function writeFolderFile(dir, path, bytes) {
+  const handle = await dir.getFileHandle(path, { create: true });
+  const writable = await handle.createWritable();
+  await writable.write(bytes);
+  await writable.close();
+}
+// Animated GIF written into a chosen folder with the shared range manifest.
+// The GIF is one joined file; a matching manifest and checksum resume it
+// without re-rendering. No second GIF encoder is used.
+async function exportGifFolder(request = {}) {
+  if (!sequenceFolderSupported()) {
+    throw new Error("this browser has no folder picker; use Download GIF or a browser with the File System Access API");
+  }
+  if (state.busy) throw new Error("another export is running");
+  if (!state.renderer) throw new Error("no renderer");
+  await settlePlayback();
+  if (state.busy) throw new Error("another export is running");
+  const dom = (id) => $(id)?.value;
+  const [w0, h0] = String(request.size ?? dom("#export-gif-size") ?? "640x360").split("x").map(Number);
+  const width = Number(request.width ?? w0);
+  const height = Number(request.height ?? h0);
+  const count = Math.max(1, Number(request.count ?? dom("#export-gif-frames") ?? 6) || 6);
+  const fps = Math.max(1, Math.round(Number(request.fps ?? dom("#export-gif-fps") ?? 12) || 12));
+  const start = Math.max(0, Math.trunc(Number(request.start ?? state.frame) || 0));
+  const name = folderSafeName(request.name ?? `${docName()}${exportPassSuffix()}-f${String(start).padStart(4, "0")}`, "frames-gif");
+  const spec = {
+    kind: "gif", format: "gif", name, joined: true, file: `${name}.gif`,
+    start, end: start + count - 1, step: 1, width, height, fps,
+    source_identity: String(request.source_identity ?? sequenceIdentity()),
+  };
+  const dir = request.dir || await window.showDirectoryPicker({ mode: "readwrite" });
+  const expected = rangeExpectedFiles(spec);
+  const resume = request.resume !== false;
+  const previous = resume ? await readFolderManifest(dir, name) : null;
+  const diskFiles = resume && previous ? await readFolderDiskFiles(dir, expected) : new Map();
+  const plan = rangeResumePlan(previous, spec, diskFiles);
+  const kept = plan.reusable.get(spec.file);
+  const sameSource = () => {
+    if (sequenceIdentity() !== spec.source_identity) throw new Error("the scene changed during GIF export; start the export again");
+  };
+  if (kept) {
+    sameSource();
+    const entries = [kept];
+    const manifest = rangeManifest(spec, entries, 1);
+    const manifestText = JSON.stringify(manifest, null, 2);
+    await writeFolderFile(dir, rangeManifestPath(name), new TextEncoder().encode(manifestText));
+    return { spec, entries, manifest, manifestText, names: [spec.file, rangeManifestPath(name)], frameCount: 1, resumed: 1, frames: kept.frames || count, bytes: kept.bytes };
+  }
+  state.busy = true;
+  try {
+    const out = await captureGif(width, height, count, fps);
+    sameSource();
+    const entry = { path: spec.file, frame: null, bytes: out.bytes.length, checksum: fnv1a64Hex(out.bytes), frames: out.frames, fps: out.fps };
+    await writeFolderFile(dir, spec.file, out.bytes);
+    const entries = [entry];
+    const manifest = rangeManifest(spec, entries, 0);
+    const manifestText = JSON.stringify(manifest, null, 2);
+    await writeFolderFile(dir, rangeManifestPath(name), new TextEncoder().encode(manifestText));
+    return { spec, entries, manifest, manifestText, names: [spec.file, rangeManifestPath(name)], frameCount: 1, resumed: 0, frames: out.frames, bytes: out.bytes.length };
+  } finally {
+    state.busy = false;
+    resizeCanvas();
+    state.lastRenderAt = 0;
+    state.renderDirty = true;
+    updateChrome();
+  }
+}
+// Multi-layer EXR frames written into a chosen folder, one EXR with every
+// selected AOV per frame, with the shared range manifest and checksum resume.
+// Each frame uses the same captureExrLayers path as the single-frame action.
+async function exportExrLayersFolder(request = {}) {
+  if (!sequenceFolderSupported()) {
+    throw new Error("this browser has no folder picker; use Download layer EXR or a browser with the File System Access API");
+  }
+  if (state.busy) throw new Error("another export is running");
+  if (!state.renderer) throw new Error("no renderer");
+  await settlePlayback();
+  if (state.busy) throw new Error("another export is running");
+  const dom = (id) => $(id)?.value;
+  const [w0, h0] = String(request.size ?? dom("#export-exr-layers-size") ?? "640x360").split("x").map(Number);
+  const width = Number(request.width ?? w0);
+  const height = Number(request.height ?? h0);
+  const count = Math.max(1, Number(request.count ?? dom("#export-exr-layers-frames") ?? 3) || 3);
+  const start = Math.max(0, Math.trunc(Number(request.start ?? state.frame) || 0));
+  const name = folderSafeName(request.name ?? `${docName()}-all-passes-layers`, "layers");
+  const spec = {
+    kind: "exr-layers", format: "exr", name, joined: false, file: "",
+    start, end: start + count - 1, step: 1, width, height, fps: 0,
+    source_identity: String(request.source_identity ?? sequenceIdentity()),
+  };
+  const dir = request.dir || await window.showDirectoryPicker({ mode: "readwrite" });
+  const expected = rangeExpectedFiles(spec);
+  const resume = request.resume !== false;
+  const previous = resume ? await readFolderManifest(dir, name) : null;
+  const diskFiles = resume && previous ? await readFolderDiskFiles(dir, expected) : new Map();
+  const plan = rangeResumePlan(previous, spec, diskFiles);
+  const sameSource = () => {
+    if (sequenceIdentity() !== spec.source_identity) throw new Error("the scene changed during layer EXR export; start the export again");
+  };
+  const entries = [];
+  const encoded = [];
+  const anyMissing = expected.some((want) => !plan.reusable.has(want.path));
+  state.busy = true;
+  try {
+    for (let i = 0; i < expected.length; i++) {
+      const want = expected[i];
+      const kept = plan.reusable.get(want.path);
+      if (kept) {
+        entries.push(kept);
+      } else {
+        sameSource();
+        if (state.frame !== want.frame) throw new Error(`the solver is at frame ${state.frame}; wanted ${want.frame}`);
+        const out = await captureExrLayers(width, height);
+        const entry = { path: want.path, frame: want.frame, bytes: out.bytes.length, checksum: fnv1a64Hex(out.bytes), layers: out.layers.length };
+        await writeFolderFile(dir, want.path, out.bytes);
+        entries.push(entry);
+        encoded.push(want.path);
+      }
+      if (anyMissing && i < expected.length - 1) {
         const next = await stepExportFrame();
-        if (next !== frameNumber + 1) {
-          throw new Error(`the solver stopped at frame ${next} (wanted ${frameNumber + 1})`);
-        }
+        if (next !== want.frame + 1) throw new Error(`the solver stopped at frame ${next} (wanted ${want.frame + 1})`);
       }
     }
-    const bytes = encodeGif(width, height, frames, fps);
-    const blob = new Blob([bytes], { type: "image/gif" });
-    downloadBlob(blob, `${docName()}${exportPassSuffix()}-f${String(startFrame).padStart(4, "0")}-to-f${String(endFrame).padStart(4, "0")}-${width}x${height}.gif`);
-    return { blob, bytes, frames: frames.length, fps: Math.max(1, Math.round(Number(fps) || 12)), startFrame, endFrame };
+    sameSource();
+    const resumed = entries.length - encoded.length;
+    const manifest = rangeManifest(spec, entries, resumed);
+    const manifestText = JSON.stringify(manifest, null, 2);
+    await writeFolderFile(dir, rangeManifestPath(name), new TextEncoder().encode(manifestText));
+    return { spec, entries, manifest, manifestText, names: [...entries.map((entry) => entry.path), rangeManifestPath(name)], frameCount: entries.length, resumed, encoded };
   } finally {
     state.busy = false;
     resizeCanvas();
@@ -4534,16 +4733,20 @@ async function exportVdb(options = null) {
   const unitScale = Number(options?.unitScale ?? scaleInput?.value ?? state.web.vdbUnitScale ?? 1);
   const upAxis = String(options?.upAxis ?? axisInput?.value ?? state.web.vdbUpAxis ?? "y").toLowerCase() === "z" ? "z" : "y";
   if (!(Number.isFinite(unitScale) && unitScale > 0)) throw new Error("VDB unit scale must be a positive number of metres per VDB unit");
+  const fields = Array.isArray(options?.fields)
+    ? options.fields.slice()
+    : ["density", "temperature", ...($("#export-vdb-fuel")?.checked ? ["fuel"] : []), ...($("#export-vdb-velocity")?.checked ? ["velocity"] : [])];
+  const compression = String(options?.compression ?? $("#export-vdb-compression")?.value ?? "none").toLowerCase();
   state.web.vdbUnitScale = unitScale;
   state.web.vdbUpAxis = upAxis;
   const bytes = state.solver.enabled
-    ? (await state.solver.client.call("vdb", { unitScale, upAxis })).bytes
-    : state.engine.exportVdb({ unitScale, upAxis });
+    ? (await state.solver.client.call("vdb", { unitScale, upAxis, fields, compression })).bytes
+    : state.engine.exportVdb({ unitScale, upAxis, fields, compression });
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const report = validateVdbHeader(u8);
   const blob = new Blob([u8], { type: "application/octet-stream" });
   downloadBlob(blob, `${docName()}-frame-${String(state.frame).padStart(4, "0")}.vdb`);
-  return { blob, bytes: u8, report };
+  return { blob, bytes: u8, report, fields, compression };
 }
 function exportParticles(format = "json", stream = "full") {
   const text = state.engine.particlesExport(state.frame, format === "csv" ? "csv" : "json", stream !== "points");
@@ -5417,6 +5620,8 @@ const api = {
   exportExrFrame,
   exportExrLayersFrame,
   exportGif,
+  exportGifFolder,
+  exportExrLayersFolder,
   exportVdb,
   exportParticles,
   exportParticlesRange,
@@ -6131,6 +6336,33 @@ function bindEvents() {
     } catch (err) { setFlash("GIF export failed: " + shortError(err.message), "error"); }
     finally { btn.disabled = false; }
   });
+  $("#btn-export-exr-layers-folder")?.addEventListener("click", async () => {
+    const btn = $("#btn-export-exr-layers-folder");
+    btn.disabled = true; setFlash("Rendering multi-layer EXR frames into the chosen folder…", "warn");
+    try {
+      const out = await exportExrLayersFolder();
+      setFlash(`Saved ${out.frameCount} multi-layer EXR frame(s) to the chosen folder with ${rangeManifestPath(out.spec.name)}${out.resumed ? `, resumed after ${out.resumed} kept frame(s)` : ""}.`, "ok");
+    } catch (err) { setFlash("Layer EXR folder export failed: " + shortError(err.message), "error"); }
+    finally { btn.disabled = false; }
+  });
+  $("#btn-export-gif-folder")?.addEventListener("click", async () => {
+    const btn = $("#btn-export-gif-folder");
+    btn.disabled = true; setFlash("Encoding the GIF into the chosen folder…", "warn");
+    try {
+      const out = await exportGifFolder();
+      setFlash(`Saved ${out.spec.file} (${Math.round(out.bytes / 1024)} KB) to the chosen folder with ${rangeManifestPath(out.spec.name)}${out.resumed ? ", resumed from the kept GIF" : ""}.`, "ok");
+    } catch (err) { setFlash("GIF folder export failed: " + shortError(err.message), "error"); }
+    finally { btn.disabled = false; }
+  });
+  if (!sequenceFolderSupported()) {
+    for (const id of ["#btn-export-exr-layers-folder", "#btn-export-gif-folder"]) {
+      const button = $(id);
+      if (button) {
+        button.disabled = true;
+        button.title = "This browser has no folder picker; use Download or a browser with the File System Access API";
+      }
+    }
+  }
   $("#export-vdb-unit-scale")?.addEventListener("change", (e) => {
     const value = Number(e.target.value);
     if (Number.isFinite(value) && value > 0) state.web.vdbUnitScale = value;

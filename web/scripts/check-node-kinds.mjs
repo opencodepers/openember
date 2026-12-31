@@ -3,7 +3,7 @@
 // Modulator: Constant, Oscillator, Combine and the generic Math and Time
 // shift modes. The Rust twin tests are
 // crates/openember-graph/tests/v061_web_node_math.rs and v062_web_node_math.rs.
-import { wave, oscillatorValue, constantModulatorValue, modulatorNodeValue, isEvaluatedNode, genericWrites, applyGenericWrites, isIntegerTarget, colourRampSample, colourRampPacked, colourRampSourceCode, colourSelectorSample, colourAdjustApply, colourAdjustIsIdentity, colourChain, colourLook, colourNodeValue, flameRampColour, flameRampCoordinate } from "../src/node-math.js";
+import { wave, oscillatorValue, constantModulatorValue, modulatorNodeValue, importNodeValue, meshImportFrameAt, meshImportFramePath, vdbImportFrameAt, vdbImportFramePath, vdbImportPathAt, vdbImportSequenceCount, isEvaluatedNode, genericWrites, applyGenericWrites, isIntegerTarget, colourRampSample, colourRampPacked, colourRampSourceCode, colourSelectorSample, colourAdjustApply, colourAdjustIsIdentity, colourChain, colourLook, colourNodeValue, flameRampColour, flameRampCoordinate } from "../src/node-math.js";
 
 const near = (a, b) => Math.abs(a - b) < 1e-4;
 let failed = 0;
@@ -315,5 +315,81 @@ for (const [blend, weight, expected] of combineCases) {
   check("inverted temperature ramp reflects about 1220", near(inv.ramp[0][0], 300) && near(inv.ramp[3][0], 920) && near(tcoordInv, 610) && tripleNear(flameRampColour(inv.ramp, 300), [0, 0, 1]) && tripleNear(flameRampColour(inv.ramp, 920), [1, 0, 0]) && tripleNear(flameRampColour(inv.ramp, tcoordInv), [0.5, 0, 0.5]), JSON.stringify([inv.ramp.map(p => p[0]), tcoordInv, flameRampColour(inv.ramp, tcoordInv)]));
 }
 
+// ---- v0.66.0 item 5: import kind playback evaluation --------------------
+// Fixtures shared with crates/openember-graph/src/params/import.rs tests and
+// crates/openember-graph/tests/v066_web_import_math.rs.
+{
+  const meshFlow = (extra = {}) => ({
+    animation_frames: 4, first_frame: 0, frame_padding: 4, animation_fps: 24,
+    playback_enabled: true, playback_rate: 1, playback_mode: "loop",
+    playback_offset: 0, preview_time: 0, ...extra,
+  });
+  const mesh = meshFlow();
+  check("mesh frame_at 0 s -> 0", meshImportFrameAt(mesh, 0) === 0);
+  check("mesh frame_at 0.1 s -> 2", meshImportFrameAt(mesh, 0.1) === 2);
+  check("mesh frame_at 0.5 s loops to 0", meshImportFrameAt(mesh, 0.5) === 0);
+  check("mesh frame_at once holds frame 3", meshImportFrameAt(meshFlow({ playback_mode: "once" }), 0.5) === 3);
+  const ping = meshFlow({ playback_mode: "ping_pong" });
+  check("mesh frame_at ping-pong 0.2 s -> 2", meshImportFrameAt(ping, 0.2) === 2);
+  check("mesh frame_at ping-pong 0.25 s -> 0", meshImportFrameAt(ping, 0.25) === 0);
+  const fast = meshFlow({ playback_mode: "ping_pong", playback_rate: 2, playback_offset: 0.05 });
+  check("mesh frame_at rate 2 offset 0.05 at 0.05 s -> 0", meshImportFrameAt(fast, 0.05) === 0);
+  check("mesh frame_at rate 2 offset 0.05 at 0.15 s -> 2", meshImportFrameAt(fast, 0.15) === 2);
+  check("mesh paused holds frame 0", meshImportFrameAt(meshFlow({ playback_enabled: false }), 1.0) === 0);
+
+  const pulse = { ...mesh, path: "assets/meshes/anim/pulse.obj" };
+  check("mesh frame_path index 0", meshImportFramePath(pulse, 0) === "assets/meshes/anim/pulse_0000.obj", meshImportFramePath(pulse, 0));
+  check("mesh frame_path index 3", meshImportFramePath(pulse, 3) === "assets/meshes/anim/pulse_0003.obj", meshImportFramePath(pulse, 3));
+  const tokenMesh = { ...mesh, first_frame: 10, path: "assets/meshes/anim/frame_{frame}.obj" };
+  check("mesh frame_path token first_frame 10 index 2", meshImportFramePath(tokenMesh, 2) === "assets/meshes/anim/frame_0012.obj", meshImportFramePath(tokenMesh, 2));
+
+  const meshNode = { id: 1, type: "mesh_import", mesh: { path: "assets/meshes/anim/pulse.obj" }, ...mesh };
+  const meshAt3 = importNodeValue(meshNode, 3, 24);
+  check("mesh_import evaluated at frame 3 24 fps", meshAt3 && meshAt3.frame === 3 && meshAt3.path === "assets/meshes/anim/pulse_0003.obj", JSON.stringify(meshAt3));
+  check("mesh_import is evaluated", isEvaluatedNode(meshNode));
+  check("mesh_import static mesh keeps base path", meshImportFramePath({ ...mesh, animation_frames: 1, path: "one.obj" }, 0) === "one.obj");
+
+  const vdb = vdbFlow();
+  function vdbFlow(extra = {}) {
+    return { path: "shots/fireball_0002.vdb", sequence: true, first_frame: 2, last_frame: 4, frame_padding: 4, playback: "loop", ...extra };
+  }
+  check("vdb sequence_count 2..4 -> 3", vdbImportSequenceCount(vdb) === 3);
+  check("vdb frame_path 2", vdbImportFramePath(vdb, 2) === "shots/fireball_0002.vdb", vdbImportFramePath(vdb, 2));
+  check("vdb frame_path 4", vdbImportFramePath(vdb, 4) === "shots/fireball_0004.vdb", vdbImportFramePath(vdb, 4));
+  check("vdb path_at timeline 3", JSON.stringify(vdbImportPathAt(vdb, 3)) === JSON.stringify({ frame: 3, path: "shots/fireball_0003.vdb" }), JSON.stringify(vdbImportPathAt(vdb, 3)));
+  check("vdb frame_at before start holds 2", vdbImportFrameAt(vdb, 0) === 2);
+  check("vdb frame_at 2,3,4 -> 2,3,4", [2, 3, 4].every((f) => vdbImportFrameAt(vdb, f) === f));
+  check("vdb frame_at loops 5 -> 2 and 7 -> 4", vdbImportFrameAt(vdb, 5) === 2 && vdbImportFrameAt(vdb, 7) === 4);
+  const onceVdb = vdbFlow({ playback: "once" });
+  check("vdb once holds first before start and last after", vdbImportFrameAt(onceVdb, 1) === 2 && vdbImportFrameAt(onceVdb, 9) === 4);
+  const onceZero = vdbFlow({ playback: "once", first_frame: 0, last_frame: 2 });
+  check("vdb once 0..2 -> 0,1,2,2", [0, 1,2,9].map((f) => vdbImportFrameAt(onceZero, f)).join(",") === "0,1,2,2");
+  const pingVdb = vdbFlow({ playback: "ping_pong", first_frame: 0, last_frame: 2 });
+  check("vdb ping-pong 0..6 -> 0,1,2,1,0,1,2", [0,1,2,3,4,5,6].map((f) => vdbImportFrameAt(pingVdb, f)).join(",") === "0,1,2,1,0,1,2");
+  const tokenVdb = vdbFlow({ path: "shots/fireball_{frame}.vdb" });
+  check("vdb token path 12", vdbImportFramePath(tokenVdb, 12) === "shots/fireball_0012.vdb", vdbImportFramePath(tokenVdb, 12));
+  const plainVdb = vdbFlow({ path: "shots/plume.vdb" });
+  check("vdb plain path gets frame suffix", vdbImportFramePath(plainVdb, 12) === "shots/plume_0012.vdb", vdbImportFramePath(plainVdb, 12));
+  check("vdb static file ignores frame", vdbImportFramePath({ ...plainVdb, sequence: false }, 12) === "shots/plume.vdb");
+  const vdbNode = { id: 2, type: "vdb_import", ...vdb };
+  const vdbAt5 = importNodeValue(vdbNode, 5, 24);
+  check("vdb_import evaluated timeline 5 -> frame 2", vdbAt5 && vdbAt5.frame === 2 && vdbAt5.path === "shots/fireball_0002.vdb", JSON.stringify(vdbAt5));
+  check("vdb_import is evaluated", isEvaluatedNode(vdbNode));
+
+  const importNode = {
+    id: 3, type: "import", use_mesh: true, use_volume: true,
+    mesh: { path: "assets/meshes/anim/pulse.obj" }, ...mesh,
+    volume: vdb,
+  };
+  const both = importNodeValue(importNode, 3, 24);
+  check("import evaluates mesh and VDB halves at frame 3", both && both.mesh.frame === 3 && both.mesh.path === "assets/meshes/anim/pulse_0003.obj" && both.volume.frame === 3 && both.volume.path === "shots/fireball_0003.vdb", JSON.stringify(both));
+  check("import is evaluated", isEvaluatedNode(importNode));
+
+  const camera = { id: 4, type: "camera_import", path: "cam.json", position: [2, 1, 2], target: [0, 0, 0], field_of_view: 45 };
+  const midi = { id: 5, type: "midi_import", path: "notes.mid", tempo: 120 };
+  check("camera_import stays edit/save only", !isEvaluatedNode(camera) && importNodeValue(camera, 0, 60) === null);
+  check("midi_import stays edit/save only", !isEvaluatedNode(midi) && importNodeValue(midi, 0, 60) === null);
+}
+
 if (failed) { console.log(`node kinds check failed: ${failed}`); process.exit(1); }
-console.log("node kinds check passed: mod_constant, oscillator, generic math, combine, time shift, parameter wiring and colour graph kinds match the desktop fixtures");
+console.log("node kinds check passed: mod_constant, oscillator, generic math, combine, time shift, import playback, parameter wiring and colour graph kinds match the desktop fixtures");

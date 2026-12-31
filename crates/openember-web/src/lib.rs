@@ -1199,6 +1199,74 @@ fn export_vdb_with(unit_scale: f32, up_axis_z: u32) -> i32 {
     finish(result)
 }
 
+/// Encodes the live volume as an OpenVDB file with selected grids and
+/// compression. `field_bits`: 1 density, 2 temperature, 4 fuel, 8 velocity.
+/// `compression`: 0 none, 1 zip, 2 blosc. It calls the same shared encoder as
+/// the desktop VDB writer.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_export_vdb_fields(
+    unit_scale: f32,
+    up_axis_z: u32,
+    field_bits: u32,
+    compression: u32,
+) -> i32 {
+    let result = SHARED.with(|shared| {
+        let mut shared = shared.borrow_mut();
+        let Some(engine) = shared.engine.as_ref() else {
+            return Err("there is no loaded project to export".to_string());
+        };
+        let mut fields = Vec::new();
+        if field_bits & 1 != 0 {
+            fields.push(openember_io::VdbField::Density);
+        }
+        if field_bits & 2 != 0 {
+            fields.push(openember_io::VdbField::Temperature);
+        }
+        if field_bits & 4 != 0 {
+            fields.push(openember_io::VdbField::Fuel);
+        }
+        if field_bits & 8 != 0 {
+            fields.push(openember_io::VdbField::Velocity);
+        }
+        if fields.is_empty() {
+            return Err("select at least one VDB grid".to_string());
+        }
+        let compression = match compression {
+            0 => openember_io::VdbCompression::None,
+            1 => openember_io::VdbCompression::Zip,
+            2 => openember_io::VdbCompression::Blosc,
+            other => return Err(format!("unknown VDB compression code {other}")),
+        };
+        let transform = openember_io::VdbTransform {
+            unit_scale,
+            up_axis: if up_axis_z != 0 {
+                openember_io::VdbUpAxis::Z
+            } else {
+                openember_io::VdbUpAxis::Y
+            },
+        };
+        let fuel = engine.solver.fuel();
+        let data = openember_io::VdbFieldData {
+            fields: &fields,
+            density: &engine.volume.density,
+            temperature: &engine.volume.temperature,
+            fuel,
+            velocity: &engine.volume.velocity,
+        };
+        let bytes = openember_io::encode_vdb_with_fields_transform(
+            &engine.grid,
+            &data,
+            0.0,
+            compression,
+            transform,
+        )
+        .map_err(|error| format!("vdb export: {error}"))?;
+        shared.vdb = bytes;
+        Ok(())
+    });
+    finish(result)
+}
+
 /// Address of the OpenVDB bytes written by `oe_export_vdb`.
 #[unsafe(no_mangle)]
 pub extern "C" fn oe_vdb_ptr() -> u32 {
@@ -2642,6 +2710,186 @@ mod tests {
             "stored project must not be mutated"
         );
         let _ = EmitterParams::default();
+    }
+
+    #[test]
+    fn vdb_export_fields_and_compression_use_the_shared_encoder() {
+        let grid = openember_core::Grid {
+            size: [16, 16, 16],
+            cell_size: 0.1,
+        };
+        let n = grid.cell_count();
+        let density: Vec<f32> = (0..n).map(|i| (i as f32 * 0.125).sin().abs()).collect();
+        let temperature: Vec<f32> = (0..n)
+            .map(|i| (i as f32 * 0.25).cos().abs() * 2.0)
+            .collect();
+        let fuel: Vec<f32> = (0..n).map(|i| (i as f32 * 0.5).sin().abs() * 0.4).collect();
+        let velocity: Vec<[f32; 3]> = (0..n)
+            .map(|i| {
+                [
+                    (i % 7) as f32 * 0.1,
+                    (i % 5) as f32 * 0.2,
+                    (i % 3) as f32 * 0.3,
+                ]
+            })
+            .collect();
+        let fields = [
+            openember_io::VdbField::Density,
+            openember_io::VdbField::Temperature,
+            openember_io::VdbField::Fuel,
+            openember_io::VdbField::Velocity,
+        ];
+        let data = openember_io::VdbFieldData {
+            fields: &fields,
+            density: &density,
+            temperature: &temperature,
+            fuel: &fuel,
+            velocity: &velocity,
+        };
+        let mut sizes = Vec::new();
+        for compression in [
+            openember_io::VdbCompression::None,
+            openember_io::VdbCompression::Zip,
+            openember_io::VdbCompression::Blosc,
+        ] {
+            let bytes = openember_io::encode_vdb_with_fields_transform(
+                &grid,
+                &data,
+                0.0,
+                compression,
+                openember_io::VdbTransform::default(),
+            )
+            .expect("encode");
+            let decoded = openember_io::decode_vdb(&bytes).expect("decode");
+            assert_eq!(decoded.volume.density.len(), n, "{} density", compression);
+            assert_eq!(decoded.volume.velocity.len(), n, "{} velocity", compression);
+            assert_eq!(
+                decoded.fuel_values.as_ref().map(Vec::len),
+                Some(n),
+                "{} fuel",
+                compression
+            );
+            let max_v = decoded
+                .volume
+                .velocity
+                .iter()
+                .flat_map(|v| v.iter())
+                .fold(0.0f32, |a, b| a.max(b.abs()));
+            assert!(max_v > 0.0, "{} velocity survived", compression);
+            sizes.push(bytes.len());
+            println!(
+                "VDB_FIELDS compression={} bytes={}",
+                compression,
+                bytes.len()
+            );
+        }
+        assert_eq!(sizes.len(), 3);
+    }
+
+    #[test]
+    fn vdb_added_grid_cost_measurement() {
+        use std::time::Instant;
+        let grid = openember_core::Grid {
+            size: [32, 32, 32],
+            cell_size: 0.05,
+        };
+        let n = grid.cell_count();
+        let density: Vec<f32> = (0..n).map(|i| ((i % 97) as f32 / 97.0) * 1.5).collect();
+        let temperature: Vec<f32> = (0..n).map(|i| ((i % 53) as f32 / 53.0) * 3.0).collect();
+        let fuel: Vec<f32> = (0..n).map(|i| ((i % 31) as f32 / 31.0) * 0.8).collect();
+        let velocity: Vec<[f32; 3]> = (0..n)
+            .map(|i| {
+                [
+                    ((i % 17) as f32 / 17.0 - 0.5) * 2.0,
+                    ((i % 19) as f32 / 19.0 - 0.5) * 2.0,
+                    ((i % 23) as f32 / 23.0 - 0.5) * 2.0,
+                ]
+            })
+            .collect();
+        let base_fields = [
+            openember_io::VdbField::Density,
+            openember_io::VdbField::Temperature,
+        ];
+        let vel_fields = [
+            openember_io::VdbField::Density,
+            openember_io::VdbField::Temperature,
+            openember_io::VdbField::Velocity,
+        ];
+        let full_fields = [
+            openember_io::VdbField::Density,
+            openember_io::VdbField::Temperature,
+            openember_io::VdbField::Fuel,
+            openember_io::VdbField::Velocity,
+        ];
+        let modes: [(
+            &str,
+            &[openember_io::VdbField],
+            &[f32],
+            openember_io::VdbCompression,
+        ); 4] = [
+            (
+                "density+temperature none",
+                &base_fields,
+                &[],
+                openember_io::VdbCompression::None,
+            ),
+            (
+                "density+temperature+velocity none",
+                &vel_fields,
+                &[],
+                openember_io::VdbCompression::None,
+            ),
+            (
+                "density+temperature+fuel+velocity none",
+                &full_fields,
+                &fuel,
+                openember_io::VdbCompression::None,
+            ),
+            (
+                "density+temperature+fuel+velocity blosc",
+                &full_fields,
+                &fuel,
+                openember_io::VdbCompression::Blosc,
+            ),
+        ];
+        let mut times: Vec<Vec<f64>> = vec![Vec::new(); modes.len()];
+        let mut bytes: Vec<usize> = vec![0; modes.len()];
+        for frame in 0..13usize {
+            for offset in 0..modes.len() {
+                let index = (frame + offset) % modes.len();
+                let (_, fields, fuel_slice, compression) = &modes[index];
+                let data = openember_io::VdbFieldData {
+                    fields,
+                    density: &density,
+                    temperature: &temperature,
+                    fuel: fuel_slice,
+                    velocity: &velocity,
+                };
+                let started = Instant::now();
+                let out = openember_io::encode_vdb_with_fields_transform(
+                    &grid,
+                    &data,
+                    0.0,
+                    *compression,
+                    openember_io::VdbTransform::default(),
+                )
+                .expect("encode");
+                times[index].push(started.elapsed().as_secs_f64() * 1000.0);
+                bytes[index] = out.len();
+            }
+        }
+        for (index, (name, _, _, _)) in modes.iter().enumerate() {
+            let mut sorted = times[index].clone();
+            sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            let median = sorted[sorted.len() / 2];
+            println!(
+                "ITEM4_COST mode={name:?} bytes={} median_ms={median:.3} min_ms={:.3} max_ms={:.3}",
+                bytes[index],
+                sorted[0],
+                sorted[sorted.len() - 1]
+            );
+        }
+        assert!(bytes[0] > 0);
     }
 
     #[test]
