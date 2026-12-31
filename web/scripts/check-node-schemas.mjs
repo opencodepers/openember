@@ -68,6 +68,19 @@ for (const [type, schema] of Object.entries(NODE_SCHEMAS)) {
   }
   walk(schema.defaults, `${type}.defaults`);
 }
+// VDB Import and Import share the VDB transform rows the desktop VDB Import
+// panel shows: unit scale and up axis edit and save with the project.
+for (const [type, paths] of [["vdb_import", ["unit_scale", "up_axis"]], ["import", ["volume.unit_scale", "volume.up_axis"]]]) {
+  const schema = NODE_SCHEMAS[type];
+  const fieldPaths = schema ? schema.sections.flatMap((sec) => sec.fields.map((f) => f.path)) : [];
+  for (const path of paths) {
+    if (!fieldPaths.includes(path)) bad(`${type}: missing VDB transform field ${path}`);
+    if (getPath(schema?.defaults || {}, path) === undefined) bad(`${type}: missing default for ${path}`);
+  }
+  if (getPath(schema?.defaults || {}, `${paths[0]}`) !== 1) bad(`${type}: unit scale default is not 1`);
+  if (getPath(schema?.defaults || {}, `${paths[1]}`) !== "y") bad(`${type}: up axis default is not y`);
+}
+
 const menuTypes = ADD_MENU_GROUPS.flatMap((g) => g.kinds.map((k) => k.type));
 if (menuTypes.length !== 50 || new Set(menuTypes).size !== 50) bad(`menu count ${menuTypes.length}/${new Set(menuTypes).size}`);
 for (const type of CATALOGUE) if (!menuTypes.includes(type)) bad(`menu missing ${type}`);

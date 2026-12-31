@@ -79,6 +79,12 @@ async function handle({ id, cmd, args = {} }) {
       post(id, { ok: true, bytes }, [bytes.buffer]);
       return;
     }
+    if (cmd === "vdb-import") {
+      const info = engine.importVdb(args.bytes, { unitScale: args.unitScale, upAxis: args.upAxis });
+      const { out, transfer } = snapshot(0, 0, true, Boolean(args.raw));
+      post(id, { ...out, info, ok: true }, transfer);
+      return;
+    }
     if (cmd === "init") {
       engine = await loadEngine(args.url || "openember_web.wasm");
       post(id, { ok: true, wasmBytes: engine.wasmBytes, res: engine.res(), cells: engine.cells(), volumeForces: engine.volumeForces() });

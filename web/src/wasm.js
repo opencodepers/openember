@@ -37,6 +37,21 @@ export async function loadEngine(url) {
     if (code !== 0) throw new Error(message() || "the solver rejected the call");
   }
 
+  function vdbUnitScale(value) {
+    const scale = Number(value);
+    if (!Number.isFinite(scale) || scale <= 0) {
+      throw new Error("VDB unit scale must be a positive number of metres per VDB unit");
+    }
+    return scale;
+  }
+
+  function vdbUpAxisZ(value) {
+    const axis = String(value).trim().toLowerCase();
+    if (axis === "z" || axis === "z-up" || axis === "zup") return true;
+    if (axis === "y" || axis === "y-up" || axis === "yup") return false;
+    throw new Error("VDB up axis must be y or z");
+  }
+
   return {
     exports: ex,
     wasmBytes: bytes.byteLength,
@@ -119,9 +134,8 @@ export async function loadEngine(url) {
     /** Encodes the live volume as OpenVDB bytes (copy survives later calls).
      *  `options.unitScale` is metres per VDB unit and `options.upAxis` is "y" or "z". */
     exportVdb(options = {}) {
-      const unitScale = Number(options.unitScale);
-      const scale = Number.isFinite(unitScale) && unitScale > 0 ? unitScale : 1;
-      const z = String(options.upAxis || "y").toLowerCase() === "z";
+      const scale = vdbUnitScale(options.unitScale === undefined ? 1 : options.unitScale);
+      const z = vdbUpAxisZ(options.upAxis === undefined ? "y" : options.upAxis);
       if (typeof ex.oe_export_vdb_transform === "function") {
         call(ex.oe_export_vdb_transform(scale, z ? 1 : 0));
       } else {
@@ -130,6 +144,20 @@ export async function loadEngine(url) {
       }
       const len = ex.oe_vdb_len();
       return new Uint8Array(memory(), ex.oe_vdb_ptr(), len).slice();
+    },
+
+    /** Decodes OpenVDB bytes into the live volume with the same scene unit scale
+     *  and up axis the export uses. Rejects a non-finite or non-positive scale
+     *  and any file whose scaled voxel size is not finite and positive. */
+    importVdb(bytes, options = {}) {
+      if (typeof ex.oe_import_vdb !== "function") throw new Error("this solver module does not support VDB import; rebuild openember_web.wasm");
+      const unitScale = vdbUnitScale(options.unitScale === undefined ? 1 : options.unitScale);
+      const z = vdbUpAxisZ(options.upAxis === undefined ? "y" : options.upAxis);
+      const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+      const ptr = ex.oe_input_ptr(data.length);
+      new Uint8Array(memory(), ptr, data.length).set(data);
+      call(ex.oe_import_vdb(data.length, unitScale, z ? 1 : 0));
+      return JSON.parse(output());
     },
 
     /** One sequence file name from the shared exporter's pattern tokens. */

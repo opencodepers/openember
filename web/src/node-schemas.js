@@ -114,6 +114,8 @@ const vdbFields = (prefix) => [
   txt(`${prefix}.field_map.density`, "Density grid", "File grid name for density; empty uses the same name."),
   txt(`${prefix}.field_map.temperature`, "Temperature grid", "File grid name for temperature; empty uses the same name."),
   txt(`${prefix}.field_map.fuel`, "Fuel grid", "File grid name for fuel; empty uses the same name."),
+  r(`${prefix}.unit_scale`, "Unit scale (m per VDB unit)", 0.001, 100, 0.01, 3, "Metres per VDB unit: reading multiplies the stored voxel size by this value; use 0.01 for a centimetre file."),
+  s(`${prefix}.up_axis`, "Up axis", [["y", "Y up"], ["z", "Z up"]], "Up axis stored in the file; Z up swaps Y and Z back into the scene grid."),
   s(`${prefix}.resample`, "Resample", ["nearest", "trilinear"], "How a foreign voxel size is sampled onto the scene grid."),
   s(`${prefix}.composite`, "Composite", ["union", "add", "max"], "How the imported volume combines with the live simulation."),
   t(`${prefix}.sequence`, "Sequence", "Read a numbered VDB sequence instead of one file."),
@@ -129,7 +131,7 @@ const vdbFields = (prefix) => [
 const vdbDefaults = () => ({
   path: "", source: "density", field_map: { density: "", temperature: "", fuel: "" }, resample: "nearest",
   composite: "union", sequence: false, first_frame: 0, last_frame: 0, frame_padding: 4,
-  playback: "loop", scale: 1.0, threshold: 0.0, offset: [0, 0, 0],
+  playback: "loop", scale: 1.0, threshold: 0.0, offset: [0, 0, 0], unit_scale: 1.0, up_axis: "y",
 });
 
 const modDefaults = () => ({

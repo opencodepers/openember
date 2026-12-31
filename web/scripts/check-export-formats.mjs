@@ -31,11 +31,16 @@ async function loadParticleEngine() {
     new Uint8Array(ex.memory.buffer, ptr, data.length).set(data);
     return data.length;
   };
+  const putBytes = (data) => {
+    const ptr = ex.oe_input_ptr(data.length);
+    new Uint8Array(ex.memory.buffer, ptr, data.length).set(data);
+    return data.length;
+  };
   const output = () => decoder.decode(new Uint8Array(ex.memory.buffer, ex.oe_output_ptr(), ex.oe_output_len()));
   const message = () => decoder.decode(new Uint8Array(ex.memory.buffer, ex.oe_message_ptr(), ex.oe_message_len()));
   const call = (code, what) => { if (code !== 0) throw new Error(`${what}: ${message() || code}`); };
   call(ex.oe_load_project(put(fs.readFileSync(path.join(repo, "assets", "examples", "particle-sparks.ember"), "utf8")), 16), "load particle project");
-  particleEngine = { ex, put, output, call };
+  particleEngine = { ex, put, putBytes, output, call };
   return particleEngine;
 }
 function buildParticleManifest(spec) {
@@ -51,6 +56,18 @@ function particleFrameText(frame, spec) {
   const full = spec.stream === "full" ? 1 : 0;
   call(ex.oe_particles_export_spawn(frame >>> 0, fmt, full, spec.spawn_per_frame ? 1 : 0), `particle export frame ${frame}`);
   return output();
+}
+function vdbExportTransform(unitScale = 1, upAxis = "y") {
+  const { ex, output, call } = particleEngine;
+  call(ex.oe_export_vdb_transform(unitScale, upAxis === "z" ? 1 : 0), "vdb export");
+  const len = ex.oe_vdb_len();
+  return new Uint8Array(ex.memory.buffer, ex.oe_vdb_ptr(), len).slice();
+}
+function vdbImportTransform(bytes, unitScale = 1, upAxis = "y") {
+  const { ex, putBytes, output, call } = particleEngine;
+  putBytes(bytes);
+  call(ex.oe_import_vdb(bytes.length, unitScale, upAxis === "z" ? 1 : 0), "vdb import");
+  return JSON.parse(output());
 }
 function ok(name, pass, detail = "") {
   if (!pass) failed++;
@@ -591,6 +608,37 @@ print("zipfile ok", len(want))
   const bad = validateVdbHeader(new Uint8Array([1, 2, 3]));
   const garbage = validateVdbHeader(new TextEncoder().encode("this is not an OpenVDB file, just some words padding to be long enough for the header check"));
   ok("validateVdbHeader rejects short and wrong data without throwing", !bad.ok && !garbage.ok && garbage.magicOk === false, `${bad.note}; ${garbage.note}`);
+
+  // ------------------------------------------------------------ VDB import transform
+  // Use the real wasm engine (loaded above) with non-zero fields so the stats
+  // prove the decoded values reach the live volume.
+  particleEngine.call(particleEngine.ex.oe_load_project(particleEngine.put(fs.readFileSync(path.join(repo, "assets", "samples", "candle-flame.ember"), "utf8")), 16), "load volume project");
+  particleEngine.call(particleEngine.ex.oe_step(12), "step before vdb import");
+  const vdbPlain = vdbExportTransform(1, "y");
+  const plainImport = vdbImportTransform(vdbPlain, 1, "y");
+  const plainGrid = plainImport.grid?.size || [];
+  ok("web VDB import decodes real wasm-exported bytes and fills the live grid",
+    plainImport.unit_scale === 1 && plainImport.up_axis === "y" && plainGrid.length === 3 && plainGrid.every((n) => n === 16) && plainImport.grids.includes("density") && plainImport.grids.includes("temperature") && plainImport.density.sum > 0 && plainImport.temperature.sum > 0,
+    `grid ${plainGrid.join("x")}, grids ${plainImport.grids.join(",")}, density sum ${Number(plainImport.density.sum).toFixed(2)}, max ${Number(plainImport.density.max).toFixed(3)}`);
+  const vdbCmZ = vdbExportTransform(0.01, "z");
+  const cmImport = vdbImportTransform(vdbCmZ, 0.01, "z");
+  const expectedCell = 2.16 / 16;
+  const scaledCell = Number(cmImport.source?.cell_size || 0);
+  ok("web VDB import honours a centimetre Z-up transform and keeps every scalar value",
+    Math.abs(cmImport.unit_scale - 0.01) < 1e-6 && cmImport.up_axis === "z" && Math.abs(scaledCell - expectedCell) < 1e-4 && cmImport.grid.size.every((n) => n === 16) && Math.abs(cmImport.density.sum - plainImport.density.sum) < 0.01 && Math.abs(cmImport.temperature.sum - plainImport.temperature.sum) < 0.01,
+    `unit scale ${Number(cmImport.unit_scale).toFixed(6)}, ${cmImport.up_axis} up, source cell ${scaledCell.toFixed(5)} m (want ${expectedCell.toFixed(5)}), density sum ${Number(cmImport.density.sum).toFixed(2)} vs ${Number(plainImport.density.sum).toFixed(2)}`);
+  const rejections = [];
+  for (const badScale of [0, -0.01, NaN, Infinity, 3.0e39]) {
+    try {
+      vdbImportTransform(vdbPlain, badScale, "y");
+      rejections.push(`${badScale}:accepted`);
+    } catch (error) {
+      const text = String(error.message || error);
+      rejections.push(/finite|positive|unit scale|scene cell size/i.test(text) ? "ok" : `wrong:${text}`);
+    }
+  }
+  ok("web VDB import rejects zero, negative, non-finite and overflowing unit scales",
+    rejections.length === 5 && rejections.every((r) => r === "ok"), rejections.join(" "));
 
   console.log(`\n${failed === 0 ? "export formats: all checks passed" : `${failed} check(s) failed`}`);
   console.log(`zip ${zip.length} bytes, exr ${exr.length} bytes, exr-half ${half.length} bytes, exr-layers ${layersBytes.length} bytes, gif ${gif.length} bytes`);

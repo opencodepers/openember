@@ -4528,14 +4528,32 @@ async function exportSequenceFolder(width, height, count, enc) {
     updateChrome();
   }
 }
-async function exportVdb(options = null) {
+function vdbTransformFrom(options = {}) {
   const scaleInput = $("#export-vdb-unit-scale");
   const axisInput = $("#export-vdb-up-axis");
-  const unitScale = Number(options?.unitScale ?? scaleInput?.value ?? state.web.vdbUnitScale ?? 1);
-  const upAxis = String(options?.upAxis ?? axisInput?.value ?? state.web.vdbUpAxis ?? "y").toLowerCase() === "z" ? "z" : "y";
-  if (!(Number.isFinite(unitScale) && unitScale > 0)) throw new Error("VDB unit scale must be a positive number of metres per VDB unit");
+  const rawScale = options.unitScale ?? scaleInput?.value ?? state.web.vdbUnitScale ?? 1;
+  const unitScale = Number(rawScale);
+  if (!Number.isFinite(unitScale) || unitScale <= 0) {
+    throw new Error("VDB unit scale must be a positive number of metres per VDB unit");
+  }
+  const rawAxis = String(options.upAxis ?? axisInput?.value ?? state.web.vdbUpAxis ?? "y").trim().toLowerCase();
+  const upAxis = (rawAxis === "z" || rawAxis === "z-up" || rawAxis === "zup") ? "z"
+    : (rawAxis === "y" || rawAxis === "y-up" || rawAxis === "yup") ? "y" : "";
+  if (!upAxis) throw new Error("VDB up axis must be y or z");
+  return { unitScale, upAxis };
+}
+function syncVdbInputs() {
+  const scaleInput = $("#export-vdb-unit-scale");
+  const axisInput = $("#export-vdb-up-axis");
+  if (scaleInput) scaleInput.value = String(state.web.vdbUnitScale);
+  if (axisInput) axisInput.value = state.web.vdbUpAxis;
+}
+async function exportVdb(options = null) {
+  const { unitScale, upAxis } = vdbTransformFrom(options || {});
   state.web.vdbUnitScale = unitScale;
   state.web.vdbUpAxis = upAxis;
+  syncWeb();
+  syncVdbInputs();
   const bytes = state.solver.enabled
     ? (await state.solver.client.call("vdb", { unitScale, upAxis })).bytes
     : state.engine.exportVdb({ unitScale, upAxis });
@@ -4543,7 +4561,39 @@ async function exportVdb(options = null) {
   const report = validateVdbHeader(u8);
   const blob = new Blob([u8], { type: "application/octet-stream" });
   downloadBlob(blob, `${docName()}-frame-${String(state.frame).padStart(4, "0")}.vdb`);
-  return { blob, bytes: u8, report };
+  return { blob, bytes: u8, report, unitScale, upAxis };
+}
+// Browser VDB import: decodes a local .vdb with the shared Rust reader and the
+// same scene unit scale and up axis the export uses, then replaces the live
+// volume. Invalid transforms and files whose scaled voxel size is not finite
+// and positive are rejected before any field changes.
+async function importVdbBytes(bytes, options = {}) {
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const { unitScale, upAxis } = vdbTransformFrom(options);
+  const report = validateVdbHeader(u8);
+  if (!report.ok) throw new Error(`VDB import: ${report.note}`);
+  state.web.vdbUnitScale = unitScale;
+  state.web.vdbUpAxis = upAxis;
+  syncWeb();
+  syncVdbInputs();
+  let info;
+  if (state.solver.enabled) {
+    const r = await state.solver.client.call("vdb-import", { bytes: u8, unitScale, upAxis, raw: solverRaw() }, [u8.buffer]);
+    adoptSolverReply(r);
+    info = r.info;
+  } else {
+    info = state.engine.importVdb(u8, { unitScale, upAxis });
+    state.fieldsDirty = true;
+    state.renderDirty = true;
+    state.lastRenderAt = 0;
+    updateReadout();
+  }
+  updateChrome();
+  return { info, report, unitScale, upAxis };
+}
+async function importVdbFile(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  return importVdbBytes(bytes);
 }
 function exportParticles(format = "json", stream = "full") {
   const text = state.engine.particlesExport(state.frame, format === "csv" ? "csv" : "json", stream !== "points");
@@ -5418,6 +5468,9 @@ const api = {
   exportExrLayersFrame,
   exportGif,
   exportVdb,
+  importVdbBytes,
+  importVdbFile,
+  vdbTransform: () => ({ unitScale: state.web.vdbUnitScale, upAxis: state.web.vdbUpAxis }),
   exportParticles,
   exportParticlesRange,
   exportParticlesRangeZip,
@@ -6144,9 +6197,24 @@ function bindEvents() {
     try {
       const out = await exportVdb();
       const r = out.report;
-      setFlash(`Saved ${docName()}.vdb (${Math.round(out.blob.size / 1024)} KB): ${r.ok ? "valid OpenVDB" : "header check failed"} — ${r.note}.`, r.ok ? "ok" : "error");
+      setFlash(`Saved ${docName()}.vdb (${Math.round(out.blob.size / 1024)} KB): ${r.ok ? "valid OpenVDB" : "header check failed"} — ${r.note}; unit scale ${out.unitScale}, ${out.upAxis.toUpperCase()} up.`, r.ok ? "ok" : "error");
     } catch (err) { setFlash("VDB export failed: " + shortError(err.message), "error"); }
     finally { btn.disabled = false; }
+  });
+  $("#btn-import-vdb")?.addEventListener("click", () => $("#file-vdb-import")?.click());
+  $("#file-vdb-import")?.addEventListener("change", async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const btn = $("#btn-import-vdb");
+    if (btn) btn.disabled = true;
+    setFlash(`Importing ${file.name}…`, "warn");
+    try {
+      const out = await importVdbFile(file);
+      const i = out.info;
+      const sum = Number(i.density?.sum ?? 0);
+      setFlash(`Imported ${file.name}: ${i.grids.join(", ")}; density sum ${sum.toFixed(2)}; unit scale ${i.unit_scale}, ${String(i.up_axis).toUpperCase()} up, source cell ${Number(i.source.cell_size).toFixed(4)} m.`, "ok");
+    } catch (err) { setFlash("VDB import failed: " + shortError(err.message), "error"); }
+    finally { if (btn) btn.disabled = false; e.target.value = ""; }
   });
   $("#btn-export-particles").addEventListener("click", async () => {
     const btn = $("#btn-export-particles");
