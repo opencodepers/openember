@@ -839,3 +839,89 @@ export function combineParticleFrames(parts, format) {
   }).filter(Boolean);
   return `[${bodies.join(",")}]`;
 }
+
+// ------------------------------------------- GIF and layer EXR folder manifests
+//
+// One shared manifest/resume shape for the GIF folder and multi-layer EXR
+// folder exports. It follows the particle range rules: a compatible manifest
+// names each expected file, and a file is reused only when its recorded frame,
+// byte length and FNV-1a checksum still match the bytes on disk.
+
+/** Manifest file name beside a GIF or layer EXR folder export. */
+export function rangeManifestPath(name) {
+  return `${name}.manifest.json`;
+}
+
+/** Per-frame file name for a frame-sequence folder export. */
+export function rangeFrameFileName(name, frame, ext) {
+  return `${name}_${String(frame).padStart(4, "0")}.${ext}`;
+}
+
+/** Expected files for a GIF (one joined file) or multi-layer EXR frame range. */
+export function rangeExpectedFiles(spec) {
+  if (spec.joined) return [{ path: spec.file, frame: null }];
+  const frames = particleFrameList(spec.start, spec.end, spec.step);
+  return frames.map((frame) => ({ path: rangeFrameFileName(spec.name, frame, spec.format), frame }));
+}
+
+/** True when a previous manifest describes the same GIF/EXR folder run. */
+export function rangeManifestCompatible(previous, spec) {
+  if (!previous || typeof previous !== "object") return false;
+  const step = Math.max(1, Math.trunc(Number(spec.step) || 1));
+  return previous.format_version === 1
+    && previous.kind === spec.kind
+    && previous.name === spec.name
+    && previous.format === spec.format
+    && Number(previous.width) === Number(spec.width)
+    && Number(previous.height) === Number(spec.height)
+    && Number(previous.start) === Number(spec.start)
+    && Number(previous.end) === Number(spec.end)
+    && Number(previous.step) === step
+    && Boolean(previous.joined) === Boolean(spec.joined)
+    && Number(previous.fps || 0) === Number(spec.fps || 0)
+    && previous.source_identity === (spec.source_identity || "");
+}
+
+/** Plans which GIF/layer EXR files can be kept from an earlier folder run. */
+export function rangeResumePlan(previous, spec, diskFiles) {
+  const expected = rangeExpectedFiles(spec);
+  const compatible = rangeManifestCompatible(previous, spec);
+  const reusable = new Map();
+  if (!compatible) return { compatible, expected, reusable };
+  const recorded = new Map();
+  for (const entry of previous.files || []) {
+    if (entry && typeof entry.path === "string") recorded.set(entry.path, entry);
+  }
+  const read = (path) => (diskFiles instanceof Map ? diskFiles.get(path) : diskFiles ? diskFiles[path] : undefined);
+  for (const want of expected) {
+    const entry = recorded.get(want.path);
+    if (!entry || (entry.frame ?? null) !== want.frame) continue;
+    const bytes = read(want.path);
+    if (!bytes) continue;
+    const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    if (data.length === Number(entry.bytes) && fnv1a64Hex(data) === entry.checksum) {
+      reusable.set(want.path, entry);
+    }
+  }
+  return { compatible, expected, reusable };
+}
+
+/** Shared manifest object for GIF and multi-layer EXR folder runs. */
+export function rangeManifest(spec, entries, resumed = 0) {
+  return {
+    format_version: 1,
+    kind: spec.kind,
+    name: spec.name,
+    format: spec.format,
+    width: Number(spec.width),
+    height: Number(spec.height),
+    start: Number(spec.start),
+    end: Number(spec.end),
+    step: Math.max(1, Math.trunc(Number(spec.step) || 1)),
+    joined: Boolean(spec.joined),
+    fps: Number(spec.fps || 0),
+    source_identity: spec.source_identity || "",
+    resumed: Number(resumed) || 0,
+    files: entries,
+  };
+}

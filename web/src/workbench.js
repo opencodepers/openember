@@ -433,6 +433,32 @@ import { ICONS } from "./icons.js";
       ))
   ));
 
+  const wbCheck = (id, label, checked = false, disabled = false) => {
+    const l = el("label", "oe-tl-field spectrum-Checkbox");
+    const c = el("input"); c.type = "checkbox"; c.id = id; c.className = "spectrum-Checkbox-input"; c.checked = checked; c.disabled = disabled;
+    l.appendChild(c); l.appendChild(el("span", "spectrum-Checkbox-box")); l.appendChild(el("span", "spectrum-Checkbox-label", label)); return l;
+  };
+  specs.push(card("VDB grid and compression controls",
+    row("extra grids, Blosc",
+      wbRange(
+        wbCheck("wb-vdb-fuel", "Fuel", true),
+        wbCheck("wb-vdb-velocity", "Velocity", true),
+        wbPicker("wb-vdb-compression", "VDB compression", [["none", "No compression"], ["zip", "Zip"], ["blosc", "Blosc"]], "blosc"),
+        button("Download VDB", "spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn")
+      )),
+    row("dialog defaults, disabled",
+      wbRange(
+        wbCheck("wb-vdb-fuel-d", "Fuel", false, true),
+        wbCheck("wb-vdb-velocity-d", "Velocity", false, true),
+        wbPicker("wb-vdb-compression-d", "VDB compression (disabled)", [["none", "No compression"], ["zip", "Zip"], ["blosc", "Blosc"]], "none", { disabled: "" })
+      )),
+    row("folder manifest actions",
+      wbRange(
+        button("Choose GIF folder", "spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn"),
+        button("Choose layer EXR folder", "spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn")
+      ))
+  ));
+
   const nodeValueLine = (id, text) => {
     const p = el("p", "oe-section-note spectrum-HelpText oe-node-value");
     p.id = id;

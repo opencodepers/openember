@@ -749,3 +749,26 @@ before/after screenshots remain unverified (no display/Vulkan on this VM).
   focus/disabled contrast in dark and light, and the VDB Import node panel
   unit-scale/up-axis rows. Numbers and commands:
   `docs/measurements/v0.66.0-item3.md`.
+
+
+## v0.66.0 web VDB grids and GIF/layer EXR folders (item 4, 2026-12-31)
+
+- **New controls.** The web Export panel's OpenVDB row adds **Fuel** and
+  **Velocity** checkboxes and a **No compression / Zip / Blosc** picker beside
+  the existing unit-scale and up-axis controls. The multi-layer EXR row adds a
+  frame-count picker and **Choose layer EXR folder**; the GIF row adds
+  **Choose GIF folder**. Both folder actions write the shared
+  `<name>.manifest.json` with FNV-1a checksums and resume matching files.
+- **Primitives and tokens.** The new rows use the existing Spectrum 2 Picker,
+  NumberField and secondary Button classes plus `oe-check` labels and tokens
+  only; `node design/gen-tokens.mjs --check`, `node design/check-literals.mjs`
+  and `node web/scripts/check-spectrum.mjs` are expected to stay green (the
+  browser checks were not run locally because Playwright Chromium is
+  unavailable on this VM).
+- **Workbench and evidence.** Workbench case **VDB grid and compression
+  controls** covers the extra-grid/Blosc state, dialog defaults and disabled
+  state, and the folder action labels. The 1440x900 captures were not
+  regenerated on this VM; CI workbench-shots uploads them. The owner should
+  check the Export panel row wrapping and checkbox contrast in dark and light
+  by eye, and try the two folder pickers in a browser with the File System
+  Access API.

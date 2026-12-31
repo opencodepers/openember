@@ -385,7 +385,14 @@
             <option value="320x180">320 × 180</option>
             <option value="960x540">960 × 540</option>
           </select></span>
+          <label class="sr-only" for="export-exr-layers-frames">Layer EXR frames</label>
+          <span class="spectrum-Picker spectrum-Picker--sizeS"><select id="export-exr-layers-frames" class="spectrum-Picker-input">
+            <option value="3" selected>3 frames</option>
+            <option value="4">4 frames</option>
+            <option value="8">8 frames</option>
+          </select></span>
           <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="btn-export-exr-layers" type="button"><span data-icon="file-binary"></span> Download layer EXR</button>
+          <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="btn-export-exr-layers-folder" type="button"><span data-icon="download"></span> Choose layer EXR folder</button>
         </div>
       </div>
       <div class="oe-export-item">
@@ -411,6 +418,7 @@
             <option value="24">24 fps</option>
           </select></span>
           <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="btn-export-gif" type="button"><span data-icon="image"></span> Download GIF</button>
+          <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="btn-export-gif-folder" type="button"><span data-icon="download"></span> Choose GIF folder</button>
         </div>
       </div>
       <div class="oe-export-item">
@@ -448,7 +456,7 @@
       <div class="oe-export-item">
         <div class="oe-export-text">
           <h3>OpenVDB volume</h3>
-          <p>The live solver grid as an uncompressed OpenVDB 224 file with density and temperature grids, checked with the same header validator as the desktop examples. The browser build uses the compact two-grid layout; velocity is not included. <strong>Import VDB</strong> reads a local <code>.vdb</code> into the live volume with the same unit scale and up axis transform; a non-finite or non-positive scaled voxel size is rejected.</p>
+<p>The live solver grid as an OpenVDB 224 file, checked with the same header validator as the desktop examples. Density and temperature are always selected; tick Fuel and Velocity to add those grids. Compression applies to the whole file, and the shared Rust encoder writes the same layout as desktop. <strong>Import VDB</strong> reads a local <code>.vdb</code> into the live volume with the same unit scale and up axis transform; a non-finite or non-positive scaled voxel size is rejected.</p>
         </div>
         <div class="oe-export-controls">
           <span class="spectrum-NumberField spectrum-NumberField--sizeS"><input class="spectrum-NumberField-input oe-num" id="export-vdb-unit-scale" type="number" min="0.001" max="100" step="0.01" value="1" aria-label="VDB unit scale" title="Metres per VDB unit: the stored voxel size is cell size divided by this value. Use 0.01 for a centimetre file."></span>
@@ -456,6 +464,14 @@
           <span class="spectrum-Picker spectrum-Picker--sizeS"><select id="export-vdb-up-axis" class="spectrum-Picker-input">
             <option value="y" selected>Y up</option>
             <option value="z">Z up</option>
+          </select></span>
+          <label class="oe-tl-field spectrum-Checkbox"><input type="checkbox" id="export-vdb-fuel" class="spectrum-Checkbox-input"><span class="spectrum-Checkbox-box" aria-hidden="true"></span><span class="spectrum-Checkbox-label">Fuel</span></label>
+          <label class="oe-tl-field spectrum-Checkbox"><input type="checkbox" id="export-vdb-velocity" class="spectrum-Checkbox-input"><span class="spectrum-Checkbox-box" aria-hidden="true"></span><span class="spectrum-Checkbox-label">Velocity</span></label>
+          <label class="sr-only" for="export-vdb-compression">VDB compression</label>
+          <span class="spectrum-Picker spectrum-Picker--sizeS"><select id="export-vdb-compression" class="spectrum-Picker-input">
+            <option value="none" selected>No compression</option>
+            <option value="zip">Zip</option>
+            <option value="blosc">Blosc</option>
           </select></span>
           <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="btn-export-vdb" type="button"><span data-icon="table"></span> Download VDB</button>
           <input type="file" id="file-vdb-import" accept=".vdb,application/octet-stream" hidden>

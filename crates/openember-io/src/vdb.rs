@@ -311,6 +311,25 @@ pub fn write_vdb_with_fields_transform(
     compression: VdbCompression,
     transform: VdbTransform,
 ) -> Result<(), ExportError> {
+    let bytes = encode_vdb_with_fields_transform(grid, data, background, compression, transform)?;
+    create_parent(path)?;
+    fs::write(path, &bytes).map_err(|source| ExportError::Write {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
+/// Encodes selected fields into OpenVDB bytes in memory, with the same field,
+/// transform, compression and compact-layout rules as
+/// [`write_vdb_with_fields_transform`]. Both the desktop file writer and the
+/// browser bridge call this one encoder, so neither carries a second layout.
+pub fn encode_vdb_with_fields_transform(
+    grid: &Grid,
+    data: &VdbFieldData<'_>,
+    background: f32,
+    compression: VdbCompression,
+    transform: VdbTransform,
+) -> Result<Vec<u8>, ExportError> {
     validate_fields(grid, data, background)?;
     transform
         .validate()
@@ -320,20 +339,25 @@ pub fn write_vdb_with_fields_transform(
         .map_err(|message| ExportError::VdbEncode { message })?;
     check_limits(grid.size)?;
     let fields = canonical_fields(data.fields);
-    create_parent(path)?;
     if transform.is_default()
         && fields == [VdbField::Density, VdbField::Temperature]
         && compression == VdbCompression::None
         && grid.size.iter().all(|&n| n <= MAX_SIZE)
     {
-        let bytes = encode_compact(grid, data.density, data.temperature, background)?;
-        return fs::write(path, &bytes).map_err(|source| ExportError::Write {
-            path: path.to_path_buf(),
-            source,
-        });
+        return encode_compact(grid, data.density, data.temperature, background);
     }
     let grids = build_grids(grid, &fields, data, background, compression, transform);
-    write_grids_file(path, &grids, compression)
+    let options = WriteOptions {
+        compression: compression.openvdb(),
+        write_grid_stats: false,
+    };
+    let mut bytes = Vec::new();
+    OpenVDB_rs::io::write_to(&mut bytes, &grids, &MetaMap::new(), &options).map_err(|error| {
+        ExportError::VdbEncode {
+            message: error.to_string(),
+        }
+    })?;
+    Ok(bytes)
 }
 
 /// Canonical field order without duplicates.
@@ -730,31 +754,24 @@ pub fn encode_vdb_with_options(
         .velocity
         .iter()
         .any(|value| value.iter().any(|axis| *axis != 0.0));
-    let compact = compression == VdbCompression::None
-        && !has_velocity
-        && grid.size.iter().all(|&n| n <= MAX_SIZE);
-    if compact {
-        return encode_compact(grid, &volume.density, &volume.temperature, background);
+    let mut fields = vec![VdbField::Density, VdbField::Temperature];
+    if has_velocity {
+        fields.push(VdbField::Velocity);
     }
-    let grids = dense_grids(
+    let data = VdbFieldData {
+        fields: &fields,
+        density: &volume.density,
+        temperature: &volume.temperature,
+        fuel: &[],
+        velocity: &volume.velocity,
+    };
+    encode_vdb_with_fields_transform(
         grid,
-        volume,
+        &data,
         background,
         compression,
-        has_velocity,
         VdbTransform::default(),
-    );
-    let options = WriteOptions {
-        compression: compression.openvdb(),
-        write_grid_stats: false,
-    };
-    let mut bytes = Vec::new();
-    OpenVDB_rs::io::write_to(&mut bytes, &grids, &MetaMap::new(), &options).map_err(|error| {
-        ExportError::VdbEncode {
-            message: error.to_string(),
-        }
-    })?;
-    Ok(bytes)
+    )
 }
 
 /// Builds the OpenVDB-rs grids from one dense volume. File-level statistics
