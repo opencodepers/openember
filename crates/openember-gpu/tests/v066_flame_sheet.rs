@@ -66,7 +66,7 @@ fn scene() -> (Volume, Vec<f32>) {
         for y in 0..SIZE {
             for x in 0..SIZE {
                 let i = index(x, y, z);
-                let inside = x >= 3 && x < 13 && y >= 3 && y < 12 && z >= 3 && z < 13;
+                let inside = (3..13).contains(&x) && (3..12).contains(&y) && (3..13).contains(&z);
                 if inside {
                     volume.temperature[i] = 2.0 + 0.08 * z as f32 - 0.02 * x as f32;
                     fuel[i] = 1.0;
