@@ -6212,7 +6212,7 @@ function bindEvents() {
       const out = await importVdbFile(file);
       const i = out.info;
       const sum = Number(i.density?.sum ?? 0);
-      setFlash(`Imported ${file.name}: ${i.grids.join(", ")}; density sum ${sum.toFixed(2)}; unit scale ${i.unit_scale}, ${String(i.up_axis).toUpperCase()} up, source cell ${Number(i.source.cell_size).toFixed(4)} m.`, "ok");
+      setFlash(`Imported ${file.name}: ${i.grids.join(", ")}; density sum ${sum.toFixed(2)}; unit scale ${Number(Number(i.unit_scale).toPrecision(6))}, ${String(i.up_axis).toUpperCase()} up, source cell ${Number(i.source.cell_size).toFixed(4)} m.`, "ok");
     } catch (err) { setFlash("VDB import failed: " + shortError(err.message), "error"); }
     finally { if (btn) btn.disabled = false; e.target.value = ""; }
   });
