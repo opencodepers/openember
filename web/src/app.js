@@ -242,7 +242,7 @@ function genericNodeNote(type) {
     return "The browser panel does not show this modulator kind's value yet, but its generic Output target still reaches the Rust live solver through the runtime graph copy each step; parameters edit and save in the project.";
   }
   if (type === "colour_ramp" || type === "gradient_map" || type === "colour_adjust" || type === "colour" || type === "colour_selector") {
-    return "The browser evaluates this colour node with the desktop maths and parameter names (ramp sampling/packing, selector, gradient map, hue/saturation/brightness/contrast adjust, flat colour) and shows the value here and through window.__openember.colourValue. When the node is wired into the Render Colour input, the evaluated colour look drives the viewport (background, smoke shade colour, and the exposed look.colourGraph ramp); without a wired colour node the viewport keeps the plain Render look.";
+    return "The browser evaluates this colour node with the desktop maths and parameter names (ramp sampling/packing, selector, gradient map, hue/saturation/brightness/contrast adjust, flat colour) and shows the value here and through window.__openember.colourValue. When the node is wired into the Render Colour input, the evaluated colour look drives the viewport (background, smoke shade colour, and the flame colour ramp); without a wired colour node the viewport keeps the plain Render look and the gas-temperature blackbody flame.";
   }
   return `Parameters edit and save in the project. The browser viewport and CPU solver do not run a ${NODE_TYPE_LABELS[type] || type} node; the desktop app does.`;
 }
@@ -361,6 +361,9 @@ const state = {
   sceneTitle: "",
   sceneNote: "",
   presetId: null,
+  savedParticleZip: null,
+  useSavedParticleZip: false,
+  particleZipStorageError: "",
   ready: false,
   loading: false,
   forcedRes: null,
@@ -607,8 +610,8 @@ function detailsForSim(node) {
     { value: "rk4", label: "RK4" },
   ], scheme, "Velocity backtrace scheme: Semi-Lagrangian is first order, MacCormack is second order with limiting, RK4 is four-stage Runge-Kutta with the step capped at 0.5 cells.");
   h += toggleRow(node, "adaptive_substeps", "Adaptive substeps", "Pick substeps from the flow speed, never above Substeps.");
-  h += toggleRow(node, "fast_projection", "Fast projection", "Warm-started single-level pressure solve with an early exit at the pressure tolerance on the CPU solver. Off keeps the multigrid solve; the GPU solver runs the configured sweep count on the fast path and below 256³, and two fine sweeps with configured coarse sweeps at 256³ and above.");
-  h += rangeRow(node, "pressure_tolerance", "Pressure tolerance", 0, 1, 0.005, "Largest pressure residual that stops the CPU fast projection and multi-cycle solve, in grid divergence units; 0 never stops early. The GPU solver has no tolerance check and runs every configured sweep.");
+  h += toggleRow(node, "fast_projection", "Fast projection", "Warm-started single-level pressure solve with an early exit at the pressure tolerance on the CPU and GPU fast paths. Off keeps the multigrid solve; the GPU solver runs the configured sweep count on the fast path and below 256³, and two fine sweeps with configured coarse sweeps at 256³ and above.");
+  h += rangeRow(node, "pressure_tolerance", "Pressure tolerance", 0, 1, 0.005, "Largest pressure residual that stops the fast projection (CPU and GPU) and the CPU multi-cycle solve, in grid divergence units; 0 never stops early. On the GPU fast path the residual is read back after each sweep.");
   h += rangeRow(node, "reaction_sheet", "Reaction sheet", 0, 32, 0.1, "Thin reaction-sheet burn boost around ignition + 0.75; 0 keeps the old flame front.");
   h += rangeRow(node, "sheet_thickness", "Sheet thickness", 0.02, 2, 0.01, "Temperature width of the reaction sheet band.");
   h += `</div>`;
@@ -2082,7 +2085,7 @@ function lookFromRender() {
     shade_colour_on: 0,
   };
   const colour = colourLook(graph(), r.id, colourBase);
-  const look = { ...base, colourGraph: { changed: false } };
+  const look = { ...base, colourGraph: { changed: false }, flameRamp: { on: 0, ramp: [], source: 0, scale: 1 } };
   if (colour.changed) {
     const c = colour.look;
     look.bgTop = c.background_top;
@@ -2100,6 +2103,18 @@ function lookFromRender() {
       background_top: c.background_top.slice(),
       background_bottom: c.background_bottom.slice(),
     };
+    // 0.64.0: when a wired Colour Ramp (with any map/adjust) supplies the
+    // artist ramp, the flame shader samples its four packed points with the
+    // desktop colour_map source semantics. Otherwise the blackbody fallback
+    // stays on.
+    if (c.ramp_blackbody === 0) {
+      look.flameRamp = {
+        on: 1,
+        ramp: c.ramp.map((point) => point.slice()),
+        source: c.ramp_source,
+        scale: c.ramp_scale,
+      };
+    }
   }
   return look;
 }
@@ -4667,11 +4682,97 @@ async function exportParticlesRange(request = {}) {
   };
 }
 import { readZip, buildParticleRangeZip, particleZipResumePlan } from "./export-formats.js";
+import { saveParticleZip, loadParticleZip, clearParticleZip } from "./particle-zip-store.js";
+function particleZipSummary(record) {
+  if (!record) return null;
+  const manifest = record.manifest || {};
+  const bytes = record.bytes instanceof Uint8Array ? record.bytes.length : (record.byteLength || 0);
+  return {
+    zipName: record.zipName || "",
+    name: record.name || "",
+    format: record.format || "",
+    stream: record.stream || "",
+    start: record.start,
+    end: record.end,
+    step: record.step,
+    oneFilePerFrame: record.one_file_per_frame !== false,
+    spawnPerFrame: record.spawn_per_frame === true,
+    frameCount: Array.isArray(manifest.frames) ? manifest.frames.length : (manifest.file_count || 0),
+    resumed: Number.isFinite(manifest.resumed) ? manifest.resumed : 0,
+    fileCount: manifest.file_count || 0,
+    byteLength: bytes,
+    savedAt: record.savedAt || 0,
+    manifest: clone(manifest),
+  };
+}
+function updateParticleZipOffer() {
+  const row = $("#export-particle-zip-saved");
+  const text = $("#export-particle-zip-saved-text");
+  const useBtn = $("#btn-export-particles-zip-use");
+  const forgetBtn = $("#btn-export-particles-zip-forget");
+  if (!row || !text) return;
+  const summary = particleZipSummary(state.savedParticleZip);
+  if (!summary) {
+    row.hidden = true;
+    text.textContent = "";
+    if (useBtn) { useBtn.hidden = false; useBtn.disabled = false; useBtn.textContent = "Use saved ZIP"; }
+    if (forgetBtn) forgetBtn.hidden = false;
+    return;
+  }
+  row.hidden = false;
+  const saved = summary.savedAt ? new Date(summary.savedAt).toISOString().replace("T", " ").slice(0, 19) + " UTC" : "unknown time";
+  const manifest = summary.manifest || {};
+  const frames = Array.isArray(manifest.frames) ? manifest.frames.join(", ") : `${summary.start}..${summary.end}`;
+  const ready = state.useSavedParticleZip ? " Ready: Download range ZIP will keep matching frames from this ZIP." : " Use saved ZIP keeps matching frames after a reload.";
+  text.textContent = `Saved ZIP: ${summary.zipName} (${summary.byteLength} bytes): manifest name ${summary.name || "?"}, format ${summary.format}, stream ${summary.stream}, frames [${frames}], step ${summary.step}, file_count ${summary.fileCount}, resumed ${summary.resumed}; saved ${saved}.${ready}`;
+  if (useBtn) {
+    useBtn.hidden = state.useSavedParticleZip;
+    useBtn.disabled = state.useSavedParticleZip;
+    useBtn.textContent = "Use saved ZIP";
+  }
+  if (forgetBtn) forgetBtn.hidden = false;
+}
+async function forgetSavedParticleZip() {
+  try {
+    await clearParticleZip();
+    state.savedParticleZip = null;
+    state.useSavedParticleZip = false;
+    state.lastParticleZip = null;
+    state.particleZipStorageError = "";
+    updateParticleZipOffer();
+    return true;
+  } catch (err) {
+    state.particleZipStorageError = shortError(err && err.message ? err.message : String(err));
+    updateParticleZipOffer();
+    return false;
+  }
+}
+async function refreshSavedParticleZip() {
+  try {
+    const record = await loadParticleZip();
+    if (record && record.bytes) {
+      if (!(record.bytes instanceof Uint8Array)) {
+        if (record.bytes instanceof ArrayBuffer) record.bytes = new Uint8Array(record.bytes);
+        else if (ArrayBuffer.isView(record.bytes)) record.bytes = new Uint8Array(record.bytes.buffer, record.bytes.byteOffset, record.bytes.byteLength);
+        else record.bytes = null;
+      }
+    }
+    state.savedParticleZip = record && record.bytes ? record : null;
+    state.useSavedParticleZip = false;
+    state.particleZipStorageError = "";
+  } catch (err) {
+    state.savedParticleZip = null;
+    state.useSavedParticleZip = false;
+    state.particleZipStorageError = shortError(err && err.message ? err.message : String(err));
+  }
+  updateParticleZipOffer();
+}
 // Particle range download as a ZIP archive with resumable frames. The archive
 // writes <name>.manifest.json as its first entry, before every frame entry.
 // Pass `previousZip` (Uint8Array/ArrayBuffer/Blob) to reuse matching frames from
-// an earlier ZIP after one frame is deleted; with no explicit previousZip the
-// resume picker reuses the last ZIP downloaded in this page session.
+// an earlier ZIP after one frame is deleted. With no explicit previousZip the
+// last ZIP downloaded in this page session is used; after a reload, the saved
+// IndexedDB ZIP is used when the user clicks Use saved ZIP.
 async function exportParticlesRangeZip(request = {}) {
   const sourceToken = sequenceIdentity();
   const spec = particleSpecFromRequest(request);
@@ -4680,7 +4781,10 @@ async function exportParticlesRangeZip(request = {}) {
   const resume = !(resumeRaw === false || resumeRaw === "0" || resumeRaw === 0 || resumeRaw === "false");
   let previousZip = request.previousZip ?? request.resumeZip ?? request.resumeFrom ?? null;
   if (previousZip && typeof previousZip.arrayBuffer === "function") previousZip = new Uint8Array(await previousZip.arrayBuffer());
-  if (!previousZip && resume && state.lastParticleZip) previousZip = state.lastParticleZip;
+  if (!previousZip && resume) {
+    if (state.useSavedParticleZip && state.savedParticleZip?.bytes) previousZip = state.savedParticleZip.bytes;
+    else if (state.lastParticleZip) previousZip = state.lastParticleZip;
+  }
   const sameSource = () => {
     if (sequenceIdentity() !== sourceToken) {
       throw new Error("the scene changed during particle export; start the export again");
@@ -4696,12 +4800,44 @@ async function exportParticlesRangeZip(request = {}) {
   const frameLabel = spec.start === spec.end ? `f${spec.start}` : `f${spec.start}-f${spec.end}`;
   const zipName = `${spec.name}-particles-${frameLabel}.zip`;
   state.lastParticleZip = out.zip;
+  state.useSavedParticleZip = false;
+  let saved = false;
+  let saveError = null;
+  try {
+    const record = {
+      key: "last",
+      zipName,
+      name: spec.name,
+      format: spec.format,
+      stream: spec.stream,
+      start: spec.start,
+      end: spec.end,
+      step: spec.step,
+      one_file_per_frame: spec.one_file_per_frame,
+      spawn_per_frame: spec.spawn_per_frame,
+      manifest: out.manifest,
+      manifestText: out.manifestText,
+      bytes: out.zip,
+      byteLength: out.zip.length,
+      savedAt: Date.now(),
+    };
+    await saveParticleZip(record);
+    state.savedParticleZip = record;
+    state.particleZipStorageError = "";
+    saved = true;
+  } catch (err) {
+    saveError = shortError(err && err.message ? err.message : String(err));
+    state.particleZipStorageError = saveError;
+  }
+  updateParticleZipOffer();
   return {
     ...out, blob, zipName,
     spec,
     names: out.entries.map((entry) => entry.path),
     archiveNames: out.names,
     cancelled: false,
+    saved,
+    saveError,
   };
 }
 async function exportParticlesRangeFolder(request = {}) {
@@ -5332,6 +5468,9 @@ const api = {
   exportParticles,
   exportParticlesRange,
   exportParticlesRangeZip,
+  savedParticleZip: () => particleZipSummary(state.savedParticleZip),
+  particleZipStorageError: () => state.particleZipStorageError || null,
+  forgetSavedParticleZip,
 };
 window.__openember = api;
 
@@ -6066,9 +6205,25 @@ function bindEvents() {
     try {
       const out = await exportParticlesRangeZip();
       downloadBlob(out.blob, out.zipName);
-      setFlash(`Saved a ${out.frameCount}-file ${out.spec.format.toUpperCase()} particle range ZIP (${Math.round(out.zip.length / 1024)} KB, ${out.spec.stream}) with ${particleManifestPath(out.spec.name)}, frames ${out.spec.start}–${out.spec.end}${out.resumed ? `, resumed after ${out.resumed} kept frame(s)` : ""}.`, "ok");
+      const savedNote = out.saved ? " Saved ZIP kept in IndexedDB for resume after reload." : ` Saved-ZIP resume after reload is off: ${out.saveError || "IndexedDB is not available"}.`;
+      setFlash(`Saved a ${out.frameCount}-file ${out.spec.format.toUpperCase()} particle range ZIP (${Math.round(out.zip.length / 1024)} KB, ${out.spec.stream}) with ${particleManifestPath(out.spec.name)}, frames ${out.spec.start}–${out.spec.end}${out.resumed ? `, resumed after ${out.resumed} kept frame(s)` : ""}.${savedNote}`, "ok");
     } catch (err) { setFlash("Particle range export failed: " + shortError(err.message), "error"); }
     finally { btn.disabled = false; }
+  });
+  $("#btn-export-particles-zip-use").addEventListener("click", () => {
+    if (!state.savedParticleZip) return;
+    state.useSavedParticleZip = true;
+    updateParticleZipOffer();
+    const summary = particleZipSummary(state.savedParticleZip);
+    setFlash(`Using saved ZIP ${summary.zipName} (${summary.byteLength} bytes, manifest resumed ${summary.resumed}); Download range ZIP will keep matching frames.`, "ok");
+  });
+  $("#btn-export-particles-zip-forget").addEventListener("click", async () => {
+    const btn = $("#btn-export-particles-zip-forget");
+    btn.disabled = true;
+    try {
+      const ok = await forgetSavedParticleZip();
+      setFlash(ok ? "Forgot the saved particle ZIP; the next range ZIP writes fresh frames." : `Could not forget the saved particle ZIP: ${state.particleZipStorageError}`, ok ? "ok" : "warn");
+    } finally { btn.disabled = false; }
   });
   $("#btn-export-particles-folder").addEventListener("click", async () => {
     const btn = $("#btn-export-particles-folder");
@@ -6216,6 +6371,7 @@ async function init() {
     }
     applyDeviceLimits();
     bindEvents();
+    await refreshSavedParticleZip();
     bindCanvas();
     resizeCanvas();
 

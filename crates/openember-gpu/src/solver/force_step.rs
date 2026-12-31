@@ -28,29 +28,11 @@ impl GpuSolver {
         self.last_substeps = last_substeps;
         self.last_cfl = p.reached_cfl(self.last_peak_velocity, last_substeps, self.grid.cell_size);
         self.prepare(p, last_substeps);
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("device step with forces"),
-            });
-        if !self.sanitized {
-            self.encode_sanitize(&mut encoder);
-        }
-        for _ in 0..last_substeps {
-            self.encode_forces(&mut encoder, p, forces);
-            self.encode_substep(&mut encoder, p);
-        }
-        self.encode_sanitize(&mut encoder);
-        self.encode_fields(&mut encoder);
-        let index = self.queue.submit(Some(encoder.finish()));
-        self.wait(index)
-            .map_err(|error| SimError::Backend(error.to_string()))?;
-        self.sanitized = true;
-        Ok(())
+        self.run_substeps(p, Some(forces))
     }
 
     /// Encodes one dispatch per force on the current parity.
-    fn encode_forces(
+    pub(super) fn encode_forces(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         p: &SimParams,

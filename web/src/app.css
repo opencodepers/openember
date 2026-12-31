@@ -711,6 +711,8 @@ button, input, select { font-family: inherit; }
 .oe-export-controls .spectrum-Picker-input { width: auto; max-width: 170px; }
 .oe-export-controls .oe-text { flex: 1 1 var(--oe-t3-field-value-col); width: auto; min-width: 0; max-width: 100%; }
 .oe-export-foot { margin: var(--spectrum-spacing-100) 0 0; font-size: var(--spectrum-font-size-75); line-height: var(--spectrum-line-height-font-size-75); color: var(--spectrum-neutral-subdued-content-color-default); }
+.oe-export-saved-text { flex: 1 1 100%; margin: 0; max-width: 100%; overflow-wrap: anywhere; }
+.oe-export-controls[hidden], .oe-export-controls [hidden] { display: none; }
 #export-flash { margin: var(--spectrum-spacing-100) 0 0; }
 #export-flash[hidden] { display: none; }
 .oe-status-box { width: min(720px, 100%); }

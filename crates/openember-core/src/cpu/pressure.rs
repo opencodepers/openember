@@ -47,16 +47,14 @@ impl PressureLevel {
                 weights_y: Vec::new(),
                 weights_z: Vec::new(),
             });
-            // Stop coarsening once any axis is one cell. An axis at one cell
-            // does not coarsen further, while the restriction scales every
-            // coarse cell by h^2 x4, so extra levels on the long axes make
-            // thin shaped grids diverge (issue #68 review).
-            if (current.nx <= COARSEST as usize
+            // Coarsen until every axis is small. A one-cell axis stays one
+            // cell, and the restriction weights each axis by its own
+            // fine/coarse spacing ratio squared, so long axes on thin shaped
+            // grids can keep coarsening without the old blanket x4 factor
+            // (issue #61 follow-up, v0.64.0 item 4).
+            if current.nx <= COARSEST as usize
                 && current.ny <= COARSEST as usize
-                && current.nz <= COARSEST as usize)
-                || current.nx <= 1
-                || current.ny <= 1
-                || current.nz <= 1
+                && current.nz <= COARSEST as usize
             {
                 break;
             }
@@ -620,6 +618,17 @@ fn restrict_residual(
     c: &Dims,
     pool: &Pool,
 ) {
+    // Per-axis restriction factor: (fine cell / coarse cell)^2 for each
+    // axis. A standard 2:1 coarsening gives 4 on every axis, matching the
+    // issue #61 h^2 x4 rule. An axis that stays at one cell has ratio 1 and
+    // factor 1, and an uneven axis gets its own factor instead of borrowing
+    // the other axes' 4 (v0.64.0 item 4).
+    let wx = (d.nx as f32 / c.nx as f32).powi(2);
+    let wy = (d.ny as f32 / c.ny as f32).powi(2);
+    let wz = (d.nz as f32 / c.nz as f32).powi(2);
+    // Standard cubic levels keep the exact issue #61 arithmetic so their
+    // golden hashes stay bit-identical.
+    let cubic = wx == 4.0 && wy == 4.0 && wz == 4.0;
     parallel_rows(c, coarse, pool, |z_start, out| {
         let rows = out.len() / c.sz;
         for local in 0..rows {
@@ -641,18 +650,32 @@ fn restrict_residual(
                             for dy in 0..2 {
                                 for dx in 0..2 {
                                     let i = d.index(x0 + dx, y0 + dy, z0 + dz);
-                                    let applied = 6.0 * pressure[i]
+                                    let p = pressure[i];
+                                    let applied = 6.0 * p
                                         - (pressure[i - 1]
                                             + pressure[i + 1]
                                             + pressure[i - d.sy]
                                             + pressure[i + d.sy]
                                             + pressure[i - d.sz]
                                             + pressure[i + d.sz]);
-                                    sum += applied + rhs[i];
+                                    if cubic {
+                                        sum += applied + rhs[i];
+                                    } else {
+                                        let residual = wx
+                                            * (2.0 * p - pressure[i - 1] - pressure[i + 1])
+                                            + wy * (2.0 * p
+                                                - pressure[i - d.sy]
+                                                - pressure[i + d.sy])
+                                            + wz * (2.0 * p
+                                                - pressure[i - d.sz]
+                                                - pressure[i + d.sz])
+                                            + rhs[i];
+                                        sum += residual;
+                                    }
                                 }
                             }
                         }
-                        out[out_index] = (sum / 8.0) * 4.0;
+                        out[out_index] = if cubic { (sum / 8.0) * 4.0 } else { sum / 8.0 };
                         continue;
                     }
                     let mut sum = 0.0;
@@ -683,7 +706,8 @@ fn restrict_residual(
                                 };
                                 let zm = if z > 0 { i - d.sz } else { i };
                                 let zp = if z + 1 < d.nz { i + d.sz } else { i };
-                                let applied = 6.0 * pressure[i]
+                                let p = pressure[i];
+                                let applied = 6.0 * p
                                     - (pressure[xm]
                                         + pressure[xp]
                                         + pressure[ym]
@@ -692,15 +716,29 @@ fn restrict_residual(
                                         + pressure[zp]);
                                 // Issue #61: the smoother equation is
                                 // 6p - sum = -rhs, so the restricted residual
-                                // is rhs + applied (applied = 6p - sum). The
-                                // coarse cell is twice as wide, so the
-                                // averaged residual is scaled by h^2 = 4.
-                                sum += applied + rhs[i];
+                                // is rhs + applied (applied = 6p - sum). On a
+                                // standard level the coarse cell is twice as
+                                // wide, so the averaged residual is scaled by
+                                // h^2 = 4. On a thin level each axis keeps its
+                                // own factor (v0.64.0 item 4).
+                                if cubic {
+                                    sum += applied + rhs[i];
+                                } else {
+                                    let residual = wx * (2.0 * p - pressure[xm] - pressure[xp])
+                                        + wy * (2.0 * p - pressure[ym] - yp)
+                                        + wz * (2.0 * p - pressure[zm] - pressure[zp])
+                                        + rhs[i];
+                                    sum += residual;
+                                }
                                 count += 1.0;
                             }
                         }
                     }
-                    out[out_index] = (sum / count) * 4.0;
+                    out[out_index] = if cubic {
+                        (sum / count) * 4.0
+                    } else {
+                        sum / count
+                    };
                 }
             }
         }
@@ -861,4 +899,74 @@ fn parallel_rows2<A: Copy + Default + Send, B: Copy + Default + Send>(
     pool.for_each_chunk2(first, second, rows * d.sz, |index, a, b| {
         body(index * rows, a, b);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn thin_grids_keep_coarsening_their_long_axes() {
+        // Before v0.64.0 item 4 the level list stopped as soon as one axis was
+        // one cell. The per-axis restriction factor removes that stop.
+        let one_cell = PressureLevel::build(Dims::from_size([32, 1, 1]));
+        let shapes: Vec<[usize; 3]> = one_cell
+            .iter()
+            .map(|level| [level.dims.nx, level.dims.ny, level.dims.nz])
+            .collect();
+        assert_eq!(
+            shapes,
+            vec![[32, 1, 1], [16, 1, 1], [8, 1, 1], [4, 1, 1]],
+            "a one-cell axis must not stop the long axis from coarsening"
+        );
+
+        let thin = PressureLevel::build(Dims::from_size([128, 8, 128]));
+        let shapes: Vec<[usize; 3]> = thin
+            .iter()
+            .map(|level| [level.dims.nx, level.dims.ny, level.dims.nz])
+            .collect();
+        assert_eq!(
+            shapes.last().copied(),
+            Some([4, 1, 4]),
+            "128x8x128 should coarsen down to 4x1x4, got {shapes:?}"
+        );
+    }
+
+    #[test]
+    fn restriction_weights_each_axis_by_its_own_spacing_ratio() {
+        // Fine 4x1x2 -> coarse 2x1x1 has spacing ratios (2, 1, 2), so the
+        // factors are (4, 1, 4). With constant pressure 1 and zero rhs the
+        // x/z differences cancel and only the open-top y term contributes;
+        // each coarse value is 1. The old blanket x4 gave 4 here.
+        let fine = Dims::from_size([4, 1, 2]);
+        let coarse = Dims::from_size([2, 1, 1]);
+        let pressure = vec![1.0f32; fine.cells()];
+        let rhs = vec![0.0f32; fine.cells()];
+        let mut out = vec![0.0f32; coarse.cells()];
+        let pool = Pool::new(1);
+        restrict_residual(&pressure, &rhs, &mut out, &fine, &coarse, &pool);
+        assert!(
+            out.iter().all(|value| (*value - 1.0).abs() < 1.0e-6),
+            "per-axis restriction should give 1, got {out:?}"
+        );
+
+        // A standard 2:1 cubic restriction keeps the issue #61 factor 4:
+        // constant pressure 1 on 4x4x4 has zero residual away from the open
+        // top, and one residual on each of the four top-row fine cells in a
+        // coarse block. Averaged over 8 fine cells and scaled by 4 that is
+        // 4 * 4 / 8 = 2 for the y=1 blocks.
+        let fine = Dims::from_size([4, 4, 4]);
+        let coarse = Dims::from_size([2, 2, 2]);
+        let pressure = vec![1.0f32; fine.cells()];
+        let rhs = vec![0.0f32; fine.cells()];
+        let mut out = vec![0.0f32; coarse.cells()];
+        restrict_residual(&pressure, &rhs, &mut out, &fine, &coarse, &pool);
+        assert!(
+            out.iter()
+                .all(|value| (*value - 2.0).abs() < 1.0e-6 || *value == 0.0)
+                && out[0] == 0.0
+                && out[2] == 2.0,
+            "cubic restriction changed: got {out:?}, expected y=1 blocks 2 and others 0"
+        );
+    }
 }

@@ -138,6 +138,8 @@ jobs:
       # light, the WebGL 1 fallback and the console. Fails on any missed check.
       - name: Browser check
         run: node web/scripts/check-web.mjs
+      - name: Particle ZIP reload check (IndexedDB)
+        run: node web/scripts/check-particle-zip-reload.mjs
       - name: Rebuild the browser app with the fresh check report
         run: node web/scripts/build-web.mjs
 
