@@ -683,6 +683,15 @@ pub struct VdbImportParams {
     pub threshold: f32,
     /// Where the grid is placed, in metres from the centre of the box.
     pub offset: [f32; 3],
+    /// Scene unit scale of the VDB file: metres per VDB unit. Reading
+    /// multiplies the stored voxel size by this value, so a file written for
+    /// Unreal at 0.01 comes back at its real size in metres.
+    #[serde(default = "default_vdb_import_unit_scale")]
+    pub unit_scale: f32,
+    /// Up axis of the VDB file: `y` (default) or `z`. A `z` file swaps Y and
+    /// Z back into the scene's Y-up grid.
+    #[serde(default = "default_vdb_import_up_axis")]
+    pub up_axis: String,
     /// Cells along the longest side of the file, 0 until it loads. Not saved.
     #[serde(skip)]
     pub size: [u32; 3],
@@ -708,6 +717,16 @@ pub struct VdbImportParams {
     pub error: Option<String>,
 }
 
+/// Older projects have no import unit scale; 1.0 keeps their files.
+fn default_vdb_import_unit_scale() -> f32 {
+    1.0
+}
+
+/// Older projects have no import up axis; Y up keeps their files.
+fn default_vdb_import_up_axis() -> String {
+    "y".to_string()
+}
+
 impl Default for VdbImportParams {
     fn default() -> Self {
         Self {
@@ -724,6 +743,8 @@ impl Default for VdbImportParams {
             scale: 1.0,
             threshold: 0.0,
             offset: [0.0; 3],
+            unit_scale: default_vdb_import_unit_scale(),
+            up_axis: default_vdb_import_up_axis(),
             size: [0; 3],
             cell_size: 0.0,
             minimum: 0.0,

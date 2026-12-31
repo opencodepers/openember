@@ -384,6 +384,30 @@ import { ICONS } from "./icons.js";
       ))
   ));
 
+  specs.push(card("VDB export transform controls",
+    row("default",
+      wbRange(
+        wbInput("wb-vdb-scale", "VDB unit scale", "1", "number", { min: "0.001", max: "100", step: "0.01" }),
+        wbPicker("wb-vdb-axis", "VDB up axis", [["y", "Y up"], ["z", "Z up"]], "y"),
+        button("Download VDB", "spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn")
+      )),
+    row("centimetres, Z up",
+      wbRange(
+        wbInput("wb-vdb-scale-cm", "VDB unit scale (centimetres)", "0.01", "number", { min: "0.001", max: "100", step: "0.01" }),
+        wbPicker("wb-vdb-axis-z", "VDB up axis (Z up)", [["y", "Y up"], ["z", "Z up"]], "z")
+      )),
+    row("error (positive scale)",
+      wbRange(
+        wbInput("wb-vdb-scale-e", "VDB unit scale (error)", "0", "number", { min: "0.001", max: "100", step: "0.01", "aria-invalid": "true" })
+      )),
+    row("disabled",
+      wbRange(
+        wbInput("wb-vdb-scale-d", "VDB unit scale (disabled)", "1", "number", { disabled: "" }),
+        wbPicker("wb-vdb-axis-d", "VDB up axis (disabled)", [["y", "Y up"], ["z", "Z up"]], "y", { disabled: "" }),
+        button("Download VDB", "spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn", { disabled: "" })
+      ))
+  ));
+
   const nodeValueLine = (id, text) => {
     const p = el("p", "oe-section-note spectrum-HelpText oe-node-value");
     p.id = id;

@@ -451,6 +451,12 @@
           <p>The live solver grid as an uncompressed OpenVDB 224 file with density and temperature grids, checked with the same header validator as the desktop examples. The browser build uses the compact two-grid layout; velocity is not included.</p>
         </div>
         <div class="oe-export-controls">
+          <span class="spectrum-NumberField spectrum-NumberField--sizeS"><input class="spectrum-NumberField-input oe-num" id="export-vdb-unit-scale" type="number" min="0.001" max="100" step="0.01" value="1" aria-label="VDB unit scale" title="Metres per VDB unit: the stored voxel size is cell size divided by this value. Use 0.01 for a centimetre file."></span>
+          <label class="sr-only" for="export-vdb-up-axis">VDB up axis</label>
+          <span class="spectrum-Picker spectrum-Picker--sizeS"><select id="export-vdb-up-axis" class="spectrum-Picker-input">
+            <option value="y" selected>Y up</option>
+            <option value="z">Z up</option>
+          </select></span>
           <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="btn-export-vdb" type="button"><span data-icon="table"></span> Download VDB</button>
         </div>
       </div>
