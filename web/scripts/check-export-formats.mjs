@@ -643,6 +643,12 @@ print("zipfile ok", len(want))
   const bad = validateVdbHeader(new Uint8Array([1, 2, 3]));
   const garbage = validateVdbHeader(new TextEncoder().encode("this is not an OpenVDB file, just some words padding to be long enough for the header check"));
   ok("validateVdbHeader rejects short and wrong data without throwing", !bad.ok && !garbage.ok && garbage.magicOk === false, `${bad.note}; ${garbage.note}`);
+  const vdb225 = new Uint8Array(vdb); new DataView(vdb225.buffer).setUint32(8, 225, true);
+  const vdb219 = new Uint8Array(vdb); new DataView(vdb219.buffer).setUint32(8, 219, true);
+  const imp225 = validateVdbHeader(vdb225, { forImport: true });
+  const imp219 = validateVdbHeader(vdb219, { forImport: true });
+  const exp225 = validateVdbHeader(vdb225);
+  ok("validateVdbHeader import accepts 220..225 and export stays 224", imp225.ok && imp225.version === 225 && !imp219.ok && !exp225.ok && /unsupported file version 219/.test(imp219.note), `${imp225.version}; ${imp219.note}; ${exp225.note}`);
 
   // ------------------------------------------------------------ VDB import transform
   // Use the real wasm engine (loaded above) with non-zero fields so the stats

@@ -4774,7 +4774,7 @@ async function exportVdb(options = null) {
 async function importVdbBytes(bytes, options = {}) {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const { unitScale, upAxis } = vdbTransformFrom(options);
-  const report = validateVdbHeader(u8);
+  const report = validateVdbHeader(u8, { forImport: true });
   if (!report.ok) throw new Error(`VDB import: ${report.note}`);
   state.web.vdbUnitScale = unitScale;
   state.web.vdbUpAxis = upAxis;
