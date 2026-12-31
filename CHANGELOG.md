@@ -55,7 +55,7 @@ adapter, display server, Houdini, Safari, Firefox or phone check was done.
   and thin grids keep coarsening their long axes. Residuals over 1 -> 8
   cycles: 32x1x1 4.506853e-2 -> 3.151444e-2, 128x8x128 2.771182e-1 ->
   1.829803e-2, 256x16x16 4.193427e-1 -> 3.496419e-1 (the old blanket ×4 run
-  diverged to 9.861909e3 / 4.434307e3 / 4.477741e3). Standard cubic grids stay
+  diverged to 9.861909e3 / 4.434307e3 / 4.477741e3). 2:1 cubic grids stay
   bit-identical (the 16³ default golden test): hash `0x6847f2ecfced4c1b`
   unchanged; the existing `solver_tuning` golden hash test passes. Uneven
   cubic levels use their actual per-axis spacing ratio. `docs/measurements/v0.64.0-item4.md`.

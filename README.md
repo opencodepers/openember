@@ -143,7 +143,9 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > per-axis factor; 32×1×1 residual 4.506853e-2 -> 3.151444e-2 over 8 cycles),
 > IndexedDB-backed particle ZIP resume across a page reload (221,981-byte ZIP
 > reused all 3 frames after reload), and generic modulator writes at the
-> timeline simulation rate (30 fps fuel 1.7320509 vs 60 fps fuel 1 at frame 5).
+> timeline fps, `document.timeline.fps` (30 fps fuel 1.7320509 vs 60 fps fuel 1
+> at frame 5); the Simulation node Timestep control can change `frame_rate`
+> independently.
 > Still open: particle sprite flight reads stored compiled emitters and forces;
 > the native folder picker is still not browser-driven; no hardware-GPU,
 > hardware Vulkan adapter, display server, Houdini, Safari, Firefox or phone
