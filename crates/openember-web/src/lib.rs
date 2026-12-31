@@ -116,6 +116,10 @@ struct Engine {
     colliders: Vec<ColliderParams>,
     masks: Vec<CompiledMask>,
     solids: Vec<Vec<f32>>,
+    /// Runtime colliders and their solid masks from the last modulated frame,
+    /// cached so an unchanged geometry is not voxelised again.
+    modulated_colliders: Option<Vec<ColliderParams>>,
+    modulated_solids: Vec<Vec<f32>>,
     timeline: Timeline,
     solver: CpuSolver,
     volume: Volume,
@@ -129,6 +133,10 @@ struct Engine {
     domain_configs: Vec<DomainConfig>,
     /// 0 composite, 1..=count one domain, 255 boxes (no volume).
     domain_view: u32,
+    /// Runtime domain configurations from the last successful modulated step,
+    /// kept so view-only rebuilds keep the modulated bounds until the next
+    /// step or project update.
+    runtime_domain_configs: Option<Vec<DomainConfig>>,
     /// Domains stepped in the last output frame.
     domain_steps: u32,
     /// Domain indices in the order they stepped, cheapest first.
@@ -165,13 +173,8 @@ impl Engine {
         let solver = CpuSolver::new(grid).map_err(|error| format!("solver: {error}"))?;
         let volume = empty(grid);
         let emitter_bases = emitter_bases(&project, &compiled.emitters);
-        let domain_configs = project
-            .document
-            .graph
-            .domains()
-            .iter()
-            .map(|domain| domain.config(compiled.params.turbulence_seed))
-            .collect();
+        let domain_configs =
+            domain_configs_in(&project.document.graph, compiled.params.turbulence_seed);
         Ok(Self {
             timeline: project.document.timeline.clone(),
             project,
@@ -185,6 +188,8 @@ impl Engine {
             colliders: compiled.colliders,
             masks: compiled.masks,
             solids,
+            modulated_colliders: None,
+            modulated_solids: Vec::new(),
             solver,
             volume,
             frame: 0,
@@ -192,6 +197,7 @@ impl Engine {
             force_calls: 0,
             domains: DomainRuntime::new(),
             domain_configs,
+            runtime_domain_configs: None,
             domain_view: 0,
             domain_steps: 0,
             domain_order: Vec::new(),
@@ -219,14 +225,11 @@ impl Engine {
         self.colliders = compiled.colliders;
         self.masks = compiled.masks;
         self.solids = solids;
-        self.domain_configs = self
-            .project
-            .document
-            .graph
-            .domains()
-            .iter()
-            .map(|domain| domain.config(self.base_sim.turbulence_seed))
-            .collect();
+        self.modulated_colliders = None;
+        self.modulated_solids.clear();
+        self.runtime_domain_configs = None;
+        self.domain_configs =
+            domain_configs_in(&self.project.document.graph, self.base_sim.turbulence_seed);
         if self.domain_view != 255 && self.domain_view as usize > self.domain_configs.len() {
             self.domain_view = 0;
         }
@@ -305,6 +308,9 @@ impl Engine {
         self.domains.reset();
         self.domain_steps = 0;
         self.domain_order.clear();
+        self.modulated_colliders = None;
+        self.modulated_solids.clear();
+        self.runtime_domain_configs = None;
         Ok(())
     }
 
@@ -323,6 +329,25 @@ impl Engine {
         // desktop stepping uses, so the changed parameter reaches the solver
         // on every step without changing the stored project.
         let runtime = runtime_compiled(&self.project, frame)?;
+        // Runtime colliders can change geometry (`radius`, `size`, `position`,
+        // ...). Voxelise only when the runtime collider list actually differs
+        // from the stored one, and cache the last modulated geometry so steady
+        // frames reuse its solid masks.
+        let runtime_changed_colliders = runtime
+            .as_ref()
+            .is_some_and(|(_, compiled)| compiled.colliders != self.colliders);
+        if runtime_changed_colliders {
+            let colliders = &runtime.as_ref().expect("runtime checked").1.colliders;
+            if self.modulated_colliders.as_deref() != Some(colliders.as_slice()) {
+                let masks = openember_graph::colliders::voxelise(self.grid, colliders, None)
+                    .map_err(|error| format!("colliders: {error}"))?;
+                self.modulated_colliders = Some(colliders.clone());
+                self.modulated_solids = masks;
+            }
+        }
+        let runtime_configs = runtime
+            .as_ref()
+            .map(|(graph, compiled)| domain_configs_in(graph, compiled.params.turbulence_seed));
         self.sim = runtime
             .as_ref()
             .map(|(_, compiled)| compiled.params)
@@ -398,7 +423,12 @@ impl Engine {
                 }
             }
         }
-        for solid in &self.solids {
+        let solids: &[Vec<f32>] = if runtime_changed_colliders {
+            &self.modulated_solids
+        } else {
+            &self.solids
+        };
+        for solid in solids {
             for (index, value) in solid.iter().enumerate() {
                 if *value > 0.5 {
                     self.volume.density[index] = 0.0;
@@ -441,8 +471,18 @@ impl Engine {
             .map_err(|error| format!("step: {error}"))?;
         self.force_calls = force_steps;
         self.substeps = substeps;
-        if self.domains_active() {
+        if let Some(configs) = runtime_configs.as_deref() {
+            if domains_active_for(configs, self.domain_view) {
+                self.step_domains_with(configs)?;
+                self.runtime_domain_configs = Some(configs.to_vec());
+            } else {
+                self.runtime_domain_configs = None;
+            }
+        } else if self.domains_active() {
+            self.runtime_domain_configs = None;
             self.step_domains()?;
+        } else {
+            self.runtime_domain_configs = None;
         }
         self.frame += 1;
         Ok(())
@@ -452,12 +492,7 @@ impl Engine {
     /// more than one domain, a renamed first domain, or a view other than the
     /// composite.
     fn domains_active(&self) -> bool {
-        self.domain_configs.len() > 1
-            || self
-                .domain_configs
-                .first()
-                .is_some_and(|config| config.name != "Main")
-            || self.domain_view != 0
+        domains_active_for(&self.domain_configs, self.domain_view)
     }
 
     /// Steps every enabled domain once (cheapest first), then puts the picked
@@ -465,30 +500,43 @@ impl Engine {
     /// box view. The same `DomainRuntime` the desktop CPU path uses.
     fn step_domains(&mut self) -> Result<(), String> {
         let configs = self.domain_configs.clone();
+        self.step_domains_with(&configs)
+    }
+
+    /// Steps with the frame's configurations (runtime graph when modulation is
+    /// active, otherwise the stored graph's configurations).
+    fn step_domains_with(&mut self, configs: &[DomainConfig]) -> Result<(), String> {
         let stats = self
             .domains
-            .step(&configs, &self.sim, self.grid)
+            .step(configs, &self.sim, self.grid)
             .map_err(|error| format!("domains: {error}"))?;
         self.domain_steps = stats.stepped as u32;
         self.domain_order = stats.order.iter().map(|index| *index as u32).collect();
-        self.apply_domain_view();
+        self.apply_domain_view_with(configs);
         Ok(())
     }
 
     /// Rebuilds `self.volume` from the runtime's current fields for the picked
     /// view, without stepping.
     fn apply_domain_view(&mut self) {
-        if !self.domains_active() {
+        let configs = self
+            .runtime_domain_configs
+            .clone()
+            .unwrap_or_else(|| self.domain_configs.clone());
+        self.apply_domain_view_with(&configs);
+    }
+
+    fn apply_domain_view_with(&mut self, configs: &[DomainConfig]) {
+        if !domains_active_for(configs, self.domain_view) {
             return;
         }
-        let configs = self.domain_configs.clone();
         let seed = self.sim.turbulence_seed;
         self.volume = match self.domain_view {
-            0 => self.domains.composite(&configs, self.grid, seed),
+            0 => self.domains.composite(configs, self.grid, seed),
             255 => empty(self.grid),
             view => self
                 .domains
-                .composite_one(&configs, view as usize - 1, self.grid, seed)
+                .composite_one(configs, view as usize - 1, self.grid, seed)
                 .unwrap_or_else(|| empty(self.grid)),
         };
     }
@@ -550,6 +598,21 @@ fn runtime_compiled(
     openember_graph::apply_modulation(&mut graph, frame as f32, 60.0);
     let compiled = openember_graph::compile(&graph).map_err(|error| format!("compile: {error}"))?;
     Ok(Some((graph, compiled)))
+}
+
+/// Runtime configurations of the Simulation node's domains, built from the
+/// given graph (stored or runtime copy).
+fn domain_configs_in(graph: &openember_graph::Graph, fallback_seed: u32) -> Vec<DomainConfig> {
+    graph
+        .domains()
+        .iter()
+        .map(|domain| domain.config(fallback_seed))
+        .collect()
+}
+
+/// True when the domain runtime runs for these configurations and view.
+fn domains_active_for(configs: &[DomainConfig], view: u32) -> bool {
+    configs.len() > 1 || configs.first().is_some_and(|config| config.name != "Main") || view != 0
 }
 
 /// Raw node values for each compiled source: Emitter, Particle Emitter, or
@@ -1794,16 +1857,226 @@ mod tests {
             density > 0.0,
             "modulated fuel injected no density: {density}"
         );
-        let stored_emitter = project.document.graph.node(emitter).unwrap();
+        // Inspect the project owned by the engine, not the caller's clone.
+        let stored_emitter = engine.project.document.graph.node(emitter).unwrap();
         assert!(
             (read_param(&stored_emitter.kind, "fuel").unwrap() - 0.0).abs() < 1.0e-6,
             "stored emitter fuel was changed"
         );
-        let stored_force = project.document.graph.node(force).unwrap();
+        let stored_force = engine.project.document.graph.node(force).unwrap();
         assert!(
             (read_param(&stored_force.kind, "strength").unwrap() - 0.0).abs() < 1.0e-6,
             "stored force strength was changed"
         );
+    }
+
+    #[test]
+    fn runtime_collider_geometry_changes_the_live_solid_clear() {
+        use openember_graph::params::{ColliderParams, ModulatorParams};
+        use openember_graph::{
+            ColliderKind, Document, Graph, NodeKind, ParamTarget, Pin, PinKind, PinRef, Project,
+            SimulationParams,
+        };
+        let build = |radius: f32| {
+            let mut graph = Graph::default();
+            let sim = graph
+                .add_node(NodeKind::Simulation(SimulationParams::default()))
+                .unwrap();
+            let collider = graph
+                .add_node(NodeKind::Collider(ColliderParams {
+                    kind: ColliderKind::Sphere,
+                    radius: 0.2,
+                    ..ColliderParams::default()
+                }))
+                .unwrap();
+            graph
+                .add_link(
+                    PinRef::new(collider, Pin::output(PinKind::Collider)),
+                    PinRef::new(sim, Pin::input(PinKind::Collider)),
+                )
+                .unwrap();
+            graph
+                .add_node(NodeKind::Modulator(ModulatorParams {
+                    target_param: Some(ParamTarget::new(collider, "radius")),
+                    ..ModulatorParams::constant(radius)
+                }))
+                .unwrap();
+            Project::new(Document::new("collider-mod", graph))
+        };
+        let stored = build(0.2);
+        let modulated = build(0.8);
+        let mut base = Engine::new(stored, 16).expect("engine");
+        let mut live = Engine::new(modulated, 16).expect("engine");
+        assert!(
+            live.modulated_colliders.is_none(),
+            "no runtime geometry before the first step"
+        );
+        // Fill every cell so the solid clear removes visible smoke.
+        base.volume.density.fill(1.0);
+        live.volume.density.fill(1.0);
+        live.step_once().expect("step");
+        base.step_once().expect("step");
+        let runtime = live
+            .modulated_colliders
+            .as_ref()
+            .expect("runtime collider cached");
+        assert!((runtime[0].radius - 0.8).abs() < 1.0e-6, "runtime radius");
+        let solid_cells = |masks: &[Vec<f32>]| -> usize {
+            masks
+                .iter()
+                .map(|mask| mask.iter().filter(|value| **value > 0.5).count())
+                .sum()
+        };
+        let small = solid_cells(&base.solids);
+        let large = solid_cells(&live.modulated_solids);
+        assert!(
+            large > small,
+            "modulated sphere clears more cells: {large} vs {small}"
+        );
+        let base_density: f32 = base.volume.density.iter().sum();
+        let live_density: f32 = live.volume.density.iter().sum();
+        println!(
+            "collider radius 0.2/0.8 solid cells {small}/{large}, density sum {base_density}/{live_density}"
+        );
+        assert!(
+            live_density < base_density,
+            "runtime solid clear removes density: {live_density} vs {base_density}"
+        );
+        // The stored project and its stored solids stay untouched.
+        let stored_collider = live
+            .project
+            .document
+            .graph
+            .nodes()
+            .iter()
+            .find_map(|node| match &node.kind {
+                NodeKind::Collider(params) => Some(params.radius),
+                _ => None,
+            })
+            .expect("collider");
+        assert!((stored_collider - 0.2).abs() < 1.0e-6);
+        // A second identical frame reuses the cached masks.
+        let cached_ptr = live.modulated_solids.as_ptr();
+        live.step_once().expect("second step");
+        assert_eq!(live.modulated_solids.as_ptr(), cached_ptr);
+    }
+
+    #[test]
+    fn runtime_domain_configs_reach_the_live_domain_step() {
+        use openember_graph::params::ModulatorParams;
+        use openember_graph::{
+            Document, DomainBlend, Graph, NodeKind, ParamTarget, Project, SimDomain,
+            SimulationParams,
+        };
+        let build = |step_scale: f32| {
+            let mut graph = Graph::default();
+            let sim = graph
+                .add_node(NodeKind::Simulation(SimulationParams::default()))
+                .unwrap();
+            if let Some(node) = graph.node_mut(sim)
+                && let NodeKind::Simulation(params) = &mut node.kind
+            {
+                let mut embers = SimDomain::main(10, 1, None).with_name("Embers");
+                embers.blend = DomainBlend::Add;
+                params.domains = vec![SimDomain::main(16, 1, None), embers];
+            }
+            graph
+                .add_node(NodeKind::Modulator(ModulatorParams {
+                    target_param: Some(ParamTarget::new(sim, "domains.0.step_scale")),
+                    ..ModulatorParams::constant(step_scale)
+                }))
+                .unwrap();
+            Project::new(Document::new("domain-mod", graph))
+        };
+        let fast = build(1.0);
+        let slow = build(0.05);
+        let mut fast_engine = Engine::new(fast, 16).expect("engine");
+        let mut slow_engine = Engine::new(slow, 16).expect("engine");
+        assert_eq!(fast_engine.domain_configs[0].step_scale, 1.0);
+        assert_eq!(slow_engine.domain_configs[0].step_scale, 1.0);
+        fast_engine.step_once().expect("step");
+        slow_engine.step_once().expect("step");
+        assert_eq!(fast_engine.domain_steps, 2);
+        assert_eq!(slow_engine.domain_steps, 2);
+        let sum = |engine: &Engine| -> f32 { engine.volume.density.iter().sum() };
+        let fast_density = sum(&fast_engine);
+        let slow_density = sum(&slow_engine);
+        println!(
+            "domain step_scale 1.0/0.05 density sum {fast_density}/{slow_density} (stored step_scale 1.0)"
+        );
+        assert!(
+            (fast_density - slow_density).abs() > 1.0e-4,
+            "runtime step_scale changes the domain step: {fast_density} vs {slow_density}"
+        );
+        // The stored engine project keeps its original domain configuration.
+        let stored = fast_engine
+            .project
+            .document
+            .graph
+            .domains()
+            .first()
+            .expect("stored domain")
+            .step_scale;
+        assert!((stored - 1.0).abs() < 1.0e-6);
+    }
+
+    #[test]
+    fn runtime_domain_configs_survive_a_view_switch() {
+        use openember_graph::params::ModulatorParams;
+        use openember_graph::{
+            Document, DomainBlend, Graph, NodeKind, ParamTarget, Project, SimDomain,
+            SimulationParams,
+        };
+        let build = |bound: f32| {
+            let mut graph = Graph::default();
+            let sim = graph
+                .add_node(NodeKind::Simulation(SimulationParams::default()))
+                .unwrap();
+            if let Some(node) = graph.node_mut(sim)
+                && let NodeKind::Simulation(params) = &mut node.kind
+            {
+                let mut embers = SimDomain::main(10, 1, None).with_name("Embers");
+                embers.blend = DomainBlend::Add;
+                params.domains = vec![SimDomain::main(16, 1, None), embers];
+            }
+            graph
+                .add_node(NodeKind::Modulator(ModulatorParams {
+                    target_param: Some(ParamTarget::new(sim, "domains.0.bounds_max.0")),
+                    ..ModulatorParams::constant(bound)
+                }))
+                .unwrap();
+            Project::new(Document::new("domain-bounds-mod", graph))
+        };
+        let mut live = Engine::new(build(0.5), 16).expect("engine");
+        let mut base = Engine::new(build(1.0), 16).expect("engine");
+        live.step_once().expect("step");
+        base.step_once().expect("step");
+        let sum = |engine: &Engine| -> f32 { engine.volume.density.iter().sum() };
+        let before = sum(&live);
+        let baseline = sum(&base);
+        live.set_domain_view(1).expect("view 1");
+        live.set_domain_view(0).expect("view 0");
+        let after = sum(&live);
+        println!(
+            "runtime domain bounds view 0/1/0 density sum {before}/{after} vs stored-bounds {baseline}"
+        );
+        assert!(
+            (before - after).abs() < 1.0e-5,
+            "view switch changed runtime bounds: {before} vs {after}"
+        );
+        assert!(
+            (before - baseline).abs() > 1.0e-4,
+            "runtime bounds matched stored bounds: {before} vs {baseline}"
+        );
+        let stored = live
+            .project
+            .document
+            .graph
+            .domains()
+            .first()
+            .expect("stored domain")
+            .bounds_max[0];
+        assert!((stored - 1.0).abs() < 1.0e-6);
     }
 
     #[test]

@@ -3,7 +3,7 @@
 // Modulator: Constant, Oscillator, Combine and the generic Math and Time
 // shift modes. The Rust twin tests are
 // crates/openember-graph/tests/v061_web_node_math.rs and v062_web_node_math.rs.
-import { wave, oscillatorValue, constantModulatorValue, modulatorNodeValue, genericWrites, applyGenericWrites, colourRampSample, colourRampPacked, colourRampSourceCode, colourSelectorSample, colourAdjustApply, colourAdjustIsIdentity, colourChain, colourLook, colourNodeValue, flameRampColour, flameRampCoordinate } from "../src/node-math.js";
+import { wave, oscillatorValue, constantModulatorValue, modulatorNodeValue, genericWrites, applyGenericWrites, isIntegerTarget, colourRampSample, colourRampPacked, colourRampSourceCode, colourSelectorSample, colourAdjustApply, colourAdjustIsIdentity, colourChain, colourLook, colourNodeValue, flameRampColour, flameRampCoordinate } from "../src/node-math.js";
 
 const near = (a, b) => Math.abs(a - b) < 1e-4;
 let failed = 0;
@@ -106,6 +106,47 @@ for (const [blend, weight, expected] of combineCases) {
   check("broken target path writes nothing", genericWrites(g2, 15, 60).length === 0);
   // Desktop ParamTarget JSON names are the web property names.
   check("ParamTarget JSON fields are node and param", JSON.stringify({ node: 7, param: "gravity.1" }) === '{"node":7,"param":"gravity.1"}');
+  // Typed target acceptance: Rust u32 fields reject f64 writes from write_param.
+  const sim = { id: 1, type: "simulation", substeps: 2, pressure_iterations: 20 };
+  const int15 = { id: 2, type: "mod_constant", kind: "constant", value: 1.5, range_min: -100, range_max: 100, target_param: { node: 1, param: "substeps" } };
+  const gi = { nodes: [sim, int15], links: [] };
+  check("substeps is an integer target", isIntegerTarget("simulation", "substeps"));
+  check("domain step_scale is a float target", !isIntegerTarget("simulation", "domains.0.step_scale"));
+  check("integer target refuses fractional write", applyGenericWrites(gi, 0, 60) === 0 && sim.substeps === 2, `count/substeps ${sim.substeps}`);
+  int15.value = 2.0;
+  check("integer target refuses integral float write like Rust", applyGenericWrites(gi, 0, 60) === 0 && sim.substeps === 2, `substeps ${sim.substeps}`);
+  const pressure = { id: 3, type: "mod_constant", kind: "constant", value: 7.5, range_min: -100, range_max: 100, target_param: { node: 1, param: "pressure_iterations" } };
+  check("pressure_iterations rejects float write", applyGenericWrites({ nodes: [sim, pressure], links: [] }, 0, 60) === 0 && sim.pressure_iterations === 20);
+  check("force strength still accepts float writes", applyGenericWrites(g, 15, 60) === 2);
+  // Parity fixtures shared with crates/openember-graph/src/params/param.rs
+  // (`shape_and_other_integer_paths_refuse_float_writes`): every integer path
+  // rejects the write and leaves the value unchanged.
+  const intPaths = [
+    ["shape_noise", "seed", { seed: 1 }, "1"],
+    ["volume_remap", "noise_seed", { noise_seed: 1 }, "1"],
+    ["volume_remap", "noise_octaves", { noise_octaves: 3 }, "3"],
+    ["modulator", "cycle_modes.0", { cycle_modes: [1, 0, 0] }, "1"],
+    ["camera_look_at", "coordinate_space", { coordinate_space: 1 }, "1"],
+    ["shape", "noise.seed", { noise: { seed: 1 } }, "1"],
+    ["shape", "mesh.samples", { mesh: { samples: 1 } }, "1"],
+    ["collider", "shape.blend.other.clip.noise.seed", { shape: { blend: { other: { clip: { noise: { seed: 1 } } } } } }, "1"],
+    ["cylinder_collider", "shape.mesh.seed", { shape: { mesh: { seed: 1 } } }, "1"],
+    ["volume_mask", "shape.ring_noise_seed", { shape: { ring_noise_seed: 1 } }, "1"],
+    ["emitter", "shape.mesh.seed", { shape: { mesh: { seed: 1 } } }, "1"],
+    ["particle_emitter", "particle.shape.clip.mesh.samples", { particle: { shape: { clip: { mesh: { samples: 1 } } } } }, "1"],
+  ];
+  for (const [type, path, fields, literal] of intPaths) {
+    check(`${type}.${path} is an integer target`, isIntegerTarget(type, path));
+    const target = { id: 1, type, ...fields };
+    const writer = { id: 2, type: "mod_constant", kind: "constant", value: 1.5, range_min: -100, range_max: 100, target_param: { node: 1, param: path } };
+    const before = JSON.stringify(target);
+    check(`${type}.${path} rejects float write unchanged`, applyGenericWrites({ nodes: [target, writer], links: [] }, 0, 60) === 0 && JSON.stringify(target) === before);
+    if (literal !== undefined) {
+      const read = path.split(".").reduce((cur, part) => cur?.[part], target);
+      check(`${type}.${path} keeps integer value ${literal}`, String(read) === literal, `got ${read}`);
+    }
+  }
+  check("domain step_scale still accepts float writes", !isIntegerTarget("simulation", "domains.0.step_scale"));
 }
 
 // ---- v0.62.0 item 4: colour graph kinds --------------------------------

@@ -156,6 +156,27 @@ mod tests {
     use crate::params::{ForceParams, SimulationParams};
 
     #[test]
+    fn integer_targets_reject_float_writes_like_deserialization() {
+        let mut sim = NodeKind::Simulation(SimulationParams::default());
+        assert!(!write_param(&mut sim, "substeps", 1.5));
+        assert!(!write_param(&mut sim, "substeps", 2.0));
+        assert!(!write_param(&mut sim, "pressure_iterations", 7.0));
+        assert!(read_param(&sim, "substeps").is_some());
+        assert_eq!(
+            match &sim {
+                NodeKind::Simulation(params) => params.substeps,
+                _ => unreachable!(),
+            },
+            SimulationParams::default().substeps
+        );
+        // Float targets still accept fractional values.
+        let mut force = NodeKind::Force(ForceParams::default());
+        let before = read_param(&force, "strength").expect("strength");
+        assert!(write_param(&mut force, "strength", before + 1.25));
+        assert!((read_param(&force, "strength").unwrap() - (before + 1.25)).abs() < 1.0e-4);
+    }
+
+    #[test]
     fn every_numeric_field_of_a_node_is_reachable() {
         let mut kind = NodeKind::Force(ForceParams::default());
         let paths = numeric_paths(&kind);
@@ -165,6 +186,88 @@ mod tests {
         assert!(write_param(&mut kind, "strength", before + 1.25));
         assert!((read_param(&kind, "strength").unwrap() - (before + 1.25)).abs() < 1.0e-4);
         assert!(!write_param(&mut kind, "not_a_field", 1.0));
+    }
+
+    #[test]
+    fn shape_and_other_integer_paths_refuse_float_writes() {
+        use crate::params::{
+            CameraLookAtParams, ColliderParams, EmitterParams, ModulatorParams, ParticleParams,
+            ShapeBlend, ShapeNoiseParams, ShapeParams, VolumeMaskParams, VolumeRemapParams,
+        };
+        let other = ShapeParams {
+            clip: Some(Box::new(ShapeParams::default())),
+            ..Default::default()
+        };
+        let shape = ShapeParams {
+            blend: ShapeBlend {
+                other: Some(Box::new(other)),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let collider = ColliderParams {
+            shape,
+            ..Default::default()
+        };
+        let mask = VolumeMaskParams {
+            shape: ShapeParams::default(),
+            ..Default::default()
+        };
+        let emitter = EmitterParams {
+            shape: ShapeParams::default(),
+            ..Default::default()
+        };
+        let particle = ParticleParams {
+            shape: ShapeParams {
+                clip: Some(Box::new(ShapeParams::default())),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let cases: Vec<(NodeKind, &str)> = vec![
+            (NodeKind::ShapeNoise(ShapeNoiseParams::default()), "seed"),
+            (
+                NodeKind::VolumeRemap(VolumeRemapParams::default()),
+                "noise_seed",
+            ),
+            (
+                NodeKind::VolumeRemap(VolumeRemapParams::default()),
+                "noise_octaves",
+            ),
+            (
+                NodeKind::Modulator(ModulatorParams::default()),
+                "cycle_modes.0",
+            ),
+            (
+                NodeKind::CameraLookAt(CameraLookAtParams::default()),
+                "coordinate_space",
+            ),
+            (NodeKind::Shape(ShapeParams::default()), "noise.seed"),
+            (NodeKind::Shape(ShapeParams::default()), "mesh.samples"),
+            (
+                NodeKind::Collider(collider),
+                "shape.blend.other.clip.noise.seed",
+            ),
+            (
+                NodeKind::CylinderCollider(ColliderParams::default()),
+                "shape.mesh.seed",
+            ),
+            (NodeKind::VolumeMask(mask), "shape.ring_noise_seed"),
+            (NodeKind::Emitter(emitter), "shape.mesh.seed"),
+            (
+                NodeKind::ParticleEmitter(particle),
+                "shape.clip.mesh.samples",
+            ),
+        ];
+        for (mut kind, path) in cases {
+            let before = read_param(&kind, path)
+                .unwrap_or_else(|| panic!("{path} must be an existing numeric field"));
+            assert!(
+                !write_param(&mut kind, path, before + 1.0),
+                "{path} must reject float writes"
+            );
+            assert_eq!(read_param(&kind, path), Some(before), "{path} changed");
+        }
     }
 
     #[test]
