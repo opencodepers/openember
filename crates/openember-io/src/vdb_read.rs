@@ -229,12 +229,9 @@ fn decode_grids(grids: &[AnyGrid], transform: VdbTransform) -> Result<VdbVolume,
     }
     let (fuel_values, fuel_info) = match fuel {
         Some((values, info)) => {
-            if values.len() != cells {
+            if values.len() != cells || info.bbox_min != density_info.bbox_min {
                 return Err(ExportError::VdbUnsupported {
-                    message: format!(
-                        "fuel grid has {} cells but density has {cells}; both grids must have the same extent",
-                        values.len()
-                    ),
+                    message: "fuel grid extent or origin differs from density; both grids must have the same extent and origin".to_string(),
                 });
             }
             (Some(values), Some(info))
@@ -243,12 +240,12 @@ fn decode_grids(grids: &[AnyGrid], transform: VdbTransform) -> Result<VdbVolume,
     };
     let (velocity_values, velocity_info) = match velocity {
         Some((values, info, shape)) => {
-            if values.len() != cells || shape.size != grid.size {
+            if values.len() != cells
+                || shape.size != grid.size
+                || info.bbox_min != density_info.bbox_min
+            {
                 return Err(ExportError::VdbUnsupported {
-                    message: format!(
-                        "velocity grid has {} cells but density has {cells}; both grids must have the same extent",
-                        values.len()
-                    ),
+                    message: "velocity grid extent or origin differs from density; both grids must have the same extent and origin".to_string(),
                 });
             }
             (values, Some(info))

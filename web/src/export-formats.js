@@ -410,7 +410,7 @@ const VDB_MAGIC = [0x20, 0x42, 0x44, 0x56, 0, 0, 0, 0];
  * Checks the OpenVDB header the repo writer produces. Never throws on a short
  * or wrong buffer: `ok` is false and `note` says why.
  */
-export function validateVdbHeader(input) {
+export function validateVdbHeader(input, { forImport = false } = {}) {
   const bytes = input instanceof Uint8Array
     ? input
     : input instanceof ArrayBuffer
@@ -430,7 +430,7 @@ export function validateVdbHeader(input) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const magicOk = VDB_MAGIC.every((b, i) => bytes[i] === b);
   const version = view.getUint32(8, true);
-  const versionOk = version === 224;
+  const versionOk = forImport ? version >= 220 && version <= 225 : version === 224;
   const libMajor = view.getUint32(12, true);
   const libMinor = view.getUint32(16, true);
   const hasGridOffsets = bytes[20];
@@ -442,7 +442,7 @@ export function validateVdbHeader(input) {
   const ok = magicOk && versionOk && gridCount > 0 && printable;
   let note = "OpenVDB header";
   if (!magicOk) note = "bad magic bytes: not an OpenVDB file";
-  else if (!versionOk) note = `unsupported file version ${version}: expected 224`;
+  else if (!versionOk) note = forImport ? `unsupported file version ${version}: expected 220 to 225` : `unsupported file version ${version}: expected 224`;
   else if (!printable) note = "the 36-byte UUID field is not ASCII text";
   else if (gridCount === 0) note = "the header says there are no grids";
   else note = `${gridCount} grid(s), library ${libMajor}.${libMinor}, ${hasGridOffsets ? "grid offsets" : "no grid offsets"}, ${metadataCount} file metadata entries`;
