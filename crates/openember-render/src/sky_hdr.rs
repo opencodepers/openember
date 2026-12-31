@@ -381,8 +381,8 @@ fn read_scanline<R: std::io::Read>(
         if !stream.exact(&mut rest)? {
             return Err(ParseError::Data("truncated flat scanline".to_string()));
         }
-        for pixel in rest.chunks_exact(4) {
-            row.push(rgbe_to_float([pixel[0], pixel[1], pixel[2], pixel[3]]));
+        for pixel in rest.as_chunks::<4>().0 {
+            row.push(rgbe_to_float(*pixel));
         }
     }
     Ok(row)
