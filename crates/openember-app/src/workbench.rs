@@ -192,12 +192,22 @@ fn fields(ui: &mut Ui) {
     let mut reaction = 12.0f32;
     primitives::slider_field(ui, "Reaction sheet", &mut reaction, 0.0..=32.0);
     let mut thickness = 0.14f32;
-    primitives::slider_field(ui, "Sheet thickness", &mut thickness, 0.02..=2.0);
+    primitives::slider_field(ui, "Sheet thickness (T)", &mut thickness, 0.02..=2.0);
+    let mut curl = 3.2f32;
+    primitives::slider_field(ui, "Curl strength (1/s)", &mut curl, 0.0..=8.0);
+    let mut tear = 6.0f32;
+    primitives::slider_field(ui, "Tear threshold (1/s)", &mut tear, 0.0..=50.0);
+    let mut lean = 14.0f32;
+    primitives::slider_field(ui, "Lean angle (deg)", &mut lean, -45.0..=45.0);
+    let mut split = 0.9f32;
+    primitives::slider_field(ui, "Smoke/fire split", &mut split, 0.0..=1.0);
     let mut absorption = 3.0f32;
     primitives::slider_field(ui, "Smoke absorption", &mut absorption, 0.0..=8.0);
     let mut soot = 7.0f32;
     primitives::slider_field(ui, "Soot density", &mut soot, 0.0..=8.0);
     controls::picker(ui, "Reaction sheet — disabled", false);
+    controls::picker(ui, "Curl strength — disabled", false);
+    controls::picker(ui, "Smoke/fire split — disabled", false);
     ui.add_space(primitives::density_gap());
     // 0.59.0 solver speed: Fast projection switch and pressure tolerance.
     let mut fast = true;

@@ -49,6 +49,8 @@ fn base_sim() -> SimulationParams {
         turbulence_time_scale: 1.0,
         reaction_sheet: 0.0,
         sheet_thickness: 0.25,
+        flame_curl: 0.0,
+        flame_tear: 0.0,
         fast_projection: false,
         pressure_tolerance: 0.05,
     }

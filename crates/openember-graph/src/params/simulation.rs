@@ -94,6 +94,14 @@ pub struct SimulationParams {
     /// Temperature width of the reaction sheet, 0.02 to 2.0.
     #[serde(default = "default_sheet_thickness")]
     pub sheet_thickness: f32,
+    /// Curl strength of the thin-sheet flame solver, in inverse seconds, 0 to
+    /// 8. Zero keeps the old combustion path.
+    #[serde(default)]
+    pub flame_curl: f32,
+    /// Tear threshold of the thin-sheet flame solver, in inverse seconds, 0 to
+    /// 50. Zero turns tearing off.
+    #[serde(default)]
+    pub flame_tear: f32,
     /// Fast single-level pressure projection path.
     #[serde(default)]
     pub fast_projection: bool,
@@ -171,6 +179,8 @@ impl SimulationParams {
             )],
             reaction_sheet: params.reaction_sheet,
             sheet_thickness: params.sheet_thickness,
+            flame_curl: params.flame_curl,
+            flame_tear: params.flame_tear,
             fast_projection: params.fast_projection,
             pressure_tolerance: params.pressure_tolerance,
         }
@@ -328,6 +338,16 @@ impl SimulationParams {
                 self.sheet_thickness.clamp(0.02, 2.0)
             } else {
                 0.25
+            },
+            flame_curl: if self.flame_curl.is_finite() {
+                self.flame_curl.clamp(0.0, 8.0)
+            } else {
+                0.0
+            },
+            flame_tear: if self.flame_tear.is_finite() {
+                self.flame_tear.clamp(0.0, 50.0)
+            } else {
+                0.0
             },
             fast_projection: self.fast_projection,
             pressure_tolerance: if self.pressure_tolerance.is_finite() {

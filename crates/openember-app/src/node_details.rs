@@ -118,6 +118,10 @@ pub fn spec(label: &str) -> Option<Spec> {
         "Sub-grid turbulence scale" => Spec::new(4.0, 0.1, 4.0),
         "Reaction sheet" => Spec::new(0.0, 0.0, 32.0),
         "Sheet thickness" => Spec::new(0.25, 0.02, 2.0),
+        "Sheet thickness (T)" => Spec::new(0.25, 0.02, 2.0),
+        "Curl strength (1/s)" => Spec::new(0.0, 0.0, 8.0),
+        "Tear threshold (1/s)" => Spec::new(0.0, 0.0, 50.0),
+        "Lean angle (deg)" => Spec::new(0.0, -45.0, 45.0),
         "Fast projection" => Spec::new(0.0, 0.0, 1.0),
         "Pressure tolerance" => Spec::new(0.05, 0.0, 1.0),
         // Render
@@ -309,8 +313,16 @@ pub fn write(
                     params.reaction_sheet = value.clamp(0.0, 32.0);
                     written = true;
                 }
-                "Sheet thickness" => {
+                "Sheet thickness" | "Sheet thickness (T)" => {
                     params.sheet_thickness = value.clamp(0.02, 2.0);
+                    written = true;
+                }
+                "Curl strength (1/s)" => {
+                    params.flame_curl = value.clamp(0.0, 8.0);
+                    written = true;
+                }
+                "Tear threshold (1/s)" => {
+                    params.flame_tear = value.clamp(0.0, 50.0);
                     written = true;
                 }
                 _ => {}
@@ -629,6 +641,10 @@ pub fn label_for_path(path: &str) -> Option<&'static str> {
         "vorticity" => Some("Vorticity"),
         "cooling" => Some("Cooling"),
         "pressure_tolerance" => Some("Pressure tolerance"),
+        "flame_curl" => Some("Curl strength (1/s)"),
+        "flame_tear" => Some("Tear threshold (1/s)"),
+        "lean_angle" => Some("Lean angle (deg)"),
+        "smoke_fire_split" => Some("Smoke/fire split"),
         "turbulence" => Some("Turbulence"),
         "radius" => Some("Radius"),
         "scale" => Some("Scale"),

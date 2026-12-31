@@ -98,13 +98,21 @@ import { ICONS } from "./icons.js";
   // Settings rows in default, disabled, error and long-label states.
   const sheet = el("input", "oe-input oe-input--num"); sheet.type = "number"; sheet.value = "12"; sheet.setAttribute("aria-label", "Reaction sheet");
   const thick = el("input", "oe-input oe-input--num"); thick.type = "number"; thick.value = "0.14"; thick.setAttribute("aria-label", "Sheet thickness");
+  const curl = el("input", "oe-input oe-input--num"); curl.type = "number"; curl.value = "3.2"; curl.step = "0.1"; curl.setAttribute("aria-label", "Curl strength (1/s)");
+  const tear = el("input", "oe-input oe-input--num"); tear.type = "number"; tear.value = "6"; tear.step = "0.5"; tear.setAttribute("aria-label", "Tear threshold (1/s)");
+  const lean = el("input", "oe-input oe-input--num"); lean.type = "number"; lean.value = "14"; lean.step = "0.5"; lean.setAttribute("aria-label", "Lean angle (deg)");
+  const split = el("input", "oe-input oe-input--num"); split.type = "number"; split.value = "0.9"; split.step = "0.02"; split.setAttribute("aria-label", "Smoke/fire split");
   const absorb = el("input", "oe-input oe-input--num"); absorb.type = "number"; absorb.value = "3"; absorb.setAttribute("aria-label", "Smoke absorption");
   const soot = el("input", "oe-input oe-input--num"); soot.type = "number"; soot.value = "7"; soot.setAttribute("aria-label", "Soot density");
   const sheetOff = el("input", "oe-input oe-input--num"); sheetOff.type = "number"; sheetOff.value = "12"; sheetOff.setAttribute("disabled", ""); sheetOff.setAttribute("aria-label", "Reaction sheet (disabled)");
   const sheetErr = el("input", "oe-input oe-input--num oe-input--error"); sheetErr.type = "number"; sheetErr.value = "-4"; sheetErr.setAttribute("aria-invalid", "true"); sheetErr.setAttribute("aria-label", "Reaction sheet (error)");
   specs.push(card("Flame sheets and smoke",
     field("Reaction sheet", sheet),
-    field("Sheet thickness", thick),
+    field("Sheet thickness (T)", thick),
+    field("Curl strength (1/s)", curl),
+    field("Tear threshold (1/s)", tear),
+    field("Lean angle (deg)", lean),
+    field("Smoke/fire split", split),
     field("Smoke absorption", absorb),
     field("Soot density", soot),
     row("disabled", sheetOff),

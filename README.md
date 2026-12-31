@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.59.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.59.0)
+[![Release](https://img.shields.io/badge/release-v0.60.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.60.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -16,7 +16,7 @@ EXR frame sequence with a manifest to a folder.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.59.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.60.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 69 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -650,6 +650,32 @@ checks with zero page errors; fresh web and desktop workbench captures
 [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md),
 [docs/PERFORMANCE.md](docs/PERFORMANCE.md) and
 [docs/releases/v0.58.0.md](docs/releases/v0.58.0.md).
+
+## Flame look: curling sheets, bending column, smoke/fire split (0.60.0)
+
+Version 0.60.0 adds the flame look controls:
+
+- **Thin-sheet flame solver:** `flame_curl` (0..8, 1/s) and `flame_tear`
+  (0..50, 1/s) beside `sheet_thickness` (0.02..2.0 T). Curl sharpens the
+  reaction band and adds a bounded baroclinic swirl that feeds buoyancy and
+  vorticity confinement; shear above the tear threshold quenches the sheet.
+  Both default 0, leaving the old path bit-for-bit unchanged.
+- **Bending column stem:** `EmitterParams.lean_angle` (-45..45 deg) keeps the
+  base on the emitter shape and leans the sampled path with a matching lateral
+  velocity push. `scene_column` now uses lean 14, curl 3.2, tear 6.0 and
+  split 0.9.
+- **Smoke/fire separation:** `RenderParams.smoke_fire_split` (0..1) in
+  `smoke_pad.x` sheds up to 85% of hot-core absorption and boosts emission up
+  to 2.2x, so smoke above carries the dark body without shrouding the flame.
+- **Controls:** Solver panel Sheet thickness (T), Curl strength (1/s), Tear
+  threshold (1/s); Emitter panel Lean angle (deg); Render Settings Smoke/fire
+  split, mirrored in the web workbench with disabled states.
+- **Look review:** [docs/LOOK-REVIEW.md](docs/LOOK-REVIEW.md) has the 128³ /
+  256³ side-by-side baseline images, the honest EmberGen 288³ gap and next
+  steps. This VM has no Vulkan/display runtime, so no 0.60.0 still was rendered
+  here and no visual or speedup claim is made. Benchmark carry-over:
+  `docs/benchmarks/v0.60.0.json`. Details:
+  [docs/releases/v0.60.0.md](docs/releases/v0.60.0.md).
 
 ## Solver speed and column preset (0.59.0)
 

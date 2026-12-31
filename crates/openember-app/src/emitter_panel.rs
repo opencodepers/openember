@@ -136,6 +136,13 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
                 0.02,
                 0.0..=4.0,
             );
+            changed |= row(
+                ui,
+                "Lean angle (deg)",
+                &mut params.lean_angle,
+                0.5,
+                -45.0..=45.0,
+            );
             changed |= row(ui, "Soot", &mut params.soot, 0.02, 0.0..=2.0);
         }
         4 => {

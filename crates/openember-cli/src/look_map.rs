@@ -65,6 +65,7 @@ pub fn apply_render_settings(look: &mut LookSettings, params: &RenderParams) {
     look.motion_samples = params.motion_samples;
     look.fire_model = u32::from(params.physical_fire);
     look.fuel_burn_rate = params.fuel_burn_rate;
+    look.smoke_fire_split = params.smoke_fire_split;
     look.soot_density = params.soot_density;
     look.soot_emission = params.soot_emission;
     look.blue_emission = params.blue_emission;
@@ -319,6 +320,7 @@ pub fn look_from(params: &RenderParams) -> LookSettings {
     look.motion_samples = params.motion_samples;
     look.fire_model = u32::from(params.physical_fire);
     look.fuel_burn_rate = params.fuel_burn_rate;
+    look.smoke_fire_split = params.smoke_fire_split;
     look.soot_density = params.soot_density;
     look.soot_emission = params.soot_emission;
     look.blue_emission = params.blue_emission;

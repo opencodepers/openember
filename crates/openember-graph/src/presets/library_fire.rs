@@ -249,6 +249,7 @@ pub fn scene_campfire_document() -> Document {
         params.temperature_min_k = 900.0;
         params.temperature_max_k = 5600.0;
         params.detail_warp = 3.0;
+        params.smoke_fire_split = 0.9;
         params.smoke_coloring = 1;
         params.smoke_colour = [0.12, 0.13, 0.16];
         params.scatter_albedo = [0.60, 0.61, 0.65];
@@ -481,6 +482,7 @@ pub fn scene_column_document() -> Document {
     source.flame_sheet = 0.30;
     source.sheet_speed = 1.0;
     source.sheet_height = 0.05;
+    source.lean_angle = 14.0;
     source.soot = 1.0;
     let sim = SimulationParams {
         domains: Vec::new(),
@@ -499,6 +501,8 @@ pub fn scene_column_document() -> Document {
         ignition_temperature: 0.55,
         reaction_sheet: 6.0,
         sheet_thickness: 0.12,
+        flame_curl: 3.2,
+        flame_tear: 6.0,
         fast_projection: false,
         pressure_tolerance: 0.05,
         ..base_sim()

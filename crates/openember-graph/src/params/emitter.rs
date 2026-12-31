@@ -361,6 +361,11 @@ pub struct EmitterParams {
     /// Height of the flame sheet above the emitter shape, in metres.
     #[serde(default = "sheet_height_default")]
     pub sheet_height: f32,
+    /// Lean angle of the emitter path, in degrees from vertical, -45 to 45.
+    /// The base stays on the emitter shape and higher gas shifts along the
+    /// leaning path. Zero keeps the straight path.
+    #[serde(default)]
+    pub lean_angle: f32,
     /// Soot density carried by this emitter, 0 to 2.
     #[serde(default)]
     pub soot: f32,
@@ -398,6 +403,7 @@ impl Default for EmitterParams {
             flame_sheet: 0.0,
             sheet_speed: 1.0,
             sheet_height: 0.25,
+            lean_angle: 0.0,
             soot: 0.0,
         }
     }

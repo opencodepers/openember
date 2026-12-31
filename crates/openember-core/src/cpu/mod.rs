@@ -548,6 +548,9 @@ impl CpuSolver {
                 &mut vol.density,
                 &mut vol.temperature,
                 &mut self.fuel,
+                &mut vol.velocity,
+                &dims,
+                cell,
                 p,
                 dt,
             );
@@ -745,7 +748,21 @@ fn open_top_outflow(
     }
 }
 
-fn combust(density: &mut [f32], temperature: &mut [f32], fuel: &mut [f32], p: &SimParams, dt: f32) {
+#[allow(clippy::too_many_arguments)]
+fn combust(
+    density: &mut [f32],
+    temperature: &mut [f32],
+    fuel: &mut [f32],
+    velocity: &mut [[f32; 3]],
+    d: &Dims,
+    cell_size: f32,
+    p: &SimParams,
+    dt: f32,
+) {
+    if p.flame_curl > 0.0 || p.flame_tear > 0.0 {
+        combust_sheet(density, temperature, fuel, velocity, d, cell_size, p, dt);
+        return;
+    }
     let burn = (FUEL_BURN_RATE * dt).min(1.0);
     // 0.58.0 reaction sheet: a Gaussian burn band around ignition + 0.75
     // temperature units. The width is the tunable sheet thickness. Zero
@@ -772,6 +789,126 @@ fn combust(density: &mut [f32], temperature: &mut [f32], fuel: &mut [f32], p: &S
             *f -= burned;
             *t += burned * HEAT_RELEASE;
             *d += burned * SMOKE_YIELD;
+        }
+    }
+}
+
+/// Thin-sheet flame solver for the 0.60.0 look controls.
+///
+/// The reaction sheet stays a Gaussian band of `sheet_thickness`. Local flow
+/// curl (vorticity, 1/s) sharpens and speeds the burn along curling edges, a
+/// baroclinic swirl along the temperature gradient feeds the existing
+/// vorticity confinement, and local shear strain above `flame_tear` quenches
+/// the burn so the sheet tears into wisps. With both controls zero the old
+/// `combust` loop runs and the default numbers stay unchanged.
+#[allow(clippy::too_many_arguments)]
+fn combust_sheet(
+    density: &mut [f32],
+    temperature: &mut [f32],
+    fuel: &mut [f32],
+    velocity: &mut [[f32; 3]],
+    d: &Dims,
+    cell_size: f32,
+    p: &SimParams,
+    dt: f32,
+) {
+    let burn = (FUEL_BURN_RATE * dt).min(1.0);
+    let curl_strength = if p.flame_curl.is_finite() {
+        p.flame_curl.clamp(0.0, 8.0)
+    } else {
+        0.0
+    };
+    let tear = if p.flame_tear.is_finite() {
+        p.flame_tear.clamp(0.0, 50.0)
+    } else {
+        0.0
+    };
+    let sheet_on = p.reaction_sheet > 0.0;
+    let sheet_centre = p.ignition_temperature + 0.75;
+    let sheet_width = p.sheet_thickness.max(0.02);
+    let inv = 1.0 / cell_size.max(1.0e-4);
+    for z in 0..d.nz {
+        for y in 0..d.ny {
+            for x in 0..d.nx {
+                let i = d.index(x, y, z);
+                let t = temperature[i];
+                let f = fuel[i];
+                if f <= 0.0 || t < p.ignition_temperature {
+                    continue;
+                }
+                // Central differences, clamped at the grid faces.
+                let xm = if x > 0 { i - 1 } else { i };
+                let xp = if x + 1 < d.nx { i + 1 } else { i };
+                let ym = if y > 0 { i - d.sy } else { i };
+                let yp = if y + 1 < d.ny { i + d.sy } else { i };
+                let zm = if z > 0 { i - d.sz } else { i };
+                let zp = if z + 1 < d.nz { i + d.sz } else { i };
+                let gt = [
+                    (temperature[xp] - temperature[xm]) * 0.5 * inv,
+                    (temperature[yp] - temperature[ym]) * 0.5 * inv,
+                    (temperature[zp] - temperature[zm]) * 0.5 * inv,
+                ];
+                let v = |a: usize, b: usize, c: usize| velocity[d.index(a, b, c)];
+                let vxm = v(x.saturating_sub(1), y, z);
+                let vxp = v((x + 1).min(d.nx - 1), y, z);
+                let vym = v(x, y.saturating_sub(1), z);
+                let vyp = v(x, (y + 1).min(d.ny - 1), z);
+                let vzm = v(x, y, z.saturating_sub(1));
+                let vzp = v(x, y, (z + 1).min(d.nz - 1));
+                let dvx = [
+                    (vxp[0] - vxm[0]) * 0.5 * inv,
+                    (vyp[0] - vym[0]) * 0.5 * inv,
+                    (vzp[0] - vzm[0]) * 0.5 * inv,
+                ];
+                let dvy = [
+                    (vxp[1] - vxm[1]) * 0.5 * inv,
+                    (vyp[1] - vym[1]) * 0.5 * inv,
+                    (vzp[1] - vzm[1]) * 0.5 * inv,
+                ];
+                let dvz = [
+                    (vxp[2] - vxm[2]) * 0.5 * inv,
+                    (vyp[2] - vym[2]) * 0.5 * inv,
+                    (vzp[2] - vzm[2]) * 0.5 * inv,
+                ];
+                let curl = [dvz[1] - dvy[2], dvx[2] - dvz[0], dvy[0] - dvx[1]];
+                let curl_mag = (curl[0] * curl[0] + curl[1] * curl[1] + curl[2] * curl[2]).sqrt();
+                // Shear strain magnitude from the symmetric gradient.
+                let shear = (dvx[1] + dvy[0]).abs()
+                    + (dvx[2] + dvz[0]).abs()
+                    + (dvy[2] + dvz[1]).abs()
+                    + (dvx[0].abs() + dvy[1].abs() + dvz[2].abs());
+                let xb = (t - sheet_centre) / sheet_width;
+                let mut band = (-xb * xb).exp();
+                if tear > 0.0 && shear > tear {
+                    band *= (-(shear - tear) * 2.0).exp();
+                }
+                let over = ((t - p.ignition_temperature) / 0.5).clamp(0.0, 4.0);
+                let mut rate = (over * over).clamp(0.25, 4.0);
+                if sheet_on {
+                    rate += p.reaction_sheet * band;
+                }
+                if curl_strength > 0.0 {
+                    // Curling gas burns hotter along the sheet band.
+                    rate += curl_strength * curl_mag * 0.20 * band;
+                }
+                if tear > 0.0 && shear > tear {
+                    rate *= (-(shear - tear) * 1.5).exp();
+                }
+                let burned = (f * burn * rate).min(f);
+                fuel[i] = f - burned;
+                temperature[i] = t + burned * HEAT_RELEASE;
+                density[i] += burned * SMOKE_YIELD;
+                if curl_strength > 0.0 {
+                    // Baroclinic swirl: a sideways push along the temperature
+                    // gradient cross the vertical. Buoyancy heats the gas and
+                    // the existing vorticity confinement then curls it.
+                    let swirl = curl_strength * band * dt * 0.35;
+                    let dx = (-gt[2] * swirl).clamp(-0.25, 0.25);
+                    let dz = (gt[0] * swirl).clamp(-0.25, 0.25);
+                    velocity[i][0] = (velocity[i][0] + dx).clamp(-30.0, 30.0);
+                    velocity[i][2] = (velocity[i][2] + dz).clamp(-30.0, 30.0);
+                }
+            }
         }
     }
 }
@@ -891,5 +1028,108 @@ fn sanitize(vol: &mut Volume, fuel: &mut [f32], pool: &Pool) {
         if !fuel.is_finite() {
             *fuel = 0.0;
         }
+    }
+}
+
+#[cfg(test)]
+mod sheet_combust_tests {
+    use super::*;
+
+    fn dims(n: usize) -> Dims {
+        Dims::from_size([n as u32, n as u32, n as u32])
+    }
+
+    type Fields = (Dims, Vec<f32>, Vec<f32>, Vec<f32>, Vec<[f32; 3]>);
+
+    fn seeded(n: usize) -> Fields {
+        let d = dims(n);
+        let count = n * n * n;
+        let temp = vec![2.0f32; count];
+        let fuel = vec![1.0f32; count];
+        let density = vec![0.05f32; count];
+        let velocity = vec![[0.0f32; 3]; count];
+        (d, density, temp, fuel, velocity)
+    }
+
+    #[test]
+    fn zero_controls_match_old_path_bit_for_bit() {
+        let (d, mut d_new, mut t_new, mut f_new, mut v_new) = seeded(5);
+        let mut d_old = d_new.clone();
+        let mut t_old = t_new.clone();
+        let mut f_old = f_new.clone();
+        let p = SimParams::default();
+        combust_sheet(
+            &mut d_new, &mut t_new, &mut f_new, &mut v_new, &d, 0.05, &p, 0.01,
+        );
+        // Reference: the original loop body, with the same params.
+        let burn = (FUEL_BURN_RATE * 0.01f32).min(1.0);
+        for ((dd, tt), ff) in d_old.iter_mut().zip(t_old.iter_mut()).zip(f_old.iter_mut()) {
+            if *ff > 0.0 && *tt >= p.ignition_temperature {
+                let over = ((*tt - p.ignition_temperature) / 0.5).clamp(0.0, 4.0);
+                let rate = (over * over).clamp(0.25, 4.0);
+                let burned = (*ff * burn * rate).min(*ff);
+                *ff -= burned;
+                *tt += burned * HEAT_RELEASE;
+                *dd += burned * SMOKE_YIELD;
+            }
+        }
+        assert_eq!(d_new, d_old);
+        assert_eq!(t_new, t_old);
+        assert_eq!(f_new, f_old);
+        assert!(v_new.iter().all(|v| *v == [0.0; 3]));
+    }
+
+    #[test]
+    fn curl_burns_harder_and_adds_swirl_from_shear() {
+        let (d, mut d0, mut t0, mut f0, mut v0) = seeded(5);
+        let p = SimParams::default();
+        // A linear shear flow u_y = x * 20 gives nonzero curl and shear.
+        let inv = 1.0 / 0.05f32;
+        for z in 0..d.nz {
+            for y in 0..d.ny {
+                for x in 0..d.nx {
+                    let i = d.index(x, y, z);
+                    v0[i] = [0.0, 0.0, (x as f32) * 20.0 * inv * 0.05];
+                }
+            }
+        }
+        let mut d1 = d0.clone();
+        let mut t1 = t0.clone();
+        let mut f1 = f0.clone();
+        let mut v1 = v0.clone();
+        combust_sheet(&mut d0, &mut t0, &mut f0, &mut v0, &d, 0.05, &p, 0.01);
+        let mut pc = p;
+        pc.flame_curl = 4.0;
+        combust_sheet(&mut d1, &mut t1, &mut f1, &mut v1, &d, 0.05, &pc, 0.01);
+        assert!(t1[d.index(2, 2, 2)] > t0[d.index(2, 2, 2)]);
+        assert!(f1[d.index(2, 2, 2)] < f0[d.index(2, 2, 2)]);
+        assert!(v1[d.index(2, 2, 2)][0].abs() > 1.0e-4);
+        assert!(v1[d.index(2, 2, 2)][0].abs() <= 0.25 + 1.0e-4);
+    }
+
+    #[test]
+    fn tear_quenches_the_sheet_above_threshold() {
+        let (d, mut d0, mut t0, mut f0, mut v0) = seeded(5);
+        let p = SimParams::default();
+        let inv = 1.0 / 0.05f32;
+        for z in 0..d.nz {
+            for y in 0..d.ny {
+                for x in 0..d.nx {
+                    let i = d.index(x, y, z);
+                    v0[i] = [0.0, (x as f32) * 400.0 * inv * 0.05, 0.0];
+                }
+            }
+        }
+        let mut d1 = d0.clone();
+        let mut t1 = t0.clone();
+        let mut f1 = f0.clone();
+        let mut v1 = v0.clone();
+        let mut pt = p;
+        pt.flame_tear = 5.0;
+        combust_sheet(&mut d0, &mut t0, &mut f0, &mut v0, &d, 0.05, &p, 0.01);
+        combust_sheet(&mut d1, &mut t1, &mut f1, &mut v1, &d, 0.05, &pt, 0.01);
+        let i = d.index(2, 2, 2);
+        assert!(t1[i] < t0[i] || f1[i] > f0[i]);
+        assert!(f1[i] > f0[i]);
     }
 }

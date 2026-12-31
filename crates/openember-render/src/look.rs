@@ -647,6 +647,10 @@ pub struct LookSettings {
     pub fire_model: u32,
     /// Fuel burn rate in inverse seconds used to read the reaction front.
     pub fuel_burn_rate: f32,
+    /// Emissive/absorption split of hot flame against cool smoke, 0 to 1.
+    /// Zero keeps the old render; higher values boost the hot core emission
+    /// and cut its absorption so smoke stays above the flame.
+    pub smoke_fire_split: f32,
     /// Extinction added per unit of hot soot density, 0 to 8.
     pub soot_density: f32,
     /// How much soot absorbs its own emission, 0 to 1.
@@ -871,6 +875,7 @@ impl LookSettings {
             self_shadow_strength: 1.0,
             self_shadow_steps: 8,
             smoke_absorption: 0.0,
+            smoke_fire_split: 0.0,
             scatter_on: 1,
             scatter_amount: 1.0,
             scatter_color: [1.0, 1.0, 1.0],
@@ -1109,6 +1114,7 @@ impl LookSettings {
             self_shadow_strength: 1.0,
             self_shadow_steps: 8,
             smoke_absorption: 2.0,
+            smoke_fire_split: 0.0,
             scatter_on: 1,
             scatter_amount: 1.0,
             scatter_color: [1.0, 1.0, 1.0],
@@ -1631,6 +1637,8 @@ impl LookSettings {
         out[284] = self.smoke_min_limit.max(0.0);
         out[285] = self.smoke_density_clamp.max(0.0);
         out[286] = self.smoke_density_scale.max(0.0);
+        // 0.60.0 emissive/absorption split lives in the unused smoke_pad lane.
+        out[288] = self.smoke_fire_split.clamp(0.0, 1.0);
         // 0.15.0 block, appended so the 0.14.0 floats keep their values.
         out[292] = f32::from(u8::from(self.spot_on > 0));
         out[293..296].copy_from_slice(&self.spot_position);

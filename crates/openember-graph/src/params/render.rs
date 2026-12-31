@@ -418,6 +418,12 @@ pub struct RenderParams {
     pub rotation_gizmo: bool,
     /// Supersampling factor for stills, 1 to 4.
     pub supersample: u32,
+    /// Emissive/absorption split for smoke and fire, 0 to 1. Zero keeps the
+    /// old render. Positive values keep the hot flame core bright while the
+    /// cooler smoke above it carries the absorption, so smoke does not shroud
+    /// the flame.
+    #[serde(default)]
+    pub smoke_fire_split: f32,
 }
 
 impl Default for RenderParams {
@@ -606,6 +612,7 @@ impl Default for RenderParams {
             sky_hdr: String::new(),
             rotation_gizmo: true,
             supersample: 2,
+            smoke_fire_split: 0.0,
         }
     }
 }

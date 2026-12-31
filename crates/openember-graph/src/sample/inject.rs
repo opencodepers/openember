@@ -349,6 +349,17 @@ fn cell_source(
         if blend <= 0.0 {
             continue;
         }
+        // 0.60.0 emitter path: the base stays at the shape and gas higher up
+        // shifts along the lean angle. Sampling the shifted point bends the
+        // whole source path, including its masks and flame sheet.
+        let base_y = emitter.shape.position[1];
+        let rise = (point[1] - base_y).max(0.0);
+        let lean = emitter.lean_angle.to_radians().tan();
+        let point = if rise > 0.0 && lean.abs() > 1.0e-6 {
+            [point[0] - rise * lean, point[1], point[2]]
+        } else {
+            point
+        };
         let own_mask = crate::masks::combined_mask_factor(&emitter.masks, point);
         if own_mask <= 0.0 {
             continue;
@@ -430,8 +441,10 @@ fn cell_source(
             } else {
                 ring.lateral[channel] * emitter.velocity_rate
             };
-            *slot +=
-                (axis[channel] * speed + lateral) * w * emitter.shape.mesh.velocity_mask[channel];
+            let path_push = if channel == 0 { lean_speed * lean } else { 0.0 };
+            *slot += (axis[channel] * speed + lateral + path_push)
+                * w
+                * emitter.shape.mesh.velocity_mask[channel];
         }
         // Emitter pressure: a radial push away from the shape centre that fades
         // to zero at the shape edge plus the falloff distance. Zero is off, so

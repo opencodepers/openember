@@ -35,6 +35,7 @@ pub fn look_to_params(params: &mut RenderParams, look: &LookSettings) -> bool {
     params.self_shadow_strength = look.self_shadow_strength;
     params.self_shadow_distance = look.self_shadow_distance;
     params.smoke_absorption = look.smoke_absorption;
+    params.smoke_fire_split = look.smoke_fire_split;
     params.scattering = look.scatter_on > 0;
     params.scatter_amount = look.scatter_amount;
     params.scatter_color = look.scatter_color;
