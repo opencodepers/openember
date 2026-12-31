@@ -312,23 +312,19 @@ const INTEGER_TARGET_PATHS = {
     "grids.custom_a", "grids.custom_b",
   ]),
   force: new Set(["octaves", "seed", "vorticles"]),
-  collider: new Set([
-    "side", "shape.ring_noise_octaves", "shape.ring_noise_seed",
-    "shape.mesh.samples", "shape.mesh.seed",
-  ]),
-  cylinder_collider: new Set([
-    "side", "shape.ring_noise_octaves", "shape.ring_noise_seed",
-    "shape.mesh.samples", "shape.mesh.seed",
-  ]),
-  shape: new Set(["ring_noise_octaves", "ring_noise_seed", "mesh.samples", "mesh.seed"]),
+  collider: new Set(["side"]),
+  cylinder_collider: new Set(["side"]),
+  shape: new Set([]),
+  shape_noise: new Set(["seed"]),
   burst: new Set(["count", "seed"]),
   particle_emitter: new Set([
     "count", "seed", "burst_size", "entanglement_count", "clumped_count",
     "particle.count", "particle.seed", "particle.burst_size",
     "particle.entanglement_count", "particle.clumped_count",
-    "particle.shape.ring_noise_octaves", "particle.shape.ring_noise_seed",
-    "particle.shape.mesh.samples", "particle.shape.mesh.seed",
   ]),
+  modulator: new Set(["cycle_modes.0", "cycle_modes.1", "cycle_modes.2"]),
+  volume_remap: new Set(["noise_seed", "noise_octaves"]),
+  camera_look_at: new Set(["coordinate_space"]),
   render: new Set([
     "render_resolution", "render_samples", "shadow_steps", "self_shadow_steps",
     "swizzle", "style", "alpha_blend", "emissive_alpha", "invert_alpha",
@@ -364,10 +360,14 @@ const INTEGER_TARGET_PATHS = {
   spot_light: new Set(["direction_mode"]),
 };
 const DOMAIN_INTEGER_PATH = /^domains\.\d+\.(resolution|substeps|seed|pressure_iterations|subgrid_octaves)$/;
+// ShapeParams stores integer fields directly, under `shape.` / `particle.shape.`
+// and recursively inside `clip.` and `blend.other.` optional shapes.
+const SHAPE_INTEGER_PATH = /^(?:(?:particle\.)?shape\.)?(?:(?:clip|blend\.other)\.)*(?:ring_noise_octaves|ring_noise_seed|mesh\.samples|mesh\.seed|noise\.seed)$/;
 
 export function isIntegerTarget(type, path) {
   const name = String(path || "");
   if (DOMAIN_INTEGER_PATH.test(name)) return true;
+  if (SHAPE_INTEGER_PATH.test(name)) return true;
   const paths = INTEGER_TARGET_PATHS[type];
   return Boolean(paths && paths.has(name));
 }
