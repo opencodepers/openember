@@ -308,6 +308,7 @@ pub(crate) fn read_camera(path: &Path) -> Result<CameraShot, String> {
 
 /// Reads an OpenVDB or VDB-lite volume file. The error names the file and the
 /// reason.
+#[cfg(test)]
 pub(crate) fn read_volume(path: &Path) -> Result<VolumeGrid, String> {
     read_volume_with_transform(path, openember_io::VdbTransform::default())
 }
