@@ -258,8 +258,14 @@ export function parseSkyHdr(bytes, path) {
 export async function parseSkyHdrStream(body, path) {
   const errs = makeErrors(path);
   let reader;
+  let cleanup = async () => {};
   if (body && typeof body.getReader === "function") {
-    reader = body.getReader();
+    const streamReader = body.getReader();
+    reader = { read: () => streamReader.read() };
+    cleanup = async () => {
+      try { await streamReader.cancel(); } catch {}
+      try { streamReader.releaseLock(); } catch {}
+    };
   } else if (body && typeof body[Symbol.asyncIterator] === "function") {
     const iterator = body[Symbol.asyncIterator]();
     reader = {
@@ -267,15 +273,22 @@ export async function parseSkyHdrStream(body, path) {
         const step = await iterator.next();
         return { value: step.value, done: Boolean(step.done) };
       },
-      cancel: async () => {
-        if (typeof iterator.return === "function") await iterator.return();
-      },
+    };
+    cleanup = async () => {
+      if (typeof iterator.return === "function") await iterator.return();
     };
   } else {
     throw new Error(`sky HDR stream for ${path} is not readable`);
   }
   const source = new ChunkReader(reader, errs);
-  const { width, height } = await parseHeader(source, errs);
-  const bands = await collectBands(source, width, height, errs);
-  return { bands, pulls: source.pulls, bytesPulled: source.bytesPulled };
+  try {
+    const { width, height } = await parseHeader(source, errs);
+    const bands = await collectBands(source, width, height, errs);
+    return { bands, pulls: source.pulls, bytesPulled: source.bytesPulled };
+  } finally {
+    // Release the stream on success and on failure so an invalid header does
+    // not leave the response locked or the rest of the body uncancelled. A
+    // cleanup failure does not replace the parse error.
+    try { await cleanup(); } catch {}
+  }
 }
