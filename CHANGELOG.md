@@ -2,6 +2,55 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.65.0] — 2026-12-31
+
+OpenEmber 0.65.0 ships the PR #106 flame-look review fixes and the VDB unit
+scale plus disk-first HDR streaming item. Requested items 3, 4 and 5 were
+already shipped on this roadmap (web panels rebuild in v0.63.0, frame sequence
+export in 0.58.0, web solver above 64³ in PR #52), so they were swapped for the
+next open roadmap gaps: generic Modulator Oscillator/Cycle/ADSR evaluation in
+the web graph, web particle sprite flight reading live runtime emitters and
+forces, and the browser Render Settings volume-light list with the four-light
+limit shown. Software GL/CPU only; no hardware GPU, display, Houdini, Safari,
+Firefox or phone check was made.
+
+- **PR #106 triage.** CI was red on version expectations; fixed the CLI, web
+  package/envelope and check-web expectations, answered every CodeRabbit review
+  comment, and merged the flame-look branch after green checks. Review fixes:
+  curl/tear/lean labels reach every-tab reset and randomize; emitter lean angle
+  has a keyed write path; CPU thin-sheet solver reads temperature and velocity
+  snapshots so neighbours do not invent gradients; mesh samples and source
+  bounds follow lean; `smoke_fire_split` moved to the unused `smoke_c.w` lane;
+  emission is compensated for the split absorption drop; column preset split
+  0.9; bench JSON keeps the measured binary version/commit; docs use the
+  implemented swirl equation and 3.2x emission multiplier; workbench slider
+  specimens updated. GPU `flame_curl`/`flame_tear` remain CPU-only and are
+  recorded as an open limit.
+- **Item 2 — VDB unit scale and disk-first streaming.** Desktop HDR sky loads
+  stream scanline-by-scanline through a 64 KiB buffered reader; web parses the
+  fetch stream with a chunk reader (arrayBuffer fallback only). VDB Import
+  honours Unit scale and Up axis on desktop and CLI (`--unit-scale`,
+  `--up-axis`); web VDB export adds the same controls and sends them to
+  `oe_export_vdb_transform`. Measurements: `docs/measurements/v0.65.0-item2.md`
+  (2048x1024 flat HDR, 8,388,659 bytes, 13 loads: median 26.892 ms, min 22.910
+  ms, max 46.890 ms, peak RSS 10,440 KiB).
+- **Item 3 swap — web generic Modulator modes.** `modulatorNodeValue` and
+  `isEvaluatedNode` now cover generic oscillator/cycle/adsr and
+  `mod_cycle`/`mod_adsr`; fixed-input checks in `check-node-kinds.mjs` match
+  desktop formulas (`docs/measurements/v0.65.0-item3.md`).
+- **Item 4 swap — web sprite flight runtime.** `Engine::sprites(time)` now
+  reads the runtime compiled emitters, forces and colliders at the current
+  frame (`sprite_flight_reads_live_modulated_emitter_values`;
+  `docs/measurements/v0.65.0-item4.md`).
+- **Item 5 swap — browser volume-light list.** Render Settings now lists
+  Volume Light nodes with per-light switches saved in the project `web` block,
+  shows how many of four slots are packed and the skipped reason, and states
+  WebGL 1 has no volumetric light pass; desktop-only light node kinds remain
+  open (`docs/measurements/v0.65.0-item5.md`).
+- **Item 6 — docs batch.** This changelog, README and roadmap updates plus the
+  v0.65.0 measurement files. Roadmap adds the GPU curl/tear parity gap and the
+  web VDB import transform gap.
+
 ## [0.60.0] — 2026-12-31
 
 Flame look release (tag `v0.60.0`). Adds the thin-sheet flame solver with
