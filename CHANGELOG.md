@@ -25,7 +25,7 @@ adapter, display server, Houdini, Safari, Firefox or phone check was done.
   integer paths recursively plus Shape Noise, Volume Remap, camera look-at and
   modulator cycle modes, and fixes the node notes and limits wording. Tests:
   `openember-web` domain tests 3 passed, `openember-graph` param tests 4
-  passed, node-kind checks 107 ok. `docs/measurements/v0.64.0-item1.md`.
+  passed, node-kind checks 123 ok. `docs/measurements/v0.64.0-item1.md`.
 - **Colour ramp drives flame pixels (PR #100).** The wired colour graph's
   evaluated ramp drives flame colour in WebGL 2 and WebGL 1, with the
   gas-temperature blackbody curve as the fallback when nothing is wired.
