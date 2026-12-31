@@ -189,6 +189,69 @@ mod tests {
     }
 
     #[test]
+    fn shape_and_other_integer_paths_refuse_float_writes() {
+        use crate::params::{
+            CameraLookAtParams, ColliderParams, EmitterParams, ModulatorParams, ParticleParams,
+            ShapeNoiseParams, ShapeParams, VolumeMaskParams, VolumeRemapParams,
+        };
+        let mut shape = ShapeParams::default();
+        let mut other = ShapeParams::default();
+        other.clip = Some(Box::new(ShapeParams::default()));
+        shape.blend.other = Some(Box::new(other));
+        let mut collider = ColliderParams::default();
+        collider.shape = shape;
+        let mut mask = VolumeMaskParams::default();
+        mask.shape = ShapeParams::default();
+        let mut emitter = EmitterParams::default();
+        emitter.shape = ShapeParams::default();
+        let mut particle = ParticleParams::default();
+        particle.shape = ShapeParams::default();
+        let cases: Vec<(NodeKind, &str)> = vec![
+            (NodeKind::ShapeNoise(ShapeNoiseParams::default()), "seed"),
+            (
+                NodeKind::VolumeRemap(VolumeRemapParams::default()),
+                "noise_seed",
+            ),
+            (
+                NodeKind::VolumeRemap(VolumeRemapParams::default()),
+                "noise_octaves",
+            ),
+            (
+                NodeKind::Modulator(ModulatorParams::default()),
+                "cycle_modes.0",
+            ),
+            (
+                NodeKind::CameraLookAt(CameraLookAtParams::default()),
+                "coordinate_space",
+            ),
+            (NodeKind::Shape(ShapeParams::default()), "noise.seed"),
+            (NodeKind::Shape(ShapeParams::default()), "mesh.samples"),
+            (
+                NodeKind::Collider(collider),
+                "shape.blend.other.clip.noise.seed",
+            ),
+            (
+                NodeKind::CylinderCollider(ColliderParams::default()),
+                "shape.mesh.seed",
+            ),
+            (NodeKind::VolumeMask(mask), "shape.ring_noise_seed"),
+            (NodeKind::Emitter(emitter), "shape.mesh.seed"),
+            (
+                NodeKind::ParticleEmitter(particle),
+                "particle.shape.clip.mesh.samples",
+            ),
+        ];
+        for (mut kind, path) in cases {
+            let before = read_param(&kind, path);
+            assert!(
+                !write_param(&mut kind, path, 1.0),
+                "{path} must reject float writes"
+            );
+            assert_eq!(read_param(&kind, path), before, "{path} changed");
+        }
+    }
+
+    #[test]
     fn array_components_are_reachable() {
         let mut kind = NodeKind::Simulation(SimulationParams::default());
         let paths = numeric_paths(&kind);

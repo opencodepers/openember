@@ -118,6 +118,35 @@ for (const [blend, weight, expected] of combineCases) {
   const pressure = { id: 3, type: "mod_constant", kind: "constant", value: 7.5, range_min: -100, range_max: 100, target_param: { node: 1, param: "pressure_iterations" } };
   check("pressure_iterations rejects float write", applyGenericWrites({ nodes: [sim, pressure], links: [] }, 0, 60) === 0 && sim.pressure_iterations === 20);
   check("force strength still accepts float writes", applyGenericWrites(g, 15, 60) === 2);
+  // Parity fixtures shared with crates/openember-graph/src/params/param.rs
+  // (`shape_and_other_integer_paths_refuse_float_writes`): every integer path
+  // rejects the write and leaves the value unchanged.
+  const intPaths = [
+    ["shape_noise", "seed", {}],
+    ["volume_remap", "noise_seed", {}],
+    ["volume_remap", "noise_octaves", {}],
+    ["modulator", "cycle_modes.0", { cycle_modes: [1, 0, 0] }, "1"],
+    ["camera_look_at", "coordinate_space", {}],
+    ["shape", "noise.seed", { noise: { seed: 1 } }, "1"],
+    ["shape", "mesh.samples", { mesh: { samples: 1 } }, "1"],
+    ["collider", "shape.blend.other.clip.noise.seed", { shape: { blend: { other: { clip: { noise: { seed: 1 } } } } } }, "1"],
+    ["cylinder_collider", "shape.mesh.seed", { shape: { mesh: { seed: 1 } } }, "1"],
+    ["volume_mask", "shape.ring_noise_seed", { shape: { ring_noise_seed: 1 } }, "1"],
+    ["emitter", "shape.mesh.seed", { shape: { mesh: { seed: 1 } } }, "1"],
+    ["particle_emitter", "particle.shape.clip.mesh.samples", { particle: { shape: { clip: { mesh: { samples: 1 } } } } }, "1"],
+  ];
+  for (const [type, path, fields, literal] of intPaths) {
+    check(`${type}.${path} is an integer target`, isIntegerTarget(type, path));
+    const target = { id: 1, type, ...fields };
+    const writer = { id: 2, type: "mod_constant", kind: "constant", value: 1.5, range_min: -100, range_max: 100, target_param: { node: 1, param: path } };
+    const before = JSON.stringify(target);
+    check(`${type}.${path} rejects float write unchanged`, applyGenericWrites({ nodes: [target, writer], links: [] }, 0, 60) === 0 && JSON.stringify(target) === before);
+    if (literal !== undefined) {
+      const read = path.split(".").reduce((cur, part) => cur?.[part], target);
+      check(`${type}.${path} keeps integer value ${literal}`, String(read) === literal, `got ${read}`);
+    }
+  }
+  check("domain step_scale still accepts float writes", !isIntegerTarget("simulation", "domains.0.step_scale"));
 }
 
 // ---- v0.62.0 item 4: colour graph kinds --------------------------------

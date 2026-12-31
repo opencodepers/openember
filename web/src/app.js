@@ -236,7 +236,7 @@ function genericNodeNote(type) {
     return "The browser evaluates this node with the same maths and parameter names as the desktop: its sorted wired Modulator inputs are blended with mix, add, multiply or max and the node's Weight. The Output rows set a target node and parameter with desktop parameter names; the evaluated write is applied to a runtime copy of the graph for the solver on every step, without changing the saved project.";
   }
   if (type === "modulator") {
-    return "The browser panel shows values only for the Math and Time shift modes (the same maths and parameter names as the desktop, reading sorted wired Modulator inputs; fallback value when an input is missing). The Rust live solver applies a node's generic Output target to its runtime graph copy each step for every supported modulator node; integer fields reject the float write, as on the desktop.";
+    return "The browser panel shows values for the Math, Time shift and Combine modes (the same maths and parameter names as the desktop, reading sorted wired Modulator inputs; fallback value when an input is missing). The Rust live solver applies a node's generic Output target to its runtime graph copy each step for every supported modulator node; integer fields reject the float write, as on the desktop.";
   }
   if (type.startsWith("mod_")) {
     return "The browser panel does not show this modulator kind's value yet, but its generic Output target still reaches the Rust live solver through the runtime graph copy each step; parameters edit and save in the project.";
