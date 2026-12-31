@@ -313,7 +313,7 @@ const state = {
   bench: null,
   presets: [],
   project: null,
-  web: { version: 1, resolution: 32, quality: "auto", tonemap: "aces", gamma: null, aov: "beauty", domainView: 0, scene: true, bloom: true, temporal: true },
+  web: { version: 1, resolution: 32, quality: "auto", tonemap: "aces", gamma: null, aov: "beauty", domainView: 0, scene: true, bloom: true, temporal: true, volumeLightsOff: {} },
   camera: { yaw: 0.62, pitch: 0.36, zoom: 0.95 },
   selected: null,
   bindings: [],
@@ -1337,6 +1337,41 @@ function detailsForRender(node) {
     const dopts = [{ value: "0", label: "Composite" }, ...dnodes.map((d, i) => ({ value: String(i + 1), label: `${d.name || `Domain ${i + 1}`} (${d.resolution ?? "?"}³, ${d.blend ?? "replace"})` })), { value: "255", label: "Boxes" }];
     h += selectHtml(did, "Domain view", dopts, String(state.web.domainView), "Dynamic simulation domains: the blended composite, one domain alone, or the boxes.");
   }
+  h += `</div>`;
+  const lightNodes = webVolumeLightNodes();
+  const lightPlan = webVolumeLights();
+  const gl1 = state.renderer?.api === "webgl1";
+  h += `<div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Volume lights</div>`;
+  h += `<p class="oe-section-note spectrum-HelpText">Render Settings volume-light list for the browser viewport. Only Volume Light graph nodes feed the web light list; desktop-only light node kinds are not read here yet. Up to four enabled lights are packed with four density shadow taps each${gl1 ? "; WebGL 1 has no volumetric light pass, so this list is saved but not drawn" : ""}.</p>`;
+  if (!lightNodes.length) {
+    h += `<p class="oe-section-note spectrum-HelpText oe-volume-lights-empty">No Volume Light nodes in this project. Add a Volume Light node and wire it to the Render node to light the smoke.</p>`;
+  } else {
+    for (const n of lightNodes) {
+      const off = state.web.volumeLightsOff?.[n.id] === true;
+      const on = n.enabled !== false && !off;
+      const lid = addBinding({
+        kind: "toggle", label: `Volume light ${n.name || n.id}`, rerender: false,
+        get: () => on,
+        set: (v) => {
+          state.web.volumeLightsOff = { ...(state.web.volumeLightsOff || {}), [n.id]: !v };
+          syncWeb();
+          state.source = null;
+          state.renderDirty = true; state.lastRenderAt = 0;
+          state.renderer?.resetHistory?.();
+          renderDetails();
+        },
+      });
+      const label = `${esc(n.name || `Volume light ${n.id}`)} · ${esc(String(n.kind || "point"))}`;
+      h += `<div class="oe-row-toggle spectrum-Switch"><label class="spectrum-Switch-label" for="${lid}">${label}</label><span class="spectrum-Switch-control"><input id="${lid}" class="spectrum-Switch-input" type="checkbox" role="switch" data-bind="${lid}"${on ? " checked" : ""}><span class="spectrum-Switch-track" aria-hidden="true"></span></span></div>`;
+    }
+    const totalOn = lightNodes.filter((n) => n.enabled !== false && state.web.volumeLightsOff?.[n.id] !== true).length;
+    if (lightPlan.skipped > 0) {
+      h += `<p class="oe-section-note spectrum-HelpText oe-volume-lights-limit">${lightPlan.length} of ${totalOn} lights packed; ${lightPlan.skipped} skipped because the web shader packs at most four volume lights.</p>`;
+    } else {
+      h += `<p class="oe-section-note spectrum-HelpText oe-volume-lights-limit">${lightPlan.length} volume light${lightPlan.length === 1 ? "" : "s"} packed of four slots.</p>`;
+    }
+  }
+  h += `</div>`;
   h += `<div class="oe-btn-row"><button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" type="button" data-action="reset-camera"><span data-icon="screen-full"></span> Reset camera</button></div>`;
   h += `</div>`;
   return h;
@@ -1656,7 +1691,7 @@ function renderDetails() {
 
 // ---------- state sync with the engine ----------
 function syncWeb() {
-  const web = { version: 1, resolution: state.web.resolution, quality: state.web.quality, tonemap: state.web.tonemap, aov: state.web.aov, domainView: state.web.domainView, scene: state.web.scene !== false, bloom: state.web.bloom !== false, temporal: state.web.temporal !== false, selfShadow: state.web.selfShadow !== false, selfShadowSteps: clamp(Number.isFinite(Number(state.web.selfShadowSteps)) ? Math.round(Number(state.web.selfShadowSteps)) : 4, 0, 16), selfShadowHalf: state.web.selfShadowHalf === true, motionShutter: clamp(Number.isFinite(Number(state.web.motionShutter)) ? Number(state.web.motionShutter) : 0, 0, 4) };
+  const web = { version: 1, resolution: state.web.resolution, quality: state.web.quality, tonemap: state.web.tonemap, aov: state.web.aov, domainView: state.web.domainView, scene: state.web.scene !== false, bloom: state.web.bloom !== false, temporal: state.web.temporal !== false, selfShadow: state.web.selfShadow !== false, selfShadowSteps: clamp(Number.isFinite(Number(state.web.selfShadowSteps)) ? Math.round(Number(state.web.selfShadowSteps)) : 4, 0, 16), selfShadowHalf: state.web.selfShadowHalf === true, motionShutter: clamp(Number.isFinite(Number(state.web.motionShutter)) ? Number(state.web.motionShutter) : 0, 0, 4), volumeLightsOff: { ...(state.web.volumeLightsOff || {}) } };
   if (Number.isFinite(Number(state.web.gamma)) && state.web.gamma !== null) web.gamma = Number(state.web.gamma);
   state.project.web = web;
 }
@@ -2125,13 +2160,19 @@ function lookFromRender() {
 }
 // VolumeLight nodes in the project graph, in the desktop scene order: up to
 // four enabled lights with positive intensity, packed for the WebGL shader.
+function webVolumeLightNodes() {
+  return (graph()?.nodes || []).filter((n) => n.type === "volume_light");
+}
 function webVolumeLights() {
-  const nodes = graph()?.nodes || [];
+  const nodes = webVolumeLightNodes();
+  const off = state.web.volumeLightsOff || {};
   const out = [];
+  let skipped = 0;
   for (const n of nodes) {
-    if (n.type !== "volume_light" || n.enabled === false) continue;
+    if (n.enabled === false || off[n.id] === true) continue;
     const intensity = num(n.intensity, 2.5);
     if (!(intensity > 0)) continue;
+    if (out.length >= 4) { skipped++; continue; }
     const color = arr3(n.color, [1.0, 0.72, 0.42]);
     out.push({
       directional: String(n.kind || "point") === "directional",
@@ -2143,8 +2184,8 @@ function webVolumeLights() {
       angle: Math.max(0, Math.min(89, num(n.angle, 0))),
       shadowDensity: Math.max(0, Math.min(4, num(n.shadow_density, 1.0))),
     });
-    if (out.length >= 4) break;
   }
+  out.skipped = skipped;
   return out;
 }
 function qualityFor() {
@@ -4034,6 +4075,7 @@ async function adoptProject(project, { presetId = null, description = "", title 
     selfShadowSteps: Number.isFinite(Number(project.web?.selfShadowSteps)) ? clamp(Math.round(Number(project.web.selfShadowSteps)), 0, 16) : 4,
     selfShadowHalf: project.web?.selfShadowHalf === true,
     motionShutter: Number.isFinite(Number(project.web?.motionShutter)) ? clamp(Number(project.web.motionShutter), 0, 4) : 0,
+    volumeLightsOff: project.web?.volumeLightsOff && typeof project.web.volumeLightsOff === "object" ? { ...project.web.volumeLightsOff } : {},
   };
   syncWeb();
   syncSkyHdr();
@@ -5005,6 +5047,7 @@ async function saveProject() {
     selfShadow: state.web.selfShadow !== false, selfShadowSteps: state.web.selfShadowSteps,
     selfShadowHalf: state.web.selfShadowHalf === true,
     motionShutter: state.web.motionShutter,
+    volumeLightsOff: { ...(state.web.volumeLightsOff || {}) },
     app: "openember-web", appVersion: state.build.version,
   };
   const canonical = state.engine.normalizeProject(JSON.stringify({ ...p, web }));
