@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { crc32, makeZip, readZip, encodeExrRgba, encodeExrLayers, encodeGif, toHalf, srgbChannelToLinear, validateVdbHeader, fnv1a64Hex, particleFrameList, particleFileName, particleManifestPath, particleExpectedFiles, particleManifestCompatible, particleResumePlan, buildParticleRangeZip, particleZipResumePlan, combineParticleFrames } from "../src/export-formats.js";
+import { crc32, makeZip, readZip, encodeExrRgba, encodeExrLayers, encodeGif, toHalf, srgbChannelToLinear, validateVdbHeader, fnv1a64Hex, particleFrameList, particleFileName, particleManifestPath, particleExpectedFiles, particleManifestCompatible, particleResumePlan, buildParticleRangeZip, particleZipResumePlan, combineParticleFrames, rangeManifestPath, rangeFrameFileName, rangeExpectedFiles, rangeResumePlan, rangeManifest } from "../src/export-formats.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "..", "..");
@@ -580,6 +580,41 @@ print("zipfile ok", len(want))
     const keep = particleResumePlan(combinedManifest, combinedSpec, { "joined.csv": combinedBytes });
     ok("particle combined single-file resume keeps the matching file",
       keep.compatible && keep.reusable.size === 1 && keep.reusable.has("joined.csv"));
+  }
+
+  // -------------------------------------------- GIF / layer EXR folder manifests
+  {
+    const gifSpec = { kind: "gif", format: "gif", name: "clip", joined: true, file: rangeFrameFileName("clip", 0, "gif").replace("_0000.gif", ".gif"), start: 0, end: 1, step: 1, width: 8, height: 8, fps: 12, source_identity: "scene-a" };
+    const frameA = new Uint8Array(8 * 8 * 4).fill(40);
+    const gifBytes = encodeGif(8, 8, [frameA, frameA], 12);
+    const gifEntry = { path: gifSpec.file, frame: null, bytes: gifBytes.length, checksum: fnv1a64Hex(gifBytes), frames: 2, fps: 12 };
+    const gifManifest = rangeManifest(gifSpec, [gifEntry], 0);
+    const gifFolder = path.join(tmp, "gif-folder");
+    fs.mkdirSync(gifFolder, { recursive: true });
+    fs.writeFileSync(path.join(gifFolder, rangeManifestPath(gifSpec.name)), JSON.stringify(gifManifest));
+    fs.writeFileSync(path.join(gifFolder, gifSpec.file), gifBytes);
+    const gifDisk = new Map([[gifSpec.file, fs.readFileSync(path.join(gifFolder, gifSpec.file))]]);
+    const gifKeep = rangeResumePlan(gifManifest, gifSpec, gifDisk);
+    ok("GIF folder manifest resumes the matching joined GIF", gifKeep.compatible && gifKeep.reusable.size === 1 && gifKeep.reusable.has(gifSpec.file), `${gifSpec.file} ${gifBytes.length} bytes checksum ${gifEntry.checksum}`);
+    const badGif = gifBytes.slice(); badGif[10] ^= 0xff;
+    const gifBadPlan = rangeResumePlan(gifManifest, gifSpec, new Map([[gifSpec.file, badGif]]));
+    const gifChanged = rangeResumePlan(gifManifest, { ...gifSpec, fps: 24 }, gifDisk);
+    ok("GIF folder resume rewrites a corrupt GIF or changed fps", gifBadPlan.compatible && gifBadPlan.reusable.size === 0 && !gifChanged.compatible && gifChanged.reusable.size === 0, `bad ${gifBadPlan.reusable.size}, changed fps compatible ${gifChanged.compatible}`);
+
+    const exrSpec = { kind: "exr-layers", format: "exr", name: "shot-layers", joined: false, file: "", start: 2, end: 4, step: 1, width: 8, height: 8, fps: 0, source_identity: "scene-a" };
+    const exrExpected = rangeExpectedFiles(exrSpec);
+    const exrBytes = exrExpected.map((want, i) => encodeExrLayers(8, 8, [{ name: "beauty", rgba: new Float32Array(8 * 8 * 4).fill(0.1 * (i + 1)) }, { name: "depth", rgba: new Float32Array(8 * 8 * 4).fill(0.2) }]));
+    const exrEntries = exrExpected.map((want, i) => ({ path: want.path, frame: want.frame, bytes: exrBytes[i].length, checksum: fnv1a64Hex(exrBytes[i]), layers: 2 }));
+    const exrManifest = rangeManifest(exrSpec, exrEntries, 0);
+    const exrMap = new Map(exrExpected.map((want, i) => [want.path, exrBytes[i]]));
+    const exrKeep = rangeResumePlan(exrManifest, exrSpec, exrMap);
+    const missingMiddle = new Map(exrMap); missingMiddle.delete(exrExpected[1].path);
+    const exrPartial = rangeResumePlan(exrManifest, exrSpec, missingMiddle);
+    ok("Layer EXR folder manifest resumes matching frames and rewrites a missing frame",
+      exrExpected.map((want) => want.path).join(",") === "shot-layers_0002.exr,shot-layers_0003.exr,shot-layers_0004.exr"
+        && exrKeep.compatible && exrKeep.reusable.size === 3 && exrPartial.reusable.size === 2 && !exrPartial.reusable.has("shot-layers_0003.exr")
+        && exrManifest.files.length === 3 && exrManifest.kind === "exr-layers" && exrManifest.resumed === 0,
+      `files ${exrEntries.map((e) => `${e.path}:${e.bytes}`).join(", ")}; keep ${exrKeep.reusable.size}, missing middle keep ${exrPartial.reusable.size}`);
   }
 
   // --------------------------------------------------------------------- VDB

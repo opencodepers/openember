@@ -518,6 +518,22 @@ try {
   numbers.exportVdb = { name: vdbDownload.name, bytes: vdbDownload.buf.length, report: vdbReport };
   ok("OpenVDB export downloads a valid OpenVDB 224 file with density and temperature grids", vdbReport.ok && vdbReport.version === 224 && vdbReport.gridCount === 2 && vdbDownload.buf.length > 10000 && vdbDownload.name.endsWith(".vdb") && /valid OpenVDB/.test(vdbFlash || "") && /2 grid\(s\)/.test(vdbFlash || ""),
     `${vdbDownload.name}, ${Math.round(vdbDownload.buf.length / 1024)} KB, ${vdbReport.note}, magic ${vdbReport.magicOk}`);
+  await page.check("#export-vdb-fuel");
+  await page.check("#export-vdb-velocity");
+  await page.selectOption("#export-vdb-compression", "blosc");
+  const vdbFullDownload = await grabDownload(page, () => page.click("#btn-export-vdb"), 180000);
+  await page.waitForTimeout(200);
+  const vdbFullReport = validateVdbHeader(vdbFullDownload.buf);
+  const vdbFullFlash = await page.locator("#export-flash").textContent();
+  numbers.exportVdbFull = { name: vdbFullDownload.name, bytes: vdbFullDownload.buf.length, report: vdbFullReport };
+  ok("OpenVDB export adds fuel and velocity grids with Blosc compression",
+    vdbFullReport.ok && vdbFullReport.version === 224 && vdbFullReport.gridCount === 4
+      && vdbFullDownload.buf.length > 0 && vdbFullDownload.name.endsWith(".vdb")
+      && /valid OpenVDB/.test(vdbFullFlash || "") && /4 grid\(s\)/.test(vdbFullFlash || ""),
+    `${vdbFullDownload.name}, ${Math.round(vdbFullDownload.buf.length / 1024)} KB, ${vdbFullReport.note}`);
+  await page.uncheck("#export-vdb-fuel");
+  await page.uncheck("#export-vdb-velocity");
+  await page.selectOption("#export-vdb-compression", "none");
 
   if (WANT_SHOTS) {
     await page.evaluate(() => { const body = document.querySelector("#modal-export .oe-modal-body"); if (body) body.scrollTop = body.scrollHeight; });
