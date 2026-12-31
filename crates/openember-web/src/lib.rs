@@ -2714,13 +2714,24 @@ mod tests {
 
     #[test]
     fn vdb_export_fields_and_compression_use_the_shared_encoder() {
-        let grid = openember_core::Grid { size: [16, 16, 16], cell_size: 0.1 };
+        let grid = openember_core::Grid {
+            size: [16, 16, 16],
+            cell_size: 0.1,
+        };
         let n = grid.cell_count();
         let density: Vec<f32> = (0..n).map(|i| (i as f32 * 0.125).sin().abs()).collect();
-        let temperature: Vec<f32> = (0..n).map(|i| (i as f32 * 0.25).cos().abs() * 2.0).collect();
+        let temperature: Vec<f32> = (0..n)
+            .map(|i| (i as f32 * 0.25).cos().abs() * 2.0)
+            .collect();
         let fuel: Vec<f32> = (0..n).map(|i| (i as f32 * 0.5).sin().abs() * 0.4).collect();
         let velocity: Vec<[f32; 3]> = (0..n)
-            .map(|i| [(i % 7) as f32 * 0.1, (i % 5) as f32 * 0.2, (i % 3) as f32 * 0.3])
+            .map(|i| {
+                [
+                    (i % 7) as f32 * 0.1,
+                    (i % 5) as f32 * 0.2,
+                    (i % 3) as f32 * 0.3,
+                ]
+            })
             .collect();
         let fields = [
             openember_io::VdbField::Density,
@@ -2752,7 +2763,12 @@ mod tests {
             let decoded = openember_io::decode_vdb(&bytes).expect("decode");
             assert_eq!(decoded.volume.density.len(), n, "{} density", compression);
             assert_eq!(decoded.volume.velocity.len(), n, "{} velocity", compression);
-            assert_eq!(decoded.fuel_values.as_ref().map(Vec::len), Some(n), "{} fuel", compression);
+            assert_eq!(
+                decoded.fuel_values.as_ref().map(Vec::len),
+                Some(n),
+                "{} fuel",
+                compression
+            );
             let max_v = decoded
                 .volume
                 .velocity
@@ -2761,7 +2777,11 @@ mod tests {
                 .fold(0.0f32, |a, b| a.max(b.abs()));
             assert!(max_v > 0.0, "{} velocity survived", compression);
             sizes.push(bytes.len());
-            println!("VDB_FIELDS compression={} bytes={}", compression, bytes.len());
+            println!(
+                "VDB_FIELDS compression={} bytes={}",
+                compression,
+                bytes.len()
+            );
         }
         assert_eq!(sizes.len(), 3);
     }
@@ -2769,19 +2789,27 @@ mod tests {
     #[test]
     fn vdb_added_grid_cost_measurement() {
         use std::time::Instant;
-        let grid = openember_core::Grid { size: [32, 32, 32], cell_size: 0.05 };
+        let grid = openember_core::Grid {
+            size: [32, 32, 32],
+            cell_size: 0.05,
+        };
         let n = grid.cell_count();
         let density: Vec<f32> = (0..n).map(|i| ((i % 97) as f32 / 97.0) * 1.5).collect();
         let temperature: Vec<f32> = (0..n).map(|i| ((i % 53) as f32 / 53.0) * 3.0).collect();
         let fuel: Vec<f32> = (0..n).map(|i| ((i % 31) as f32 / 31.0) * 0.8).collect();
         let velocity: Vec<[f32; 3]> = (0..n)
-            .map(|i| [
-                ((i % 17) as f32 / 17.0 - 0.5) * 2.0,
-                ((i % 19) as f32 / 19.0 - 0.5) * 2.0,
-                ((i % 23) as f32 / 23.0 - 0.5) * 2.0,
-            ])
+            .map(|i| {
+                [
+                    ((i % 17) as f32 / 17.0 - 0.5) * 2.0,
+                    ((i % 19) as f32 / 19.0 - 0.5) * 2.0,
+                    ((i % 23) as f32 / 23.0 - 0.5) * 2.0,
+                ]
+            })
             .collect();
-        let base_fields = [openember_io::VdbField::Density, openember_io::VdbField::Temperature];
+        let base_fields = [
+            openember_io::VdbField::Density,
+            openember_io::VdbField::Temperature,
+        ];
         let vel_fields = [
             openember_io::VdbField::Density,
             openember_io::VdbField::Temperature,
@@ -2793,11 +2821,36 @@ mod tests {
             openember_io::VdbField::Fuel,
             openember_io::VdbField::Velocity,
         ];
-        let modes: [(&str, &[openember_io::VdbField], &[f32], openember_io::VdbCompression); 4] = [
-            ("density+temperature none", &base_fields, &[], openember_io::VdbCompression::None),
-            ("density+temperature+velocity none", &vel_fields, &[], openember_io::VdbCompression::None),
-            ("density+temperature+fuel+velocity none", &full_fields, &fuel, openember_io::VdbCompression::None),
-            ("density+temperature+fuel+velocity blosc", &full_fields, &fuel, openember_io::VdbCompression::Blosc),
+        let modes: [(
+            &str,
+            &[openember_io::VdbField],
+            &[f32],
+            openember_io::VdbCompression,
+        ); 4] = [
+            (
+                "density+temperature none",
+                &base_fields,
+                &[],
+                openember_io::VdbCompression::None,
+            ),
+            (
+                "density+temperature+velocity none",
+                &vel_fields,
+                &[],
+                openember_io::VdbCompression::None,
+            ),
+            (
+                "density+temperature+fuel+velocity none",
+                &full_fields,
+                &fuel,
+                openember_io::VdbCompression::None,
+            ),
+            (
+                "density+temperature+fuel+velocity blosc",
+                &full_fields,
+                &fuel,
+                openember_io::VdbCompression::Blosc,
+            ),
         ];
         let mut times: Vec<Vec<f64>> = vec![Vec::new(); modes.len()];
         let mut bytes: Vec<usize> = vec![0; modes.len()];
@@ -2831,7 +2884,9 @@ mod tests {
             let median = sorted[sorted.len() / 2];
             println!(
                 "ITEM4_COST mode={name:?} bytes={} median_ms={median:.3} min_ms={:.3} max_ms={:.3}",
-                bytes[index], sorted[0], sorted[sorted.len() - 1]
+                bytes[index],
+                sorted[0],
+                sorted[sorted.len() - 1]
             );
         }
         assert!(bytes[0] > 0);

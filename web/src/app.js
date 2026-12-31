@@ -4702,16 +4702,20 @@ async function exportVdb(options = null) {
   const unitScale = Number(options?.unitScale ?? scaleInput?.value ?? state.web.vdbUnitScale ?? 1);
   const upAxis = String(options?.upAxis ?? axisInput?.value ?? state.web.vdbUpAxis ?? "y").toLowerCase() === "z" ? "z" : "y";
   if (!(Number.isFinite(unitScale) && unitScale > 0)) throw new Error("VDB unit scale must be a positive number of metres per VDB unit");
+  const fields = Array.isArray(options?.fields)
+    ? options.fields.slice()
+    : ["density", "temperature", ...($("#export-vdb-fuel")?.checked ? ["fuel"] : []), ...($("#export-vdb-velocity")?.checked ? ["velocity"] : [])];
+  const compression = String(options?.compression ?? $("#export-vdb-compression")?.value ?? "none").toLowerCase();
   state.web.vdbUnitScale = unitScale;
   state.web.vdbUpAxis = upAxis;
   const bytes = state.solver.enabled
-    ? (await state.solver.client.call("vdb", { unitScale, upAxis })).bytes
-    : state.engine.exportVdb({ unitScale, upAxis });
+    ? (await state.solver.client.call("vdb", { unitScale, upAxis, fields, compression })).bytes
+    : state.engine.exportVdb({ unitScale, upAxis, fields, compression });
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const report = validateVdbHeader(u8);
   const blob = new Blob([u8], { type: "application/octet-stream" });
   downloadBlob(blob, `${docName()}-frame-${String(state.frame).padStart(4, "0")}.vdb`);
-  return { blob, bytes: u8, report };
+  return { blob, bytes: u8, report, fields, compression };
 }
 function exportParticles(format = "json", stream = "full") {
   const text = state.engine.particlesExport(state.frame, format === "csv" ? "csv" : "json", stream !== "points");
