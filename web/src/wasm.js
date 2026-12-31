@@ -122,8 +122,12 @@ export async function loadEngine(url) {
       const unitScale = Number(options.unitScale);
       const scale = Number.isFinite(unitScale) && unitScale > 0 ? unitScale : 1;
       const z = String(options.upAxis || "y").toLowerCase() === "z";
-      if (typeof ex.oe_export_vdb_transform === "function") call(ex.oe_export_vdb_transform(scale, z ? 1 : 0));
-      else call(ex.oe_export_vdb());
+      if (typeof ex.oe_export_vdb_transform === "function") {
+        call(ex.oe_export_vdb_transform(scale, z ? 1 : 0));
+      } else {
+        if (scale !== 1 || z) throw new Error("this solver module does not support VDB unit scale or up axis; rebuild openember_web.wasm");
+        call(ex.oe_export_vdb());
+      }
       const len = ex.oe_vdb_len();
       return new Uint8Array(memory(), ex.oe_vdb_ptr(), len).slice();
     },

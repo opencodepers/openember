@@ -1581,7 +1581,7 @@ function renderDetails() {
 
 // ---------- state sync with the engine ----------
 function syncWeb() {
-  const web = { version: 1, resolution: state.web.resolution, quality: state.web.quality, tonemap: state.web.tonemap, aov: state.web.aov, domainView: state.web.domainView, scene: state.web.scene !== false, bloom: state.web.bloom !== false, temporal: state.web.temporal !== false, selfShadow: state.web.selfShadow !== false, selfShadowSteps: clamp(Number.isFinite(Number(state.web.selfShadowSteps)) ? Math.round(Number(state.web.selfShadowSteps)) : 4, 0, 16), selfShadowHalf: state.web.selfShadowHalf === true, motionShutter: clamp(Number.isFinite(Number(state.web.motionShutter)) ? Number(state.web.motionShutter) : 0, 0, 4), volumeLightsOff: { ...(state.web.volumeLightsOff || {}) } };
+  const web = { version: 1, resolution: state.web.resolution, quality: state.web.quality, tonemap: state.web.tonemap, aov: state.web.aov, domainView: state.web.domainView, scene: state.web.scene !== false, bloom: state.web.bloom !== false, temporal: state.web.temporal !== false, selfShadow: state.web.selfShadow !== false, selfShadowSteps: clamp(Number.isFinite(Number(state.web.selfShadowSteps)) ? Math.round(Number(state.web.selfShadowSteps)) : 4, 0, 16), selfShadowHalf: state.web.selfShadowHalf === true, motionShutter: clamp(Number.isFinite(Number(state.web.motionShutter)) ? Number(state.web.motionShutter) : 0, 0, 4), volumeLightsOff: { ...(state.web.volumeLightsOff || {}) }, vdbUnitScale: Number.isFinite(Number(state.web.vdbUnitScale)) && Number(state.web.vdbUnitScale) > 0 ? Number(state.web.vdbUnitScale) : 1, vdbUpAxis: String(state.web.vdbUpAxis || "y").toLowerCase() === "z" ? "z" : "y" };
   if (Number.isFinite(Number(state.web.gamma)) && state.web.gamma !== null) web.gamma = Number(state.web.gamma);
   state.project.web = web;
 }
@@ -3969,6 +3969,10 @@ async function adoptProject(project, { presetId = null, description = "", title 
     vdbUnitScale: Number.isFinite(Number(project.web?.vdbUnitScale)) && Number(project.web.vdbUnitScale) > 0 ? Number(project.web.vdbUnitScale) : 1,
     vdbUpAxis: String(project.web?.vdbUpAxis || "y").toLowerCase() === "z" ? "z" : "y",
   };
+  const vdbScaleInput = $("#export-vdb-unit-scale");
+  if (vdbScaleInput) vdbScaleInput.value = String(state.web.vdbUnitScale);
+  const vdbAxisInput = $("#export-vdb-up-axis");
+  if (vdbAxisInput) vdbAxisInput.value = state.web.vdbUpAxis;
   syncWeb();
   syncSkyHdr();
   state.view = AOV_TABS[state.web.aov] ?? 0;
@@ -4947,6 +4951,8 @@ async function saveProject() {
     selfShadowHalf: state.web.selfShadowHalf === true,
     motionShutter: state.web.motionShutter,
     volumeLightsOff: { ...(state.web.volumeLightsOff || {}) },
+    vdbUnitScale: Number.isFinite(Number(state.web.vdbUnitScale)) && Number(state.web.vdbUnitScale) > 0 ? Number(state.web.vdbUnitScale) : 1,
+    vdbUpAxis: String(state.web.vdbUpAxis || "y").toLowerCase() === "z" ? "z" : "y",
     app: "openember-web", appVersion: state.build.version,
   };
   const canonical = state.engine.normalizeProject(JSON.stringify({ ...p, web }));
@@ -6124,6 +6130,13 @@ function bindEvents() {
       setFlash(`Saved a ${w} × ${h} animated GIF (${Math.round(out.blob.size / 1024)} KB, ${out.frames} frames at ${out.fps} fps).`, "ok");
     } catch (err) { setFlash("GIF export failed: " + shortError(err.message), "error"); }
     finally { btn.disabled = false; }
+  });
+  $("#export-vdb-unit-scale")?.addEventListener("change", (e) => {
+    const value = Number(e.target.value);
+    if (Number.isFinite(value) && value > 0) state.web.vdbUnitScale = value;
+  });
+  $("#export-vdb-up-axis")?.addEventListener("change", (e) => {
+    state.web.vdbUpAxis = String(e.target.value).toLowerCase() === "z" ? "z" : "y";
   });
   $("#btn-export-vdb").addEventListener("click", async () => {
     const btn = $("#btn-export-vdb");

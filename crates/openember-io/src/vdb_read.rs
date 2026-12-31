@@ -462,9 +462,18 @@ fn extract_shape(
             ),
         });
     }
+    let world_cell = transform.world_cell_size(vx as f32);
+    if !world_cell.is_finite() || world_cell <= 0.0 {
+        return Err(ExportError::VdbUnsupported {
+            message: format!(
+                "grid \"{name}\" has a scene cell size of {world_cell} metres at unit scale {}; it must be finite and positive",
+                transform.unit_scale
+            ),
+        });
+    }
     let shape = Grid {
         size,
-        cell_size: transform.world_cell_size(vx as f32),
+        cell_size: world_cell,
     };
     Ok((shape, cells as usize, min))
 }

@@ -105,6 +105,10 @@ pub fn load_sky_hdr(path: &Path) -> Result<SkyRadiance, SkyHdrError> {
             path: path.to_path_buf(),
             reason: message,
         },
+        ParseError::Io(source) => SkyHdrError::Io {
+            path: path.to_path_buf(),
+            source,
+        },
     })
 }
 
@@ -112,6 +116,7 @@ pub fn load_sky_hdr(path: &Path) -> Result<SkyRadiance, SkyHdrError> {
 enum ParseError {
     Header(String),
     Data(String),
+    Io(std::io::Error),
 }
 
 #[cfg(test)]
@@ -134,9 +139,7 @@ impl<R: std::io::Read> Stream<R> {
                 Ok(0) => return Ok(None),
                 Ok(_) => return Ok(Some(one[0])),
                 Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(error) => {
-                    return Err(ParseError::Data(format!("cannot read sky HDR: {error}")));
-                }
+                Err(error) => return Err(ParseError::Io(error)),
             }
         }
     }
@@ -176,9 +179,7 @@ impl<R: std::io::Read> Stream<R> {
                 Ok(0) => return Err(ParseError::Data("truncated scanline".to_string())),
                 Ok(n) => filled += n,
                 Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(error) => {
-                    return Err(ParseError::Data(format!("cannot read sky HDR: {error}")));
-                }
+                Err(error) => return Err(ParseError::Io(error)),
             }
         }
         Ok(true)
@@ -319,10 +320,7 @@ fn read_scanline<R: std::io::Read>(
 ) -> Result<Vec<[f32; 3]>, ParseError> {
     let w = width as usize;
     let mut head = [0u8; 4];
-    if !stream
-        .exact(&mut head)
-        .map_err(|_| ParseError::Data("truncated scanline header".to_string()))?
-    {
+    if !stream.exact(&mut head)? {
         return Err(ParseError::Data("truncated scanline header".to_string()));
     }
     // New-style adaptive RLE scanline: 2 2 hi lo with width in the last two.
@@ -353,9 +351,9 @@ fn read_scanline<R: std::io::Read>(
                         return Err(ParseError::Data("bad RLE literal".to_string()));
                     }
                     let mut literal = vec![0u8; count];
-                    stream
-                        .exact(&mut literal)
-                        .map_err(|_| ParseError::Data("bad RLE literal".to_string()))?;
+                    if !stream.exact(&mut literal)? {
+                        return Err(ParseError::Data("truncated RLE literal".to_string()));
+                    }
                     channel[x..x + count].copy_from_slice(&literal);
                     x += count;
                 } else {
@@ -375,15 +373,17 @@ fn read_scanline<R: std::io::Read>(
             .collect());
     }
     // Old flat RGBE scanline, four bytes per pixel; the header bytes are the
-    // first pixel.
+    // first pixel. Read the remaining pixels of this row in one request.
     let mut row = Vec::with_capacity(w);
     row.push(rgbe_to_float(head));
-    for _ in 1..w {
-        let mut pixel = [0u8; 4];
-        stream
-            .exact(&mut pixel)
-            .map_err(|_| ParseError::Data("truncated flat scanline".to_string()))?;
-        row.push(rgbe_to_float(pixel));
+    if w > 1 {
+        let mut rest = vec![0u8; (w - 1) * 4];
+        if !stream.exact(&mut rest)? {
+            return Err(ParseError::Data("truncated flat scanline".to_string()));
+        }
+        for pixel in rest.chunks_exact(4) {
+            row.push(rgbe_to_float([pixel[0], pixel[1], pixel[2], pixel[3]]));
+        }
     }
     Ok(row)
 }
@@ -559,6 +559,26 @@ mod tests {
         std::fs::remove_file(&path).ok();
         let parsed = parse_sky_hdr(&data).expect("bytes");
         assert_eq!(streamed, parsed);
+    }
+
+    #[test]
+    fn truncated_flat_and_rle_payloads_are_rejected() {
+        let mut flat = b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 2\n".to_vec();
+        flat.extend_from_slice(&[128, 0, 0, 129]);
+        let error = parse_sky_hdr(&flat).expect_err("truncated flat pixel");
+        assert!(
+            matches!(&error, ParseError::Data(message) if message.contains("truncated flat scanline")),
+            "unexpected error: {error:?}"
+        );
+
+        // RLE scanline whose first channel literal has a count but no payload.
+        let mut rle = b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 2\n".to_vec();
+        rle.extend_from_slice(&[2, 2, 0, 2, 2]);
+        let error = parse_sky_hdr(&rle).expect_err("truncated RLE literal");
+        assert!(
+            matches!(&error, ParseError::Data(message) if message.contains("truncated")),
+            "unexpected error: {error:?}"
+        );
     }
 
     #[test]

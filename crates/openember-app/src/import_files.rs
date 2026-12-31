@@ -334,6 +334,9 @@ pub(crate) fn read_volume_with_transform(
     path: &Path,
     transform: openember_io::VdbTransform,
 ) -> Result<VolumeGrid, String> {
+    transform
+        .validate()
+        .map_err(|error| format!("volume {}: {error}", path.display()))?;
     let bytes = std::fs::read(path)
         .map_err(|error| format!("cannot read volume {}: {error}", path.display()))?;
     if bytes.len() >= 4 && bytes[..4] == [0x20, 0x42, 0x44, 0x56] {
@@ -408,9 +411,34 @@ pub(crate) fn read_volume_with_transform(
             path.display()
         ));
     }
+    let world_cell = transform.world_cell_size(cell_size);
+    if !world_cell.is_finite() || world_cell <= 0.0 {
+        return Err(format!(
+            "volume {} has a scene cell size of {world_cell} metres at unit scale {}; it must be finite and positive",
+            path.display(),
+            transform.unit_scale
+        ));
+    }
+    let (size, density) = if transform.up_axis == openember_io::VdbUpAxis::Z {
+        let [nx, file_y, file_z] = size;
+        let (ny, nz) = (file_z, file_y);
+        let mut scene = vec![0.0f32; density.len()];
+        for z in 0..nz {
+            for y in 0..ny {
+                for x in 0..nx {
+                    let world = (x + nx * (y + ny * z)) as usize;
+                    let file = (x + nx * (z + nz * y)) as usize;
+                    scene[world] = density[file];
+                }
+            }
+        }
+        ([nx, ny, nz], scene)
+    } else {
+        (size, density)
+    };
     Ok(VolumeGrid {
         size,
-        cell_size,
+        cell_size: world_cell,
         density,
         temperature: None,
         fuel: None,

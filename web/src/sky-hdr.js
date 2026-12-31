@@ -55,8 +55,10 @@ class ChunkReader {
     const out = new Uint8Array(n);
     let filled = 0;
     while (filled < n) {
-      if (this.chunks.length === 0 && !(await this.pull())) {
-        this.errs.data(`truncated ${what}`);
+      while (this.chunks.length === 0) {
+        if (!(await this.pull())) {
+          this.errs.data(`truncated ${what}`);
+        }
       }
       const chunk = this.chunks[0];
       const take = Math.min(n - filled, chunk.length - this.offset);
@@ -135,12 +137,16 @@ async function parseScanline(source, width, errs) {
     }
     return row;
   }
-  // Old flat RGBE scanline: the header bytes are the first pixel.
+  // Old flat RGBE scanline: the header bytes are the first pixel. Read the
+  // remaining pixels of this row in one request, then decode synchronously.
   const row = new Array(w);
   row[0] = rgbeToFloat(h0, h1, h2, h3);
-  for (let x = 1; x < w; x++) {
-    const pixel = await source.exact(4, "flat scanline");
-    row[x] = rgbeToFloat(pixel[0], pixel[1], pixel[2], pixel[3]);
+  if (w > 1) {
+    const rest = await source.exact((w - 1) * 4, "flat scanline");
+    for (let x = 1; x < w; x++) {
+      const at = (x - 1) * 4;
+      row[x] = rgbeToFloat(rest[at], rest[at + 1], rest[at + 2], rest[at + 3]);
+    }
   }
   return row;
 }
@@ -255,7 +261,16 @@ export async function parseSkyHdrStream(body, path) {
   if (body && typeof body.getReader === "function") {
     reader = body.getReader();
   } else if (body && typeof body[Symbol.asyncIterator] === "function") {
-    reader = body[Symbol.asyncIterator]();
+    const iterator = body[Symbol.asyncIterator]();
+    reader = {
+      read: async () => {
+        const step = await iterator.next();
+        return { value: step.value, done: Boolean(step.done) };
+      },
+      cancel: async () => {
+        if (typeof iterator.return === "function") await iterator.return();
+      },
+    };
   } else {
     throw new Error(`sky HDR stream for ${path} is not readable`);
   }

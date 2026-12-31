@@ -176,6 +176,19 @@ impl VdbTransform {
     pub fn world_cell_size(&self, file_voxel: f32) -> f32 {
         file_voxel * self.unit_scale
     }
+
+    /// File voxel size for a world cell size, rejecting a quotient that is
+    /// not finite and positive at this unit scale.
+    pub fn checked_file_voxel_size(&self, cell_size: f32) -> Result<f32, String> {
+        let file = self.file_voxel_size(cell_size);
+        if !file.is_finite() || file <= 0.0 {
+            return Err(format!(
+                "unit scale {} turns cell size {cell_size} metres into a file voxel size of {file}; it must be finite and positive",
+                self.unit_scale
+            ));
+        }
+        Ok(file)
+    }
 }
 
 /// One simulation field that a VDB export can write as a grid.
@@ -301,6 +314,9 @@ pub fn write_vdb_with_fields_transform(
     validate_fields(grid, data, background)?;
     transform
         .validate()
+        .map_err(|message| ExportError::VdbEncode { message })?;
+    transform
+        .checked_file_voxel_size(grid.cell_size)
         .map_err(|message| ExportError::VdbEncode { message })?;
     check_limits(grid.size)?;
     let fields = canonical_fields(data.fields);
@@ -499,6 +515,9 @@ pub fn write_vdb_with_options_transform(
     transform
         .validate()
         .map_err(|message| ExportError::VdbEncode { message })?;
+    transform
+        .checked_file_voxel_size(grid.cell_size)
+        .map_err(|message| ExportError::VdbEncode { message })?;
     check_limits(grid.size)?;
     let has_velocity = volume
         .velocity
@@ -645,6 +664,9 @@ pub fn encode_vdb_compact_with_transform(
 ) -> Result<Vec<u8>, ExportError> {
     transform
         .validate()
+        .map_err(|message| ExportError::VdbEncode { message })?;
+    transform
+        .checked_file_voxel_size(grid.cell_size)
         .map_err(|message| ExportError::VdbEncode { message })?;
     if transform.is_default() {
         return encode_vdb_compact(grid, density, temperature, background);
