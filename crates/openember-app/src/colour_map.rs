@@ -59,6 +59,7 @@ pub fn ramp_of(graph: &Graph, render: NodeId) -> Option<openember_graph::ColourR
 /// node changed it.
 pub fn apply(graph: &Graph, render: NodeId, look: &mut LookSettings) -> bool {
     let mut changed = false;
+    let mut ramp_temperature = false;
     // Far end first, so the ramp is written before the nodes that change it.
     for id in chain(graph, render).into_iter().rev() {
         let Some(node) = graph.node(id) else {
@@ -66,20 +67,25 @@ pub fn apply(graph: &Graph, render: NodeId, look: &mut LookSettings) -> bool {
         };
         match &node.kind {
             NodeKind::ColourRamp(params) => {
+                // Explicit zero (or negative) strength turns the ramp off and
+                // leaves the prior look unchanged, including the blackbody
+                // fallback.
+                if params.strength <= 0.0 {
+                    continue;
+                }
                 look.ramp = pack_ramp(params);
                 look.ramp_blackbody = 0;
                 let age_field = params.age_field || std::env::var("OPENEMBER_AGE").is_ok();
+                ramp_temperature = params.channel == RampChannel::Temperature;
                 look.ramp_source = if age_field && params.channel == RampChannel::Age {
                     4
                 } else {
                     params.source_code()
                 };
-                look.ramp_scale =
-                    if params.channel == RampChannel::Temperature || params.source_code() == 4 {
-                        1.0
-                    } else {
-                        1000.0
-                    };
+                // Only temperature packs kelvin control points (300..920);
+                // every other source, including smoke age source 4, uses the
+                // 0..1000 axis.
+                look.ramp_scale = if ramp_temperature { 1.0 } else { 1000.0 };
                 changed = true;
             }
             NodeKind::GradientMap(params) => {
@@ -90,8 +96,9 @@ pub fn apply(graph: &Graph, render: NodeId, look: &mut LookSettings) -> bool {
                     point[3] *= gain;
                 }
                 if params.invert {
+                    let span = if ramp_temperature { 1220.0 } else { 1000.0 };
                     for point in look.ramp.iter_mut() {
-                        point[0] = 1000.0 - point[0];
+                        point[0] = span - point[0];
                     }
                     look.ramp.reverse();
                 }
@@ -620,6 +627,160 @@ mod tests {
         assert!(apply(&graph, render, &mut look));
         assert_eq!(look.shade_colour_on, 1);
         assert!(triple(look.shade_colour, [0.5, 0.25, 0.5]));
+    }
+
+    #[test]
+    fn v064_flame_ramp_fixtures_match_the_web_check() {
+        fn triple(a: [f32; 3], b: [f32; 3]) -> bool {
+            (0..3).all(|i| (a[i] - b[i]).abs() < 2.0e-4)
+        }
+        let mut ramp = ColourRampParams {
+            stops: vec![
+                RampStop::new(0.0, [0.0, 0.0, 1.0]),
+                RampStop::new(1.0, [0.8, 0.6, 0.4]),
+                RampStop::new(0.5, [1.0, 0.5, 0.0]),
+            ],
+            channel: RampChannel::Age,
+            age_field: false,
+            strength: 1.0,
+        };
+        let mut graph = Graph::default();
+        let render = graph
+            .add_node(NodeKind::Render(Default::default()))
+            .unwrap();
+        let ramp_node = graph.add_node(NodeKind::ColourRamp(ramp.clone())).unwrap();
+        graph
+            .add_link(
+                PinRef::new(ramp_node, Pin::output(PinKind::Colour)),
+                PinRef::new(render, Pin::input(PinKind::Colour)),
+            )
+            .unwrap();
+        let mut look = LookSettings::fire();
+        assert!(apply(&graph, render, &mut look));
+        assert_eq!(look.ramp_blackbody, 0);
+        assert_eq!(look.ramp_source, 2);
+        assert!((look.ramp_scale - 1000.0).abs() < 1.0e-4);
+        assert!(triple(look.ramp_color(0.0), [0.0, 0.0, 1.0]));
+        assert!(triple(look.ramp_color(250.0), [0.5, 0.25, 0.5]));
+        assert!(triple(
+            look.ramp_color(500.0),
+            [0.8, 0.43333334, 0.23333333]
+        ));
+        assert!(triple(look.ramp_color(750.0), [0.9, 0.55, 0.2]));
+        assert!(triple(look.ramp_color(1000.0), [0.8, 0.6, 0.4]));
+        // Density/speed use place * scale, age height uses the same 0..1000 axis.
+        assert!(triple(
+            look.ramp_color(0.5 * look.ramp_scale),
+            [0.8, 0.43333334, 0.23333333]
+        ));
+        assert!(triple(
+            look.ramp_color(0.25 * look.ramp_scale),
+            [0.5, 0.25, 0.5]
+        ));
+
+        // Temperature ramp keeps kelvin control points (300..920 for the fixture)
+        // and a sample at temperature t reads 300 + t * 620.
+        ramp.channel = RampChannel::Temperature;
+        let mut temp_graph = Graph::default();
+        let temp_render = temp_graph
+            .add_node(NodeKind::Render(Default::default()))
+            .unwrap();
+        let temp_node = temp_graph.add_node(NodeKind::ColourRamp(ramp)).unwrap();
+        temp_graph
+            .add_link(
+                PinRef::new(temp_node, Pin::output(PinKind::Colour)),
+                PinRef::new(temp_render, Pin::input(PinKind::Colour)),
+            )
+            .unwrap();
+        let mut temp_look = LookSettings::fire();
+        assert!(apply(&temp_graph, temp_render, &mut temp_look));
+        assert_eq!(temp_look.ramp_source, 0);
+        assert!((temp_look.ramp_scale - 1.0).abs() < 1.0e-4);
+        assert!((temp_look.ramp[0][0] - 300.0).abs() < 1.0e-3);
+        assert!((temp_look.ramp[3][0] - 920.0).abs() < 1.0e-3);
+        assert!(triple(temp_look.ramp_color(300.0), [0.0, 0.0, 1.0]));
+        assert!(triple(
+            temp_look.ramp_color(300.0 + 0.5 * 620.0),
+            [0.8, 0.43333334, 0.23333333]
+        ));
+        assert!(triple(temp_look.ramp_color(920.0), [0.8, 0.6, 0.4]));
+    }
+
+    #[test]
+    fn v064_review_colour_ramp_edges_match_the_web_check() {
+        use openember_graph::GradientMapParams;
+        fn triple(a: [f32; 3], b: [f32; 3]) -> bool {
+            (0..3).all(|i| (a[i] - b[i]).abs() < 2.0e-4)
+        }
+        let wire = |graph: &mut Graph, from: NodeId, to: NodeId| {
+            graph
+                .add_link(
+                    PinRef::new(from, Pin::output(PinKind::Colour)),
+                    PinRef::new(to, Pin::input(PinKind::Colour)),
+                )
+                .unwrap();
+        };
+        let rb = ColourRampParams {
+            stops: vec![
+                RampStop::new(0.0, [1.0, 0.0, 0.0]),
+                RampStop::new(1.0, [0.0, 0.0, 1.0]),
+            ],
+            channel: RampChannel::Age,
+            age_field: true,
+            strength: 1.0,
+        };
+
+        // age_field true uses source 4 on the 0..1000 height axis.
+        let mut graph = Graph::default();
+        let render = graph
+            .add_node(NodeKind::Render(Default::default()))
+            .unwrap();
+        let ramp_node = graph.add_node(NodeKind::ColourRamp(rb.clone())).unwrap();
+        wire(&mut graph, ramp_node, render);
+        let mut look = LookSettings::fire();
+        assert!(apply(&graph, render, &mut look));
+        assert_eq!(look.ramp_source, 4);
+        assert!((look.ramp_scale - 1000.0).abs() < 1.0e-4);
+        assert!(triple(look.ramp_color(250.0), [0.75, 0.0, 0.25]));
+
+        // Explicit zero strength leaves the preset look and blackbody alone.
+        let mut zero = rb.clone();
+        zero.strength = 0.0;
+        let mut zero_graph = Graph::default();
+        let zero_render = zero_graph
+            .add_node(NodeKind::Render(Default::default()))
+            .unwrap();
+        let zero_node = zero_graph.add_node(NodeKind::ColourRamp(zero)).unwrap();
+        wire(&mut zero_graph, zero_node, zero_render);
+        let mut zero_look = LookSettings::fire();
+        assert!(!apply(&zero_graph, zero_render, &mut zero_look));
+        assert_eq!(zero_look.ramp_blackbody, 1);
+        assert_eq!(zero_look.ramp, openember_render::blackbody_ramp());
+
+        // Inverted temperature ramp reflects about 1220, not 1000.
+        let mut temp = rb.clone();
+        temp.channel = RampChannel::Temperature;
+        temp.age_field = false;
+        let mut inv_graph = Graph::default();
+        let inv_render = inv_graph
+            .add_node(NodeKind::Render(Default::default()))
+            .unwrap();
+        let inv_ramp = inv_graph.add_node(NodeKind::ColourRamp(temp)).unwrap();
+        let inv_map = inv_graph
+            .add_node(NodeKind::GradientMap(GradientMapParams {
+                invert: true,
+                ..GradientMapParams::default()
+            }))
+            .unwrap();
+        wire(&mut inv_graph, inv_ramp, inv_map);
+        wire(&mut inv_graph, inv_map, inv_render);
+        let mut inv_look = LookSettings::fire();
+        assert!(apply(&inv_graph, inv_render, &mut inv_look));
+        assert!((inv_look.ramp[0][0] - 300.0).abs() < 1.0e-3);
+        assert!((inv_look.ramp[3][0] - 920.0).abs() < 1.0e-3);
+        assert!(triple(inv_look.ramp_color(300.0), [0.0, 0.0, 1.0]));
+        assert!(triple(inv_look.ramp_color(920.0), [1.0, 0.0, 0.0]));
+        assert!(triple(inv_look.ramp_color(610.0), [0.5, 0.0, 0.5]));
     }
 
     #[test]

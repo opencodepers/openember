@@ -242,7 +242,7 @@ function genericNodeNote(type) {
     return "Parameters edit and save in the project. The browser build does not evaluate this modulator kind yet; the desktop app drives keyed parameters with it.";
   }
   if (type === "colour_ramp" || type === "gradient_map" || type === "colour_adjust" || type === "colour" || type === "colour_selector") {
-    return "The browser evaluates this colour node with the desktop maths and parameter names (ramp sampling/packing, selector, gradient map, hue/saturation/brightness/contrast adjust, flat colour) and shows the value here and through window.__openember.colourValue. When the node is wired into the Render Colour input, the evaluated colour look drives the viewport (background, smoke shade colour, and the exposed look.colourGraph ramp); without a wired colour node the viewport keeps the plain Render look.";
+    return "The browser evaluates this colour node with the desktop maths and parameter names (ramp sampling/packing, selector, gradient map, hue/saturation/brightness/contrast adjust, flat colour) and shows the value here and through window.__openember.colourValue. When the node is wired into the Render Colour input, the evaluated colour look drives the viewport (background, smoke shade colour, and the flame colour ramp); without a wired colour node the viewport keeps the plain Render look and the gas-temperature blackbody flame.";
   }
   return `Parameters edit and save in the project. The browser viewport and CPU solver do not run a ${NODE_TYPE_LABELS[type] || type} node; the desktop app does.`;
 }
@@ -2085,7 +2085,7 @@ function lookFromRender() {
     shade_colour_on: 0,
   };
   const colour = colourLook(graph(), r.id, colourBase);
-  const look = { ...base, colourGraph: { changed: false } };
+  const look = { ...base, colourGraph: { changed: false }, flameRamp: { on: 0, ramp: [], source: 0, scale: 1 } };
   if (colour.changed) {
     const c = colour.look;
     look.bgTop = c.background_top;
@@ -2103,6 +2103,18 @@ function lookFromRender() {
       background_top: c.background_top.slice(),
       background_bottom: c.background_bottom.slice(),
     };
+    // 0.64.0: when a wired Colour Ramp (with any map/adjust) supplies the
+    // artist ramp, the flame shader samples its four packed points with the
+    // desktop colour_map source semantics. Otherwise the blackbody fallback
+    // stays on.
+    if (c.ramp_blackbody === 0) {
+      look.flameRamp = {
+        on: 1,
+        ramp: c.ramp.map((point) => point.slice()),
+        source: c.ramp_source,
+        scale: c.ramp_scale,
+      };
+    }
   }
   return look;
 }
