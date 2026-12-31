@@ -3100,7 +3100,7 @@ try {
     await vPage.waitForTimeout(200);
     const vdbExportFlash = await vPage.locator("#export-flash").textContent();
     const vdbHeader = validateVdbHeader(vdbFile.buf);
-    await vPage.click("#btn-reset");
+    await vPage.evaluate(() => document.querySelector("#btn-reset").click());
     await vPage.waitForFunction(() => window.__openember.fields().densitySum === 0, null, { timeout: 30000 });
     const vdbReset = await vPage.evaluate(() => window.__openember.fields());
     await vPage.setInputFiles("#file-vdb-import", vdbFile.path);
