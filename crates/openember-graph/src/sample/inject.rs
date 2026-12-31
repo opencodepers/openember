@@ -91,22 +91,31 @@ pub fn emitter_fields_with_span(
     let mut low = [f32::MAX; 3];
     let mut high = [f32::MIN; 3];
     for emitter in &active {
-        let (min, max) = shape::bounds(&emitter.shape);
-        for axis in 0..3 {
-            low[axis] = low[axis].min(min[axis]);
-            high[axis] = high[axis].max(max[axis]);
-        }
+        let (mut min, mut max) = shape::bounds(&emitter.shape);
         if !emitter.samples.is_empty() {
-            let (min, max) = mesh::bounds(&emitter.samples);
+            let (mesh_min, mesh_max) = mesh::bounds(&emitter.samples);
             for axis in 0..3 {
-                low[axis] = low[axis].min(min[axis]);
-                high[axis] = high[axis].max(max[axis]);
+                min[axis] = min[axis].min(mesh_min[axis]);
+                max[axis] = max[axis].max(mesh_max[axis]);
             }
         }
         if emitter.flame_sheet > 0.0 {
             let sheet_y = emitter.shape.position[1] + emitter.sheet_height.max(0.0);
-            low[1] = low[1].min(sheet_y - 0.08);
-            high[1] = high[1].max(sheet_y + 0.08);
+            min[1] = min[1].min(sheet_y - 0.08);
+            max[1] = max[1].max(sheet_y + 0.08);
+        }
+        // The leaning path moves every point above the base sideways, so the
+        // sampled box grows by the widest horizontal shift.
+        let lean = emitter.lean_angle.to_radians().tan().abs();
+        let rise = (max[1] - emitter.shape.position[1]).max(0.0);
+        let shift = rise * lean;
+        min[0] -= shift;
+        max[0] += shift;
+        min[2] -= shift;
+        max[2] += shift;
+        for axis in 0..3 {
+            low[axis] = low[axis].min(min[axis]);
+            high[axis] = high[axis].max(max[axis]);
         }
     }
     // The puffs of every particle emitter and burst, placed from their own
@@ -123,7 +132,28 @@ pub fn emitter_fields_with_span(
     // thousands of points.
     let sample_cells: Vec<Vec<u32>> = active
         .iter()
-        .map(|emitter| mesh::sample_cells(grid, &emitter.samples))
+        .map(|emitter| {
+            if emitter.samples.is_empty() {
+                return Vec::new();
+            }
+            // Lean the mesh samples before their cells are computed, so the
+            // leaned point tested in the cell loop finds the same cell.
+            let base_y = emitter.shape.position[1];
+            let lean = emitter.lean_angle.to_radians().tan();
+            let leaned: Vec<[f32; 3]> = emitter
+                .samples
+                .iter()
+                .map(|sample| {
+                    let rise = (sample[1] - base_y).max(0.0);
+                    let mut position = *sample;
+                    if rise > 0.0 && lean.abs() > 1.0e-6 {
+                        position[0] -= rise * lean;
+                    }
+                    position
+                })
+                .collect();
+            mesh::sample_cells(grid, &leaned)
+        })
         .collect();
     let cell = grid.cell_size;
     let half = [
@@ -349,6 +379,17 @@ fn cell_source(
         if blend <= 0.0 {
             continue;
         }
+        // 0.60.0 emitter path: the base stays at the shape and gas higher up
+        // shifts along the lean angle. Sampling the shifted point bends the
+        // whole source path, including its masks and flame sheet.
+        let base_y = emitter.shape.position[1];
+        let rise = (point[1] - base_y).max(0.0);
+        let lean = emitter.lean_angle.to_radians().tan();
+        let point = if rise > 0.0 && lean.abs() > 1.0e-6 {
+            [point[0] - rise * lean, point[1], point[2]]
+        } else {
+            point
+        };
         let own_mask = crate::masks::combined_mask_factor(&emitter.masks, point);
         if own_mask <= 0.0 {
             continue;
@@ -430,8 +471,10 @@ fn cell_source(
             } else {
                 ring.lateral[channel] * emitter.velocity_rate
             };
-            *slot +=
-                (axis[channel] * speed + lateral) * w * emitter.shape.mesh.velocity_mask[channel];
+            let path_push = if channel == 0 { lean_speed * lean } else { 0.0 };
+            *slot += (axis[channel] * speed + lateral + path_push)
+                * w
+                * emitter.shape.mesh.velocity_mask[channel];
         }
         // Emitter pressure: a radial push away from the shape centre that fades
         // to zero at the shape edge plus the falloff distance. Zero is off, so

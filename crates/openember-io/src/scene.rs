@@ -109,6 +109,12 @@ pub struct SceneSim {
     /// Pressure residual tolerance for the CPU solver (v0.59.0).
     #[serde(default = "default_pressure_tolerance")]
     pub pressure_tolerance: f32,
+    /// Thin-sheet flame curl strength in inverse seconds (v0.60.0).
+    #[serde(default)]
+    pub flame_curl: f32,
+    /// Thin-sheet flame tear threshold in inverse seconds (v0.60.0).
+    #[serde(default)]
+    pub flame_tear: f32,
 }
 
 fn default_subgrid_octaves() -> u32 {
@@ -189,6 +195,8 @@ impl From<&SimParams> for SceneSim {
             turbulence_time_scale: params.turbulence_time_scale,
             fast_projection: params.fast_projection,
             pressure_tolerance: params.pressure_tolerance,
+            flame_curl: params.flame_curl,
+            flame_tear: params.flame_tear,
         }
     }
 }
@@ -247,6 +255,16 @@ impl SceneSim {
             reaction_sheet: 0.0,
             sheet_thickness: 0.25,
             fast_projection: self.fast_projection,
+            flame_curl: if self.flame_curl.is_finite() {
+                self.flame_curl.clamp(0.0, 8.0)
+            } else {
+                0.0
+            },
+            flame_tear: if self.flame_tear.is_finite() {
+                self.flame_tear.clamp(0.0, 50.0)
+            } else {
+                0.0
+            },
             pressure_tolerance: if self.pressure_tolerance.is_finite() {
                 self.pressure_tolerance.clamp(0.0, 10.0)
             } else {

@@ -94,6 +94,16 @@ pub struct SimParams {
     /// stops early. On the GPU fast path the residual is read back after each
     /// sweep and the GPU stops when it is at or below this tolerance.
     pub pressure_tolerance: f32,
+    /// Curl strength of the thin-sheet flame solver, in inverse seconds. The
+    /// solver reads local flow vorticity, boosts the reaction sheet where the
+    /// gas curls, and adds a baroclinic swirl along the temperature gradient.
+    /// Zero leaves the old combustion path bit for bit.
+    pub flame_curl: f32,
+    /// Tear threshold of the thin-sheet flame solver, in inverse seconds.
+    /// Where local shear strain exceeds this value the sheet quenches and
+    /// leaves unburned fuel, so the flame tears into separate wisps. Zero
+    /// turns tearing off.
+    pub flame_tear: f32,
 }
 
 impl Default for SimParams {
@@ -132,6 +142,8 @@ impl Default for SimParams {
             sheet_thickness: 0.25,
             fast_projection: false,
             pressure_tolerance: 0.05,
+            flame_curl: 0.0,
+            flame_tear: 0.0,
         }
     }
 }

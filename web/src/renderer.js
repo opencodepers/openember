@@ -104,6 +104,7 @@ uniform float uAspect;
 uniform float uExposure;
 uniform float uEmission;
 uniform float uAbsorb;
+uniform float uSplit;
 uniform float uScatter;
 uniform float uAmbient;
 uniform float uVignette;
@@ -488,8 +489,9 @@ void main() {
           // Blue chemiluminescence at the base: fresh fuel, cooler gas.
           float blueBand = exp(-pow((temp - 1.2) / 0.6, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
           fire += vec3(0.10, 0.36, 1.0) * (blueBand * 1.6 * heatGate);
-          fire *= 1.0 - 0.45 * soot;
-          float ext = dens * (1.0 + soot * 0.9);
+          float hotCore = smoothstep(1.35, 2.35, temp);
+          fire *= (1.0 - 0.45 * soot) * (1.0 + 2.2 * uSplit * hotCore) / max(0.15, 1.0 - 0.85 * uSplit * hotCore);
+          float ext = dens * (1.0 + soot * 0.9) * (1.0 - 0.85 * uSplit * hotCore);
           float a = 1.0 - exp(-ext * uAbsorb * dt * 2.2);
           float lit = shadowAt(p, uLightDir);
           vec3 smoke = mix(vec3(0.82, 0.83, 0.86), uShadeColour, clamp(uShadeOn, 0.0, 1.0)) * (1.0 - 0.85 * clamp(soot, 0.0, 1.0))
@@ -565,9 +567,10 @@ void main() {
           vec3 fire = flameColour(temp, dens, p, texture(uVel, uv).xyz) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
           float blueBand = exp(-pow((temp - 1.2) / 0.6, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
           fire += vec3(0.10, 0.36, 1.0) * (blueBand * 1.6 * heatGate);
-          fire *= 1.0 - 0.45 * soot;
+          float hotCore = smoothstep(1.35, 2.35, temp);
+          fire *= (1.0 - 0.45 * soot) * (1.0 + 2.2 * uSplit * hotCore) / max(0.15, 1.0 - 0.85 * uSplit * hotCore);
           acc += T * fire * uEmission * 13.0 * dt;
-          T *= exp(-dens * (1.0 + soot * 0.9) * 0.35 * dt);
+          T *= exp(-dens * (1.0 + soot * 0.9) * (1.0 - 0.85 * uSplit * hotCore) * 0.35 * dt);
         }
       }
     } else if (uMode == 5) {
@@ -925,6 +928,7 @@ uniform float uAspect;
 uniform float uExposure;
 uniform float uEmission;
 uniform float uAbsorb;
+uniform float uSplit;
 uniform float uScatter;
 uniform float uAmbient;
 uniform float uVignette;
@@ -1089,10 +1093,11 @@ void main() {
         vec3 fire = flameColour(temp, dens, p, (atlasSample(uVel, uv).rgb * 2.0 - 1.0) * 16.0) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
         float blueBand = exp(-pow((temp - 1.2) / 0.6, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
         fire += vec3(0.10, 0.36, 1.0) * (blueBand * 1.6 * heatGate);
-        fire *= 1.0 - 0.45 * soot;
+        float hotCore = smoothstep(1.35, 2.35, temp);
+        fire *= (1.0 - 0.45 * soot) * (1.0 + 2.2 * uSplit * hotCore) / max(0.15, 1.0 - 0.85 * uSplit * hotCore);
         acc += T * fire * uEmission * 13.0 * dt;
         if (dens > 0.0004) {
-          float a = 1.0 - exp(-dens * (1.0 + soot * 0.9) * uAbsorb * dt * 2.2);
+          float a = 1.0 - exp(-dens * (1.0 + soot * 0.9) * (1.0 - 0.85 * uSplit * hotCore) * uAbsorb * dt * 2.2);
           float lit = shadowAt(p, uLightDir);
           vec3 smoke = mix(vec3(0.82, 0.83, 0.86), uShadeColour, clamp(uShadeOn, 0.0, 1.0)) * (1.0 - 0.85 * clamp(soot, 0.0, 1.0)) * (ambCol + keyCol * uScatter * (0.02 + 0.98 * lit) * 0.40);
           smoke += fire * 0.07;
@@ -1794,7 +1799,7 @@ export class VolumeRenderer {
     // RGBA8 fallback cannot store signed velocity, so motion blur is skipped.
     const motionShutter = postOn && beauty && this.postFormat !== this.gl.RGBA8 && this.postTargets.velocity && this.postTargets.motion ? wantMotionShutter : 0;
     const lookKey = [
-      look.exposure, look.emissionStrength, look.smokeAbsorption, look.scatter, look.ambient,
+      look.exposure, look.emissionStrength, look.smokeAbsorption, look.smokeFireSplit, look.scatter, look.ambient,
       look.vignette, look.gamma, look.rampPos, look.lightAzimuth, look.lightElevation,
       ...(look.bgTop || []), ...(look.bgBottom || []), look.scene, look.detail, look.soot,
       ...(look.groundA || []), ...(look.groundB || []), look.groundChecker, look.groundRoughness, look.shadowCatcher,
@@ -1828,6 +1833,7 @@ export class VolumeRenderer {
     gl.uniform1f(u.uExposure, look.exposure ?? 1.5);
     gl.uniform1f(u.uEmission, look.emissionStrength ?? 0.175);
     gl.uniform1f(u.uAbsorb, look.smokeAbsorption ?? 2.0);
+    gl.uniform1f(u.uSplit, Math.max(0.0, Math.min(1.0, Number(look.smokeFireSplit ?? 0))));
     gl.uniform1f(u.uScatter, look.scatter ?? 1.0);
     gl.uniform1f(u.uAmbient, look.ambient ?? 0.04);
     gl.uniform1f(u.uVignette, look.vignette ?? 0.35);

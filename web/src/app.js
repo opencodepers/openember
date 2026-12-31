@@ -613,7 +613,9 @@ function detailsForSim(node) {
   h += toggleRow(node, "fast_projection", "Fast projection", "Warm-started single-level pressure solve with an early exit at the pressure tolerance on the CPU and GPU fast paths. Off keeps the multigrid solve; the GPU solver runs the configured sweep count on the fast path and below 256³, and two fine sweeps with configured coarse sweeps at 256³ and above.");
   h += rangeRow(node, "pressure_tolerance", "Pressure tolerance", 0, 1, 0.005, "Largest pressure residual that stops the fast projection (CPU and GPU) and the CPU multi-cycle solve, in grid divergence units; 0 never stops early. On the GPU fast path the residual is read back after each sweep.");
   h += rangeRow(node, "reaction_sheet", "Reaction sheet", 0, 32, 0.1, "Thin reaction-sheet burn boost around ignition + 0.75; 0 keeps the old flame front.");
-  h += rangeRow(node, "sheet_thickness", "Sheet thickness", 0.02, 2, 0.01, "Temperature width of the reaction sheet band.");
+  h += rangeRow(node, "sheet_thickness", "Sheet thickness (T)", 0.02, 2, 0.01, "Temperature width of the reaction sheet band, in simulation temperature units.");
+  h += rangeRow(node, "flame_curl", "Curl strength (1/s)", 0, 8, 0.1, "Thin-sheet flame curl strength in inverse seconds; boosts the reaction band where flow vorticity curls and adds a baroclinic swirl. 0 keeps the old path.");
+  h += rangeRow(node, "flame_tear", "Tear threshold (1/s)", 0, 50, 0.5, "Local shear strain in inverse seconds above which the flame sheet quenches and tears. 0 turns tearing off.");
   h += `</div>`;
   return h;
 }
@@ -982,6 +984,7 @@ function detailsForEmitter(node) {
   h += paramRange(node, "flame_sheet", "Flame sheet", 0, 1, 0.01, 0, "Thin reaction sheet above the emitter: 0 off, 1 full strength.");
   h += paramRange(node, "sheet_speed", "Sheet speed", 0, 6, 0.01, 1, "Rise speed of the flame sheet along Y, in metres per second.");
   h += paramRange(node, "sheet_height", "Sheet height", 0, 1.5, 0.01, 0.25, "Height of the flame sheet above the emitter base, in metres.");
+  h += paramRange(node, "lean_angle", "Lean angle", -45, 45, 0.5, 0, "Lean of the emitter path in degrees from vertical; the base stays on the emitter shape.");
     h += paramRange(node, "soot", "Soot", 0, 2, 0.01, 0, "Soot made by the flame sheet: darkens the smoke and adds ember glow.");
     h += `</div>`;
   }
@@ -1187,6 +1190,7 @@ function detailsForRender(node) {
   h += rangeRow(node, "exposure", "Exposure", 0.2, 4, 0.01, "Brightness of the rendered frame before the tone map.");
   h += rangeRow(node, "emission_strength", "Emission strength", 0, 2, 0.005, "How bright hot gas and flame glow.");
   h += rangeRow(node, "smoke_absorption", "Smoke absorption", 0, 6, 0.05, "How thick the smoke hides the background and the flame.");
+  h += rangeRow(node, "smoke_fire_split", "Smoke/fire split", 0, 1, 0.02, "Emissive/absorption split, 0 to 1: keeps the hot flame core bright and lets cooler smoke above carry the absorption.");
   h += rangeRow(node, "scatter_amount", "Scatter amount", 0, 2, 0.02, "Key light scattered by the smoke.");
   h += rangeRow(node, "ambient_light", "Ambient light", 0, 0.3, 0.002);
   h += rangeRow(node, "vignette_intensity", "Vignette", 0, 1, 0.01);
@@ -2063,6 +2067,7 @@ function lookFromRender() {
     scene: state.web.scene !== false && state.web.domainView !== 255,
     detail: clamp(num(r.detail_warp, 1.0), 0, 2),
     soot: clamp(num(r.soot_density, 1.0), 0, 4),
+    smokeFireSplit: clamp(num(r.smoke_fire_split, 0.0), 0, 1),
     bloom: state.web.bloom !== false,
     temporal: state.web.temporal !== false,
     selfShadow: state.web.selfShadow !== false,

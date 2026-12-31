@@ -269,3 +269,16 @@ here; no hardware-GPU render or timing was measured on this VM.
   `v0.59.0-metrics.json`. Still not achieved: razor-thin curling sheets, a
   clearly bending column stem, hardware-GPU timings. See
   `docs/releases/v0.59.0.md`.
+
+
+## 0.60.0 flame look
+
+`smoke_fire_split` (0..1, default 0) packs into the unused `smoke_c.w` lane
+of the look uniform. In the physical-fire raymarch, hot cells (temperature
+smoothstep 1.35..2.35) reduce absorption by up to 85% and gain up to 3.2x before the highlight shoulder
+emission; cooler smoke keeps full absorption, so the flame core stays bright
+under a dark rolling smoke body. The default 0 leaves the old image unchanged.
+The sheet solver adds `flame_curl` (0..8, 1/s) and `flame_tear` (0..50, 1/s);
+`scene_column` uses curl 3.2, tear 6.0, lean 14 degrees and split 0.9. This VM
+has no Vulkan runtime, so no 0.60.0 still or gradient number was measured;
+`docs/LOOK-REVIEW.md` carries the baseline proofs and the open items.

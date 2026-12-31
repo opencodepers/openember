@@ -46,6 +46,7 @@ fn source(shape: ShapeParams) -> EmitterSource {
         sheet_speed: 1.0,
         sheet_height: 0.25,
         soot: 0.0,
+        lean_angle: 0.0,
     }
 }
 

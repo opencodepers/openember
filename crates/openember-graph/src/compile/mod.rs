@@ -70,6 +70,8 @@ pub struct EmitterSource {
     pub sheet_height: f32,
     /// Soot carried by the emitter, 0 to 2.
     pub soot: f32,
+    /// Lean angle of the emitter path in degrees, -45 to 45.
+    pub lean_angle: f32,
 }
 
 impl EmitterSource {
@@ -343,6 +345,11 @@ fn collect_emitters(graph: &Graph, sim: NodeId, root: Option<&Path>) -> Vec<Emit
                     params.sheet_height.clamp(0.0, 4.0)
                 } else {
                     0.25
+                },
+                lean_angle: if params.lean_angle.is_finite() {
+                    params.lean_angle.clamp(-45.0, 45.0)
+                } else {
+                    0.0
                 },
                 soot: if params.soot.is_finite() {
                     params.soot.clamp(0.0, 2.0)

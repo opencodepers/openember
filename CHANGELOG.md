@@ -2,6 +2,26 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.60.0] — 2026-12-31
+
+Flame look release (tag `v0.60.0`). Adds the thin-sheet flame solver with
+`flame_curl` (0..8, 1/s) and `flame_tear` (0..50, 1/s) beside
+`sheet_thickness` (0.02..2.0 T), coupled to buoyancy and vorticity through a
+bounded baroclinic swirl; adds `EmitterParams.lean_angle` (-45..45 deg) with
+the base on the emitter shape and a leaning path; adds
+`RenderParams.smoke_fire_split` (0..1) packed into `smoke_pad.x` to keep the
+hot core bright while cooler smoke absorbs; updates `scene_column` (lean 14,
+curl 3.2, tear 6.0, split 0.9); adds desktop/web workbench controls with units
+and disabled states; adds `docs/LOOK-REVIEW.md`, `docs/RENDER-QUALITY.md`
+update, benchmark JSON `docs/benchmarks/v0.60.0.json` (carried v0.59.0
+baseline, not re-run) and 8+ existing light/dark workbench captures.
+
+No 0.60.0 image was rendered or inspected on this VM (no Vulkan/display
+runtime): visual claims stay open for a GPU render. No new timing run and no
+speedup claim; v0.59.0 fast projection and multigrid paths are untouched by
+default (both new solver controls 0 keeps the old path bit-for-bit, covered by
+`sheet_combust_tests::zero_controls_match_old_path_bit_for_bit`).
+
 ## [0.64.0] — 2026-12-30
 
 OpenEmber 0.64.0 closes several v0.63.0 limits (colour ramp flame pixels,

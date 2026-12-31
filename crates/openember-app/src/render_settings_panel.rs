@@ -810,6 +810,11 @@ fn fire_section(ui: &mut Ui, params: &mut RenderParams) -> bool {
         params.smoke_absorption = smoke_absorption;
         changed = true;
     }
+    let mut split = params.smoke_fire_split;
+    if number_row(ui, "Smoke/fire split", &mut split, 0.02, 0.0..=1.0) {
+        params.smoke_fire_split = split;
+        changed = true;
+    }
     let mut blue = params.blue_emission;
     let mut blue_temperature = params.blue_temperature;
     if pair(

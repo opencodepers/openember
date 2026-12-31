@@ -832,10 +832,26 @@ pub(crate) fn solver_tab(ui: &mut Ui, params: &mut openember_graph::SimulationPa
     changed |= icon_num_row(
         ui,
         "diamond",
-        "Sheet thickness",
+        "Sheet thickness (T)",
         &mut params.sheet_thickness,
         0.01,
         0.02..=2.0,
+    );
+    changed |= icon_num_row(
+        ui,
+        "sync",
+        "Curl strength (1/s)",
+        &mut params.flame_curl,
+        0.1,
+        0.0..=8.0,
+    );
+    changed |= icon_num_row(
+        ui,
+        "zap",
+        "Tear threshold (1/s)",
+        &mut params.flame_tear,
+        0.5,
+        0.0..=50.0,
     );
     ui.label(
         RichText::new("Semi-Lagrangian advection and zero sub-grid strength are the defaults; the golden solver hashes hold there.")

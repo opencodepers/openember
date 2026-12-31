@@ -26,11 +26,12 @@ pub const SIM: [(&str, &str); 13] = [
 ];
 
 /// Emitter paths the inspector can key.
-pub const EMITTER: [(&str, &str); 4] = [
+pub const EMITTER: [(&str, &str); 5] = [
     ("emitter.fuel", "Fuel"),
     ("emitter.rate", "Rate ×"),
     ("emitter.temperature", "Temperature"),
     ("emitter.weight", "Blend weight"),
+    ("emitter.lean_angle", "Lean angle (deg)"),
 ];
 
 /// The emitter field behind a path.
@@ -43,6 +44,7 @@ pub fn emitter_field<'a>(
         "emitter.rate" => &mut params.rate,
         "emitter.temperature" => &mut params.temperature,
         "emitter.weight" => &mut params.weight,
+        "emitter.lean_angle" => &mut params.lean_angle,
         _ => return None,
     })
 }
