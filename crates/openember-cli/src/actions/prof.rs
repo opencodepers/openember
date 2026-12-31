@@ -101,8 +101,11 @@ pub fn profile(parsed: &Parsed) -> Result<Output, CliError> {
     // graph, at every frame. The pinned-writes path of the app does the same
     // work before the solver step. Without the flag the profile is unchanged.
     let modulators = parsed.switch("--modulators");
+    let mut modulation_fps = 60.0f32;
     let graph = if modulators {
-        let mut graph = openember_graph::presets::oscillator_breath_document().graph;
+        let document = openember_graph::presets::oscillator_breath_document();
+        modulation_fps = document.timeline.fps.max(1) as f32;
+        let mut graph = document.graph;
         // Use the same solver parameters as the plain profile so the only
         // difference between off and on is the oscillator and modulator work.
         let sim_node = graph.nodes().iter().find_map(|node| {
@@ -149,7 +152,7 @@ pub fn profile(parsed: &Parsed) -> Result<Output, CliError> {
     };
     let modulated = |graph: &openember_graph::Graph, frame: f32| {
         let mut copy = graph.clone();
-        openember_graph::apply_modulation(&mut copy, frame, 60.0);
+        openember_graph::apply_modulation(&mut copy, frame, modulation_fps);
         openember_graph::compile(&copy).map(|compiled| compiled.params)
     };
     let mut step_params = params;

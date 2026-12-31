@@ -109,11 +109,14 @@ impl State {
             let runtime =
                 if openember_graph::has_generic_modulation(&self.document.graph) {
                     let at = self.ui.frame as f32;
+                    // Generic modulator seconds use the project's timeline
+                    // simulation rate, not a fixed 60 fps.
+                    let fps = self.document.timeline.fps.max(1) as f32;
                     // A pinned Node Details row wins over modulation: collect the
                     // targets it covers and write their document values back over
                     // the modulation copy before it is compiled.
                     let pinned: Vec<openember_graph::ParamTarget> =
-                        openember_graph::generic_writes(&self.document.graph, at, 60.0)
+                        openember_graph::generic_writes(&self.document.graph, at, fps)
                             .into_iter()
                             .filter(|write| {
                                 crate::node_details::label_for_path(&write.target.param)
@@ -125,7 +128,7 @@ impl State {
                             .map(|write| write.target)
                             .collect();
                     let mut graph = self.document.graph.clone();
-                    openember_graph::apply_modulation(&mut graph, at, 60.0);
+                    openember_graph::apply_modulation(&mut graph, at, fps);
                     for target in pinned {
                         let Some(value) = self.document.graph.node(target.node).and_then(|node| {
                             openember_graph::read_param(&node.kind, &target.param)
