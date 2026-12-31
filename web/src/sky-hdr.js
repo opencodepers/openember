@@ -206,6 +206,15 @@ async function collectBands(source, width, height, errs) {
   return bands;
 }
 
+// Resolve a Render node's sky_hdr value to the URL the browser fetches.
+export function hdrUrlFor(path) {
+  const text = String(path || "").trim();
+  if (!text) return "";
+  if (/^(https?:|data:|blob:)/i.test(text)) return text;
+  if (text.startsWith("hdr/")) return text;
+  return "hdr/" + encodeURIComponent(text.replace(/\\/g, "/").split("/").pop());
+}
+
 // Parse a complete byte array. Kept for callers that already hold the file.
 export function parseSkyHdr(bytes, path) {
   const errs = makeErrors(path);

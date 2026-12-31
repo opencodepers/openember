@@ -14,7 +14,7 @@ import { createSolverClient } from "./solver-client.js";
 import { makeZip, encodeExrRgba, encodeExrLayers, encodeGif, srgbChannelToLinear, validateVdbHeader, fnv1a64Hex, particleFrameList, particleExpectedFiles, particleManifestPath, particleResumePlan, combineParticleFrames } from "./export-formats.js";
 import { NODE_SCHEMAS, ADD_MENU_GROUPS, NODE_TYPE_LABELS } from "./node-schemas.js";
 import { modulatorNodeValue, isEvaluatedNode, genericWrites, colourNodeValue, isColourNode } from "./node-math.js";
-import { parseSkyHdr, parseSkyHdrStream } from "./sky-hdr.js";
+import { hdrUrlFor, parseSkyHdr, parseSkyHdrStream } from "./sky-hdr.js";
 
 const NODE_W = 156;
 const NODE_H = 56;
