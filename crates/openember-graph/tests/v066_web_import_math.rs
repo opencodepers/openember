@@ -46,8 +46,14 @@ fn mesh_playback_fixtures_match_the_web_check() {
     assert_eq!(paused.frame_at(1.0), 0);
 
     let pulse = "assets/meshes/anim/pulse.obj";
-    assert_eq!(flow.frame_path(pulse, 0), "assets/meshes/anim/pulse_0000.obj");
-    assert_eq!(flow.frame_path(pulse, 3), "assets/meshes/anim/pulse_0003.obj");
+    assert_eq!(
+        flow.frame_path(pulse, 0),
+        "assets/meshes/anim/pulse_0000.obj"
+    );
+    assert_eq!(
+        flow.frame_path(pulse, 3),
+        "assets/meshes/anim/pulse_0003.obj"
+    );
     let mut token = mesh_flow(4);
     token.first_frame = 10;
     assert_eq!(
@@ -69,10 +75,7 @@ fn vdb_playback_fixtures_match_the_web_check() {
     assert_eq!(vdb.sequence_count(), 3);
     assert_eq!(vdb.frame_path(2), "shots/fireball_0002.vdb");
     assert_eq!(vdb.frame_path(4), "shots/fireball_0004.vdb");
-    assert_eq!(
-        vdb.path_at(3),
-        (3, "shots/fireball_0003.vdb".to_string())
-    );
+    assert_eq!(vdb.path_at(3), (3, "shots/fireball_0003.vdb".to_string()));
     assert_eq!(vdb.frame_at(0), 2);
     for frame in 2..=4 {
         assert_eq!(vdb.frame_at(frame), frame);
@@ -86,17 +89,16 @@ fn vdb_playback_fixtures_match_the_web_check() {
     assert_eq!(once.frame_at(9), 4);
     once.first_frame = 0;
     once.last_frame = 2;
-    assert_eq!(
-        [0, 1, 2, 9].map(|frame| once.frame_at(frame)),
-        [0, 1, 2, 2]
-    );
+    assert_eq!([0, 1, 2, 9].map(|frame| once.frame_at(frame)), [0, 1, 2, 2]);
 
     let mut ping = vdb.clone();
     ping.playback = MeshPlayback::PingPong;
     ping.first_frame = 0;
     ping.last_frame = 2;
     assert_eq!(
-        (0..=6).map(|frame| ping.frame_at(frame)).collect::<Vec<_>>(),
+        (0..=6)
+            .map(|frame| ping.frame_at(frame))
+            .collect::<Vec<_>>(),
         vec![0, 1, 2, 1, 0, 1, 2]
     );
 
