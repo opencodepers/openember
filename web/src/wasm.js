@@ -117,16 +117,32 @@ export async function loadEngine(url) {
     },
 
     /** Encodes the live volume as OpenVDB bytes (copy survives later calls).
-     *  `options.unitScale` is metres per VDB unit and `options.upAxis` is "y" or "z". */
+     *  `options.unitScale` is metres per VDB unit, `options.upAxis` is "y" or "z",
+     *  `options.fields` lists "density", "temperature", "fuel" and "velocity",
+     *  and `options.compression` is "none", "zip" or "blosc". */
     exportVdb(options = {}) {
       const unitScale = Number(options.unitScale);
       const scale = Number.isFinite(unitScale) && unitScale > 0 ? unitScale : 1;
       const z = String(options.upAxis || "y").toLowerCase() === "z";
-      if (typeof ex.oe_export_vdb_transform === "function") {
-        call(ex.oe_export_vdb_transform(scale, z ? 1 : 0));
+      const selected = Array.isArray(options.fields) ? options.fields : ["density", "temperature"];
+      const bits = { density: 1, temperature: 2, fuel: 4, velocity: 8 };
+      let fieldBits = 0;
+      for (const name of selected) {
+        if (!(name in bits)) throw new Error(`unknown VDB grid ${name}`);
+        fieldBits |= bits[name];
+      }
+      if (!fieldBits) throw new Error("select at least one VDB grid");
+      const comp = String(options.compression || "none").toLowerCase();
+      const compCode = { none: 0, zip: 1, blosc: 2 }[comp];
+      if (compCode === undefined) throw new Error(`unknown VDB compression ${comp}`);
+      if (typeof ex.oe_export_vdb_fields === "function") {
+        call(ex.oe_export_vdb_fields(scale, z ? 1 : 0, fieldBits, compCode));
       } else {
-        if (scale !== 1 || z) throw new Error("this solver module does not support VDB unit scale or up axis; rebuild openember_web.wasm");
-        call(ex.oe_export_vdb());
+        if (scale !== 1 || z || fieldBits !== 3 || compCode !== 0) {
+          throw new Error("this solver module does not support VDB grid, compression or transform options; rebuild openember_web.wasm");
+        }
+        if (typeof ex.oe_export_vdb_transform === "function") call(ex.oe_export_vdb_transform(scale, z ? 1 : 0));
+        else call(ex.oe_export_vdb());
       }
       const len = ex.oe_vdb_len();
       return new Uint8Array(memory(), ex.oe_vdb_ptr(), len).slice();
