@@ -2,6 +2,72 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.66.0] — 2026-12-31
+
+The v0.66.0 round closes the v0.65.0 release-tag gap and the next open
+roadmap gaps. No requested item was swapped. The workspace/CLI version stays
+`0.60.0` and the web package stays `0.60.0-web.1`; this is a roadmap round
+label, and the tagged GitHub releases up to `v0.65.0` point at the green
+round commits. Software Vulkan/GL/CPU only; no hardware GPU, hardware Vulkan
+adapter, display, Houdini, Safari, Firefox or phone check was made.
+
+- **Item 1 — v0.65.0 landing and release-tag gap.** Main `a5debed` CI run
+  `52908805698` and Showcase run `52908805820` are green; a Pages
+  `workflow_dispatch` run `52913011471` on `a5debed` is green (the docs-only
+  push skips the Pages path filter). Added tagged GitHub releases with notes
+  from each round's committed CHANGELOG/measurements: `v0.61.0` (`862df44`),
+  `v0.62.0` (`14cdc32`), `v0.63.0` (`7cb5abf`), `v0.64.0` (`e22857d`) and
+  `v0.65.0` (`a5debed`); the existing `v0.60.0` tag stays at `8a8baa4`. The
+  v0.65.0 Release workflow completed success. Release note/asset details are
+  in `docs/measurements/v0.66.0-item1.md`.
+- **Item 2 — GPU `flame_curl` / `flame_tear` parity.** The GPU solver now
+  implements the same thin-sheet band, shear quench, curl burn boost and
+  baroclinic swirl as CPU `combust_sheet`, with the same defaults and clamps
+  (0..8, 0..50, non-finite fallback 0) and the old combined dispatch kept
+  when both are zero. Pinned CPU/GPU same-scene test tolerance
+  **5.0e-3 max abs per field**; measured on software Vulkan (llvmpipe,
+  lavapipe): density 1.788139e-7, temperature 1.430511e-6, velocity
+  5.960464e-8, fuel 3.576279e-7; zero controls density 2.980232e-8,
+  temperature 4.768372e-7. Single-slab 16³ scene only; no hardware GPU claim.
+  Measurements: `docs/measurements/v0.66.0-item2.md`.
+- **Item 3 — web VDB import unit scale and up axis.** Shared Rust WASM
+  `oe_import_vdb` decodes with `decode_vdb_with_transform`, resamples into the
+  live grid, rejects non-finite/non-positive unit scales and scaled voxel
+  sizes, rejects mismatched temperature grid extents and rejects import while
+  simulation domains are active; the browser gets an Import VDB action/file
+  input, VDB Import/Import unit-scale/up-axis schema rows, temporal history
+  reset and a centimetre Z-up save/reload round trip with browser-check cases.
+  Verified locally: `openember-web` 18 tests, `vdb_roundtrip` 16 passed/1
+  ignored, export-format checks 45 including 16³ import density sum 2.24 max
+  0.904 and centimetre cell 0.13500 m; CI runs the browser check. Open limits:
+  no source-memory budget for hostile 512³ VDBs yet, no per-domain import
+  seeding, and the workbench import card is below the CI screenshot viewport.
+  Measurements: `docs/measurements/v0.66.0-item3.md`.
+- **Item 4 — web VDB grids/compression and GIF/layer EXR folders.** One
+  shared `encode_vdb_with_fields_transform` backs desktop and browser; the web
+  export adds Fuel/Velocity grids and none/zip/blosc compression (with a
+  wasm-safe OpenVDB-rs UUID path), and GIF / multi-layer EXR get folder
+  actions with the shared range manifest/resume. Measured cost (32³ synthetic,
+  13 interleaved frames, median/min/max): density+temperature none 593,167
+  bytes, 95.291/69.527/461.473 ms; +velocity 1,446,564 bytes,
+  80.995/72.063/539.966 ms; +fuel+velocity 1,743,017 bytes,
+  103.565/95.379/296.963 ms; +fuel+velocity blosc 601,734 bytes,
+  236.419/186.543/589.979 ms. Node checks cover GIF/EXR manifest resume;
+  browser download check is in CI. Owner eye check: folder pickers and Export
+  row layout. Measurements: `docs/measurements/v0.66.0-item4.md`.
+- **Item 5 — remaining import node kinds.** `mesh_import`, `vdb_import` and
+  `import` now evaluate the desktop playback frame/path maths live in the web
+  graph (`importNodeValue`, card/panel/`nodeValue`); `camera_import` and
+  `midi_import` stay edit/save only because their desktop values are runtime
+  fields loaded from local files. `check-node-kinds.mjs` 166 ok/0 FAIL (34 new
+  fixed-input checks), Rust fixture `v066_web_import_math` 2 passed.
+  Measurements: `docs/measurements/v0.66.0-item5.md`.
+- **Item 6 — docs batch.** This changelog, README, ROADMAP, `docs/PARITY.md`
+  and the `docs/measurements/v0.66.0-item*.md` files. Only the owner can check
+  by eye on a real display: the Import VDB row and node panel, workbench
+  import/VDB cards, folder pickers and download rows, and the visual look of
+  an imported volume.
+
 ## [0.65.0] — 2026-12-31
 
 The v0.65.0 documentation round ends with the PR #106 flame-look review fixes

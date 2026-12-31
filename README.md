@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.60.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.60.0)
+[![Release](https://img.shields.io/badge/release-v0.65.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.65.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -165,6 +165,22 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > check flaked in CI on this round with Boxes bright pixels 128 instead of 0;
 > it was rerun without loosening the check. Measurements and commands are under
 > `docs/measurements/v0.65.0-item*.md`.
+> The v0.66.0 round lands the v0.65.0 release gap (tagged GitHub releases
+> v0.61.0 through v0.65.0, each at a green round commit, notes from the
+> committed measurement files), GPU `flame_curl`/`flame_tear` parity on the
+> software Vulkan path (CPU vs GPU max abs difference 1.79e-7 density,
+> 1.43e-6 temperature, 5.96e-8 velocity, 3.58e-7 fuel at tolerance 5.0e-3),
+> browser VDB import with the same unit-scale/up-axis transform and invalid
+> voxel rejection as export plus save/reload round trip, web OpenVDB
+> velocity/fuel grids with none/zip/blosc compression and GIF / multi-layer
+> EXR folder output with the shared manifest/resume, and evaluated playback
+> for the `mesh_import`, `vdb_import` and `import` node kinds while
+> `camera_import`/`midi_import` stay edit/save only with reasons in
+> `docs/PARITY.md`. No item was swapped; no hardware GPU, Vulkan adapter,
+> display, Houdini, Safari, Firefox or phone check was made. The browser
+> VDB import still has no source-memory budget for hostile 512³ files and
+> rejects imports while simulation domains are active; the native folder
+> picker check remains open. Measurements: `docs/measurements/v0.66.0-item*.md`.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window in the Adobe Spectrum 2 dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_spectrum2_dark_1600x1200.png)
@@ -822,10 +838,13 @@ commands and 44 MCP tools**; the envelope is `openember-cli 0.57.0`,
   OffscreenCanvas falls back to the main-thread renderer with the reason
   shown; WebGL 1 also works in the worker.
 - **Remaining exports.** PNG sequence (ZIP with real PNGs and `manifest.json`),
-  single-frame scanline float32 OpenEXR (A/B/G/R), OpenVDB (browser compact
-  two-grid density+temperature, validated by the desktop header reader) and
+  single-frame scanline float32 OpenEXR (A/B/G/R), OpenVDB (density and
+  temperature always, optional fuel and velocity grids, none/zip/blosc
+  compression, shared Rust encoder, validated by the desktop header reader),
+  GIF and multi-layer EXR folder output with the shared manifest/resume, and
   particle streams (full JSON with velocity, points JSON or CSV), each with
-  the current frame, size controls where relevant and a status line.
+  the current frame, size controls where relevant and a status line. Browser
+  VDB import decodes local files with the scene unit scale and up axis.
 - **Remaining node kinds.** An **Add node** dialog lists all 50 remaining
   kinds in 13 groups with search and descriptions. Every kind opens a real
   schema panel (sliders, number fields, selects, toggles, colours, Reset to
