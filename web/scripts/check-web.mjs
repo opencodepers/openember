@@ -3116,9 +3116,13 @@ try {
     await vPage.waitForTimeout(200);
     const vdbExportFlash = await vPage.locator("#export-flash").textContent();
     const vdbHeader = validateVdbHeader(vdbFile.buf);
-    await vPage.evaluate(() => document.querySelector("#btn-reset").click());
+    await vPage.keyboard.press("Escape");
+    await vPage.waitForFunction(() => document.querySelector("#modal-export")?.hidden === true, null, { timeout: 30000 });
+    await vPage.click("#btn-reset");
     await vPage.waitForFunction(() => window.__openember.fields().densitySum === 0, null, { timeout: 30000 });
     const vdbReset = await vPage.evaluate(() => window.__openember.fields());
+    await vPage.click("#btn-export");
+    await vPage.waitForFunction(() => document.querySelector("#modal-export")?.hidden === false, null, { timeout: 30000 });
     await vPage.setInputFiles("#file-vdb-import", vdbFile.path);
     await vPage.waitForFunction(() => /Imported /.test(document.querySelector("#export-flash")?.textContent || ""), null, { timeout: 30000 });
     await vPage.waitForTimeout(150);
