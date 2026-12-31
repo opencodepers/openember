@@ -1513,7 +1513,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
                 // 0.60.0 smoke/fire split: hot flame cells shed their
                 // absorption and gain emission, so the smoke above carries
                 // the dark rolling body without shrouding the core.
-                let split = clamp(look.flames_d.y, 0.0, 1.0);
+                let split = clamp(look.smoke_c.w, 0.0, 1.0);
                 let hot_core = smoothstep(1.35, 2.35, temperature);
                 let absorb_density = density * (1.0 - 0.85 * split * hot_core);
                 let segment = exp(-absorb_density * (1.0 + soot) * camera.settings.y * step);

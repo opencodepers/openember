@@ -273,7 +273,7 @@ here; no hardware-GPU render or timing was measured on this VM.
 
 ## 0.60.0 flame look
 
-`smoke_fire_split` (0..1, default 0) packs into the unused `smoke_pad.x` lane
+`smoke_fire_split` (0..1, default 0) packs into the unused `smoke_c.w` lane
 of the look uniform. In the physical-fire raymarch, hot cells (temperature
 smoothstep 1.35..2.35) reduce absorption by up to 85% and gain up to 3.2x before the highlight shoulder
 emission; cooler smoke keeps full absorption, so the flame core stays bright
