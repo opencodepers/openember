@@ -4,8 +4,11 @@ All notable changes to OpenEmber go here. The project uses semantic versioning.
 
 ## [0.65.0] — 2026-12-31
 
-OpenEmber 0.65.0 ships the PR #106 flame-look review fixes and the VDB unit
-scale plus disk-first HDR streaming item. Requested items 3, 4 and 5 were
+The v0.65.0 documentation round ends with the PR #106 flame-look review fixes
+and the VDB unit scale plus disk-first HDR streaming item. The round label
+`0.65.0` names this roadmap round, not a binary release: the workspace/CLI
+version stays `0.60.0` and the web package stays `0.60.0-web.1`; no release
+metadata is bumped in this docs batch. Requested items 3, 4 and 5 were
 already shipped on this roadmap (web panels rebuild in v0.63.0, frame sequence
 export in 0.58.0, web solver above 64³ in PR #52), so they were swapped for the
 next open roadmap gaps: generic Modulator Oscillator/Cycle/ADSR evaluation in

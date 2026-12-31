@@ -157,9 +157,9 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > flight reading live runtime emitters and forces (sprite radius 0.1 -> 4.0
 > with a live modifier, stored project unchanged), and the browser Render
 > Settings volume-light list with the four-light cap and skipped reason shown.
-> Limits left open: GPU `flame_curl`/`flame_tear` are CPU-only, web particle
-> flight still ignores desktop-only light node kinds and web VDB import has no
-> unit-scale/up-axis transform yet, the native folder picker is still not
+> Limits left open: GPU `flame_curl`/`flame_tear` are CPU-only, the browser
+> Render Settings volume-light list still ignores desktop-only light node
+> kinds and web VDB import has no unit-scale/up-axis transform yet, the native folder picker is still not
 > browser-driven, and no hardware-GPU, hardware Vulkan adapter, display server,
 > Houdini, Safari, Firefox or phone check is made. The web `domain view picker`
 > check flaked in CI on this round with Boxes bright pixels 128 instead of 0;
