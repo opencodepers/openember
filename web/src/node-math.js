@@ -279,10 +279,12 @@ export function modulatorNodeValue(node, frame, fps, graph = null) {
   const seconds = Number(frame) / Math.max(1.0e-3, Number(fps) || 60);
   if (node.type === "oscillator") return oscillatorValue(node, seconds);
   if (node.type === "mod_constant") return constantModulatorValue(node);
-  if (node.type === "mod_combine") return modulatorValue(graph, node, frame, fps);
+  if (node.type === "mod_combine" || node.type === "mod_cycle" || node.type === "mod_adsr") {
+    return modulatorValue(graph, node, frame, fps);
+  }
   if (node.type === "modulator") {
     const kind = String(node.kind || "oscillator");
-    if (kind === "math" || kind === "time_shift" || kind === "combine") {
+    if (kind === "oscillator" || kind === "cycle" || kind === "math" || kind === "time_shift" || kind === "combine" || kind === "adsr") {
       return modulatorValue(graph, node, frame, fps);
     }
   }
@@ -292,10 +294,10 @@ export function modulatorNodeValue(node, frame, fps, graph = null) {
 // True for node kinds whose value the browser evaluates.
 export function isEvaluatedNode(node) {
   if (!node) return false;
-  if (node.type === "oscillator" || node.type === "mod_constant" || node.type === "mod_combine") return true;
+  if (node.type === "oscillator" || node.type === "mod_constant" || node.type === "mod_combine" || node.type === "mod_cycle" || node.type === "mod_adsr") return true;
   if (node.type === "modulator") {
     const kind = String(node.kind || "oscillator");
-    return kind === "math" || kind === "time_shift" || kind === "combine";
+    return kind === "oscillator" || kind === "cycle" || kind === "math" || kind === "time_shift" || kind === "combine" || kind === "adsr";
   }
   return false;
 }
