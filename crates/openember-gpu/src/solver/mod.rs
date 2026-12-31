@@ -170,6 +170,7 @@ struct Layouts {
     divergence: wgpu::BindGroupLayout,
     multigrid: wgpu::BindGroupLayout,
     multigrid_uniform: wgpu::BindGroupLayout,
+    residual: wgpu::BindGroupLayout,
     gradient: wgpu::BindGroupLayout,
     gradient_scalars: wgpu::BindGroupLayout,
     sanitize: wgpu::BindGroupLayout,
@@ -192,6 +193,7 @@ struct Pipelines {
     smooth: wgpu::ComputePipeline,
     restrict: wgpu::ComputePipeline,
     prolong: wgpu::ComputePipeline,
+    residual: wgpu::ComputePipeline,
     gradient_clamped: wgpu::ComputePipeline,
     gradient_scalars: wgpu::ComputePipeline,
     sanitize: wgpu::ComputePipeline,
@@ -221,6 +223,9 @@ pub struct GpuSolver {
     age_texture: wgpu::Texture,
     max_speed_buffer: wgpu::Buffer,
     max_speed_readback: wgpu::Buffer,
+    /// One atomic u32 holding the maximum pressure residual of a sweep.
+    residual_buffer: wgpu::Buffer,
+    residual_readback: wgpu::Buffer,
     emit_noise: f32,
     emit_heat: f32,
     emit_radius: f32,
@@ -301,6 +306,15 @@ pub struct GpuSolver {
     /// Fast pressure projection: one warm-started fine-level solve, no coarse
     /// levels. Off keeps the recursive V-cycle path.
     fast_projection: bool,
+    /// Residual tolerance for the fast projection. Zero runs every sweep; a
+    /// positive value measures each sweep's residual and stops at or below it.
+    pressure_tolerance: f32,
+    /// Single-level fast sweeps the last step ran, summed over its substeps.
+    last_pressure_sweeps: u32,
+    /// Largest pressure residual measured after the last fast projection.
+    last_pressure_residual: f32,
+    /// Layout of the residual reduction bind group.
+    residual_layout: wgpu::BindGroupLayout,
 }
 
 /// The `true` entry means a read-only storage binding.
@@ -515,6 +529,20 @@ impl GpuSolver {
         let fuel_view = fuel_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let age_view = age_texture.create_view(&wgpu::TextureViewDescriptor::default());
         let max_speed_buffer = storage_buffer(&device, "max speed", 4);
+        let residual_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("pressure residual max"),
+            size: 4,
+            usage: wgpu::BufferUsages::STORAGE
+                | wgpu::BufferUsages::COPY_DST
+                | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let residual_readback = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("pressure residual readback"),
+            size: 4,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let max_speed_readback = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("max speed readback"),
             size: 4,
@@ -653,6 +681,11 @@ impl GpuSolver {
                 &[(0, true), (1, true), (2, false)],
             ),
             multigrid_uniform: multigrid_layout,
+            residual: storage_layout(
+                &device,
+                "pressure residual layout",
+                &[(0, true), (1, true), (2, false)],
+            ),
             gradient: storage_layout(
                 &device,
                 "gradient layout",
@@ -694,6 +727,10 @@ impl GpuSolver {
         let multigrid_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("multigrid passes"),
             source: wgpu::ShaderSource::Wgsl(include_str!("multigrid.wgsl").into()),
+        });
+        let residual_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("pressure residual pass"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("residual.wgsl").into()),
         });
         let emit_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("emitter and field copy"),
@@ -879,6 +916,13 @@ impl GpuSolver {
                 &layouts.multigrid_uniform,
                 &layouts.multigrid,
                 "prolong_add",
+            ),
+            residual: pipeline(
+                &device,
+                &residual_shader,
+                &layouts.multigrid_uniform,
+                &layouts.residual,
+                "pressure_residual",
             ),
             gradient_clamped: pipeline(
                 &device,
@@ -1075,6 +1119,8 @@ impl GpuSolver {
             age_texture,
             max_speed_buffer,
             max_speed_readback,
+            residual_buffer,
+            residual_readback,
             emit_noise: 0.0,
             emit_heat: 0.9,
             emit_radius: 0.055,
@@ -1130,6 +1176,10 @@ impl GpuSolver {
             pass_ms: PassTimes::default(),
             pressure_warm_start: false,
             fast_projection: false,
+            pressure_tolerance: 0.0,
+            last_pressure_sweeps: 0,
+            last_pressure_residual: 0.0,
+            residual_layout: layouts.residual.clone(),
         })
     }
 
@@ -1156,6 +1206,27 @@ impl GpuSolver {
     /// True when the pressure warm start is on.
     pub fn pressure_warm_start(&self) -> bool {
         self.pressure_warm_start
+    }
+
+    /// Single-level fast sweeps the last step ran, summed over its substeps.
+    /// Zero on the recursive V-cycle path or when the fast path ran no sweep.
+    pub fn pressure_sweeps(&self) -> u32 {
+        self.last_pressure_sweeps
+    }
+
+    /// Largest pressure residual measured after the last fast projection;
+    /// zero when no tolerance was measured.
+    pub fn pressure_residual(&self) -> f32 {
+        self.last_pressure_residual
+    }
+
+    fn reset_pressure_report(&mut self) {
+        self.last_pressure_sweeps = 0;
+        self.last_pressure_residual = 0.0;
+    }
+
+    fn fast_tolerance_active(&self) -> bool {
+        self.fast_projection && self.pressure_tolerance > 0.0
     }
 
     /// The largest storage buffer the device allows, capped by the slab limit.
@@ -1273,24 +1344,7 @@ impl GpuSolver {
         );
         self.time += p.dt;
         self.prepare(p, self.last_substeps);
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("device step"),
-            });
-        if !self.sanitized {
-            self.encode_sanitize(&mut encoder);
-        }
-        for _ in 0..self.last_substeps {
-            self.encode_substep(&mut encoder, p);
-        }
-        self.encode_sanitize(&mut encoder);
-        self.encode_fields(&mut encoder);
-        let index = self.queue.submit(Some(encoder.finish()));
-        self.wait(index)
-            .map_err(|error| SimError::Backend(error.to_string()))?;
-        self.sanitized = true;
-        Ok(())
+        self.run_substeps(p, None)
     }
 
     /// Reduces the maximum speed on the device and reads back that one
@@ -1523,24 +1577,7 @@ impl GpuSolver {
         self.last_substeps = p.substeps.max(1);
         self.time += p.dt;
         self.prepare(p, self.last_substeps);
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("solver substeps"),
-            });
-        if !self.sanitized {
-            self.encode_sanitize(&mut encoder);
-        }
-        for _ in 0..self.last_substeps {
-            self.encode_substep(&mut encoder, p);
-        }
-        self.encode_sanitize(&mut encoder);
-        self.encode_fields(&mut encoder);
-        let index = self.queue.submit(Some(encoder.finish()));
-        self.wait(index)
-            .map_err(|error| SimError::Backend(error.to_string()))?;
-        self.sanitized = true;
-        Ok(())
+        self.run_substeps(p, None)
     }
 
     /// Copies density, temperature and velocity back into a volume.
@@ -1737,6 +1774,26 @@ impl GpuSolver {
     /// side and pressure. Leaves the fine pressure in `pressure[0]`.
     pub fn projection_once(&mut self, p: &SimParams) -> Result<(), SimError> {
         self.prepare(p, 1);
+        self.reset_pressure_report();
+        if self.fast_tolerance_active() {
+            let mut prep = self
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("projection rhs halo"),
+                });
+            for run in &self.smooth_runs[0] {
+                self.encode_field_halo(
+                    &mut prep,
+                    &self.buffers.levels[0].rhs,
+                    run,
+                    &self.smooth_runs[0],
+                );
+            }
+            let index = self.queue.submit(Some(prep.finish()));
+            self.wait(index)
+                .map_err(|error| SimError::Backend(error.to_string()))?;
+            return self.run_fast_projection_tolerance();
+        }
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1745,7 +1802,11 @@ impl GpuSolver {
         self.encode_projection(&mut encoder);
         let index = self.queue.submit(Some(encoder.finish()));
         self.wait(index)
-            .map_err(|error| SimError::Backend(error.to_string()))
+            .map_err(|error| SimError::Backend(error.to_string()))?;
+        if self.fast_projection {
+            self.last_pressure_sweeps += self.sweeps.max(1);
+        }
+        Ok(())
     }
 
     /// The pressure buffer one Jacobi sweep writes, in grid order, for the tests.
@@ -2459,6 +2520,7 @@ impl GpuSolver {
         let k = sub_dt / self.grid.cell_size;
         self.sweeps = openember_core::level_sweeps(p.pressure_iterations, p.projection_relax);
         self.fast_projection = p.fast_projection;
+        self.pressure_tolerance = p.pressure_tolerance.max(0.0);
         let uniforms = Uniforms {
             nx: self.grid.size[0],
             ny: self.grid.size[1],
@@ -2664,7 +2726,11 @@ impl GpuSolver {
     /// The three passes read and write only the cell they are handed, so one
     /// dispatch runs all three in the order the step needs: the top plane
     /// loses what leaves, the fuel burns, then the flow cools and damps.
-    fn encode_substep(&mut self, encoder: &mut wgpu::CommandEncoder, p: &SimParams) {
+    fn encode_substep_before_pressure(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        p: &SimParams,
+    ) {
         let started = now();
         self.encode_advect(encoder);
         self.pass_ms
@@ -2704,7 +2770,21 @@ impl GpuSolver {
         }
         self.pass_ms
             .add(ProfilePass::BuoyancyForces, elapsed_ms(started));
+    }
 
+    fn encode_substep_after_pressure(&mut self, encoder: &mut wgpu::CommandEncoder) {
+        // The combined gradient and scalar pass clamps the face velocity it
+        // writes and runs the outflow, combustion and relax rows in the same
+        // cell-local dispatch. The scalar step only scales velocity, so zero
+        // face values stay zero and no boundary dispatch follows it.
+        let started = now();
+        self.encode_gradient_scalars(encoder);
+        self.pass_ms
+            .add(ProfilePass::TemperatureCombustion, elapsed_ms(started));
+    }
+
+    fn encode_substep(&mut self, encoder: &mut wgpu::CommandEncoder, p: &SimParams) {
+        self.encode_substep_before_pressure(encoder, p);
         let started = now();
         // The divergence pass writes straight into the level 0 right-hand
         // side, so the Jacobi sweeps read it without a copy.
@@ -2720,14 +2800,173 @@ impl GpuSolver {
         self.encode_projection(encoder);
         self.pass_ms
             .add(ProfilePass::PressureProjection, elapsed_ms(started));
-        // The combined gradient and scalar pass clamps the face velocity it
-        // writes and runs the outflow, combustion and relax rows in the same
-        // cell-local dispatch. The scalar step only scales velocity, so zero
-        // face values stay zero and no boundary dispatch follows it.
+        self.encode_substep_after_pressure(encoder);
+    }
+
+    /// Runs the fast single-level projection with a tolerance check after each
+    /// sweep. Each sweep is submitted on its own so the residual reduction can
+    /// be read back and compared with `pressure_tolerance` before the next one.
+    fn run_fast_projection_tolerance(&mut self) -> Result<(), SimError> {
+        let budget = self.sweeps.max(1);
         let started = now();
-        self.encode_gradient_scalars(encoder);
+        for _ in 0..budget {
+            // The residual pass atomically raises this one u32 from zero.
+            self.queue
+                .write_buffer(&self.residual_buffer, 0, &0u32.to_ne_bytes());
+            let mut encoder = self
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("fast pressure sweep with residual"),
+                });
+            self.encode_smooth(&mut encoder, 0, 1);
+            let pressure = &self.buffers.levels[0].pressure[0];
+            let rhs = &self.buffers.levels[0].rhs;
+            for run in &self.smooth_runs[0] {
+                self.encode_field_halo(&mut encoder, pressure, run, &self.smooth_runs[0]);
+                let group = bind_group(
+                    &self.device,
+                    &self.residual_layout,
+                    &[
+                        (0, pressure.slab(run.index)),
+                        (1, rhs.slab(run.index)),
+                        (2, &self.residual_buffer),
+                    ],
+                );
+                self.run_mg(
+                    &mut encoder,
+                    &self.pipelines.residual,
+                    &self.smooth_groups[0][run.index as usize],
+                    &group,
+                    self.level_dims[0],
+                );
+            }
+            encoder.copy_buffer_to_buffer(&self.residual_buffer, 0, &self.residual_readback, 0, 4);
+            let index = self.queue.submit(Some(encoder.finish()));
+            let values = self
+                .read_chunk(index, &self.residual_readback)
+                .map_err(|error| SimError::Backend(error.to_string()))?;
+            self.last_pressure_sweeps += 1;
+            let residual = values
+                .first()
+                .copied()
+                .filter(|value| value.is_finite())
+                .unwrap_or(f32::INFINITY);
+            self.last_pressure_residual = residual;
+            if residual <= self.pressure_tolerance {
+                break;
+            }
+        }
         self.pass_ms
-            .add(ProfilePass::TemperatureCombustion, elapsed_ms(started));
+            .add(ProfilePass::PressureProjection, elapsed_ms(started));
+        Ok(())
+    }
+
+    /// Runs one substep on the tolerance path: pre-pressure passes, then each
+    /// pressure sweep with a residual readback, then the post-pressure passes.
+    fn substep_with_tolerance(
+        &mut self,
+        p: &SimParams,
+        forces: Option<&[ForceSpec]>,
+    ) -> Result<(), SimError> {
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("substep before pressure"),
+            });
+        if let Some(forces) = forces {
+            self.encode_forces(&mut encoder, p, forces);
+        }
+        self.encode_substep_before_pressure(&mut encoder, p);
+        let started = now();
+        self.encode_divergence(&mut encoder);
+        for run in &self.smooth_runs[0] {
+            self.encode_field_halo(
+                &mut encoder,
+                &self.buffers.levels[0].rhs,
+                run,
+                &self.smooth_runs[0],
+            );
+        }
+        let index = self.queue.submit(Some(encoder.finish()));
+        self.wait(index)
+            .map_err(|error| SimError::Backend(error.to_string()))?;
+        self.pass_ms
+            .add(ProfilePass::PressureProjection, elapsed_ms(started));
+        self.run_fast_projection_tolerance()?;
+
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("substep after pressure"),
+            });
+        self.encode_substep_after_pressure(&mut encoder);
+        let index = self.queue.submit(Some(encoder.finish()));
+        self.wait(index)
+            .map_err(|error| SimError::Backend(error.to_string()))?;
+        Ok(())
+    }
+
+    /// Runs every substep of the frame and the field texture copy. The standard
+    /// path keeps one command buffer and the same dispatch order as before; the
+    /// fast-tolerance path submits between pressure sweeps so it can stop early.
+    fn run_substeps(
+        &mut self,
+        p: &SimParams,
+        forces: Option<&[ForceSpec]>,
+    ) -> Result<(), SimError> {
+        self.reset_pressure_report();
+        if self.fast_tolerance_active() {
+            if !self.sanitized {
+                let mut encoder =
+                    self.device
+                        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                            label: Some("leading sanitize"),
+                        });
+                self.encode_sanitize(&mut encoder);
+                let index = self.queue.submit(Some(encoder.finish()));
+                self.wait(index)
+                    .map_err(|error| SimError::Backend(error.to_string()))?;
+            }
+            for _ in 0..self.last_substeps {
+                self.substep_with_tolerance(p, forces)?;
+            }
+            let mut encoder = self
+                .device
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("trailing sanitize and fields"),
+                });
+            self.encode_sanitize(&mut encoder);
+            self.encode_fields(&mut encoder);
+            let index = self.queue.submit(Some(encoder.finish()));
+            self.wait(index)
+                .map_err(|error| SimError::Backend(error.to_string()))?;
+            self.sanitized = true;
+            return Ok(());
+        }
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("solver steps"),
+            });
+        if !self.sanitized {
+            self.encode_sanitize(&mut encoder);
+        }
+        for _ in 0..self.last_substeps {
+            if let Some(forces) = forces {
+                self.encode_forces(&mut encoder, p, forces);
+            }
+            self.encode_substep(&mut encoder, p);
+        }
+        if self.fast_projection {
+            self.last_pressure_sweeps += self.sweeps.max(1) * self.last_substeps;
+        }
+        self.encode_sanitize(&mut encoder);
+        self.encode_fields(&mut encoder);
+        let index = self.queue.submit(Some(encoder.finish()));
+        self.wait(index)
+            .map_err(|error| SimError::Backend(error.to_string()))?;
+        self.sanitized = true;
+        Ok(())
     }
 
     /// Records the pressure projection for one substep.
@@ -3073,24 +3312,7 @@ impl Solver for GpuSolver {
         self.time += p.dt;
         self.prepare(p, self.last_substeps);
         self.upload_volume(vol);
-
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("solver step"),
-            });
-        if !self.sanitized {
-            self.encode_sanitize(&mut encoder);
-        }
-        for _ in 0..self.last_substeps {
-            self.encode_substep(&mut encoder, p);
-        }
-        self.encode_sanitize(&mut encoder);
-        self.encode_fields(&mut encoder);
-        let index = self.queue.submit(Some(encoder.finish()));
-        self.wait(index)
-            .map_err(|error| SimError::Backend(error.to_string()))?;
-        self.sanitized = true;
+        self.run_substeps(p, None)?;
 
         let result = self
             .read_volume()
