@@ -194,6 +194,8 @@ pub fn spec(label: &str) -> Option<Spec> {
         "Velocity X" | "Velocity Y" | "Velocity Z" => Spec::new(0.0, -20.0, 20.0),
         "Display scale multiplier" => Spec::new(1.0, 0.0, 4.0),
         "Rotation X" | "Rotation Y" | "Rotation Z" => Spec::new(0.0, -360.0, 360.0),
+        "Mesh rotation X" | "Mesh rotation Y" | "Mesh rotation Z" => Spec::new(0.0, -180.0, 180.0),
+        "Mesh rotation x" | "Mesh rotation y" | "Mesh rotation z" => Spec::new(0.0, -180.0, 180.0),
         "Scale" => Spec::new(1.0, 0.01, 10.0),
         "Size X" | "Size Y" | "Size Z" => Spec::new(0.25, 0.01, 4.0),
         "Radius" => Spec::new(0.12, 0.01, 4.0),
@@ -366,6 +368,16 @@ pub fn write(
                         written = true;
                     }
                 }
+                let mesh_axis = match label {
+                    "Mesh rotation x" => Some(0),
+                    "Mesh rotation y" => Some(1),
+                    "Mesh rotation z" => Some(2),
+                    _ => None,
+                };
+                if let Some(axis) = mesh_axis {
+                    shape.mesh.rotation[axis] = value.clamp(-180.0, 180.0);
+                    written = true;
+                }
             }
             NodeKind::ParticleEmitter(params) => {
                 written |= write_particle(label, value, params);
@@ -537,6 +549,9 @@ fn write_oscillator(
 /// Writes one import row.
 fn write_import(label: &str, value: f32, params: &mut openember_graph::ImportParams) -> bool {
     match label {
+        "Mesh rotation X" => params.mesh.rotation[0] = value.clamp(-180.0, 180.0),
+        "Mesh rotation Y" => params.mesh.rotation[1] = value.clamp(-180.0, 180.0),
+        "Mesh rotation Z" => params.mesh.rotation[2] = value.clamp(-180.0, 180.0),
         "Import scale" => params.mesh.scale = value.max(0.01),
         "Import samples" => params.mesh.samples = value.max(0.0) as u32,
         "Volume scale" => params.volume.scale = value.max(0.01),

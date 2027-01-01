@@ -586,6 +586,22 @@ import { ICONS } from "./icons.js";
   ));
   const wbInfoNote = el("p", "oe-info", "The browser evaluates this node with the same maths and parameter names as the desktop for all seven kinds: Constant, Oscillator, Cycle, Math, Time shift, Combine and ADSR. Math, Combine and Time shift read sorted wired Modulator inputs (fallback value when an input is missing); Constant, Oscillator, Cycle and ADSR use their saved value/shape/rate/phase/period/frequency/attack/decay/sustain/release rows, then the range clamp. When a Source remap target is chosen, the browser reads that numeric parameter and applies the desktop input range, response curve, output range and clamp; a missing source node reads 0 before the remap. The Rust live solver applies the generic Output target to its runtime graph copy each step, and integer fields reject the float write as on the desktop.");
   wbInfoNote.id = "wb-modulator-note";
+  specs.push(card("Mesh rotation controls (0.72.0)",
+    row("default", wbRange(
+      wbInput("wb-mesh-rot-x", "Mesh rotation X degrees", "0", "number", { min: "-180", max: "180", step: "1" }),
+      wbInput("wb-mesh-rot-y", "Mesh rotation Y degrees", "0", "number", { min: "-180", max: "180", step: "1" }),
+      wbInput("wb-mesh-rot-z", "Mesh rotation Z degrees", "0", "number", { min: "-180", max: "180", step: "1" })
+    )),
+    row("rotated", wbRange(
+      wbInput("wb-mesh-rot-x2", "Mesh rotation X degrees (rotated)", "15", "number", { min: "-180", max: "180", step: "1" }),
+      wbInput("wb-mesh-rot-y2", "Mesh rotation Y degrees (rotated)", "90", "number", { min: "-180", max: "180", step: "1" }),
+      wbInput("wb-mesh-rot-z2", "Mesh rotation Z degrees (rotated)", "45", "number", { min: "-180", max: "180", step: "1" })
+    )),
+    row("disabled", wbRange(
+      wbInput("wb-mesh-rot-x3", "Mesh rotation X degrees (disabled)", "0", "number", { min: "-180", max: "180", step: "1", disabled: "" }),
+      wbInput("wb-mesh-rot-z3", "Mesh rotation Z degrees (disabled)", "0", "number", { min: "-180", max: "180", step: "1", disabled: "" })
+    ))
+  ));
   specs.push(card("Generic modulator evaluation note (0.71.0)",
     wbInfoNote
   ));

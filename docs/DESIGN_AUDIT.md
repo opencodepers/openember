@@ -968,3 +968,16 @@ Safari, Firefox or phone check was made.
   on this VM (no Chromium or display here); owner eye-check is wrapping and
   contrast of the new row in dark and light at 390 px and 1440 px. The
   screenshots live in the `workbench-web-shots` CI artifact.
+
+## v0.72.0 item 4: mesh rotation rows and workbench case (2027-01-01)
+
+- **New node rows and workbench case.** The Shape mesh panel, Import panel and
+  Mesh Import panel add `Rotation x/y/z` rows (degrees, -180..180, about x then
+  y then z before the offset), and the web schema adds the same `mesh.rotation`
+  rows to Shape, Import and Mesh Import. `Mesh rotation controls (0.72.0)` in
+  `web/src/workbench.js` shows the three S2 number fields in default, rotated
+  and disabled states with no literal colour, font size, spacing or radius;
+  `workbench-shots.mjs` captures it per mode/density/size (`mesh-rotation`).
+  No visual defect was observed by eye on this VM (no Playwright Chromium or
+  display here); owner eye-check is row wrapping and contrast in dark and light
+  at 390 px and 1440 px, plus the rotated mesh overlay on a real GPU.

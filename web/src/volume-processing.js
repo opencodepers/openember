@@ -78,12 +78,12 @@ export function volumeProcessingChain(graph) {
   return found;
 }
 
-function payloadFields(payload) {
+function payloadFields(payload, maxCells = VOLUME_CPU_MAX_CELLS) {
   const res = Math.max(1, Math.trunc(finite(payload?.res, 0)));
   const cells = Math.max(0, Math.trunc(finite(payload?.cells, res * res * res)));
   if (!res || cells !== res * res * res) return null;
   // Check the CPU limit before copying or allocating any channel arrays.
-  if (cells > VOLUME_CPU_MAX_CELLS) return null;
+  if (cells > maxCells) return null;
   if (payload.fields instanceof Float32Array) {
     const den = new Float32Array(cells), tmp = new Float32Array(cells), fuel = new Float32Array(cells);
     const src = payload.fields;
@@ -116,12 +116,12 @@ function repack(fields) {
       out[i * 4 + 1] = tmp[i];
       out[i * 4 + 2] = fuel[i];
     }
-    return { ...payload, kind: payload.kind || "webgl2", res, cells, fields: out, velocity: payload.velocity };
+    return { ...payload, kind: payload.kind || "webgl2", res, cells, fields: out, velocity: fields.velocity || payload.velocity };
   }
   return {
     ...payload, res, cells,
     density: den, temperature: tmp, fuel,
-    velocity: payload.velocity,
+    velocity: fields.velocity || payload.velocity,
   };
 }
 
@@ -211,12 +211,33 @@ function inversePoint(plan, px, py, pz) {
   return [x, y, z];
 }
 
+function sampleCellStride(arr, res, cx, cy, cz, stride, channel) {
+  const x = clamp(cx, 0, res - 1), y = clamp(cy, 0, res - 1), z = clamp(cz, 0, res - 1);
+  const x0 = Math.floor(x), y0 = Math.floor(y), z0 = Math.floor(z);
+  const x1 = Math.min(res - 1, x0 + 1), y1 = Math.min(res - 1, y0 + 1), z1 = Math.min(res - 1, z0 + 1);
+  const fx = x - x0, fy = y - y0, fz = z - z0;
+  const at = (xx, yy, zz) => arr[cellAt(xx, yy, zz, res) * stride + channel];
+  const c000 = at(x0, y0, z0), c100 = at(x1, y0, z0);
+  const c010 = at(x0, y1, z0), c110 = at(x1, y1, z0);
+  const c001 = at(x0, y0, z1), c101 = at(x1, y0, z1);
+  const c011 = at(x0, y1, z1), c111 = at(x1, y1, z1);
+  const a = c000 + (c100 - c000) * fx, b = c010 + (c110 - c010) * fx;
+  const c = c001 + (c101 - c001) * fx, d = c011 + (c111 - c011) * fx;
+  const e = a + (b - a) * fy, f = c + (d - c) * fy;
+  return e + (f - e) * fz;
+}
+
 function transformFields(fields, plan) {
-  const { res, den, tmp, fuel } = fields;
+  const { res, den, tmp, fuel, payload } = fields;
   const od = new Float32Array(den.length), ot = new Float32Array(tmp.length), of = new Float32Array(fuel.length);
   const xform = plan.xform_on !== false;
   const sliceOn = Boolean(plan.slice_on);
   const axis = clamp(Math.trunc(finite(plan.slice_axis, 0)), 0, 2);
+  const vel = payload?.velocity;
+  const packedVel = payload?.fields instanceof Float32Array || payload?.kind === "webgl2";
+  const velStride = packedVel ? 4 : 3;
+  const hasVel = xform && vel instanceof Float32Array && vel.length >= res * res * res * velStride;
+  const ov = hasVel ? new Float32Array(vel.length) : null;
   for (let z = 0; z < res; z++) for (let y = 0; y < res; y++) for (let x = 0; x < res; x++) {
     const i = cellAt(x, y, z, res);
     const px = ((x + 0.5) / res) * 2 - 1, py = ((y + 0.5) / res) * 2 - 1, pz = ((z + 0.5) / res) * 2 - 1;
@@ -239,8 +260,18 @@ function transformFields(fields, plan) {
       d *= k; t *= k; f *= k;
     }
     od[i] = d; ot[i] = t; of[i] = f;
+    if (ov) {
+      for (let c = 0; c < 3; c++) ov[i * velStride + c] = sampleCellStride(vel, res, cx, cy, cz, velStride, c);
+      // The packed velocity alpha is raw pressure; like desktop sample_pressure
+      // it stays on the raw grid, not the transformed velocity sample.
+      if (packedVel) ov[i * velStride + 3] = vel[i * velStride + 3];
+    }
   }
   fields.den = od; fields.tmp = ot; fields.fuel = of;
+  if (ov) {
+    fields.velocity = ov;
+    fields.payload = { ...payload, velocity: ov };
+  }
 }
 
 function vpHash(x, y, z, seed) {
@@ -420,7 +451,8 @@ function applyVolumeBlur(fields, plan) {
 // chain is empty, the payload is unknown or the grid is above the CPU limit.
 export function applyVolumeProcessingChain(payload, chain, opts = {}) {
   if (!payload || !Array.isArray(chain) || chain.length === 0) return payload;
-  const fields = payloadFields(payload);
+  const maxCells = Math.max(1, Math.trunc(finite(opts.maxCells, VOLUME_CPU_MAX_CELLS)));
+  const fields = payloadFields(payload, maxCells);
   if (!fields) return payload;
   const time = finite(opts.time, 0);
   // v0.72.0 item 3: a second live solver output is the Blend second operand.

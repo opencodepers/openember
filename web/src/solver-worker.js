@@ -130,7 +130,8 @@ async function handle({ id, cmd, args = {} }) {
     if (cmd === "mesh-import") {
       const info = engine.importMesh(args.bytes, {
         seedDomain: args.seedDomain, samples: args.samples, scale: args.scale,
-        offset: args.offset, density: args.density, temperature: args.temperature, seed: args.seed,
+        offset: args.offset, rotation: args.rotation,
+        density: args.density, temperature: args.temperature, seed: args.seed,
       });
       const { out, transfer } = snapshot(0, 0, true, Boolean(args.raw));
       post(id, { ...out, info, ok: true }, transfer);
@@ -159,7 +160,7 @@ async function handle({ id, cmd, args = {} }) {
       const t0 = performance.now();
       const payload = payloadOf(engine, Boolean(args.raw));
       const secondPayload = secondEngine ? payloadOf(secondEngine, Boolean(args.raw)) : null;
-      const processed = applyVolumeProcessingChain(payload, args.chain || [], { time: Number(args.time) || 0, second: secondPayload });
+      const processed = applyVolumeProcessingChain(payload, args.chain || [], { time: Number(args.time) || 0, maxCells: args.maxCells, second: secondPayload });
       const processMs = performance.now() - t0;
       const buffers = new Set();
       for (const key of ["density", "temperature", "fuel", "velocity"]) {
@@ -167,7 +168,7 @@ async function handle({ id, cmd, args = {} }) {
         if (a instanceof Float32Array && !buffers.has(a.buffer)) buffers.add(a.buffer);
       }
       if (processed.fields instanceof Float32Array && !buffers.has(processed.fields.buffer)) buffers.add(processed.fields.buffer);
-      post(id, { ok: true, payload: processed, processMs, cells: processed.cells, res: processed.res, second: Boolean(secondEngine), secondCells: secondEngine ? secondEngine.cells() : 0 }, [...buffers]);
+      post(id, { ok: true, payload: processed, processMs, applied: processed !== payload, cells: processed.cells, res: processed.res, second: Boolean(secondEngine), secondCells: secondEngine ? secondEngine.cells() : 0 }, [...buffers]);
     } else if (cmd === "load") {
       const t0 = performance.now();
       engine.loadProject(args.json, args.res);
