@@ -241,7 +241,7 @@ function genericNodeNote(type) {
     return "The browser evaluates this node with the same maths and parameter names as the desktop: its sorted wired Modulator inputs are blended with mix, add, multiply or max and the node's Weight. The Output rows set a target node and parameter with desktop parameter names; the evaluated write is applied to a runtime copy of the graph for the solver on every step, without changing the saved project.";
   }
   if (type === "modulator") {
-    return "The browser evaluates this node with the same maths and parameter names as the desktop for all modes: Constant, Oscillator, Cycle, Math, Time shift, Combine and ADSR. Math, Combine and Time shift read sorted wired Modulator inputs (fallback value when an input is missing); Cycle and ADSR read their period/frequency/attack/decay/sustain/release rows. The evaluated value shows here and in the Output target write; the Rust live solver applies the generic Output target to its runtime graph copy each step, and integer fields reject the float write as on the desktop.";
+    return "The browser evaluates this node with the same maths and parameter names as the desktop for Math, Cycle, Time shift, Combine and ADSR. Math, Combine and Time shift read sorted wired Modulator inputs (fallback value when an input is missing); Cycle and ADSR read their period/frequency/attack/decay/sustain/release rows. The evaluated value shows here for those modes; the Constant and Oscillator choices in this generic node are edited and saved but not evaluated here (use the separate Modulator: Constant or Oscillator node to see those values). The Rust live solver applies the generic Output target to its runtime graph copy each step, and integer fields reject the float write as on the desktop.";
   }
   if (type === "mod_cycle" || type === "mod_adsr") {
     return "The browser evaluates this node with the same maths and parameter names as the desktop: Cycle gives the up/down ramp from the period or frequency and depth, and ADSR gives the attack/decay/sustain/release envelope in frames. The evaluated value shows here and is applied through the Output target (desktop ParamTarget naming) to the Rust live solver's runtime graph copy each step; the saved project is unchanged.";
@@ -1785,6 +1785,7 @@ function applyEdit(mutator, opts = {}) {
   else if (opts.rerender) renderDetails();
   updateChrome();
   refreshColourSummary();
+  refreshNodeSummary();
   return true;
 }
 function refreshColourSummary() {
@@ -1793,6 +1794,16 @@ function refreshColourSummary() {
   const node = state.selected?.kind === "node" ? nodeById(state.selected.id) : null;
   if (!node || !isColourNode(node)) return;
   el.textContent = `Evaluated colour graph value: ${JSON.stringify(colourNodeValue(graph(), node))}`;
+}
+function refreshNodeSummary() {
+  const node = state.selected?.kind === "node" ? nodeById(state.selected.id) : null;
+  if (!node || !isVolumeNode(node.type)) return;
+  const value = nodeMathValue(node);
+  if (value === null) return;
+  const el = document.getElementById("oe-node-value");
+  if (el) el.textContent = `Evaluated value at frame ${state.frame || 0} (${nodeValueFps()} fps): ${formatNodeValue(value)}`;
+  const card = document.querySelector(`#graph .g-node[data-node="${node.id}"] .g-type`);
+  if (card) card.textContent = nodeSubtitle(node, nodeMeta(node.type)).slice(0, 23);
 }
 function undo() {
   if (!state.undo.length) return;

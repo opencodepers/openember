@@ -789,11 +789,13 @@ before/after screenshots remain unverified (no display/Vulkan on this VM).
   and note reuse `oe-node-value` and `oe-section-note spectrum-HelpText`.
   `node design/gen-tokens.mjs --check`, `node design/check-literals.mjs` and
   `node web/scripts/check-spectrum.mjs` pass.
-- **Workbench and evidence.** No new workbench case was added because no new
-  control or panel layout was introduced; the 1440x900 captures were not
-  regenerated on this VM. The owner should check the node panel evaluated
-  value line wrapping for volume nodes and the particle range flash message
-  in dark and light by eye.
+- **Workbench and evidence.** New workbench case **Volume node evaluated
+  plans** shows default on, off and long plan readouts for the volume panel;
+  volume panel and node card readouts refresh in place after parameter edits.
+  The 1440x900 captures were not regenerated on this VM; CI
+  `workbench-shots` uploads them. The owner should check the node panel
+  evaluated value line wrapping for volume nodes and the particle range flash
+  message in dark and light by eye.
 
 ## v0.69.0 web MP4 refusal (item 5, 2026-12-31)
 

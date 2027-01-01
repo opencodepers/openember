@@ -3530,7 +3530,13 @@ try {
     const pDir1 = await readPickerDir(4);
     const pManifest1 = manifestOf(pDir1).manifest;
     const pNames = pDir1.names.filter((n) => n.endsWith(".json") && !n.endsWith(".manifest.json"));
-    const pFilesOk = Boolean(pManifest1) && Array.isArray(pManifest1.files) && pManifest1.files.length === 3 && pManifest1.files.every((entry, i) => entry.path === `spark.${i}.json` && pNames.includes(entry.path) && pDir1.files[entry.path] && pDir1.files[entry.path].bytes === entry.bytes && entry.bytes > 0 && /^[0-9a-f]{16}$/.test(entry.checksum) && Array.isArray(JSON.parse(pDir1.files[entry.path].text)));
+    const particleRowsOk = (entry) => {
+      try {
+        const rows = JSON.parse(pDir1.files[entry.path].text);
+        return Array.isArray(rows) && rows.length > 0 && rows.every((r) => r && r.frame === entry.frame && Number.isInteger(r.index) && Number.isInteger(r.spawn_frame) && Array.isArray(r.position) && r.position.length === 3 && r.position.every(Number.isFinite) && Array.isArray(r.velocity) && r.velocity.length === 3 && r.velocity.every(Number.isFinite) && Number.isFinite(r.size) && Number.isFinite(r.life));
+      } catch { return false; }
+    };
+    const pFilesOk = Boolean(pManifest1) && Array.isArray(pManifest1.files) && pManifest1.files.length === 3 && pManifest1.files.every((entry, i) => entry.path === `spark.${i}.json` && entry.frame === i && pNames.includes(entry.path) && pDir1.files[entry.path] && pDir1.files[entry.path].bytes === entry.bytes && entry.bytes > 0 && /^[0-9a-f]{16}$/.test(entry.checksum) && particleRowsOk(entry));
     const pCheck1 = Boolean(pManifest1) && pManifest1.kind === "particles" && pManifest1.format === "json" && pManifest1.stream === "full" && pManifest1.name === "spark" && pManifest1.start === 0 && pManifest1.end === 2 && pManifest1.step === 1 && pManifest1.one_file_per_frame === true && pManifest1.spawn_per_frame === false && pManifest1.resumed === 0 && pManifest1.frames.join(",") === "0,1,2" && pManifest1.file_count === 3 && pFilesOk && pDir1.names.length === 4 && pDir1.names.includes("spark.manifest.json") && /particle file/.test(pFlash1) && !/failed/i.test(pFlash1);
     numbers.folderPicker.particles = { flash: pFlash1, names: pDir1.names, manifest: pManifest1, fileBytes: pNames.map((n) => pDir1.files[n].bytes) };
     ok("the real particle-range folder button calls showDirectoryPicker and writes three particle JSON files plus one manifest",
