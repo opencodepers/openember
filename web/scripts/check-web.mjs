@@ -3246,6 +3246,101 @@ try {
     await vCtx.close();
   }
 
+  // ------------------------------------------------- Camera and MIDI import file loading (0.69.0 item 4)
+  section("Camera Import and MIDI Import browser file loading");
+  {
+    const iErrors = [];
+    const { context: iCtx, page: iPage } = await boot(browser, `http://127.0.0.1:${port}/`, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, iErrors);
+    await pause(iPage);
+    await iPage.click("#btn-reset");
+    await iPage.evaluate(() => window.__openember.selectNode(1));
+    const importDir = fs.mkdtempSync(path.join(TMP, "import-"));
+    const camFile = path.join(importDir, "shot.json");
+    fs.writeFileSync(camFile, JSON.stringify({ position: [1.5, 2.5, 3.5], target: [0, 0.5, 0], fov: 35 }));
+    const badCamFile = path.join(importDir, "bad-shot.json");
+    fs.writeFileSync(badCamFile, JSON.stringify({ position: [1, 2, 3], target: [0, 0, 0], fov: 400 }));
+    const camId = await iPage.evaluate(() => window.__openember.addNode("camera_import"));
+    await iPage.waitForTimeout(150);
+    await iPage.setInputFiles("#import-node-file", camFile);
+    await iPage.waitForFunction((id) => Boolean(window.__openember.nodeImport(id)), camId, { timeout: 30000 });
+    const camLoaded = await iPage.evaluate((id) => window.__openember.nodeImport(id), camId);
+    const camPanel = await iPage.locator("#details").innerText();
+    const camPose = await iPage.evaluate(() => window.__openember.cameraState());
+    const camOk = Boolean(camLoaded) && !camLoaded.error && camLoaded.kind === "camera" && camLoaded.value && Math.abs(camLoaded.value.position[0] - 1.5) < 1e-6 && Math.abs(camLoaded.value.field_of_view - 35) < 1e-6 && /position \(1\.50, 2\.50, 3\.50\)/.test(camPanel) && /target \(0\.00, 0\.50, 0\.00\)/.test(camPanel) && /35\.0°/.test(camPanel) && Math.abs(camPose.fov - 35) < 1e-6 && Math.abs(camPose.zoom - 2.8) < 1e-6 && Number.isFinite(camPose.yaw) && Number.isFinite(camPose.pitch);
+    numbers.importFiles = { camera: { loaded: camLoaded, pose: camPose, fileBytes: fs.statSync(camFile).size } };
+    ok("Camera Import reads a real camera JSON file, validates it, applies the pose and shows position, target and fov in the panel",
+      camOk,
+      `Loaded ${camLoaded?.fileName}: position ${JSON.stringify(camLoaded?.value?.position)}, target ${JSON.stringify(camLoaded?.value?.target)}, fov ${camLoaded?.value?.field_of_view}; camera yaw ${camPose.yaw?.toFixed?.(3)} pitch ${camPose.pitch?.toFixed?.(3)} zoom ${camPose.zoom?.toFixed?.(3)} fov ${camPose.fov}`);
+    await iPage.setInputFiles("#import-node-file", badCamFile);
+    await iPage.waitForFunction((id) => { const n = window.__openember.nodeImport(id); return Boolean(n && n.error); }, camId, { timeout: 30000 });
+    const badCam = await iPage.evaluate((id) => window.__openember.nodeImport(id), camId);
+    const badCamPanel = await iPage.locator("#oe-import-error").innerText();
+    numbers.importFiles.cameraError = badCam.error;
+    ok("Camera Import refuses fov 400 with the file name and field of view in the panel",
+      /bad-shot\.json/.test(badCam.error) && /field of view/.test(badCam.error) && /field of view/.test(badCamPanel),
+      badCam.error);
+
+    await iPage.evaluate(() => window.__openember.selectNode(1));
+    await iPage.click("#btn-export");
+    const importSaved = await grabDownload(iPage, () => iPage.click("#btn-save-project"));
+    await iPage.click('#modal-export .oe-modal-box [data-close="export"]');
+    const importSavedJson = JSON.parse(importSaved.buf.toString("utf8"));
+    const importSavedNode = (importSavedJson.document?.graph?.nodes || []).find((n) => n.type === "camera_import");
+    await iPage.setInputFiles("#file-open", importSaved.path);
+    await iPage.waitForFunction(() => { const s = window.__openember.status(); return !s.loading && s.preset === null; }, null, { timeout: 30000 });
+    const camReopenId = await iPage.evaluate(() => window.__openember.nodeList().find((n) => n.type === "camera_import")?.id);
+    await iPage.evaluate((id) => window.__openember.selectNode(id), camReopenId);
+    await iPage.waitForTimeout(150);
+    const camReopened = await iPage.evaluate((id) => window.__openember.nodeImport(id), camReopenId);
+    const camReopenPanel = await iPage.locator("#details").innerText();
+    numbers.importFiles.cameraRoundTrip = { savedBytes: importSaved.buf.length, savedKeys: Object.keys(importSavedNode || {}), reopened: camReopened };
+    const runtimeKeysSaved = ["position", "target", "field_of_view"].filter((k) => importSavedNode && importSavedNode[k] !== undefined);
+    ok("camera file data is runtime only: the saved project omits position, target and field of view, and reopen asks for the file again",
+      Boolean(importSavedNode) && importSavedNode.type === "camera_import" && runtimeKeysSaved.length === 0 && camReopened === null && /No local file loaded in this page yet/.test(camReopenPanel),
+      `saved runtime keys ${runtimeKeysSaved.join(",") || "none"}; reopened loaded ${camReopened === null ? "null" : "value"}`);
+
+    function importVlq(value) {
+      const bytes = [value & 0x7f];
+      value >>= 7;
+      while (value > 0) { bytes.unshift((value & 0x7f) | 0x80); value >>= 7; }
+      return bytes;
+    }
+    function importMidiBytes() {
+      const track = [0x00, 0xff, 0x03, 0x05, ...Array.from(Buffer.from("Drums")), 0x00, 0xff, 0x51, 0x03, 0x07, 0xa1, 0x20];
+      for (let beat = 0; beat < 4; beat++) track.push(...importVlq(beat === 0 ? 0 : 420), 0x99, 0x24, 0x64, ...importVlq(60), 0x89, 0x24, 0x00);
+      track.push(0x00, 0xff, 0x2f, 0x00);
+      const head = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, 1, 0x01, 0xe0];
+      const chunk = [0x4d, 0x54, 0x72, 0x6b, (track.length >>> 24) & 0xff, (track.length >>> 16) & 0xff, (track.length >>> 8) & 0xff, track.length & 0xff];
+      return Buffer.from([...head, ...chunk, ...track]);
+    }
+    const midiFile = path.join(importDir, "drums.mid");
+    fs.writeFileSync(midiFile, importMidiBytes());
+    const badMidiFile = path.join(importDir, "broken.mid");
+    fs.writeFileSync(badMidiFile, Buffer.from([0, 1, 2]));
+    await iPage.evaluate(() => window.__openember.selectNode(1));
+    const midiId = await iPage.evaluate(() => window.__openember.addNode("midi_import"));
+    await iPage.waitForTimeout(150);
+    await iPage.setInputFiles("#import-node-file", midiFile);
+    await iPage.waitForFunction((id) => Boolean(window.__openember.nodeImport(id)), midiId, { timeout: 30000 });
+    const midiLoaded = await iPage.evaluate((id) => window.__openember.nodeImport(id), midiId);
+    const midiPanel = await iPage.locator("#details").innerText();
+    const midiOk = Boolean(midiLoaded) && !midiLoaded.error && midiLoaded.value && Math.abs(midiLoaded.value.tempo - 120) < 1e-6 && midiLoaded.value.tracks.length === 1 && midiLoaded.value.tracks[0] === "Drums" && midiLoaded.value.notes.length === 4 && /120\.0 bpm · 4 note\(s\) · 1 track\(s\) · Drums/.test(midiPanel) && /First notes: time 0\.000 s, channel 9, note 36, velocity 0\.79/.test(midiPanel);
+    numbers.importFiles.midi = { loaded: midiLoaded, fileBytes: fs.statSync(midiFile).size };
+    ok("MIDI Import reads a real MIDI file and shows tempo, note count, tracks and first notes in the panel",
+      midiOk,
+      `file ${fs.statSync(midiFile).size} bytes; tempo ${midiLoaded?.value?.tempo}, tracks ${JSON.stringify(midiLoaded?.value?.tracks)}, notes ${midiLoaded?.value?.notes?.length}`);
+    await iPage.setInputFiles("#import-node-file", badMidiFile);
+    await iPage.waitForFunction((id) => { const n = window.__openember.nodeImport(id); return Boolean(n && n.error); }, midiId, { timeout: 30000 });
+    const badMidi = await iPage.evaluate((id) => window.__openember.nodeImport(id), midiId);
+    const badMidiPanel = await iPage.locator("#oe-import-error").innerText();
+    numbers.importFiles.midiError = badMidi.error;
+    ok("MIDI Import refuses a non-MIDI file with a clear message in the panel",
+      /MIDI broken\.mid/.test(badMidi.error) && /MThd/.test(badMidi.error) && /MThd/.test(badMidiPanel),
+      badMidi.error);
+    ok("camera and MIDI import page has no console errors", iErrors.length === 0, iErrors.join(" | ").slice(0, 220));
+    await iCtx.close();
+  }
+
   // ------------------------------------------------- Native folder picker (0.68.0 item 6)
   section("Native folder picker: GIF and multi-layer EXR folder exports");
   {

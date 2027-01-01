@@ -13,7 +13,7 @@ import { WorkerRenderer } from "./render-client.js";
 import { createSolverClient } from "./solver-client.js";
 import { makeZip, encodeExrRgba, encodeExrLayers, encodeGif, srgbChannelToLinear, validateVdbHeader, fnv1a64Hex, particleFrameList, particleExpectedFiles, particleManifestPath, particleResumePlan, combineParticleFrames, rangeManifestPath, rangeFrameFileName, rangeExpectedFiles, rangeResumePlan, rangeManifest } from "./export-formats.js";
 import { NODE_SCHEMAS, ADD_MENU_GROUPS, NODE_TYPE_LABELS } from "./node-schemas.js";
-import { modulatorNodeValue, importNodeValue, isEvaluatedNode, genericWrites, colourNodeValue, isColourNode } from "./node-math.js";
+import { modulatorNodeValue, importNodeValue, isEvaluatedNode, genericWrites, colourNodeValue, isColourNode, parseCameraFile, parseMidiFile, cameraShotPose } from "./node-math.js";
 import { hdrUrlFor, parseSkyHdr, parseSkyHdrStream } from "./sky-hdr.js";
 import { webLightNodes, webLightPlan, lightIsOn, LIGHT_TYPE_LABELS, WEB_VOLUME_LIGHT_LIMIT } from "./light-list.js";
 
@@ -232,7 +232,7 @@ function genericNodeNote(type) {
     return "Playback is evaluated live in the browser: the selected sequence frame and file path follow the node's saved playback parameters and the project timeline. The browser build does not read local OBJ or VDB file contents; the desktop app runs the file import, viewport and solver source.";
   }
   if (type === "camera_import" || type === "midi_import") {
-    return "Parameters edit and save in the project. This kind stays edit and save only in the browser: the desktop app reads a local camera or MIDI file, and the loaded camera/MIDI data is not saved in the project, so there is nothing to evaluate without the file.";
+    return "The browser reads the chosen local camera JSON or MIDI file in this page, validates it with the desktop rules, shows the imported values here, and names a bad file's problem. Loaded data is not saved; choose the file again after reopening the project. The desktop app reads the path relative to the project folder.";
   }
   if (type === "mod_constant" || type === "oscillator") {
     return "The browser evaluates this node with the same maths and parameter names as the desktop: Modulator: Constant gives its clamped value, and Oscillator gives offset + wave(shape, seconds * rate + phase) * amplitude at the project timeline frame rate. The Output rows set a target node and parameter with desktop parameter names; the evaluated write is applied to a runtime copy of the graph for the solver on every step (for example emitter Fuel and Force strength), without changing the saved project, and is exposed through window.__openember.modulatorWrites.";
@@ -318,6 +318,7 @@ const state = {
   bench: null,
   presets: [],
   project: null,
+  importLoaded: new Map(),
   web: { version: 1, resolution: 32, quality: "auto", tonemap: "aces", gamma: null, aov: "beauty", domainView: 0, scene: true, bloom: true, temporal: true, volumeLightsOff: {}, vdbUnitScale: 1, vdbUpAxis: "y" },
   camera: { yaw: 0.62, pitch: 0.36, zoom: 0.95 },
   selected: null,
@@ -1419,6 +1420,84 @@ function detailsForCollider(node) {
   return h;
 }
 
+function importLoadHtml(node) {
+  const id = Number(node.id);
+  const isCamera = node.type === "camera_import";
+  const loaded = state.importLoaded.get(id);
+  const accept = isCamera ? ".json,application/json" : ".mid,.midi,.json,audio/midi,application/json";
+  let h = `<div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Load local file</div>`;
+  h += `<p class="oe-section-note spectrum-HelpText">${isCamera ? "Reads a local camera JSON file in this page: position [x,y,z], target [x,y,z] and fov (or field_of_view / fov_degrees), 1 to 170 degrees. The desktop reads the saved path from the project folder; the browser cannot, so choose the file here. Loaded data is not saved; choose the file again after reopening the project." : "Reads a local .mid Standard MIDI File (header, first tempo event, track names and notes) or a JSON note list [{\u0022time\u0022:s,\u0022channel\u0022:0..15,\u0022note\u0022:0..127,\u0022velocity\u0022:0..1}] in this page. The desktop reads the saved path from the project folder; the browser cannot, so choose the file here. Loaded data is not saved; choose the file again after reopening the project."}</p>`;
+  h += `<label class="spectrum-FieldLabel" for="import-node-file">${isCamera ? "Camera JSON file" : "MIDI or note JSON file"}</label>`;
+  h += `<input id="import-node-file" class="spectrum-Text-input oe-text" type="file" data-node-file="${id}" accept="${accept}" aria-label="${isCamera ? "Choose camera JSON file" : "Choose MIDI or note JSON file"}">`;
+  if (loaded && loaded.error) {
+    h += `<div class="spectrum-InLineAlert spectrum-InLineAlert--negative oe-info-box" role="alert" id="oe-import-error"><p class="oe-section-note spectrum-HelpText">${esc(loaded.error)}</p></div>`;
+  } else if (loaded && loaded.kind === "camera" && loaded.value) {
+    const v = loaded.value;
+    h += `<p class="oe-section-note spectrum-HelpText oe-node-value" id="oe-import-value">Loaded ${esc(loaded.fileName)}: position (${v.position.map((x) => x.toFixed(2)).join(", ")}) · target (${v.target.map((x) => x.toFixed(2)).join(", ")}) · ${v.field_of_view.toFixed(1)}°</p>`;
+    const pose = cameraShotPose(v);
+    if (pose && node.enabled !== false) {
+      h += `<p class="oe-section-note spectrum-HelpText" id="oe-import-applied">Viewport camera applied: yaw ${pose.yaw.toFixed(3)}, pitch ${pose.pitch.toFixed(3)}, zoom ${pose.zoom.toFixed(3)}, field of view ${pose.field_of_view.toFixed(1)}°. The browser orbit keeps its target at the volume centre; the imported target is shown above.</p>`;
+    } else if (node.enabled === false) {
+      h += `<p class="oe-section-note spectrum-HelpText">Enabled is off, so the loaded shot is shown but not applied to the viewport camera.</p>`;
+    }
+  } else if (loaded && loaded.kind === "midi" && loaded.value) {
+    const v = loaded.value;
+    h += `<p class="oe-section-note spectrum-HelpText oe-node-value" id="oe-import-value">Loaded ${esc(loaded.fileName)}: ${v.tempo.toFixed(1)} bpm · ${v.notes.length} note(s) · ${v.tracks.length} track(s)${v.tracks.length ? ` · ${esc(v.tracks.join(", "))}` : ""}</p>`;
+    const shown = v.notes.slice(0, 3).map((n) => `time ${n.time.toFixed(3)} s, channel ${n.channel}, note ${n.note}, velocity ${n.velocity.toFixed(2)}, length ${n.length.toFixed(3)} s`).join("; ");
+    if (shown) h += `<p class="oe-section-note spectrum-HelpText">First notes: ${esc(shown)}</p>`;
+  } else {
+    h += `<p class="oe-section-note spectrum-HelpText" id="oe-import-value">No local file loaded in this page yet.</p>`;
+  }
+  h += `</div>`;
+  return h;
+}
+
+function applyCameraImport(shot) {
+  const pose = cameraShotPose(shot);
+  if (!pose) return;
+  state.camera = { ...state.camera, yaw: pose.yaw, pitch: pose.pitch, zoom: pose.zoom, fov: pose.field_of_view };
+  state.renderDirty = true;
+  state.lastRenderAt = 0;
+}
+
+function parseImportEntry(node, data, name) {
+  const kind = node.type === "camera_import" ? "camera" : "midi";
+  try {
+    const value = kind === "camera"
+      ? parseCameraFile(new TextDecoder("utf-8", { fatal: true }).decode(data), name)
+      : parseMidiFile(data, name);
+    return { kind, fileName: name, error: null, value };
+  } catch (err) {
+    return { kind, fileName: name, error: String(err && err.message ? err.message : err), value: null };
+  }
+}
+
+function nodeImportSummary(id) {
+  const entry = state.importLoaded.get(Number(id));
+  if (!entry) return null;
+  return { kind: entry.kind, fileName: entry.fileName || "", error: entry.error || null, value: entry.value ? clone(entry.value) : null };
+}
+
+function loadNodeImportEntry(node, entry) {
+  state.importLoaded.set(Number(node.id), entry);
+  if (entry.kind === "camera" && !entry.error && node.enabled !== false) applyCameraImport(entry.value);
+  renderDetails();
+  showToast(entry.error ? `Import failed: ${entry.error}` : `Loaded ${entry.fileName}.`, entry.error ? "error" : "ok");
+  return nodeImportSummary(node.id);
+}
+
+async function loadNodeImportFile(node, file) {
+  const data = new Uint8Array(await file.arrayBuffer());
+  return loadNodeImportEntry(node, parseImportEntry(node, data, file.name || "file"));
+}
+
+function loadNodeImportBytes(id, bytes, name) {
+  const node = nodeById(Number(id));
+  if (!node) throw new Error("import node not found");
+  const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  return loadNodeImportEntry(node, parseImportEntry(node, data, name || "file"));
+}
+
 function detailsForGeneric(node) {
   const schema = NODE_SCHEMAS[node.type];
   if (!schema) return detailsForOther(node);
@@ -1426,6 +1505,7 @@ function detailsForGeneric(node) {
   const fallbackAt = (path, fallback) => { const v = getPath(defaults, path); return v === undefined ? fallback : v; };
   let h = `<p class="oe-section-note spectrum-HelpText">${esc(schema.description || "")}</p>`;
   h += `<p class="oe-info">${esc(genericNodeNote(node.type))}</p>`;
+  if (node.type === "camera_import" || node.type === "midi_import") h += importLoadHtml(node);
   h += targetWiringHtml(node);
   if (isColourNode(node)) {
     const value = colourNodeValue(graph(), node);
@@ -3962,6 +4042,7 @@ async function adoptProject(project, { presetId = null, description = "", title 
   state.loading = true;
   state.engine.loadProject(JSON.stringify(project), res);
   state.project = project;
+  state.importLoaded.clear();
   const rawGamma = project.web?.gamma;
   state.web = {
     version: 1, resolution: res, quality,
@@ -5335,6 +5416,15 @@ function hardwareReport() {
 
 // ---------- input events for the details panel ----------
 function onDetailsInput(e) {
+  const fileEl = e.target.closest("[data-node-file]");
+  if (fileEl) {
+    if (e.type !== "change") return;
+    const file = fileEl.files && fileEl.files[0];
+    const node = nodeById(Number(fileEl.dataset.nodeFile));
+    fileEl.value = "";
+    if (file && node) loadNodeImportFile(node, file);
+    return;
+  }
   const el = e.target.closest("[data-bind]");
   if (!el) return;
   if (el.dataset.gen !== String(state.detailsGen)) return; // event from a previous panel
@@ -5651,6 +5741,9 @@ const api = {
     if (!node) return null;
     return { type: node.type, frame: state.frame || 0, fps: nodeValueFps(), value: nodeMathValue(node) };
   },
+  nodeImport: (id) => nodeImportSummary(id),
+  loadNodeImportBytes: (id, bytes, name) => loadNodeImportBytes(id, bytes, name),
+  cameraState: () => ({ yaw: state.camera.yaw, pitch: state.camera.pitch, zoom: state.camera.zoom, fov: state.camera.fov }),
   linkList: () => (graph()?.links || []).map((l) => ({ from: l.from?.node, kind: l.from?.pin?.kind || "", to: l.to?.node })),
   modulatorWrites: () => genericWrites(graph(), state.frame || 0, nodeValueFps()).map((w) => ({ node: w.node, param: w.param, value: w.value })),
   solverProject: () => JSON.parse(projectWithModulation()),

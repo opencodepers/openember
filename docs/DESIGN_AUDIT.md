@@ -773,6 +773,24 @@ before/after screenshots remain unverified (no display/Vulkan on this VM).
   by eye, and try the two folder pickers in a browser with the File System
   Access API.
 
+## v0.69.0 camera and MIDI import file loading (item 4, 2027-01-01)
+
+- **New controls.** The Camera Import and MIDI Import node panels now include a
+  `Load local file` section with a Spectrum 2 file input (`#import-node-file`),
+  a loaded-value line (`#oe-import-value`) or a negative InLineAlert error
+  (`#oe-import-error`), and a note on the accepted formats and runtime-only
+  limits. The workbench case `Camera and MIDI import file loading` shows the
+  default file input, disabled file input, loaded value line and error alert.
+- **Defects fixed in this turn.** No visual defect was observed by eye: this
+  VM cannot launch Playwright Chromium (missing host libraries), so the new
+  controls were built from existing S2 token classes only (`oe-section`,
+  `oe-section-note`, `spectrum-Text-input`, `spectrum-InLineAlert--negative`)
+  and were not viewed by eye. `node design/gen-tokens.mjs --check` and
+  `node design/check-literals.mjs` pass; the workbench-shots CI job captures
+  `workbench-web-*.png` for the owner to review. Owner eye-check: file input
+  alignment/truncation and error alert contrast in dark and light, comfortable
+  and compact.
+
 ## v0.69.0 item 7: desktop light node kinds in the web volume light list (2027-01-01)
 
 Render Settings now lists all five desktop light node kinds (Volume Light,
