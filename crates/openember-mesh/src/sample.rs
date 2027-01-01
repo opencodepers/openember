@@ -1,5 +1,24 @@
 //! Surface sampling and an inside test for triangle meshes.
 
+/// Rotates a vector by Euler angles in degrees, about x, then y, then z.
+/// This matches `ShapeParams::rotation` on desktop and `gzRotXYZ` on web.
+pub fn rotate_point(degrees: [f32; 3], vector: [f32; 3]) -> [f32; 3] {
+    let [rx, ry, rz] = [
+        degrees[0].to_radians(),
+        degrees[1].to_radians(),
+        degrees[2].to_radians(),
+    ];
+    let (sx, cx) = rx.sin_cos();
+    let (sy, cy) = ry.sin_cos();
+    let (sz, cz) = rz.sin_cos();
+    let [x, y, z] = vector;
+    [
+        cz * cy * x + (cz * sy * sx - sz * cx) * y + (cz * sy * cx + sz * sx) * z,
+        sz * cy * x + (sz * sy * sx + cz * cx) * y + (sz * sy * cx - cz * sx) * z,
+        -sy * x + cy * sx * y + cy * cx * z,
+    ]
+}
+
 /// A triangle soup with a deterministic surface sampler and a parity test.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Surface {
@@ -48,14 +67,16 @@ impl Surface {
 
     /// Area-weighted sample points on the triangles.
     ///
-    /// The mesh is centred on its own bounds, scaled by `scale` and moved by
-    /// `offset`. The same `seed` gives the same points every run.
+    /// The mesh is centred on its own bounds, scaled by `scale`, rotated by
+    /// `rotation` (degrees, about x then y then z) and moved by `offset`. The
+    /// same `seed` gives the same points every run.
     pub fn sample_surface(
         &self,
         count: u32,
         seed: u64,
         offset: [f32; 3],
         scale: f32,
+        rotation: [f32; 3],
     ) -> Vec<[f32; 3]> {
         let count = count.min(200_000) as usize;
         if count == 0 || self.triangles.is_empty() {
@@ -89,10 +110,16 @@ impl Surface {
             for axis in 0..3 {
                 point[axis] = a * triangle[0][axis] + b * triangle[1][axis] + c * triangle[2][axis];
             }
+            let local = [
+                scale * (point[0] - centre[0]),
+                scale * (point[1] - centre[1]),
+                scale * (point[2] - centre[2]),
+            ];
+            let placed = rotate_point(rotation, local);
             out.push([
-                offset[0] + scale * (point[0] - centre[0]),
-                offset[1] + scale * (point[1] - centre[1]),
-                offset[2] + scale * (point[2] - centre[2]),
+                offset[0] + placed[0],
+                offset[1] + placed[1],
+                offset[2] + placed[2],
             ]);
         }
         out

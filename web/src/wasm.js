@@ -197,6 +197,9 @@ export async function loadEngine(url) {
       const offset = Array.isArray(options.offset) ? options.offset : [0, 0, 0];
       const ox = Number(offset[0] ?? 0), oy = Number(offset[1] ?? 0), oz = Number(offset[2] ?? 0);
       if (![ox, oy, oz].every(Number.isFinite)) throw new Error("mesh import: offset must be finite");
+      const rotation = Array.isArray(options.rotation) ? options.rotation : [0, 0, 0];
+      const rx = Number(rotation[0] ?? 0), ry = Number(rotation[1] ?? 0), rz = Number(rotation[2] ?? 0);
+      if (![rx, ry, rz].every(Number.isFinite)) throw new Error("mesh import: rotation must be finite");
       const density = Number(options.density ?? 0.6);
       const temperature = Number(options.temperature ?? 0.0);
       const seed = Number(options.seed ?? 1) >>> 0;
@@ -204,7 +207,7 @@ export async function loadEngine(url) {
       const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
       const ptr = ex.oe_input_ptr(data.length);
       new Uint8Array(memory(), ptr, data.length).set(data);
-      call(ex.oe_import_mesh(data.length, seedDomain, samples, scale, ox, oy, oz, density, temperature, seed));
+      call(ex.oe_import_mesh(data.length, seedDomain, samples, scale, ox, oy, oz, density, temperature, seed, rx, ry, rz));
       return JSON.parse(output());
     },
 

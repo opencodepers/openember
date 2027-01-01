@@ -8,7 +8,7 @@ mod obj;
 mod sample;
 
 pub use obj::{MAX_BYTES, MAX_TRIANGLES, load, parse, parse_named};
-pub use sample::Surface;
+pub use sample::{Surface, rotate_point};
 
 /// What went wrong while reading a mesh, with the path it came from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,7 +89,7 @@ f 1 3 4
     #[test]
     fn sampled_points_sit_on_the_mesh_surface() {
         let surface = Surface::new(parse(TWO).expect("two triangles parse"));
-        let points = surface.sample_surface(500, 7, [0.0; 3], 1.0);
+        let points = surface.sample_surface(500, 7, [0.0; 3], 1.0, [0.0; 3]);
         assert_eq!(points.len(), 500);
         for point in points {
             // The mesh is centred on its bounds, so the square runs -0.5..0.5.
@@ -102,10 +102,10 @@ f 1 3 4
     #[test]
     fn the_same_seed_gives_the_same_points() {
         let surface = Surface::new(parse(TWO).expect("two triangles parse"));
-        let first = surface.sample_surface(64, 42, [0.1, 0.2, 0.3], 2.0);
-        let second = surface.sample_surface(64, 42, [0.1, 0.2, 0.3], 2.0);
+        let first = surface.sample_surface(64, 42, [0.1, 0.2, 0.3], 2.0, [0.0; 3]);
+        let second = surface.sample_surface(64, 42, [0.1, 0.2, 0.3], 2.0, [0.0; 3]);
         assert_eq!(first, second);
-        let other = surface.sample_surface(64, 43, [0.1, 0.2, 0.3], 2.0);
+        let other = surface.sample_surface(64, 43, [0.1, 0.2, 0.3], 2.0, [0.0; 3]);
         assert_ne!(first, other);
     }
 
@@ -113,12 +113,35 @@ f 1 3 4
     fn the_offset_and_scale_place_the_mesh() {
         let text = "v -1 -1 -1\nv 1 -1 -1\nv 0 1 1\nf 1 2 3\n";
         let surface = Surface::new(parse(text).expect("one triangle parses"));
-        let points = surface.sample_surface(8, 1, [0.0, 5.0, 0.0], 0.5);
+        let points = surface.sample_surface(8, 1, [0.0, 5.0, 0.0], 0.5, [0.0; 3]);
         for point in points {
             // Centred first, then halved, then moved up by five metres.
             assert!((point[0]).abs() <= 0.5 + 1.0e-5);
             assert!((4.5..=5.5).contains(&point[1]));
         }
+    }
+
+    #[test]
+    fn rotation_turns_centred_scaled_points_about_x_then_y_then_z() {
+        let surface = Surface::new(parse(TWO).expect("two triangles parse"));
+        let base = surface.sample_surface(300, 11, [0.0; 3], 1.0, [0.0; 3]);
+        let rotated = surface.sample_surface(300, 11, [0.5, 0.0, 0.0], 2.0, [0.0, 0.0, 90.0]);
+        assert_eq!(base.len(), 300, "unrotated sample count");
+        assert_eq!(rotated.len(), 300, "rotated sample count");
+        for (before, after) in base.iter().zip(rotated.iter()) {
+            // Z rotation +90 maps (x, y, 0) -> (-y, x, 0); then scale 2 and offset.
+            let want = [0.5 - 2.0 * before[1], 2.0 * before[0], 0.0];
+            for axis in 0..3 {
+                assert!(
+                    (after[axis] - want[axis]).abs() < 1.0e-5,
+                    "rotated point {after:?} should be {want:?}"
+                );
+            }
+        }
+        let y = rotate_point([0.0, 90.0, 0.0], [1.0, 0.0, 0.0]);
+        assert!(y[0].abs() < 1.0e-6 && y[1].abs() < 1.0e-6 && (y[2] + 1.0).abs() < 1.0e-6);
+        let x = rotate_point([90.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+        assert!(x[0].abs() < 1.0e-6 && x[1].abs() < 1.0e-6 && (x[2] - 1.0).abs() < 1.0e-6);
     }
 
     #[test]

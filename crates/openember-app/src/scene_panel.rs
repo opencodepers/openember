@@ -1444,9 +1444,30 @@ fn mesh_import(ui: &mut Ui, id: NodeId, params: &mut MeshImportParams, tab: usiz
             });
         }
         2 => {
-            section(ui, "Transform", "scale and offset of the mesh");
+            section(ui, "Transform", "scale, rotation and offset of the mesh");
             changed |= row(ui, "Scale", &mut params.mesh.scale, 0.01, 0.01..=20.0);
             changed |= xyz_rows(ui, "Position offset", &mut params.mesh.offset, 0.02);
+            for (axis, name) in ["X", "Y", "Z"].iter().enumerate() {
+                let label = format!("Rotation {name}");
+                if !openember_ui::details::row_visible(ui, &label) {
+                    continue;
+                }
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(&label)
+                            .size(theme::FONT_LABEL)
+                            .color(theme::muted()),
+                    );
+                    ui.add_space(theme::SPACE_8);
+                    changed |= ui
+                        .add(
+                            egui::DragValue::new(&mut params.mesh.rotation[axis])
+                                .speed(1.0)
+                                .range(-180.0..=180.0),
+                        )
+                        .changed();
+                });
+            }
         }
         4 => {
             section(ui, "Simulation", "collision sampling");

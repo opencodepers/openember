@@ -272,7 +272,7 @@ const DEFAULT_SHAPE = {
   shell: 0.0, height: 0.4, capped: true, major_radius: 0.3, minor_radius: 0.1, position: [0.0, -0.75, 0.0],
   rotation: [0.0, 0.0, 0.0], scale: 1.0, density: 1.0, temperature: 1.0, emit_velocity: 1.0,
   falloff: { mode: "radial", distance: 0.07 }, holes: [],
-  mesh: { mode: "emit", path: "", samples: 2000, offset: [0.0, 0.0, 0.0], scale: 1.0, density: 0.6, temperature: 0.0, seed: 1 },
+  mesh: { mode: "emit", path: "", samples: 2000, offset: [0.0, 0.0, 0.0], scale: 1.0, rotation: [0.0, 0.0, 0.0], density: 0.6, temperature: 0.0, seed: 1 },
   inflate: 0.0, falloff_power: 1.0, blend: { mode: "union", weight: 1.0, other: null },
   noise: { amplitude: 0.018, frequency: 11.0, seed: 23 }, clip: null,
 };
@@ -2370,14 +2370,15 @@ async function fieldPayload() {
     chain = volumeProcessingChain(evaluated);
     if (!chain.length) { state.volumePass = { mode: "none", chain: 0, cells: raw.cells, processMs: 0 }; return raw; }
     time = (state.frame || 0) / Math.max(1, nodeValueFps());
+    const maxCells = Number(state.volumeMaxCells) || VOLUME_CPU_MAX_CELLS;
     if (state.solver.enabled && state.solver.client) {
-      const r = await state.solver.client.call("volume-chain", { chain, time, raw: solverRaw() });
-      state.volumePass = { mode: "worker", chain: chain.length, cells: r.cells, processMs: +Number(r.processMs || 0).toFixed(2), stats: payloadFieldStats(r.payload) };
+      const r = await state.solver.client.call("volume-chain", { chain, time, raw: solverRaw(), maxCells });
+      state.volumePass = { mode: "worker", chain: chain.length, cells: r.cells, processMs: +Number(r.processMs || 0).toFixed(2), applied: r.applied !== false, maxCells, stats: payloadFieldStats(r.payload) };
       return r.payload;
     }
     const t0 = performance.now();
-    const out = applyVolumeProcessingGraph(raw, evaluated, { time });
-    state.volumePass = { mode: "main", chain: chain.length, cells: raw.cells, processMs: +(performance.now() - t0).toFixed(2), stats: payloadFieldStats(out) };
+    const out = applyVolumeProcessingGraph(raw, evaluated, { time, maxCells });
+    state.volumePass = { mode: "main", chain: chain.length, cells: raw.cells, processMs: +(performance.now() - t0).toFixed(2), applied: out !== raw, maxCells, stats: payloadFieldStats(out) };
     return out;
   } catch (err) {
     console.error("volume processing pass skipped:", err);
@@ -5111,12 +5112,13 @@ function meshOverlayFor(camera, width, height) {
     if (!geometry) { out.missing.push({ nodeId: node.id, type: node.type, path }); continue; }
     const offset = arr3(mesh.offset, [0, 0, 0]);
     const scale = Number.isFinite(Number(mesh.scale)) ? Number(mesh.scale) : 1;
+    const rotation = arr3(mesh.rotation, [0, 0, 0]);
     const centre = geometry.centre;
-    const place = (p) => [offset[0] + (p[0] - centre[0]) * scale, offset[1] + (p[1] - centre[1]) * scale, offset[2] + (p[2] - centre[2]) * scale];
+    const place = (p) => gzAdd(offset, gzRotXYZ(gzMul(gzSub(p, centre), scale), rotation));
     const t = geometry.triangles;
     const triCount = geometry.triangleCount;
     const lineRgba = [look.colour[0], look.colour[1], look.colour[2], 0.9 * Math.max(look.opacity, 0.35)];
-    const nodeInfo = { nodeId: node.id, type: node.type, path, triangles: 0, segments: 0, shaded: look.shaded, wireframe: look.wireframe, opacity: look.opacity };
+    const nodeInfo = { nodeId: node.id, type: node.type, path, rotation: rotation.slice(), triangles: 0, segments: 0, shaded: look.shaded, wireframe: look.wireframe, opacity: look.opacity };
     if (look.wireframe) {
       for (let tri = 0; tri < triCount && drawnLines < MESH_OVERLAY_LIMITS.segments; tri++) {
         const i = tri * 9;
@@ -5135,13 +5137,13 @@ function meshOverlayFor(camera, width, height) {
     if (look.shaded && look.opacity > 0) {
       for (let tri = 0; tri < triCount && drawnTris < MESH_OVERLAY_LIMITS.triangles; tri++) {
         const i = tri * 9;
-        const a = [t[i], t[i + 1], t[i + 2]];
-        const b = [t[i + 3], t[i + 4], t[i + 5]];
-        const c = [t[i + 6], t[i + 7], t[i + 8]];
+        const a = place([t[i], t[i + 1], t[i + 2]]);
+        const b = place([t[i + 3], t[i + 4], t[i + 5]]);
+        const c = place([t[i + 6], t[i + 7], t[i + 8]]);
         const normal = gzNorm(gzCross(gzSub(b, a), gzSub(c, a)));
         const lambert = 0.45 + 0.55 * Math.abs(gzDot(normal, light));
         const rgba = [look.colour[0] * lambert, look.colour[1] * lambert, look.colour[2] * lambert, look.opacity];
-        const screen = [place(a), place(b), place(c)].map(projects);
+        const screen = [a, b, c].map(projects);
         if (!screen.every(visible)) continue;
         for (const q of screen) pushVertex(tris, q, rgba, rgba[3]);
         drawnTris++;
@@ -5181,16 +5183,17 @@ async function importMeshBytes(bytes, options = {}) {
   const samples = Math.max(1, Math.min(200000, Math.round(Number(options.samples ?? mesh?.samples ?? 2000) || 2000)));
   const scale = Number(options.scale ?? mesh?.scale ?? 1);
   const offset = Array.isArray(options.offset) ? options.offset : (Array.isArray(mesh?.offset) ? mesh.offset : [0, 0, 0]);
+  const rotation = Array.isArray(options.rotation) ? options.rotation : (Array.isArray(mesh?.rotation) ? mesh.rotation : [0, 0, 0]);
   const density = Number(options.density ?? mesh?.density ?? 0.6);
   const temperature = Number(options.temperature ?? mesh?.temperature ?? 0.0);
   const seed = Number(options.seed ?? mesh?.seed ?? 1) >>> 0;
   let info;
   if (state.solver.enabled) {
-    const r = await state.solver.client.call("mesh-import", { bytes: u8, seedDomain, samples, scale, offset, density, temperature, seed, raw: solverRaw() }, [u8.buffer]);
+    const r = await state.solver.client.call("mesh-import", { bytes: u8, seedDomain, samples, scale, offset, rotation, density, temperature, seed, raw: solverRaw() }, [u8.buffer]);
     adoptSolverReply(r);
     info = r.info;
   } else {
-    info = state.engine.importMesh(u8, { seedDomain, samples, scale, offset, density, temperature, seed });
+    info = state.engine.importMesh(u8, { seedDomain, samples, scale, offset, rotation, density, temperature, seed });
     state.fieldsDirty = true;
     state.renderDirty = true;
     state.lastRenderAt = 0;
@@ -5201,8 +5204,9 @@ async function importMeshBytes(bytes, options = {}) {
   if (!meshPath) meshPath = "imported.obj";
   state.sessionMeshes[meshPath] = geometry;
   if (targetNode) {
-    if (!targetNode.mesh || typeof targetNode.mesh !== "object") targetNode.mesh = { mode: "collide", path: "", samples: 2000, offset: [0, 0, 0], scale: 1, density: 0.6, temperature: 0, seed: 1 };
+    if (!targetNode.mesh || typeof targetNode.mesh !== "object") targetNode.mesh = { mode: "collide", path: "", samples: 2000, offset: [0, 0, 0], scale: 1, rotation: [0, 0, 0], density: 0.6, temperature: 0, seed: 1 };
     targetNode.mesh.path = meshPath;
+    if (Array.isArray(options.rotation)) targetNode.mesh.rotation = arr3(options.rotation, [0, 0, 0]);
     state.importLoaded.set(Number(targetNode.id), { kind: "mesh", fileName: meshPath, error: null, value: { triangles: geometry.triangleCount, boundsMin: geometry.boundsMin, boundsMax: geometry.boundsMax, info } });
     if (state.selected?.id === Number(targetNode.id)) renderDetails();
   }
@@ -5226,6 +5230,7 @@ async function importMeshFile(file, options = {}) {
     samples: options.samples ?? mesh?.samples,
     scale: options.scale ?? mesh?.scale,
     offset: options.offset ?? mesh?.offset,
+    rotation: options.rotation ?? mesh?.rotation,
     density: options.density ?? mesh?.density,
     temperature: options.temperature ?? mesh?.temperature,
     seed: options.seed ?? mesh?.seed,
@@ -5777,7 +5782,7 @@ function renderStatus() {
         <li>The wgpu GPU solver: desktop grids run 128³ to 768³; this page runs the CPU reference solver at 24³ to 256³ where the device ceiling allows it (24³ to 48³ are practical; above 64³ is slow, and the upload + draw still happen on the page's main thread). No multi-grid. Particle sprites are computed on the page's main thread from the project, not in the worker.</li>
         <li>The CPU force pass runs once per substep with the substep dt, like the GPU solver. The desktop CPU fallback does not run graph forces on the volume at all; this is a web-side CPU port.</li>
         <li>The sprite card shader is simpler than the desktop render pass (radial falloff, approximate tone map, no depth occlusion against the volume), and WebGL 1 skips sprites.</li>
-        <li>Timeline curve copy and paste handle one key at a time and use an in-page clipboard (not the OS clipboard); Paste replaces a key already on the target frame. The key list shows the selected parameter's keys only. Emitter, Shape, Particle Emitter and Burst keys are shared paths, so one key drives that parameter on every node of that kind; for Particle Emitters only fuel, rate, heat and weight are keyed, and for Bursts only fuel, heat and weight (count, lifetime and burst time are not keyed). The timeline curve editor does zoom, pan and loop-handle drags; emission curves have their own session clipboard in the Emitter panel. Force region bounds are not drawn in the browser viewport; collider outlines are drawn from the saved primitive. OBJ files loaded with Import OBJ or the node's OBJ file picker are drawn in the browser viewport with the Rendering rows (wireframe and Lambert-shaded fill, Mesh colour, Opacity) and the mesh Offset/Scale placement; mesh bytes stay runtime-only, so choose the file again after a page reload, and other mesh paths show that their bytes are not loaded.</li>
+        <li>Timeline curve copy and paste handle one key at a time and use an in-page clipboard (not the OS clipboard); Paste replaces a key already on the target frame. The key list shows the selected parameter's keys only. Emitter, Shape, Particle Emitter and Burst keys are shared paths, so one key drives that parameter on every node of that kind; for Particle Emitters only fuel, rate, heat and weight are keyed, and for Bursts only fuel, heat and weight (count, lifetime and burst time are not keyed). The timeline curve editor does zoom, pan and loop-handle drags; emission curves have their own session clipboard in the Emitter panel. Force region bounds are not drawn in the browser viewport; collider outlines are drawn from the saved primitive. OBJ files loaded with Import OBJ or the node's OBJ file picker are drawn in the browser viewport with the Rendering rows (wireframe and Lambert-shaded fill, Mesh colour, Opacity) and the mesh Offset/Rotation/Scale placement; mesh bytes stay runtime-only, so choose the file again after a page reload, and other mesh paths show that their bytes are not loaded.</li>
         <li>Render AOVs on WebGL 1 fall back to Render, and the browser renders one domain grid full-screen at 24³ to 64³ and steps the domains on the CPU; the desktop GPU solver runs 128³ to 768³. The viewport draws in an OffscreenCanvas Web Worker by default; browsers without OffscreenCanvas (or <code>?offscreen=0</code>) draw on the main thread.</li>
         <li>MP4 through ffmpeg (use the Frame sequence PNG ZIP with ffmpeg, or the desktop Render queue), full mesh flow/solver render, Blender bridge, render farm, MCP server, keymap editor, project manager or the other 30-plus node kinds.</li>
       </ul></div>
@@ -6204,7 +6209,8 @@ const api = {
   solverProject: () => JSON.parse(projectWithModulation()),
   colourValue: (id) => colourNodeValue(graph(), Number(id)),
   volumeChain: () => volumeProcessingChain(graph()).map((p) => ({ id: p.id, type: p.type, kind: p.kind })),
-  volumeProcessing: () => ({ maxCells: VOLUME_CPU_MAX_CELLS, chain: volumeProcessingChain(graph()).map((p) => ({ id: p.id, type: p.type, kind: p.kind })), last: state.volumePass || null, solverWorker: Boolean(state.solver.enabled) }),
+  volumeProcessing: () => ({ maxCells: Number(state.volumeMaxCells) || VOLUME_CPU_MAX_CELLS, defaultMaxCells: VOLUME_CPU_MAX_CELLS, chain: volumeProcessingChain(graph()).map((p) => ({ id: p.id, type: p.type, kind: p.kind })), last: state.volumePass || null, solverWorker: Boolean(state.solver.enabled) }),
+  setVolumeLimit: (cells) => { state.volumeMaxCells = cells === null || cells === undefined ? VOLUME_CPU_MAX_CELLS : Math.min(128 * 128 * 128, Math.max(1, Math.trunc(Number(cells) || 0))); return state.volumeMaxCells; },
   benchmarkSolver,
   hardwareReport,
   loadPreset,

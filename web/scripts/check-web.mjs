@@ -1098,7 +1098,7 @@ try {
       g.links.push({ from: { node: blurId, pin: { kind: "volume", direction: "output" } }, to: { node: remapNode.id, pin: { kind: "volume", direction: "input" } } });
       return p;
     };
-    const runVolumeWorker = async (label, url, docName) => {
+    const runVolumeWorker = async (label, url, docName, limitCells = 0) => {
       const vErrors = [];
       const { context: vCtx, page: vp } = await boot(browser, url, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, vErrors);
       try {
@@ -1108,6 +1108,7 @@ try {
         await vp.waitForFunction((n) => { const s = window.__openember.status(); return !s.loading && s.preset === null && s.docName === n && s.frame <= 2; }, docName, { timeout: 30000 });
         await pause(vp);
         await vp.click("#btn-reset");
+        if (limitCells > 0) await vp.evaluate((n) => window.__openember.setVolumeLimit(n), limitCells);
         await vp.evaluate(() => window.__openember.stepFrames(6));
         const run = await vp.evaluate(async () => {
           let maxGap = 0, ticks = 0, last = performance.now();
@@ -1150,6 +1151,30 @@ try {
     ok("moving the 64³ volume processing pass to the solver worker keeps the page thread responsive",
       after200.maxGapMs < 60 && before200.maxGapMs > after200.maxGapMs && after200.volume.last?.processMs > 0,
       `main-thread timer gap before ${before200.maxGapMs} ms, after ${after200.maxGapMs} ms; renderNow wall ${before200.totalMs} ms (main) vs ${after200.totalMs} ms (worker)`);
+
+    // v0.72.0 item 2: measure the same Blur+Volume Remap pass in the worker
+    // at 72³ and 96³ with the limit lifted only for the measurement, and one
+    // 72³ run at the default 64³ limit to prove the skip still applies. The
+    // 64³ image hash above is the reference. The default limit in the shipped
+    // page stays 64³ unless these numbers support lifting it.
+    section("Volume processing cost above 64³ in the solver worker");
+    const worker72Default = await runVolumeWorker("72-default", worker64.replace("res=64", "res=72"), "volume-worker-72-default", 0);
+    const worker72 = await runVolumeWorker("72", worker64.replace("res=64", "res=72"), "volume-worker-72", 72 * 72 * 72);
+    const worker96 = await runVolumeWorker("96", worker64.replace("res=64", "res=96"), "volume-worker-96", 96 * 96 * 96);
+    numbers.volumeLimit = {
+      reference64: { cells: after200.status.cells, hash: after200.probe.hash, mean: after200.probe.mean, processMs: after200.volume.last?.processMs, shotHash: after200.shotHash },
+      default72: { cells: worker72Default.status.cells, processMs: worker72Default.volume.last?.processMs, applied: worker72Default.volume.last?.applied, hash: worker72Default.probe.hash, totalMs: worker72Default.totalMs },
+      worker72: { cells: worker72.status.cells, processMs: worker72.volume.last?.processMs, applied: worker72.volume.last?.applied, hash: worker72.probe.hash, mean: worker72.probe.mean, totalMs: worker72.totalMs, maxGapMs: worker72.maxGapMs, shotHash: worker72.shotHash },
+      worker96: { cells: worker96.status.cells, processMs: worker96.volume.last?.processMs, applied: worker96.volume.last?.applied, hash: worker96.probe.hash, mean: worker96.probe.mean, totalMs: worker96.totalMs, maxGapMs: worker96.maxGapMs, shotHash: worker96.shotHash },
+    };
+    ok("the default 64³ limit still skips the volume processing pass at 72³",
+      worker72Default.status.cells === 373248 && worker72Default.status.solver === "worker" && worker72Default.volume.last?.mode === "worker" && worker72Default.volume.last?.applied === false,
+      `72³ default: cells ${worker72Default.status.cells}, applied ${worker72Default.volume.last?.applied}, worker pass ${worker72Default.volume.last?.processMs} ms, renderNow wall ${worker72Default.totalMs} ms, probe hash ${worker72Default.probe.hash}`);
+    ok("the volume processing pass runs in the solver worker at 72³ and 96³ when the limit is lifted for the measurement",
+      worker72.status.cells === 373248 && worker72.status.solver === "worker" && worker72.volume.last?.mode === "worker" && worker72.volume.last?.applied === true && worker72.volume.last?.chain === 2
+      && worker96.status.cells === 884736 && worker96.status.solver === "worker" && worker96.volume.last?.mode === "worker" && worker96.volume.last?.applied === true && worker96.volume.last?.chain === 2
+      && worker72.probe.hash !== undefined && worker96.probe.hash !== undefined && worker72.probe.mean > 0 && worker96.probe.mean > 0,
+      `reference 64³ hash ${after200.probe.hash} mean ${after200.probe.mean} pass ${after200.volume.last?.processMs} ms; 72³ cells ${worker72.status.cells} pass ${worker72.volume.last?.processMs} ms renderNow ${worker72.totalMs} ms gap ${worker72.maxGapMs} ms hash ${worker72.probe.hash} mean ${worker72.probe.mean}; 96³ cells ${worker96.status.cells} pass ${worker96.volume.last?.processMs} ms renderNow ${worker96.totalMs} ms gap ${worker96.maxGapMs} ms hash ${worker96.probe.hash} mean ${worker96.probe.mean}`);
   }
 
   // v0.71.0 item 3: a wired Volume Processing: Remap with source Vorticity
@@ -3600,7 +3625,35 @@ try {
     // Rendering rows; Show in viewport off removes it again.
     const overlayOn = await domPage.evaluate(() => window.__openember.renderNow());
     const meshOn = await domPage.evaluate(() => window.__openember.meshView());
+    // v0.72.0 item 4: mesh rotation. Change only the stored mesh.rotation
+    // through the node inspector on the already imported mesh, so the volume
+    // is not reseeded; the overlay and its projected pixels must change.
+    await domPage.evaluate((id) => window.__openember.selectNode(id), meshNodeId);
     await domPage.waitForTimeout(120);
+    const meshRotSet = await domPage.evaluate(() => {
+      const labels = ["Rotation X", "Rotation Y", "Rotation Z"];
+      const set = [];
+      for (let i = 0; i < 3; i++) {
+        const el = Array.from(document.querySelectorAll("#details input")).find((input) => (input.getAttribute("aria-label") || "") === `${labels[i]} value`);
+        if (!el) return { ok: false, set, labels: Array.from(document.querySelectorAll("#details input")).map((input) => input.getAttribute("aria-label")) };
+        el.value = String([30, 0, 35][i]);
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+        set.push(el.value);
+      }
+      return { ok: true, set };
+    });
+    await domPage.waitForTimeout(150);
+    const meshRotProbe = await domPage.evaluate(() => window.__openember.renderNow());
+    const meshRotView = await domPage.evaluate(() => window.__openember.meshView());
+    // A rotated import still stores the Euler rotation on the Mesh Import node.
+    const rotatedImport = await domPage.evaluate(async () => {
+      const obj = ["v -0.5 -0.5 0", "v 0.5 -0.5 0", "v 0.5 0.5 0", "v -0.5 0.5 0", "f 1 2 3", "f 1 3 4", ""].join("\n");
+      await window.__openember.importMeshBytes(new TextEncoder().encode(obj), { rotation: [30, 0, 35] });
+      return window.__openember.meshView().nodes.map((n) => n.rotation);
+    });
+    const meshRot = { probe: meshRotProbe, view: meshRotView };
+    numbers.meshRotation = { on: { mean: overlayOn.mean, warmPixels: overlayOn.warmPixels, hash: overlayOn.hash }, rotated: { mean: meshRot.probe.mean, warmPixels: meshRot.probe.warmPixels, hash: meshRot.probe.hash }, rotation: meshRot.view.nodes.map((n) => n.rotation), inspector: meshRotSet, rotatedImport };
     const showViewportId = await domPage.evaluate(() => {
       const lab = Array.from(document.querySelectorAll("#details label")).find((l) => l.textContent.trim() === "Show in viewport");
       return lab ? lab.getAttribute("for") : "";
@@ -3622,6 +3675,11 @@ try {
     ok("an imported OBJ draws in the web viewport through the render worker and Show in viewport off removes it",
       Boolean(showViewportId) && meshOn.loaded.some((m) => m.triangles === 2) && meshOn.drawnTriangles > 0 && meshOn.drawnLines > 0 && meshOff.drawnTriangles === 0 && meshOff.drawnLines === 0 && (overlayOn.mean !== overlayOff.mean || overlayOn.warmPixels !== overlayOff.warmPixels),
       `loaded ${JSON.stringify(meshOn.loaded.map((m) => ({ path: m.path, triangles: m.triangles })))}; on lines ${meshOn.drawnLines}, tris ${meshOn.drawnTriangles}, mean ${overlayOn.mean}, warm ${overlayOn.warmPixels}; off lines ${meshOff.drawnLines}, tris ${meshOff.drawnTriangles}, mean ${overlayOff.mean}, warm ${overlayOff.warmPixels}`);
+    ok("mesh rotation changes the viewport mesh overlay and the node keeps its Euler rotation",
+      meshRotSet.ok && meshRot.view.nodes.some((n) => n.rotation && near(n.rotation[0], 30) && near(n.rotation[1], 0) && near(n.rotation[2], 35))
+      && rotatedImport.some((r) => near(r[0], 30) && near(r[1], 0) && near(r[2], 35))
+      && (meshRot.probe.mean !== overlayOn.mean || meshRot.probe.warmPixels !== overlayOn.warmPixels || meshRot.probe.hash !== overlayOn.hash),
+      `inspector ${JSON.stringify(meshRotSet)}; rotation ${JSON.stringify(meshRot.view.nodes.map((n) => n.rotation))}; rotated import ${JSON.stringify(rotatedImport)}; mean ${overlayOn.mean} -> ${meshRot.probe.mean}, warm ${overlayOn.warmPixels} -> ${meshRot.probe.warmPixels}, hash ${overlayOn.hash} -> ${meshRot.probe.hash}`);
     // Save the project and reopen it: both nodes keep seed_domain=1 and the
     // reopened selected VDB Import node still seeds the second domain.
     const savedProject = await grabDownload(domPage, () => domPage.click("#btn-save-project"));
