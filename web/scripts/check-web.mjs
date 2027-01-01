@@ -53,8 +53,9 @@ async function grabDownload(page, trigger, timeout = 180000) {
   return { name, path: dest, buf: fs.readFileSync(dest) };
 }
 
-async function boot(browser, url, contextOptions, errors) {
+async function boot(browser, url, contextOptions, errors, initScript = null) {
   const context = await browser.newContext({ acceptDownloads: true, ...contextOptions });
+  if (initScript) await context.addInitScript(initScript);
   const page = await context.newPage();
   page.setDefaultTimeout(90000);
   page.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text().replace(/\s+/g, " ").slice(0, 240)); });
@@ -3186,6 +3187,125 @@ try {
     ok("browser VDB import rejects zero, negative and non-finite unit scales", badVdb.length === 4 && badVdb.every((r) => r === "ok"), badVdb.join(" "));
     ok("VDB import page has no console errors", vErrors.length === 0, vErrors.join(" | ").slice(0, 220));
     await vCtx.close();
+  }
+
+  // ------------------------------------------------- Native folder picker (0.68.0 item 6)
+  section("Native folder picker: GIF and multi-layer EXR folder exports");
+  {
+    const fErrors = [];
+    // Keep the real Chromium showDirectoryPicker presence check, then point
+    // the picker at a fresh Origin Private File System directory per call.
+    // OPFS handles are real FileSystemDirectoryHandle objects with real
+    // getFileHandle/createWritable/entries, so the app's own write, manifest,
+    // checksum and resume code runs against a real browser filesystem.
+    const initPicker = () => {
+      window.__nativePickerAvailable = typeof window.showDirectoryPicker === "function";
+      window.__pickerCalls = 0;
+      window.__pickerModes = [];
+      window.showDirectoryPicker = async (options) => {
+        window.__pickerCalls += 1;
+        window.__pickerModes.push(options && options.mode ? options.mode : "");
+        const root = await navigator.storage.getDirectory();
+        return root.getDirectoryHandle(`openember-picker-check-${window.__pickerCalls}`, { create: true });
+      };
+    };
+    const { context: fCtx, page: fPage } = await boot(browser, `http://127.0.0.1:${port}/`, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, fErrors, initPicker);
+    await pause(fPage);
+    const closeExport = async () => {
+      await fPage.keyboard.press("Escape");
+      await fPage.waitForFunction(() => document.querySelector("#modal-export")?.hidden === true, null, { timeout: 30000 });
+    };
+    const openExport = async () => {
+      await fPage.click("#btn-export");
+      await fPage.waitForFunction(() => document.querySelector("#modal-export")?.hidden === false, null, { timeout: 30000 });
+    };
+    const resetToZero = async () => {
+      await fPage.click("#btn-reset");
+      await fPage.waitForFunction(() => { const s = window.__openember.status(); return s.frame === 0 && !s.solver.busy; }, null, { timeout: 30000 });
+    };
+    const readPickerDir = (index) => fPage.evaluate(async (n) => {
+      const root = await navigator.storage.getDirectory();
+      const dir = await root.getDirectoryHandle(`openember-picker-check-${n}`, { create: true });
+      const files = {};
+      for await (const [name, handle] of dir.entries()) {
+        if (handle.kind !== "file") continue;
+        const file = await handle.getFile();
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        files[name] = {
+          bytes: bytes.length,
+          headHex: Array.from(bytes.slice(0, 8)).map((b) => b.toString(16).padStart(2, "0")).join(""),
+          text: name.endsWith(".json") ? new TextDecoder().decode(bytes) : null,
+        };
+      }
+      return { names: Object.keys(files).sort(), files };
+    }, index);
+    const waitFlash = async (pattern, timeout = 240000) => {
+      await fPage.waitForFunction((source) => {
+        const text = document.querySelector("#export-flash")?.textContent || "";
+        return new RegExp(source).test(text) || /failed/i.test(text);
+      }, pattern, { timeout });
+      return (await fPage.locator("#export-flash").textContent()) || "";
+    };
+    const manifestOf = (dir) => {
+      const name = dir.names.find((n) => n.endsWith(".manifest.json"));
+      return name ? { name, manifest: JSON.parse(dir.files[name].text) } : { name: null, manifest: null };
+    };
+
+    await resetToZero();
+    await openExport();
+    await fPage.selectOption("#export-gif-size", "320x180");
+    await fPage.selectOption("#export-gif-frames", "4");
+    await fPage.selectOption("#export-gif-fps", "12");
+    await fPage.selectOption("#export-exr-layers-size", "320x180");
+    await fPage.selectOption("#export-exr-layers-frames", "3");
+
+    await fPage.click("#btn-export-gif-folder");
+    const gifFlash1 = await waitFlash("Saved .*to the chosen folder|failed");
+    const gifDir1 = await readPickerDir(1);
+    const gifFile1 = gifDir1.names.find((n) => n.endsWith(".gif"));
+    const gifManifest1 = manifestOf(gifDir1).manifest;
+    const gifCheck1 = Boolean(gifFile1) && Boolean(gifManifest1) && gifManifest1.kind === "gif" && gifManifest1.format === "gif" && gifManifest1.joined === true && gifManifest1.name === gifFile1.replace(/\.gif$/, "") && gifManifest1.width === 320 && gifManifest1.height === 180 && gifManifest1.start === 0 && gifManifest1.end === 3 && gifManifest1.step === 1 && gifManifest1.fps === 12 && gifManifest1.resumed === 0 && Array.isArray(gifManifest1.files) && gifManifest1.files.length === 1 && gifManifest1.files[0].path === gifFile1 && gifManifest1.files[0].bytes === gifDir1.files[gifFile1].bytes && gifManifest1.files[0].bytes > 0 && gifManifest1.files[0].frames === 4 && /^[0-9a-f]{16}$/.test(gifManifest1.files[0].checksum) && gifDir1.files[gifFile1].headHex.startsWith("47494638") && /to the chosen folder/.test(gifFlash1) && !/failed/i.test(gifFlash1);
+    numbers.folderPicker = { gif: { flash: gifFlash1, names: gifDir1.names, manifest: gifManifest1, fileBytes: gifFile1 ? gifDir1.files[gifFile1].bytes : 0, fileHead: gifFile1 ? gifDir1.files[gifFile1].headHex : "" } };
+    ok("the real GIF folder button calls showDirectoryPicker and writes a GIF89a file plus manifest into the picked folder",
+      gifCheck1,
+      `${gifDir1.names.join(", ")}; ${gifFile1 ? gifDir1.files[gifFile1].bytes : 0} bytes, head ${gifFile1 ? gifDir1.files[gifFile1].headHex : "?"}; manifest ${gifManifest1 ? `${gifManifest1.kind} ${gifManifest1.start}..${gifManifest1.end} ${gifManifest1.width}x${gifManifest1.height} ${gifManifest1.fps} fps files ${gifManifest1.files?.length}` : "missing"}; flash "${gifFlash1}"`);
+
+    // Second click at the same start frame reuses the kept GIF from the folder
+    // manifest and checksum, through a second real picker call.
+    await closeExport();
+    await resetToZero();
+    await openExport();
+    await fPage.click("#btn-export-gif-folder");
+    const gifFlash2 = await waitFlash("resumed from the kept GIF|failed");
+    const gifDir2 = await readPickerDir(2);
+    const gifFile2 = gifDir2.names.find((n) => n.endsWith(".gif"));
+    const gifManifest2 = manifestOf(gifDir2).manifest;
+    const gifCheck2 = Boolean(gifFile2) && Boolean(gifManifest2) && gifManifest2.kind === "gif" && gifManifest2.resumed === 1 && gifManifest2.files.length === 1 && gifManifest2.files[0].checksum === gifManifest1.files[0].checksum && gifManifest2.files[0].bytes === gifManifest1.files[0].bytes && gifDir2.files[gifFile2].bytes === gifDir1.files[gifFile1].bytes && /resumed from the kept GIF/.test(gifFlash2) && !/failed/i.test(gifFlash2);
+    numbers.folderPicker.gifResume = { flash: gifFlash2, names: gifDir2.names, resumed: gifManifest2 ? gifManifest2.resumed : null, manifest: gifManifest2 };
+    ok("a second GIF folder click through the picker resumes from the kept GIF and manifest",
+      gifCheck2,
+      `${gifDir2.names.join(", ")}; resumed ${gifManifest2 ? gifManifest2.resumed : "?"}; checksum ${gifManifest2?.files?.[0]?.checksum}; flash "${gifFlash2}"`);
+
+    await closeExport();
+    await resetToZero();
+    await openExport();
+    await fPage.click("#btn-export-exr-layers-folder");
+    const exrFlash = await waitFlash("multi-layer EXR frame\\(s\\) to the chosen folder|failed");
+    const exrDir = await readPickerDir(3);
+    const exrNames = exrDir.names.filter((n) => n.endsWith(".exr"));
+    const exrManifest = manifestOf(exrDir).manifest;
+    const exrFilesOk = Boolean(exrManifest) && Array.isArray(exrManifest.files) && exrManifest.files.length === 3 && exrManifest.files.every((entry) => exrNames.includes(entry.path) && exrDir.files[entry.path] && exrDir.files[entry.path].bytes === entry.bytes && entry.bytes > 0 && /^[0-9a-f]{16}$/.test(entry.checksum) && entry.layers >= 1 && exrDir.files[entry.path].headHex.startsWith("762f3101"));
+    const exrCheck = Boolean(exrManifest) && exrManifest.kind === "exr-layers" && exrManifest.format === "exr" && exrManifest.joined === false && exrManifest.width === 320 && exrManifest.height === 180 && exrManifest.start === 0 && exrManifest.end === 2 && exrManifest.step === 1 && exrManifest.fps === 0 && exrManifest.resumed === 0 && exrManifest.files.map((f) => f.frame).join(",") === "0,1,2" && exrFilesOk && exrDir.names.length === 4 && /multi-layer EXR frame\(s\) to the chosen folder/.test(exrFlash) && !/failed/i.test(exrFlash);
+    const pickerCalls = await fPage.evaluate(() => ({ calls: window.__pickerCalls, modes: window.__pickerModes, native: window.__nativePickerAvailable }));
+    numbers.folderPicker.layers = { flash: exrFlash, names: exrDir.names, manifest: exrManifest, fileBytes: exrNames.map((n) => exrDir.files[n].bytes), heads: exrNames.map((n) => exrDir.files[n].headHex), pickerCalls };
+    ok("the real layer EXR folder button calls showDirectoryPicker and writes three multi-layer EXRs with one manifest",
+      exrCheck,
+      `${exrDir.names.join(", ")}; bytes ${exrNames.map((n) => exrDir.files[n].bytes).join("+")}; manifest ${exrManifest ? `${exrManifest.kind} ${exrManifest.start}..${exrManifest.end} files ${exrManifest.files.length}` : "missing"}; flash "${exrFlash}"`);
+    ok("the folder buttons use the native picker API path with readwrite mode, and showDirectoryPicker exists in this Chromium",
+      pickerCalls.native === true && pickerCalls.calls === 3 && pickerCalls.modes.length === 3 && pickerCalls.modes.every((m) => m === "readwrite"),
+      `native showDirectoryPicker ${pickerCalls.native}; picker calls ${pickerCalls.calls}; modes ${JSON.stringify(pickerCalls.modes)}`);
+    ok("native folder picker page has no console errors", fErrors.length === 0, fErrors.join(" | ").slice(0, 220));
+    await fCtx.close();
   }
 } finally {
   await browser.close();
