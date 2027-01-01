@@ -591,6 +591,7 @@ import { ICONS } from "./icons.js";
   ));
   specs.push(card("Volume processing viewport note (0.70.0)",
     row("applied", nodeValueLine("wb-volume-chain-value", "Volume processing applied to viewport fields up to 64³: Blur, Remap, Transform -> Slice, Volume Remap, Volume Blend (second operand is the processed volume at the Blend step; Mix/Max return the first operand unchanged with one solver volume), Volume Blur; solver fields unchanged.")),
+    row("two solvers", nodeValueLine("wb-volume-chain-second", "With two Simulation nodes the browser runs a second live solver and Blend uses its output as the second operand (desktop second-solver behavior); with one solver the processed volume at the Blend step stays the operand.")),
     row("plan only", nodeValueLine("wb-volume-chain-large", "Volume processing plan only above 64³: grid 96³ exceeds the 64³ viewport chain limit; solver fields unchanged.")),
     row("disabled", el("p", "oe-section-note spectrum-HelpText", "Volume chain off: no processing node is wired into Render; the viewport draws the solver fields directly."))
   ));

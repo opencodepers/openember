@@ -952,3 +952,19 @@ Safari, Firefox or phone check was made.
   and its per-card captures still cover the row. No visual defect was observed
   by eye on this VM (no Playwright Chromium or display here); owner eye-check
   is wrapping and contrast of that row in dark and light at 390 px and 1440 px.
+
+## v0.72.0 item 3: Blend second live solver note and workbench row (2027-01-01)
+
+- **UI text change, no new control.** The Volume Processing node note in
+  `web/src/app.js` and the existing `Volume processing viewport note (0.70.0)`
+  workbench card in `web/src/workbench.js` now say Blend uses the second live
+  solver output when the graph has a second Simulation node, and keeps the
+  processed volume at the Blend step with one solver. A new `two solvers` row
+  (`wb-volume-chain-second`) uses the existing `nodeValueLine` pattern and S2
+  HelpText classes; no token, colour, font-size, spacing or radius literal was
+  added, and `workbench-shots.mjs` still captures this card per mode, density
+  and size (`volume-chain-note`).
+- **Defects fixed in this turn (item 3).** No visual defect was observed by eye
+  on this VM (no Chromium or display here); owner eye-check is wrapping and
+  contrast of the new row in dark and light at 390 px and 1440 px. The
+  screenshots live in the `workbench-web-shots` CI artifact.

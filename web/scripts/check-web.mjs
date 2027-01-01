@@ -1113,6 +1113,80 @@ try {
       `main-thread timer gap before ${before200.maxGapMs} ms, after ${after200.maxGapMs} ms; renderNow wall ${before200.totalMs} ms (main) vs ${after200.totalMs} ms (worker)`);
   }
 
+  // v0.72.0 item 3: a second Simulation node gets a second live solver on the
+  // page; Blend mixes the two live outputs. Factor 0 shows the first plume,
+  // factor 1 the second, factor 0.5 both. The tests use the repo's Blend
+  // example project with the two emitters moved apart, at 32³.
+  section("Two live solvers and Blend on the page");
+  {
+    const blendExample = JSON.parse(fs.readFileSync(path.resolve(here, "..", "..", "assets", "examples", "nodes", "blend.ember"), "utf8"));
+    const twinProject = (name, factor) => {
+      const p = JSON.parse(JSON.stringify(blendExample));
+      p.document.name = name;
+      p.web = { ...(p.web || {}), version: 1, resolution: 32, quality: "auto", app: "openember-web" };
+      const g = p.document.graph;
+      const shapes = g.nodes.filter((n) => n.type === "shape");
+      const emitters = g.nodes.filter((n) => n.type === "emitter");
+      if (shapes.length >= 2 && emitters.length >= 2) {
+        shapes[0].position = [-0.5, -0.9, 0]; shapes[0].radius = 0.11;
+        shapes[1].position = [0.5, -0.9, 0]; shapes[1].radius = 0.11;
+        for (const e of emitters) { e.fuel = 0.55; e.temperature = 0.7; e.velocity = [0, 1.2, 0]; }
+      }
+      const blendNode = g.nodes.find((n) => n.type === "blend");
+      if (blendNode) blendNode.factor = factor;
+      return p;
+    };
+    const readTwin = async (vp) => {
+      const step = await vp.evaluate(() => window.__openember.stepTimed(1));
+      const probe = await vp.evaluate(() => window.__openember.renderNow());
+      const state = await vp.evaluate(() => ({ status: window.__openember.status(), volume: window.__openember.volumeProcessing() }));
+      return { step, probe, status: state.status, volume: state.volume };
+    };
+    const openTwin = async (vp, name, factor) => {
+      const file = writeTempProject(name, twinProject(name, factor));
+      await vp.setInputFiles("#file-open", file);
+      await vp.waitForFunction((n) => { const s = window.__openember.status(); return !s.loading && s.preset === null && s.docName === n && s.frame <= 2; }, name, { timeout: 30000 });
+      await pause(vp);
+      await vp.click("#btn-reset");
+      await vp.evaluate(() => window.__openember.stepFrames(10));
+    };
+    await openTwin(page, "blend-live-0", 0);
+    const t0 = await readTwin(page);
+    await openTwin(page, "blend-live-05", 0.5);
+    const tMid = await readTwin(page);
+    await openTwin(page, "blend-live-1", 1);
+    const t1 = await readTwin(page);
+    const blendErrors = [];
+    const { context: bCtx, page: bPage } = await boot(browser, `${base}&worker=0&autoplay=0`, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, blendErrors);
+    let mainTwin = null;
+    try {
+      await pause(bPage);
+      await openTwin(bPage, "blend-live-main", 0.5);
+      mainTwin = await readTwin(bPage);
+    } finally {
+      await bCtx.close();
+    }
+    const hashes = [t0.probe.hash, tMid.probe.hash, t1.probe.hash];
+    const secondReady = t0.status.solver.second === true && t0.status.res === 32 && t0.status.cells === 32768
+      && t0.volume.last?.second === true && t0.volume.last?.secondCells === 32768 && t0.volume.chain.includes("blend");
+    numbers.twoSolverBlend = {
+      first: { mean: t0.probe.mean, hash: t0.probe.hash, bright: t0.probe.brightPixels, solveMs: t0.step.solveMs, processMs: t0.volume.last?.processMs, mode: t0.volume.last?.mode },
+      mixed: { mean: tMid.probe.mean, hash: tMid.probe.hash, bright: tMid.probe.brightPixels, solveMs: tMid.step.solveMs, processMs: tMid.volume.last?.processMs, mode: tMid.volume.last?.mode },
+      second: { mean: t1.probe.mean, hash: t1.probe.hash, bright: t1.probe.brightPixels, solveMs: t1.step.solveMs, processMs: t1.volume.last?.processMs, mode: t1.volume.last?.mode },
+      mainThread: mainTwin ? { mean: mainTwin.probe.mean, hash: mainTwin.probe.hash, third: mainTwin.volume.last?.second, mode: mainTwin.volume.last?.mode, secondCells: mainTwin.volume.last?.secondCells } : null,
+      status: { cells: t0.status.cells, res: t0.status.res, solverSecond: t0.status.solver.second, both: t0.volume.last?.second, secondCells: t0.volume.last?.secondCells },
+    };
+    ok("a graph with two Simulation nodes runs a live second solver and Blend mixes its output (factor 0, 0.5, 1 give different images)",
+      secondReady && hashes[0] !== hashes[1] && hashes[1] !== hashes[2] && hashes[0] !== hashes[2] && t0.probe.brightPixels > 5 && tMid.probe.brightPixels > 5 && t1.probe.brightPixels > 5,
+      `32³ cells ${t0.status.cells}, second solver ${t0.status.solver.second} (${t0.volume.last?.secondCells} cells); factor 0 mean/hash ${t0.probe.mean}/${t0.probe.hash}, 0.5 ${tMid.probe.mean}/${tMid.probe.hash}, 1 ${t1.probe.mean}/${t1.probe.hash}; bright ${t0.probe.brightPixels}/${tMid.probe.brightPixels}/${t1.probe.brightPixels}`);
+    ok("the second live solver also runs on the ?worker=0 main-thread path",
+      Boolean(mainTwin) && mainTwin.volume.last?.second === true && mainTwin.volume.last?.mode === "main" && mainTwin.volume.last?.secondCells === 32768 && mainTwin.probe.brightPixels > 5 && blendErrors.length === 0,
+      mainTwin ? `main-thread factor 0.5 mean/hash ${mainTwin.probe.mean}/${mainTwin.probe.hash}, mode ${mainTwin.volume.last?.mode}, second ${mainTwin.volume.last?.second} (${mainTwin.volume.last?.secondCells} cells), errors ${blendErrors.length}` : "no main-thread page");
+    ok("two live solvers add measured cost to one step and the Blend pass (no speed claim)",
+      t0.step.solveMs > 0 && tMid.step.solveMs > 0 && t1.step.solveMs > 0 && t0.volume.last?.processMs >= 0 && tMid.volume.last?.processMs >= 0,
+      `one worker step ${t0.step.solveMs} ms (factor 0), ${tMid.step.solveMs} ms (0.5), ${t1.step.solveMs} ms (1); worker volume-chain ${t0.volume.last?.processMs} / ${tMid.volume.last?.processMs} / ${t1.volume.last?.processMs} ms; renderNow wall recorded in report.json`);
+  }
+
   // v0.71.0 item 3: a wired Volume Processing: Remap with source Vorticity
   // (desktop ModSource::Vorticity = pressure magnitude, vp_source code 6) reads
   // the raw pressure in velocity alpha. Source range 0..1e-4 maps real

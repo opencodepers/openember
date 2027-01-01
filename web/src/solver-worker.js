@@ -8,7 +8,9 @@
 //
 // Messages in:  { id, cmd, args }
 //   init, load {json,res}, update {json}, reset, step {n,fields}, seek {reset,n}, view {view},
-//   volume-chain {chain,time,raw}
+//   volume-chain {chain,time,raw,second}
+//   A second Simulation node gets a second wasm engine instance (v0.72.0
+//   item 3); Blend uses its live output as the second operand.
 // Messages out: { ok: true, frame, res, cells, substeps, forceCalls, steps,
 //                 solveMs, stats?, packed? | raw? } or { ok: false, error }
 //
@@ -18,8 +20,44 @@
 
 import { loadEngine } from "./wasm.js";
 import { applyVolumeProcessingChain } from "./volume-processing.js";
+import { secondSimulationProject } from "./second-solver.js";
 
 let engine = null;
+// The second Simulation node's engine, when the graph has two; null otherwise.
+let secondEngine = null;
+let wasmUrl = null;
+let limitsState = { maxTexture: 0, memoryBytes: 0 };
+
+function payloadOf(eng, raw) {
+  if (raw) {
+    const f = eng.fields();
+    return {
+      kind: "webgl1", res: f.res, cells: f.cells,
+      density: f.density.slice(), temperature: f.temperature.slice(),
+      velocity: f.velocity.slice(), fuel: f.fuel.slice(),
+    };
+  }
+  const p = eng.packed();
+  return {
+    kind: "webgl2", res: p.res, cells: p.cells,
+    fields: p.fields.slice(), velocity: p.velocity.slice(),
+    pressureScale: p.pressureScale ?? 1.0e-4,
+  };
+}
+
+function secondProjectFrom(json) {
+  try { return secondSimulationProject(JSON.parse(json)); } catch (err) { return null; }
+}
+
+async function ensureSecondEngine() {
+  if (secondEngine) return secondEngine;
+  if (!wasmUrl) throw new Error("the solver worker is not loaded yet");
+  secondEngine = await loadEngine(wasmUrl);
+  if (limitsState.maxTexture || limitsState.memoryBytes) {
+    secondEngine.setLimits(limitsState.maxTexture, limitsState.memoryBytes);
+  }
+  return secondEngine;
+}
 
 function statsOf() {
   const f = engine.fields();
@@ -45,6 +83,7 @@ function snapshot(steps, solveMs, withFields, raw) {
     frame: engine.frame(), res: engine.res(), cells: engine.cells(),
     substeps: engine.lastSubsteps(), forceCalls: engine.forceCalls(),
     volumeForces: engine.volumeForces(), steps, solveMs,
+    second: Boolean(secondEngine), secondCells: secondEngine ? secondEngine.cells() : 0,
     domains: {
       count: engine.domainCount(), view: engine.domainView(),
       stepped: engine.domainsStepped(), order: engine.domainOrder(),
@@ -98,13 +137,16 @@ async function handle({ id, cmd, args = {} }) {
       return;
     }
     if (cmd === "init") {
-      engine = await loadEngine(args.url || "openember_web.wasm");
+      wasmUrl = args.url || "openember_web.wasm";
+      engine = await loadEngine(wasmUrl);
       post(id, { ok: true, wasmBytes: engine.wasmBytes, res: engine.res(), cells: engine.cells(), volumeForces: engine.volumeForces() });
       return;
     }
     if (!engine) throw new Error("the solver worker is not loaded yet");
     if (cmd === "limits") {
-      engine.setLimits(Number(args.maxTexture) || 0, Number(args.memoryBytes) || 0);
+      limitsState = { maxTexture: Number(args.maxTexture) || 0, memoryBytes: Number(args.memoryBytes) || 0 };
+      engine.setLimits(limitsState.maxTexture, limitsState.memoryBytes);
+      if (secondEngine) secondEngine.setLimits(limitsState.maxTexture, limitsState.memoryBytes);
       post(id, { ok: true, limits: { maxTexture: engine.maxTextureLimit(), memoryBytes: engine.memoryLimit(), bytesPerCell: 192 } });
       return;
     }
@@ -112,24 +154,12 @@ async function handle({ id, cmd, args = {} }) {
       // v0.71.0 item 2: run the active volume processing chain on a copy of
       // the worker's current fields, off the page thread. The worker run state
       // is not changed; the result goes straight back for the WebGL upload.
+      // v0.72.0 item 3: when a second Simulation exists, its live output is
+      // the Blend second operand.
       const t0 = performance.now();
-      let payload;
-      if (args.raw) {
-        const f = engine.fields();
-        payload = {
-          kind: "webgl1", res: f.res, cells: f.cells,
-          density: f.density.slice(), temperature: f.temperature.slice(),
-          velocity: f.velocity.slice(), fuel: f.fuel.slice(),
-        };
-      } else {
-        const p = engine.packed();
-        payload = {
-          kind: "webgl2", res: p.res, cells: p.cells,
-          fields: p.fields.slice(), velocity: p.velocity.slice(),
-          pressureScale: p.pressureScale ?? 1.0e-4,
-        };
-      }
-      const processed = applyVolumeProcessingChain(payload, args.chain || [], { time: Number(args.time) || 0 });
+      const payload = payloadOf(engine, Boolean(args.raw));
+      const secondPayload = secondEngine ? payloadOf(secondEngine, Boolean(args.raw)) : null;
+      const processed = applyVolumeProcessingChain(payload, args.chain || [], { time: Number(args.time) || 0, second: secondPayload });
       const processMs = performance.now() - t0;
       const buffers = new Set();
       for (const key of ["density", "temperature", "fuel", "velocity"]) {
@@ -137,31 +167,51 @@ async function handle({ id, cmd, args = {} }) {
         if (a instanceof Float32Array && !buffers.has(a.buffer)) buffers.add(a.buffer);
       }
       if (processed.fields instanceof Float32Array && !buffers.has(processed.fields.buffer)) buffers.add(processed.fields.buffer);
-      post(id, { ok: true, payload: processed, processMs, cells: processed.cells, res: processed.res }, [...buffers]);
+      post(id, { ok: true, payload: processed, processMs, cells: processed.cells, res: processed.res, second: Boolean(secondEngine), secondCells: secondEngine ? secondEngine.cells() : 0 }, [...buffers]);
     } else if (cmd === "load") {
       const t0 = performance.now();
       engine.loadProject(args.json, args.res);
+      const secondJson = secondProjectFrom(args.json);
+      if (secondJson) {
+        const se = await ensureSecondEngine();
+        se.setLimits(limitsState.maxTexture, limitsState.memoryBytes);
+        se.loadProject(secondJson, args.res);
+      } else {
+        secondEngine = null;
+      }
       const { out, transfer } = snapshot(0, performance.now() - t0, true, Boolean(args.raw));
       post(id, out, transfer);
     } else if (cmd === "update") {
       const t0 = performance.now();
       engine.updateProject(args.json);
+      const secondJson = secondProjectFrom(args.json);
+      if (secondJson) {
+        const se = await ensureSecondEngine();
+        se.setLimits(limitsState.maxTexture, limitsState.memoryBytes);
+        if (se.res() !== engine.res()) se.loadProject(secondJson, engine.res());
+        else se.updateProject(secondJson);
+      } else {
+        secondEngine = null;
+      }
       const { out, transfer } = snapshot(0, performance.now() - t0, Boolean(args.withFields), Boolean(args.raw));
       post(id, out, transfer);
     } else if (cmd === "view") {
       // Domain picker: composite, one domain, or boxes. Repacks the same
       // fields, no solver step.
       engine.setDomainView(Number(args.view) || 0);
+      if (secondEngine) secondEngine.setDomainView(Number(args.view) || 0);
       const { out, transfer } = snapshot(0, 0, true, Boolean(args.raw));
       post(id, out, transfer);
     } else if (cmd === "reset") {
       engine.reset();
+      if (secondEngine) secondEngine.reset();
       const { out, transfer } = snapshot(0, 0, false, false);
       post(id, out, transfer);
     } else if (cmd === "step") {
       const n = Math.max(1, Math.round(Number(args.n) || 1));
       const t0 = performance.now();
       engine.step(n);
+      if (secondEngine) secondEngine.step(n);
       const { out, transfer } = snapshot(n, performance.now() - t0, args.fields !== false, Boolean(args.raw));
       post(id, out, transfer);
     } else if (cmd === "benchmark") {
@@ -200,6 +250,11 @@ async function handle({ id, cmd, args = {} }) {
       if (args.reset || target < engine.frame()) engine.reset();
       const n = target - engine.frame();
       if (n > 0) engine.step(n);
+      if (secondEngine) {
+        if (args.reset || target < secondEngine.frame()) secondEngine.reset();
+        const n2 = target - secondEngine.frame();
+        if (n2 > 0) secondEngine.step(n2);
+      }
       const { out, transfer } = snapshot(n, performance.now() - t0, true, Boolean(args.raw));
       post(id, out, transfer);
     } else {
