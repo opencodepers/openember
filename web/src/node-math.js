@@ -291,6 +291,201 @@ export function modulatorNodeValue(node, frame, fps, graph = null) {
   return null;
 }
 
+// ---- v0.69.0 volume processing node maths -------------------------------
+// Pure ports of crates/openember-graph/src/params/volume_ops.rs,
+// volume_processing.rs and crates/openember-render/src/blend.rs, using the
+// desktop serde field names from web/src/node-schemas.js.
+const MOD_SOURCE_CODES = { none: 0, smoke: 1, temperature: 2, fuel: 3, flames: 4, velocity: 5, vorticity: 6, height: 7, post_processed_smoke: 8, pre_processed_smoke: 9, masking_shapes_sdf: 10, noise: 11, constant: 12 };
+const MOD_TARGET_CODES = { smoke: 1, temperature: 2, fuel: 3, flames: 4, all: 5 };
+const MOD_OPERATOR_CODES = { replace: 0, add_sub: 1, min: 2, max: 3, multiply: 4 };
+const CURVE_INTERP_CODES = { linear: 0, smooth: 1, constant: 2 };
+const CHANNEL_STYLE_CODES = { none: 0, box: 1, gaussian: 2 };
+const POST_PROCESS_CODES = { none: 0, motion_blur: 1, sharpen: 2, dilate: 3 };
+const SLICE_AXIS_CODES = { x: 0, y: 1, z: 2 };
+const VOLUME_BLEND_MODES = ["mix", "add", "max", "multiply"];
+
+function vector3Or(value, fallback) {
+  const a = Array.isArray(value) ? value : [];
+  return [finiteOr(a[0], fallback[0]), finiteOr(a[1], fallback[1]), finiteOr(a[2], fallback[2])];
+}
+function safeScale3(scale) {
+  return scale.map((v) => (Math.abs(v) < 1.0e-3 ? (v < 0 ? -1.0e-3 : 1.0e-3) : v));
+}
+function codeOf(map, value, fallback) {
+  const key = String(value ?? "").toLowerCase();
+  return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : fallback;
+}
+function arrayOr(value, len, fallback) {
+  return Array.from({ length: len }, (_, i) => finiteOr(Array.isArray(value) ? value[i] : undefined, fallback[i] ?? 0));
+}
+
+// RemapParams::sample for the merged Remap node.
+export function volumeRemapSample(node, density) {
+  const p = node || {};
+  const low = finiteOr(p.low, 0.02), high = finiteOr(p.high, 1.0);
+  const curve = Math.max(0.05, finiteOr(p.curve, 1.0));
+  const shouldClamp = p.clamp === undefined ? true : Boolean(p.clamp);
+  const span = Math.max(1.0e-4, high - low);
+  let value = (finiteOr(density, 0) - low) / span;
+  if (shouldClamp) value = clamp(value, 0, 1);
+  return Math.pow(Math.max(0, value), curve);
+}
+
+// volume_processing.rs curve_sample, including Smooth and Constant joins.
+export function volumeCurveSample(points, interpolation, value) {
+  const p = arrayOr(points, 4, [0, 1 / 3, 2 / 3, 1]);
+  const x = clamp(finiteOr(value, 0), 0, 1);
+  if (x >= 1) return p[3];
+  const scale = x * 3;
+  const index = Math.min(2, Math.floor(scale));
+  const t = scale - index;
+  const a = p[index], b = p[index + 1];
+  switch (String(interpolation || "linear")) {
+    case "smooth": { const s = t * t * (3 - 2 * t); return a + (b - a) * s; }
+    case "constant": return a;
+    case "linear":
+    default: return a + (b - a) * t;
+  }
+}
+
+// VolumeRemapParams::remap for the split Volume Processing: Remap node.
+export function volumeRemapTransform(node, source, target, mask) {
+  const p = node || {};
+  const sourceRange = arrayOr(p.source_range, 2, [0, 1]);
+  const targetRange = arrayOr(p.target_range, 2, [0, 1]);
+  const maskingRange = arrayOr(p.masking_range, 2, [0, 1]);
+  const curve = arrayOr(p.remapping_curve, 4, [0, 1 / 3, 2 / 3, 1]);
+  const span = Math.max(1.0e-4, sourceRange[1] - sourceRange[0]);
+  const normalized = clamp((finiteOr(source, 0) - sourceRange[0]) / span, 0, 1);
+  const curved = volumeCurveSample(curve, p.interpolation || "linear", normalized);
+  const value = targetRange[0] + (targetRange[1] - targetRange[0]) * curved;
+  const t = finiteOr(target, 0);
+  let changed;
+  switch (String(p.operator || "multiply")) {
+    case "replace": changed = value; break;
+    case "add_sub": changed = t + value; break;
+    case "min": changed = Math.min(t, value); break;
+    case "max": changed = Math.max(t, value); break;
+    case "multiply":
+    default: changed = t * value; break;
+  }
+  const maskLow = maskingRange[0];
+  const maskWidth = Math.max(1.0e-4, maskingRange[1] - maskLow);
+  const maskGain = clamp((finiteOr(mask, 0) - maskLow) / maskWidth, 0, 1);
+  const gain = String(p.masking_source || "none") === "none" ? 1 : maskGain;
+  return t + (changed - t) * gain;
+}
+
+// VolumeTransformParams::slice_sample at box coordinate u.
+export function volumeSliceSample(node, u) {
+  const p = node || {};
+  if (!p.slice_on) return 1;
+  const width = Math.max(1.0e-4, finiteOr(p.slice_width, 0.1));
+  const t = clamp((finiteOr(u, 0) - finiteOr(p.slice_offset, 0)) / width, 0, 1);
+  return Math.pow(t, Math.max(0.05, finiteOr(p.slice_ramp, 1.0)));
+}
+
+// render blend.rs blended(): the same arithmetic the desktop blend shader and
+// test use for one cell.
+export function volumeBlendCell(mode, a, b, factor) {
+  const x = Number(a), y = Number(b), f = clamp(finiteOr(factor, 0.5), 0, 1);
+  switch (String(mode || "mix")) {
+    case "add": return Math.min(1, x + y * f);
+    case "max": return x + (Math.max(x, y) - x) * f;
+    case "multiply": return x + (x * y - x) * f;
+    case "mix":
+    default: return x + (y - x) * f;
+  }
+}
+
+// blend_map.rs ready check: both Volume and Simulation inputs are wired.
+function volumeBlendReady(graph, id) {
+  const g = graphOf(graph);
+  if (!g) return false;
+  const wired = new Set();
+  for (const link of g.links || []) {
+    if (Number(link.to?.node) !== Number(id)) continue;
+    if ((link.to?.pin?.direction || "input") !== "input") continue;
+    const kind = String(link.to?.pin?.kind || "");
+    if (kind === "volume" || kind === "simulation") wired.add(kind);
+  }
+  return wired.has("volume") && wired.has("simulation");
+}
+
+// Volume processing node value: the plan the desktop builds in volume_ops.rs
+// and blend_map.rs, or null for other kinds.
+export function volumeNodeValue(node, graph = null) {
+  if (!node) return null;
+  const p = node;
+  switch (node.type) {
+    case "blur": {
+      const radius = Math.max(0, finiteOr(p.radius, 2.0));
+      const rawPasses = finiteOr(p.passes, 2);
+      const passes = clamp(Math.trunc(rawPasses), 1, 3);
+      return { kind: "blur", on: radius > 0 && rawPasses > 0, radius, passes };
+    }
+    case "remap": {
+      return { kind: "remap", on: true, low: finiteOr(p.low, 0.02), high: finiteOr(p.high, 1.0), curve: Math.max(0.05, finiteOr(p.curve, 1.0)), clamp: p.clamp === undefined ? true : Boolean(p.clamp) };
+    }
+    case "transform": {
+      const position = vector3Or(p.position, [0, 0, 0]);
+      const rotation = vector3Or(p.rotation, [0, 0, 0]);
+      const scale = vector3Or(p.scale, [1, 1, 1]);
+      const on = position.some((v) => v !== 0) || rotation.some((v) => v !== 0) || scale.some((v) => Math.abs(v - 1) > 1.0e-6);
+      return { kind: "transform", on, position, rotation_rad: rotation.map((v) => v * Math.PI / 180), scale: safeScale3(scale) };
+    }
+    case "blend": {
+      const onRaw = p.on === undefined ? true : Boolean(p.on);
+      const mode = VOLUME_BLEND_MODES.includes(String(p.mode)) ? String(p.mode) : "mix";
+      const factor = clamp(finiteOr(p.factor, 0.5), 0, 1);
+      return { kind: "blend", on: onRaw && volumeBlendReady(graph, p.id), mode, factor, smoke: true, temperature: true, age: true };
+    }
+    case "volume_blur": {
+      const onRaw = p.on === undefined ? true : Boolean(p.on);
+      const postProcess = Object.prototype.hasOwnProperty.call(POST_PROCESS_CODES, String(p.post_process)) ? String(p.post_process) : "none";
+      const intensity = Math.max(0, finiteOr(p.motion_blur_intensity, 0.5));
+      const sharpen = arrayOr(p.sharpen, 5, [0, 0, 0, 0, 0]);
+      const dilate = arrayOr(p.dilate, 5, [0, 0, 0, 0, 0]);
+      const isOn = onRaw && (postProcess === "motion_blur" ? intensity > 0 : postProcess === "sharpen" ? sharpen.some((v) => Math.abs(v) > 1.0e-6) : postProcess === "dilate" ? dilate.some((v) => Math.abs(v) > 1.0e-6) : false);
+      return { kind: "volume_blur", on: isOn, mode: isOn ? POST_PROCESS_CODES[postProcess] : 0, post_process: postProcess, motion_blur_intensity: intensity, styles: [codeOf(CHANNEL_STYLE_CODES, p.smoke_style, 1), codeOf(CHANNEL_STYLE_CODES, p.temperature_style, 1), codeOf(CHANNEL_STYLE_CODES, p.fuel_style, 1), codeOf(CHANNEL_STYLE_CODES, p.flames_style, 1)], sharpen, dilate, dilate_softness: Math.max(0, finiteOr(p.dilate_softness, 0)) };
+    }
+    case "volume_remap": {
+      const onRaw = p.on === undefined ? true : Boolean(p.on);
+      const active = Boolean(p.active);
+      const sourceRange = arrayOr(p.source_range, 2, [0, 1]);
+      const targetRange = arrayOr(p.target_range, 2, [0, 1]);
+      const maskingRange = arrayOr(p.masking_range, 2, [0, 1]);
+      return { kind: "volume_remap", on: onRaw && active, active, source: codeOf(MOD_SOURCE_CODES, p.source, 1), target: codeOf(MOD_TARGET_CODES, p.target, 1), operator: codeOf(MOD_OPERATOR_CODES, p.operator, 4), interpolation: codeOf(CURVE_INTERP_CODES, p.interpolation, 0), source_range: sourceRange, target_range: targetRange, curve: arrayOr(p.remapping_curve, 4, [0, 1 / 3, 2 / 3, 1]), masking: codeOf(MOD_SOURCE_CODES, p.masking_source, 0), masking_range: maskingRange, noise_seed: Math.trunc(finiteOr(p.noise_seed, 1)), noise_scale: finiteOr(p.noise_scale, 1.0), noise_position: vector3Or(p.noise_position, [0, 0, 0]), noise_speed: finiteOr(p.noise_speed, 0), noise_octaves: Math.trunc(finiteOr(p.noise_octaves, 3)), noise_lacunarity: finiteOr(p.noise_lacunarity, 2.0), noise_gain: finiteOr(p.noise_gain, 0.5), constant: finiteOr(p.constant_amplitude, 1.0) };
+    }
+    case "volume_transform": {
+      const onRaw = p.on === undefined ? true : Boolean(p.on);
+      const position = vector3Or(p.position, [0, 0, 0]);
+      const rotation = vector3Or(p.rotation, [0, 0, 0]);
+      const scale = vector3Or(p.scale, [1, 1, 1]);
+      const sliceOn = Boolean(p.slice_on);
+      const moves = position.some((v) => v !== 0) || rotation.some((v) => v !== 0) || scale.some((v) => Math.abs(v - 1) > 1.0e-6);
+      const axis = Object.prototype.hasOwnProperty.call(SLICE_AXIS_CODES, String(p.slice_axis)) ? String(p.slice_axis) : "x";
+      return { kind: "volume_transform", on: onRaw && (moves || sliceOn), xform_on: onRaw && moves, slice_on: onRaw && sliceOn, position, rotation_rad: rotation.map((v) => v * Math.PI / 180), scale: safeScale3(scale), slice_offset: finiteOr(p.slice_offset, 0), slice_width: finiteOr(p.slice_width, 0.1), slice_ramp: finiteOr(p.slice_ramp, 1.0), slice_axis: SLICE_AXIS_CODES[axis] };
+    }
+    case "volume_blend": {
+      const onRaw = p.on === undefined ? true : Boolean(p.on);
+      const smoke = p.blend_smoke === undefined ? true : Boolean(p.blend_smoke);
+      const temperature = p.blend_temperature === undefined ? true : Boolean(p.blend_temperature);
+      const age = p.blend_age === undefined ? true : Boolean(p.blend_age);
+      const mode = VOLUME_BLEND_MODES.includes(String(p.mode)) ? String(p.mode) : "mix";
+      const factor = clamp(finiteOr(p.factor, 0.5), 0, 1);
+      const isOn = onRaw && (smoke || temperature || age);
+      return { kind: "volume_blend", on: isOn && volumeBlendReady(graph, p.id), mode, factor, smoke, temperature, age };
+    }
+    default:
+      return null;
+  }
+}
+
+export function isVolumeNode(type) {
+  return type === "blur" || type === "remap" || type === "transform" || type === "blend" || type === "volume_blur" || type === "volume_remap" || type === "volume_transform" || type === "volume_blend";
+}
+
 // True for node kinds whose value the browser evaluates.
 export function isEvaluatedNode(node) {
   if (!node) return false;
@@ -300,6 +495,7 @@ export function isEvaluatedNode(node) {
     return kind === "oscillator" || kind === "cycle" || kind === "math" || kind === "time_shift" || kind === "combine" || kind === "adsr";
   }
   if (node.type === "import" || node.type === "mesh_import" || node.type === "vdb_import") return true;
+  if (isVolumeNode(node.type)) return true;
   return false;
 }
 

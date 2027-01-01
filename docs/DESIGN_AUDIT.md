@@ -772,3 +772,25 @@ before/after screenshots remain unverified (no display/Vulkan on this VM).
   check the Export panel row wrapping and checkbox contrast in dark and light
   by eye, and try the two folder pickers in a browser with the File System
   Access API.
+
+
+## v0.69.0 volume node evaluation and particle folder picker (item 6, 2027-01-01)
+
+- **UI change.** No new controls. The existing node panel for `blur`, `remap`,
+  `transform`, `blend`, `volume_blur`, `volume_remap`, `volume_transform` and
+  `volume_blend` now shows the evaluated desktop-style plan in its existing
+  `oe-node-value` line and a plain note that the web viewport does not run the
+  volume processing shader passes yet; the stale `mod_cycle`/`mod_adsr` note
+  and generic `modulator` note now match the evaluated maths already shipped
+  in v0.65.0. The Export dialog particle-range row keeps its existing
+  **Choose folder** button; the browser check now drives it with real OPFS
+  handles.
+- **Primitives and tokens.** No new markup or literals: the evaluated line
+  and note reuse `oe-node-value` and `oe-section-note spectrum-HelpText`.
+  `node design/gen-tokens.mjs --check`, `node design/check-literals.mjs` and
+  `node web/scripts/check-spectrum.mjs` pass.
+- **Workbench and evidence.** No new workbench case was added because no new
+  control or panel layout was introduced; the 1440x900 captures were not
+  regenerated on this VM. The owner should check the node panel evaluated
+  value line wrapping for volume nodes and the particle range flash message
+  in dark and light by eye.
