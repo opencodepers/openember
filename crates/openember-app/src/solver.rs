@@ -251,7 +251,7 @@ impl AppSolver {
                 let r2 = r * r;
                 let holes = sim.burner_holes.clamp(1, 12);
                 let cols = (holes as f32).sqrt().ceil() as u32;
-                let rows = (holes + cols - 1) / cols;
+                let rows = holes.div_ceil(cols);
                 let spacing = sim.burner_spacing / cell;
                 let mut added = vec![0.0f32; grid.cell_count()];
                 let mut heights = vec![0.0f32; grid.cell_count()];
