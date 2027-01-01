@@ -752,6 +752,9 @@ impl Engine {
                             let fuel = self.solver.fuel_mut();
                             fuel[index] += (fuel_target[source] - fuel[index]) * w;
                         }
+                        if w > 0.0 && fields.density[source] > 0.0 {
+                            self.solver.age_mut()[index] = 0.0;
+                        }
                         self.volume.temperature[index] +=
                             (fields.temperature[source] - self.volume.temperature[index]) * w;
                         for axis in 0..3 {
@@ -2252,9 +2255,18 @@ pub extern "C" fn oe_fuel_ptr() -> u32 {
     })
 }
 
-/// Packs density, temperature and fuel into one RGBA buffer, velocity into a
-/// second RGBA buffer and the last projection's pressure into the velocity
-/// alpha channel, ready for `texSubImage3D`. The page no longer copies the
+/// Address of the solver's smoke age field in seconds, one `f32` per cell.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_age_ptr() -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine.solver.age().as_ptr() as usize as u32,
+        None => 0,
+    })
+}
+
+/// Packs density, temperature, fuel and smoke age into one RGBA buffer,
+/// velocity into a second RGBA buffer and the last projection's pressure into
+/// the velocity alpha channel, ready for `texSubImage3D`. The page no longer copies the
 /// fields in JavaScript. Returns 0 on success.
 #[unsafe(no_mangle)]
 pub extern "C" fn oe_pack() -> i32 {
@@ -2273,6 +2285,7 @@ pub extern "C" fn oe_pack() -> i32 {
         let mut pressure_peak = 0.0f32;
         if let Some(engine) = shared.engine.as_ref() {
             let fuel = engine.solver.fuel();
+            let age = engine.solver.age();
             let domains = engine.domains_active();
             let domain_pressure = if domains {
                 Some(engine.packed_pressure())
@@ -2292,6 +2305,7 @@ pub extern "C" fn oe_pack() -> i32 {
                 } else {
                     fuel.get(i).copied().unwrap_or(0.0)
                 };
+                fields[i * 4 + 3] = age.get(i).copied().unwrap_or(0.0);
                 let v = engine.volume.velocity[i];
                 velocity[i * 4] = v[0];
                 velocity[i * 4 + 1] = v[1];
@@ -2312,7 +2326,7 @@ pub extern "C" fn oe_pack() -> i32 {
 }
 
 /// Address of the packed RGBA fields buffer written by [`oe_pack`], four
-/// `f32` per cell: density, temperature, fuel, 0.
+/// `f32` per cell: density, temperature, fuel, smoke age.
 #[unsafe(no_mangle)]
 pub extern "C" fn oe_packed_fields_ptr() -> u32 {
     SHARED.with(|shared| shared.borrow().packed_fields.as_ptr() as usize as u32)

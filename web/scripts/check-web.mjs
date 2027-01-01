@@ -204,10 +204,10 @@ try {
   ok("the viewport draws in an OffscreenCanvas render worker by default", st0.renderer && st0.renderer.mode === "worker" && st0.renderer.fallbackError === null && /OffscreenCanvas worker draw/.test(bootBanner || ""),
     `renderer ${st0.renderer?.mode}, banner "${String(bootBanner).slice(0, 180)}"`);
   numbers.renderWorker = { mode: st0.renderer?.mode || "", gpu: st0.gpu, api: st0.api };
-  ok("WASM is the repo's solver, not a mock", st0.build.wasmBytes > 1000000 && st0.build.coreVersion === "0.71.0",
+  ok("WASM is the repo's solver, not a mock", st0.build.wasmBytes > 1000000 && st0.build.coreVersion === "0.72.0",
     `${Math.round(st0.build.wasmBytes / 1024)} KB, openember-core ${st0.build.coreVersion}, sha256 ${String(st0.build.wasmSha256).slice(0, 16)}…, ${st0.build.version}+${st0.build.commit}`);
-  ok("WASM bridge version, web package and core versions match the v0.71.0 envelope",
-    st0.build.version === "0.71.0-web.1" && st0.build.coreVersion === "0.71.0" && st0.build.bridgeVersion === "openember-web 0.71.0" && buildInfo.version === st0.build.version && buildInfo.coreVersion === st0.build.coreVersion && Array.isArray(buildInfo.hdrs) && buildInfo.hdrs.includes("sky_dusk.hdr"),
+  ok("WASM bridge version, web package and core versions match the v0.72.0 envelope",
+    st0.build.version === "0.72.0-web.1" && st0.build.coreVersion === "0.72.0" && st0.build.bridgeVersion === "openember-web 0.72.0" && buildInfo.version === st0.build.version && buildInfo.coreVersion === st0.build.coreVersion && Array.isArray(buildInfo.hdrs) && buildInfo.hdrs.includes("sky_dusk.hdr"),
     `package ${st0.build.version}, core ${st0.build.coreVersion}, bridge "${st0.build.bridgeVersion}", hdrs ${JSON.stringify(buildInfo.hdrs)}`);
   ok("default scene is Campfire Night (18 nodes, 8 emitters, 17 wires)", st0.preset === "campfire-night" && st0.nodes === 18 && st0.links === 17 && st0.emitters === 8,
     `nodes=${st0.nodes} links=${st0.links} emitters=${st0.emitters}`);
@@ -707,7 +707,7 @@ try {
   const statusText = await page.locator("#status-body").innerText();
   const statusVisible = await page.locator("#modal-status").isVisible();
   await page.click('#modal-status .oe-modal-box [data-close="status"]');
-  ok("status dialog states what works, what is missing and what is untested", statusVisible && statusText.includes("What works here") && statusText.includes("Missing against the desktop app") && statusText.includes("Not tested yet") && statusText.includes("openember-core 0.71.0") && statusText.includes("Force-cost guard, last check run"),
+  ok("status dialog states what works, what is missing and what is untested", statusVisible && statusText.includes("What works here") && statusText.includes("Missing against the desktop app") && statusText.includes("Not tested yet") && statusText.includes("openember-core 0.72.0") && statusText.includes("Force-cost guard, last check run"),
     `${statusText.split("\n").length} lines`);
 
   // ---- OffscreenCanvas render worker: main-thread responsiveness and fallbacks
@@ -936,7 +936,7 @@ try {
     `line before click: “${benchRuns.slice(0, 60)}”; after click: “${benchText.slice(0, 140)}”`);
   const hwReport = await page.evaluate(() => window.__openember.hardwareReport());
   const hwSha = String(hwReport.build?.wasmSha256 || "");
-  ok("hardware report carries build, WebGL adapter, grid, last benchmark and the desktop facts", hwReport.name === "openember-web-hardware-report" && hwReport.build.version === buildInfo.version && /^\d+\.\d+\.\d+-web\.\d+$/.test(hwReport.build.version) && hwReport.build.coreVersion === "0.71.0" && /^[0-9a-f]{64}$/.test(hwSha) && hwReport.build.wasmBytes > 1000000 && hwReport.renderer.api === "webgl2" && typeof hwReport.renderer.gpu === "string" && hwReport.renderer.gpu.length > 0 && hwReport.solver.mode === "worker" && hwReport.solver.threads === 1 && hwReport.grid.res === 32 && hwReport.benchmark && hwReport.benchmark.runs === 8 && hwReport.desktop.host === "ca68ikfvwm" && hwReport.desktop.gpuBytesPerCell.now === 88,
+  ok("hardware report carries build, WebGL adapter, grid, last benchmark and the desktop facts", hwReport.name === "openember-web-hardware-report" && hwReport.build.version === buildInfo.version && /^\d+\.\d+\.\d+-web\.\d+$/.test(hwReport.build.version) && hwReport.build.coreVersion === "0.72.0" && /^[0-9a-f]{64}$/.test(hwSha) && hwReport.build.wasmBytes > 1000000 && hwReport.renderer.api === "webgl2" && typeof hwReport.renderer.gpu === "string" && hwReport.renderer.gpu.length > 0 && hwReport.solver.mode === "worker" && hwReport.solver.threads === 1 && hwReport.grid.res === 32 && hwReport.benchmark && hwReport.benchmark.runs === 8 && hwReport.desktop.host === "ca68ikfvwm" && hwReport.desktop.gpuBytesPerCell.now === 88,
     `version ${hwReport.build.version} core ${hwReport.build.coreVersion}, wasm ${hwReport.build.wasmBytes} bytes sha256 ${hwSha.slice(0, 16)}…, adapter ${hwReport.renderer.gpu}, mode ${hwReport.solver.mode}, benchmark ${hwReport.benchmark?.median_ms_per_step} ms/step`);
   await page.click('#modal-status .oe-modal-box [data-close="status"]');
   numbers.solver = { factsHost: factsState.host, gpuBytesPerCell: factsState.gpuBytesPerCell.now, gpuBytesPerCellBefore: factsState.gpuBytesPerCell.before, gpu512DeviceBytes: factsState.gpuSolverMemory["512"].deviceBytes, gpu512DeviceGb: factsState.gpuSolverMemory["512"].deviceGb, gpu512HostGb: factsState.gpuSolverMemory["512"].hostGb, gpu512TotalGb: factsState.gpuSolverMemory["512"].totalGb, gpu768DeviceBytes: factsState.gpuSolverMemory["768"].deviceBytes, gpu768DeviceGb: factsState.gpuSolverMemory["768"].deviceGb, cpu128: factsState.cpu128, bench4x2: bench, bench8x3: benchBtnState, hardwareReport: { version: hwReport.build.version, coreVersion: hwReport.build.coreVersion, wasmBytes: hwReport.build.wasmBytes, wasmSha256: hwSha, renderer: hwReport.renderer } };
@@ -1040,6 +1040,45 @@ try {
     ok("a wired Volume Processing: Remap runs on the viewport field copy, changes the image, and returns when the node is off",
       vOn.chain.length === 1 && vOn.chain[0].type === "volume_remap" && vOff.chain.length === 0 && vAgain.chain.length === 1 && vChanged && Math.abs(vOn.probe.mean - vAgain.probe.mean) < 0.01 && vOn.probe.brightPixels > 5 && vOff.probe.brightPixels > 5,
       `chain ${JSON.stringify(vOn.chain.map((c) => c.type))} / off ${JSON.stringify(vOff.chain)}; mean on ${vOn.probe.mean} vs off ${vOff.probe.mean}, again ${vAgain.probe.mean}; bright ${vOn.probe.brightPixels}/${vOff.probe.brightPixels}`);
+
+    // v0.72.0 item 5: the solver carries a smoke age channel in seconds,
+    // read through fields() stats like density and temperature (ageSum and
+    // ageMax). A Volume Remap with target all and multiplier 2 scales age
+    // with density and temperature through the volume chain.
+    section("Smoke age channel through the solver and volume chain");
+    const ageProject = (name, active) => {
+      const p = volumeProject(name, false);
+      const g = p.document.graph;
+      const node = g.nodes.find((n) => n.type === "volume_remap");
+      Object.assign(node, {
+        active, source: "constant", constant_amplitude: 1.0, target: "all", operator: "multiply",
+        source_range: [0, 1], target_range: [1, 2], interpolation: "linear",
+        remapping_curve: [0, 1 / 3, 2 / 3, 1], masking_source: "none", masking_range: [0, 1],
+      });
+      return p;
+    };
+    const probeAge = async (name, frames, active) => {
+      await openTempProject(name, ageProject(name, active));
+      await page.click("#btn-reset");
+      await page.evaluate((n) => window.__openember.stepFrames(n), frames);
+      const chain = await page.evaluate(() => window.__openember.volumeChain());
+      const probe = await page.evaluate(() => window.__openember.renderNow());
+      const volume = await page.evaluate(() => window.__openember.volumeProcessing());
+      // The solver fields() stats are the raw state; the processed payload
+      // stats are recorded on the last volume pass when a chain ran.
+      const stats = active ? volume.last?.stats : await page.evaluate(() => window.__openember.fields());
+      return { stats, chain, probe: { mean: probe.mean, hash: probe.hash, bright: probe.brightPixels } };
+    };
+    const age10 = await probeAge("age-10", 10, false);
+    const age20 = await probeAge("age-20", 20, false);
+    const age20Remap = await probeAge("age-20-remap", 20, true);
+    numbers.smokeAge = { age10: age10.stats, age20: age20.stats, age20Remap: { stats: age20Remap.stats, chain: age20Remap.chain, probe: age20Remap.probe } };
+    ok("the solver exposes smoke age in seconds like density and temperature and it grows with frame time",
+      age10.stats.ageMax > 0 && age10.stats.ageSum > 0 && age20.stats.ageMax > age10.stats.ageMax && age20.stats.ageSum >= age10.stats.ageSum,
+      `10 frames ageSum ${age10.stats.ageSum}, ageMax ${age10.stats.ageMax}; 20 frames ageSum ${age20.stats.ageSum}, ageMax ${age20.stats.ageMax}`);
+    ok("a target-all Volume Remap scales smoke age and density through the volume chain",
+      age20Remap.chain.length === 1 && age20Remap.chain[0].type === "volume_remap" && Boolean(age20Remap.stats) && age20Remap.stats.ageMax > age20.stats.ageMax * 1.5 && age20Remap.stats.densitySum > age20.stats.densitySum * 1.5,
+      `ageMax ${age20.stats.ageMax} -> ${age20Remap.stats?.ageMax}, densitySum ${age20.stats.densitySum} -> ${age20Remap.stats?.densitySum}, probe mean ${age20.probe.mean} -> ${age20Remap.probe.mean}`);
 
     // v0.71.0 item 2: the same 64³ fixture with Blur + Volume Remap runs on
     // the main thread with ?worker=0 (before) and in the solver worker by

@@ -198,6 +198,85 @@ pub(crate) fn advect(
     );
 }
 
+/// Advects the smoke age field by one substep, matching the GPU `advect_age`
+/// pass: cells without smoke read zero, smoke samples the old age along the
+/// velocity backtrace and gains the substep time.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn advect_age(
+    d: &Dims,
+    velocity: &[[f32; 3]],
+    density: &[f32],
+    age: &[f32],
+    out_age: &mut [f32],
+    k: f32,
+    dt: f32,
+    rk4: bool,
+    pool: &Pool,
+) {
+    let rk4_k = if rk4 { k.min(0.5) } else { k };
+    let work = |z_start: usize, out: &mut [f32]| {
+        let rows = out.len() / d.sz;
+        for local in 0..rows {
+            let z = z_start + local;
+            for y in 0..d.ny {
+                for x in 0..d.nx {
+                    let i = d.index(x, y, z);
+                    let o = local * d.sz + y * d.sy + x;
+                    if density[i] <= 1.0e-4 {
+                        out[o] = 0.0;
+                        continue;
+                    }
+                    let v = velocity[i];
+                    let p = [x as f32, y as f32, z as f32];
+                    let mut back = [p[0] - v[0] * k, p[1] - v[1] * k, p[2] - v[2] * k];
+                    if rk4 {
+                        let stage = |q: [f32; 3]| {
+                            [
+                                q[0].clamp(p[0] - 1.0, p[0] + 1.0),
+                                q[1].clamp(p[1] - 1.0, p[1] + 1.0),
+                                q[2].clamp(p[2] - 1.0, p[2] + 1.0),
+                            ]
+                        };
+                        let v1 = sample_vector(velocity, d, p);
+                        let p2 = stage([
+                            p[0] - 0.5 * rk4_k * v1[0],
+                            p[1] - 0.5 * rk4_k * v1[1],
+                            p[2] - 0.5 * rk4_k * v1[2],
+                        ]);
+                        let v2 = sample_vector(velocity, d, p2);
+                        let p3 = stage([
+                            p[0] - 0.5 * rk4_k * v2[0],
+                            p[1] - 0.5 * rk4_k * v2[1],
+                            p[2] - 0.5 * rk4_k * v2[2],
+                        ]);
+                        let v3 = sample_vector(velocity, d, p3);
+                        let p4 = stage([
+                            p[0] - rk4_k * v3[0],
+                            p[1] - rk4_k * v3[1],
+                            p[2] - rk4_k * v3[2],
+                        ]);
+                        let v4 = sample_vector(velocity, d, p4);
+                        back = stage([
+                            p[0] - rk4_k / 6.0 * (v1[0] + 2.0 * v2[0] + 2.0 * v3[0] + v4[0]),
+                            p[1] - rk4_k / 6.0 * (v1[1] + 2.0 * v2[1] + 2.0 * v3[1] + v4[1]),
+                            p[2] - rk4_k / 6.0 * (v1[2] + 2.0 * v2[2] + 2.0 * v3[2] + v4[2]),
+                        ]);
+                    }
+                    out[o] = sample_scalar(age, d, back).max(0.0) + dt;
+                }
+            }
+        }
+    };
+    let threads = pool.threads();
+    if threads <= 1 || d.cells() < 4096 || d.nz < 2 {
+        work(0, out_age);
+        return;
+    }
+    let rows = d.nz.div_ceil(threads * 4).max(1);
+    let stride = rows * d.sz;
+    pool.for_each_chunk(out_age, stride, |index, slab| work(index * rows, slab));
+}
+
 #[inline(always)]
 fn finite_clamp(value: f32, maximum: f32) -> f32 {
     if value.is_finite() {
