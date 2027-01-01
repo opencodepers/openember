@@ -547,7 +547,8 @@ import { ICONS } from "./icons.js";
     ssSwitch("wb-self-shadow-half", "Half-res density shadow", true, false),
     ssSwitch("wb-self-shadow-half-off", "Half-res density shadow (off)", false, false),
     ssSlider("wb-self-shadow-steps", "Self-shadow steps (0-16, 4 extra taps)", 4, 0, 16, 1),
-    row("error (range 0-16)", ssErrField)
+    row("error (range 0-16)", ssErrField),
+    row("volume-light shadow taps", el("p", "oe-section-note spectrum-HelpText", "The same Self-shadow steps value sets the volume-light shadow taps: 0 turns volume-light shadow off, 4 is the default and 8 gives a longer march (max(taps, 2) steps)."))
   ));
 
   // 0.61.0 motion blur controls: the same Spectrum 2 slider markup and

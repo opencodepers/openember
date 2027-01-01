@@ -621,6 +621,24 @@ fn v046_variable_emission_ramps_interpolate_colour_and_value() {
 }
 
 #[test]
+fn volume_light_shadow_taps_follow_self_shadow_steps_and_zero_disables() {
+    let mut look = LookSettings::fire();
+    for (steps, packed) in [(0u32, 0.0f32), (1, 1.0), (4, 4.0), (8, 8.0), (40, 32.0)] {
+        look.self_shadow_steps = steps;
+        assert_eq!(
+            look.pack()[420],
+            packed,
+            "self_shadow_steps {steps} packs into vol_meta.x"
+        );
+    }
+    // Desktop volume_light_at uses self_shadow_steps (not shadow_steps, the key
+    // light march): 0 disables the light shadow and 1/2 use max(steps, 2).
+    let src = include_str!("../src/raymarch.wgsl");
+    assert!(src.contains("let steps = max(look_self_shadow_steps(), 2);"));
+    assert!(src.contains("density_scale > 0.0 && look_self_shadow_steps() > 0"));
+}
+
+#[test]
 fn v046_golden_hashes_hold_for_three_settings_combinations() {
     let default = LookSettings::fire().pack_v046();
     let mut shadows = LookSettings::fire();
