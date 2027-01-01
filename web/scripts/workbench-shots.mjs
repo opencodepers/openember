@@ -20,6 +20,12 @@ const server = spawn("python3", ["-m", "http.server", String(port)], { cwd: web,
 const stop = () => { try { server.kill(); } catch {} };
 process.on("exit", stop);
 
+const v070Cases = [
+  ["mesh-viewport", "Imported mesh viewport (0.70.0)"],
+  ["particle-spawn", "Particle spawn range controls (0.70.0)"],
+  ["aov-pressure-six-point", "Pressure and Six Point AOV controls (0.70.0)"],
+  ["volume-chain-note", "Volume processing viewport note (0.70.0)"],
+];
 const sizes = [[1440, 900], [390, 844]];
 const modes = ["dark", "light"];
 const densities = ["comfortable", "compact"];
@@ -60,6 +66,15 @@ for (const [width, height] of sizes) {
       const name = `workbench-web-${mode}-${density}-${width}x${height}.png`;
       await page.screenshot({ path: resolve(out, name), fullPage: false });
       console.log(`wrote docs/measurements/${name}`);
+      // v0.70.0 cases sit far down the page, so capture each new card too:
+      // the viewport-only screenshot does not reach them at 390 px.
+      for (const [slug, title] of v070Cases) {
+        const card = page.locator("#workbench > .oe-card").filter({ has: page.locator("h2", { hasText: title }) });
+        if ((await card.count()) !== 1) throw new Error(`workbench card missing or duplicated: ${title}`);
+        const cardName = `workbench-web-${mode}-${density}-${width}x${height}-${slug}.png`;
+        await card.screenshot({ path: resolve(out, cardName) });
+        console.log(`wrote docs/measurements/${cardName}`);
+      }
       await context.close();
     }
   }

@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.70.0-blue)](https://github.com/opencodepers/openember/releases)
+[![Release](https://img.shields.io/badge/release-v0.69.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.69.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 

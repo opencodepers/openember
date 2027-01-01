@@ -907,7 +907,11 @@ Safari, Firefox or phone check was made.
   eye-check: dark/light and comfortable/compact captures of the four new cases
   and the proxy controls, spawn-range row wrapping and error state, mesh file
   input truncation, AOV button selected contrast, volume note wrapping at
-  1440x900 and narrow width.
+  1440x900 and narrow width. `web/scripts/workbench-shots.mjs` now also
+  captures each of the four v0.70.0 cards as its own element screenshot in all
+  modes, densities and both sizes (`workbench-web-*-<slug>.png`), because the
+  viewport-only screenshot does not reach them at 390 px where cards stack in
+  one column (CodeRabbit finding 5116112487).
 - **Owner eye-checks for the round.** CPU notice banner contrast/wrapping/glyph;
   export dialog spawn-range rows; mesh overlay colour/wire visibility; new AOV
   buttons/panel; volume processing note; real-GPU look of Pressure/Six Point,
