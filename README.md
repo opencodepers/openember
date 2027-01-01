@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.69.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.69.0)
+[![Release](https://img.shields.io/badge/release-v0.70.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.70.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -16,7 +16,7 @@ EXR frame sequence with a manifest to a folder.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.70.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.71.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 69 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -219,6 +219,10 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > taps to Self-shadow steps (taps 0/4/8 means 46.39 / 46.11 / 45.99, different
 > hashes) and applies the wired volume processing chain to the viewport field
 > copy up to 64³ (32³ fixture 111.7 ms; synchronous page-thread pass stays a
+> recorded limit). Tag `v0.70.0` is on the PR #141 merge commit (`481decade`);
+> the v0.70.0 release has 9 assets and notes from `docs/releases/v0.70.0.md`.
+> No hardware GPU, display, Houdini, Safari, Firefox or phone check was made.
+> Measurements: `docs/measurements/v0.70.0-item*.md`.
 > recorded limit). No v0.70.0 tag was created in this round. No hardware GPU,
 > display, Houdini, Safari, Firefox or phone check was made. Measurements:
 > `docs/measurements/v0.70.0-item*.md`.
