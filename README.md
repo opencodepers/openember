@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.70.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.70.0)
+[![Release](https://img.shields.io/badge/release-v0.71.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.71.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -16,7 +16,7 @@ EXR frame sequence with a manifest to a folder.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.71.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.72.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 69 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -223,6 +223,8 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > the v0.70.0 release has 9 assets and notes from `docs/releases/v0.70.0.md`.
 > No hardware GPU, display, Houdini, Safari, Firefox or phone check was made.
 > Measurements: `docs/measurements/v0.70.0-item*.md`.
+> Tag `v0.71.0` is on the v0.71.0 docs commit (`8e763453`); release id
+> 506614951 has 9 assets and notes from `docs/releases/v0.71.0.md`.
 > The v0.71.0 round publishes the verified `v0.70.0` release (tag on
 > `481decade`, release id 506440581, 9 assets, notes 10038 chars), moves the
 > active volume processing chain into the existing solver Web Worker (64³
