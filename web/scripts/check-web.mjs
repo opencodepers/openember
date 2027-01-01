@@ -575,7 +575,7 @@ try {
   });
   numbers.mp4Refusal = { disabled: mp4BtnDisabled, title: mp4BtnTitle, note: mp4Note, refusal: mp4Api.refusal, thrown: mp4Api.thrown };
   ok("MP4 frame-range export is refused in the browser with exact ffmpeg guidance and no fake MP4",
-    mp4BtnDisabled && /ffmpeg/i.test(mp4BtnTitle || "") && /no MP4 encoder/.test(mp4Note) && /Desktop/.test(mp4Note) && /Render queue/.test(mp4Note) && /ffmpeg -framerate 24 -i <name>_%04d\.png -c:v libx264 -pix_fmt yuv420p out\.mp4/.test(mp4Note) && mp4Api.refusal.available === false && /not available in the browser/.test(mp4Api.refusal.message) && /ffmpeg -framerate 24/.test(mp4Api.thrown),
+    mp4BtnDisabled && /ffmpeg/i.test(mp4BtnTitle || "") && /no MP4 encoder/.test(mp4Note) && /Desktop/.test(mp4Note) && /Render queue/.test(mp4Note) && /Frame sequence \(PNG or EXR\)/.test(mp4Note) && /ffmpeg -framerate <fps from manifest\.json> -start_number <first frame> -i <name>_%04d\.png -c:v libx264 -pix_fmt yuv420p out\.mp4/.test(mp4Note) && mp4Api.refusal.available === false && /not available in the browser/.test(mp4Api.refusal.message) && /ffmpeg -framerate <fps from manifest\.json>/.test(mp4Api.thrown),
     `button disabled ${mp4BtnDisabled}; refusal "${mp4Api.refusal.message.slice(0, 180)}"`);
   await page.click('#modal-export .oe-modal-box [data-close="export"]');
 
