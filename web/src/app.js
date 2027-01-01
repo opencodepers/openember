@@ -4767,13 +4767,30 @@ async function exportVdb(options = null) {
   downloadBlob(blob, `${docName()}-frame-${String(state.frame).padStart(4, "0")}.vdb`);
   return { blob, bytes: u8, report, unitScale, upAxis, fields, compression };
 }
-// Browser VDB import: decodes a local .vdb with the shared Rust reader and the
-// same scene unit scale and up axis the export uses, then replaces the live
-// volume. Invalid transforms and files whose scaled voxel size is not finite
-// and positive are rejected before any field changes.
+// The owning domain of an import: explicit option, else the selected import
+// node's saved seed_domain, else the single domain picked in Domain view, else
+// the first domain. 0-based; 0 seeds the first domain, 1 the second.
+function importSeedDomain(explicit) {
+  const count = Math.max(1, domainNodes().length);
+  let raw = explicit;
+  if (raw === undefined || raw === null) {
+    const selected = nodeById(state.selected?.id);
+    if (selected && (selected.type === "vdb_import" || selected.type === "mesh_import" || selected.type === "import")) {
+      const value = selected.type === "import" ? selected.volume?.seed_domain : selected.seed_domain;
+      if (value !== undefined && value !== null) raw = value;
+    }
+  }
+  if ((raw === undefined || raw === null) && state.web.domainView >= 1 && state.web.domainView <= count) raw = state.web.domainView - 1;
+  const index = raw === undefined || raw === null ? 0 : Number(raw);
+  if (!Number.isFinite(index) || !Number.isInteger(index) || index < 0 || index >= count) {
+    throw new Error(`seed domain ${raw} is out of range: the project has ${count} domain(s); 0 seeds the first domain`);
+  }
+  return index;
+}
 async function importVdbBytes(bytes, options = {}) {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const { unitScale, upAxis } = vdbTransformFrom(options);
+  const seedDomain = importSeedDomain(options.seedDomain);
   const report = validateVdbHeader(u8, { forImport: true });
   if (!report.ok) throw new Error(`VDB import: ${report.note}`);
   state.web.vdbUnitScale = unitScale;
@@ -4782,11 +4799,11 @@ async function importVdbBytes(bytes, options = {}) {
   syncVdbInputs();
   let info;
   if (state.solver.enabled) {
-    const r = await state.solver.client.call("vdb-import", { bytes: u8, unitScale, upAxis, raw: solverRaw() }, [u8.buffer]);
+    const r = await state.solver.client.call("vdb-import", { bytes: u8, unitScale, upAxis, seedDomain, raw: solverRaw() }, [u8.buffer]);
     adoptSolverReply(r);
     info = r.info;
   } else {
-    info = state.engine.importVdb(u8, { unitScale, upAxis });
+    info = state.engine.importVdb(u8, { unitScale, upAxis, seedDomain });
     state.fieldsDirty = true;
     state.renderDirty = true;
     state.lastRenderAt = 0;
@@ -4794,11 +4811,44 @@ async function importVdbBytes(bytes, options = {}) {
   }
   state.renderer?.resetHistory?.();
   updateChrome();
-  return { info, report, unitScale, upAxis };
+  return { info, report, unitScale, upAxis, seedDomain };
 }
-async function importVdbFile(file) {
+async function importVdbFile(file, options = {}) {
   const bytes = new Uint8Array(await file.arrayBuffer());
-  return importVdbBytes(bytes);
+  return importVdbBytes(bytes, options);
+}
+// Browser OBJ import: parses a local mesh and seeds its owning domain with
+// surface samples. Bad files are refused before any field changes.
+async function importMeshBytes(bytes, options = {}) {
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const seedDomain = importSeedDomain(options.seedDomain);
+  const selected = nodeById(state.selected?.id);
+  const mesh = selected && (selected.type === "mesh_import" || selected.type === "import") ? selected.mesh : null;
+  const samples = Math.max(1, Math.min(200000, Math.round(Number(options.samples ?? mesh?.samples ?? 2000) || 2000)));
+  const scale = Number(options.scale ?? mesh?.scale ?? 1);
+  const offset = Array.isArray(options.offset) ? options.offset : (Array.isArray(mesh?.offset) ? mesh.offset : [0, 0, 0]);
+  const density = Number(options.density ?? mesh?.density ?? 0.6);
+  const temperature = Number(options.temperature ?? mesh?.temperature ?? 0.0);
+  const seed = Number(options.seed ?? mesh?.seed ?? 1) >>> 0;
+  let info;
+  if (state.solver.enabled) {
+    const r = await state.solver.client.call("mesh-import", { bytes: u8, seedDomain, samples, scale, offset, density, temperature, seed, raw: solverRaw() }, [u8.buffer]);
+    adoptSolverReply(r);
+    info = r.info;
+  } else {
+    info = state.engine.importMesh(u8, { seedDomain, samples, scale, offset, density, temperature, seed });
+    state.fieldsDirty = true;
+    state.renderDirty = true;
+    state.lastRenderAt = 0;
+    updateReadout();
+  }
+  state.renderer?.resetHistory?.();
+  updateChrome();
+  return { info, seedDomain };
+}
+async function importMeshFile(file, options = {}) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  return importMeshBytes(bytes, options);
 }
 function exportParticles(format = "json", stream = "full") {
   const text = state.engine.particlesExport(state.frame, format === "csv" ? "csv" : "json", stream !== "points");
@@ -5502,6 +5552,7 @@ const api = {
         view: worker?.view ?? engine?.domainView?.() ?? 0,
         stepped: worker?.stepped ?? engine?.domainsStepped?.() ?? 0,
         order: worker?.order ?? engine?.domainOrder?.() ?? [],
+        stats: worker?.stats ?? engine?.domainStats?.() ?? [],
       };
     })(),
     theme: state.theme, camera: { ...effectiveFrameCamera() }, build: state.build, sprites: state.spriteCount || 0, volumeForces: state.engine?.volumeForces?.() || 0, forceCalls: state.solver.enabled ? (state.forceCalls || 0) : (state.engine?.forceCalls?.() || 0),
@@ -5677,6 +5728,10 @@ const api = {
   exportVdb,
   importVdbBytes,
   importVdbFile,
+  importMeshBytes,
+  importMeshFile,
+  domainStats: () => state.solver.enabled ? (state.solver.domains?.stats || []) : (state.engine?.domainStats?.() || []),
+  importSeedDomain,
   vdbTransform: () => ({ unitScale: state.web.vdbUnitScale, upAxis: state.web.vdbUpAxis }),
   exportParticles,
   exportParticlesRange,
@@ -6446,8 +6501,24 @@ function bindEvents() {
       const out = await importVdbFile(file);
       const i = out.info;
       const sum = Number(i.density?.sum ?? 0);
-      setFlash(`Imported ${file.name}: ${i.grids.join(", ")}; density sum ${sum.toFixed(2)}; unit scale ${Number(Number(i.unit_scale).toPrecision(6))}, ${String(i.up_axis).toUpperCase()} up, source cell ${Number(i.source.cell_size).toFixed(4)} m.`, "ok");
+      const into = i.seeded_domain ? ` into domain ${Number(i.domain) + 1} (${i.domain_name})` : "";
+      setFlash(`Imported ${file.name}${into}: ${i.grids.join(", ")}; density sum ${sum.toFixed(2)}; unit scale ${Number(Number(i.unit_scale).toPrecision(6))}, ${String(i.up_axis).toUpperCase()} up, source cell ${Number(i.source.cell_size).toFixed(4)} m.`, "ok");
     } catch (err) { setFlash("VDB import failed: " + shortError(err.message), "error"); }
+    finally { if (btn) btn.disabled = false; e.target.value = ""; }
+  });
+  $("#btn-import-mesh")?.addEventListener("click", () => $("#file-mesh-import")?.click());
+  $("#file-mesh-import")?.addEventListener("change", async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const btn = $("#btn-import-mesh");
+    if (btn) btn.disabled = true;
+    setFlash(`Importing ${file.name}…`, "warn");
+    try {
+      const out = await importMeshFile(file);
+      const i = out.info;
+      const into = i.seeded_domain ? ` into domain ${Number(i.domain) + 1} (${i.domain_name})` : "";
+      setFlash(`Imported ${file.name}${into}: ${i.triangles} triangles, ${i.cells_seeded} cells seeded, density sum ${Number(i.density_sum).toFixed(2)}.`, "ok");
+    } catch (err) { setFlash("Mesh import failed: " + shortError(err.message), "error"); }
     finally { if (btn) btn.disabled = false; e.target.value = ""; }
   });
   $("#btn-export-particles").addEventListener("click", async () => {

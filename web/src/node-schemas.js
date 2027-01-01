@@ -126,12 +126,13 @@ const vdbFields = (prefix) => [
   r(`${prefix}.scale`, "Volume scale", 0.01, 4, 0.01, 2, "How much of the file grid goes into the box."),
   r(`${prefix}.threshold`, "Threshold", 0, 4, 0.001, 3, "Density below this is left out."),
   ...v3(`${prefix}.offset`, "Offset", -2.16, 2.16, 0.001, 3, "Placement in metres from the box centre."),
+  num(`${prefix}.seed_domain`, "Seed domain", 1, 0, "Domain that owns this import: 0 seeds the first domain, 1 the second, and so on."),
 ];
 
 const vdbDefaults = () => ({
   path: "", source: "density", field_map: { density: "", temperature: "", fuel: "" }, resample: "nearest",
   composite: "union", sequence: false, first_frame: 0, last_frame: 0, frame_padding: 4,
-  playback: "loop", scale: 1.0, threshold: 0.0, offset: [0, 0, 0], unit_scale: 1.0, up_axis: "y",
+  playback: "loop", scale: 1.0, threshold: 0.0, offset: [0, 0, 0], unit_scale: 1.0, up_axis: "y", seed_domain: 0,
 });
 
 const modDefaults = () => ({
@@ -1045,9 +1046,12 @@ export const NODE_SCHEMAS = {
     out: "shape",
     defaults: {
       mesh: { mode: "collide", path: "assets/meshes/chalice.obj", samples: 2000, offset: [0, 0, 0], scale: 1.0, density: 0.6, temperature: 0.0, seed: 1 },
-      ...flowDefaults(),
+      ...flowDefaults(), seed_domain: 0,
     },
-    sections: [meshShapeSection("Asset"), ...flowSections()],
+    sections: [
+      { ...meshShapeSection("Asset"), fields: [...meshShapeSection("Asset").fields, num("seed_domain", "Seed domain", 1, 0, "Domain that owns this mesh import: 0 seeds the first domain, 1 the second, and so on.")] },
+      ...flowSections(),
+    ],
   },
 
   vdb_import: {

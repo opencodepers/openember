@@ -414,7 +414,8 @@ import { ICONS } from "./icons.js";
       wbRange(
         wbInput("wb-vdb-import-scale", "VDB import unit scale", "1", "number", { min: "0.001", max: "100", step: "0.01" }),
         wbPicker("wb-vdb-import-axis", "VDB import up axis", [["y", "Y up"], ["z", "Z up"]], "y"),
-        button("Import VDB", "spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn")
+        button("Import VDB", "spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn"),
+        button("Import OBJ", "spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn")
       )),
     row("centimetres, Z up",
       wbRange(
@@ -430,7 +431,8 @@ import { ICONS } from "./icons.js";
       wbRange(
         wbInput("wb-vdb-import-scale-d", "VDB import unit scale (disabled)", "1", "number", { disabled: "" }),
         wbPicker("wb-vdb-import-axis-d", "VDB import up axis (disabled)", [["y", "Y up"], ["z", "Z up"]], "y", { disabled: "" }),
-        button("Import VDB", "spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn", { disabled: "" })
+        button("Import VDB", "spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn", { disabled: "" }),
+        button("Import OBJ", "spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn", { disabled: "" })
       ))
   ));
 

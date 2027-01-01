@@ -46,6 +46,7 @@ function snapshot(steps, solveMs, withFields, raw) {
     domains: {
       count: engine.domainCount(), view: engine.domainView(),
       stepped: engine.domainsStepped(), order: engine.domainOrder(),
+      stats: engine.domainStats ? engine.domainStats() : [],
     },
   };
   const transfer = [];
@@ -80,7 +81,16 @@ async function handle({ id, cmd, args = {} }) {
       return;
     }
     if (cmd === "vdb-import") {
-      const info = engine.importVdb(args.bytes, { unitScale: args.unitScale, upAxis: args.upAxis });
+      const info = engine.importVdb(args.bytes, { unitScale: args.unitScale, upAxis: args.upAxis, seedDomain: args.seedDomain });
+      const { out, transfer } = snapshot(0, 0, true, Boolean(args.raw));
+      post(id, { ...out, info, ok: true }, transfer);
+      return;
+    }
+    if (cmd === "mesh-import") {
+      const info = engine.importMesh(args.bytes, {
+        seedDomain: args.seedDomain, samples: args.samples, scale: args.scale,
+        offset: args.offset, density: args.density, temperature: args.temperature, seed: args.seed,
+      });
       const { out, transfer } = snapshot(0, 0, true, Boolean(args.raw));
       post(id, { ...out, info, ok: true }, transfer);
       return;

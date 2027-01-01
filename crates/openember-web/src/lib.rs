@@ -320,17 +320,50 @@ impl Engine {
     /// The same shared reader the desktop import uses validates the transform
     /// and rejects non-finite values or a non-finite/non-positive world voxel
     /// size before any field is replaced.
+    #[cfg(test)]
     fn import_vdb(
         &mut self,
         bytes: &[u8],
         transform: openember_io::VdbTransform,
     ) -> Result<serde_json::Value, String> {
+        self.import_vdb_into(bytes, transform, 0)
+    }
+
+    /// Imports one OpenVDB file into the domain that owns it. `seed_domain`
+    /// is 0-based (0 seeds the first domain, 1 the second). A single-domain,
+    /// composite-view project keeps the legacy path that replaces the live
+    /// volume.
+    fn import_vdb_into(
+        &mut self,
+        bytes: &[u8],
+        transform: openember_io::VdbTransform,
+        seed_domain: u32,
+    ) -> Result<serde_json::Value, String> {
         transform
             .validate()
             .map_err(|error| format!("vdb import: {error}"))?;
-        if self.domains_active() {
-            return Err("vdb import: imported volumes cannot be applied while simulation domains are active; import in a single-domain project".to_string());
+        let configs = self
+            .runtime_domain_configs
+            .clone()
+            .unwrap_or_else(|| self.domain_configs.clone());
+        let domain_active = domains_active_for(&configs, self.domain_view);
+        let domain_count = configs.len().max(1);
+        let index = seed_domain as usize;
+        if index >= domain_count {
+            return Err(format!(
+                "vdb import: seed domain {index} is out of range: the project has {domain_count} domain(s); 0 seeds the first domain"
+            ));
         }
+        let target_grid = if domain_active {
+            self.domains
+                .prepare(&configs, self.sim.turbulence_seed)
+                .map_err(|error| format!("vdb import: domains: {error}"))?;
+            self.domains
+                .domain_grid(index)
+                .ok_or_else(|| format!("vdb import: seed domain {index} has no solver"))?
+        } else {
+            self.grid
+        };
         let decoded = openember_io::decode_vdb_with_transform(bytes, transform)
             .map_err(|error| format!("vdb import: {error}"))?;
         let source = decoded.grid;
@@ -340,7 +373,7 @@ impl Engine {
                 source.cell_size, transform.unit_scale
             ));
         }
-        let dst = self.grid;
+        let dst = target_grid;
         let [snx, sny, snz] = source.size;
         if snx == 0 || sny == 0 || snz == 0 {
             return Err("vdb import: the decoded grid has a zero extent".to_string());
@@ -403,11 +436,25 @@ impl Engine {
             .fold(0.0f32, f32::max);
         let density_stats = scalar_stats(&density);
         let temperature_stats = scalar_stats(&temperature);
-        self.volume = Volume {
-            density,
-            temperature,
-            velocity,
-        };
+        if domain_active {
+            self.domains
+                .seed_domain(
+                    &configs,
+                    self.sim.turbulence_seed,
+                    index,
+                    &density,
+                    &temperature,
+                    &velocity,
+                )
+                .map_err(|error| format!("vdb import: domains: {error}"))?;
+            self.apply_domain_view_with(&configs);
+        } else {
+            self.volume = Volume {
+                density,
+                temperature,
+                velocity,
+            };
+        }
         let mut names = vec![decoded.density.name.clone()];
         if let Some(info) = &decoded.temperature {
             names.push(info.name.clone());
@@ -439,6 +486,131 @@ impl Engine {
             "temperature": temperature_stats,
             "max_speed": max_speed,
             "has_fuel": decoded.fuel_values.is_some(),
+            "domain": seed_domain,
+            "domain_name": configs.get(index).map(|config| config.name.clone()).unwrap_or_default(),
+            "seeded_domain": domain_active,
+        }))
+    }
+
+    /// Parses an OBJ mesh in the input buffer and seeds the domain that owns
+    /// it (0-based `seed_domain`) with surface samples. The mesh is centred on
+    /// its bounds, scaled by `scale` and moved by `offset` in metres, exactly
+    /// like the desktop OBJ surface sampler. Returns a JSON summary.
+    #[allow(clippy::too_many_arguments)]
+    fn import_mesh(
+        &mut self,
+        bytes: &[u8],
+        seed_domain: u32,
+        samples: u32,
+        scale: f32,
+        offset: [f32; 3],
+        density_value: f32,
+        temperature_value: f32,
+        seed: u32,
+    ) -> Result<serde_json::Value, String> {
+        let configs = self
+            .runtime_domain_configs
+            .clone()
+            .unwrap_or_else(|| self.domain_configs.clone());
+        let domain_active = domains_active_for(&configs, self.domain_view);
+        let domain_count = configs.len().max(1);
+        let index = seed_domain as usize;
+        if index >= domain_count {
+            return Err(format!(
+                "mesh import: seed domain {index} is out of range: the project has {domain_count} domain(s); 0 seeds the first domain"
+            ));
+        }
+        if !scale.is_finite() || scale <= 0.0 {
+            return Err(format!(
+                "mesh import: scale {scale} must be finite and positive"
+            ));
+        }
+        if offset.iter().any(|value| !value.is_finite()) {
+            return Err("mesh import: offset must be finite".to_string());
+        }
+        if !density_value.is_finite() || !temperature_value.is_finite() {
+            return Err("mesh import: density and temperature must be finite".to_string());
+        }
+        let text = std::str::from_utf8(bytes)
+            .map_err(|_| "mesh import: the file is not UTF-8 OBJ text".to_string())?;
+        let triangles = openember_mesh::parse_named(text, "browser import")
+            .map_err(|error| format!("mesh import: {error}"))?;
+        if triangles.is_empty() {
+            return Err("mesh import: the OBJ file has no faces".to_string());
+        }
+        let surface = openember_mesh::Surface::new(triangles);
+        let triangle_count = surface.triangle_count();
+        let points =
+            surface.sample_surface(samples.clamp(1, 200_000), u64::from(seed), offset, scale);
+        if points.is_empty() {
+            return Err("mesh import: the OBJ file has no surface area to sample".to_string());
+        }
+        let target_grid = if domain_active {
+            self.domains
+                .prepare(&configs, self.sim.turbulence_seed)
+                .map_err(|error| format!("mesh import: domains: {error}"))?;
+            self.domains
+                .domain_grid(index)
+                .ok_or_else(|| format!("mesh import: seed domain {index} has no solver"))?
+        } else {
+            self.grid
+        };
+        let [nx, ny, nz] = target_grid.size;
+        let cell = target_grid.cell_size;
+        let mut volume = empty(target_grid);
+        let mut seeded = vec![false; target_grid.cell_count()];
+        let mut hits = 0usize;
+        for point in &points {
+            let x = (point[0] / cell + nx as f32 * 0.5).floor() as i32;
+            let y = (point[1] / cell + ny as f32 * 0.5).floor() as i32;
+            let z = (point[2] / cell + nz as f32 * 0.5).floor() as i32;
+            if x < 0 || y < 0 || z < 0 || x >= nx as i32 || y >= ny as i32 || z >= nz as i32 {
+                continue;
+            }
+            let at = x as usize + nx as usize * (y as usize + ny as usize * z as usize);
+            volume.density[at] = volume.density[at].max(density_value);
+            volume.temperature[at] = volume.temperature[at].max(temperature_value);
+            seeded[at] = true;
+            hits += 1;
+        }
+        let cells_seeded = seeded.iter().filter(|flag| **flag).count();
+        if hits == 0 || cells_seeded == 0 {
+            return Err(
+                "mesh import: every mesh sample falls outside the grid; check offset and scale"
+                    .to_string(),
+            );
+        }
+        let density_sum: f32 = volume.density.iter().sum();
+        let density_max = volume.density.iter().copied().fold(0.0f32, f32::max);
+        if domain_active {
+            self.domains
+                .seed_domain(
+                    &configs,
+                    self.sim.turbulence_seed,
+                    index,
+                    &volume.density,
+                    &volume.temperature,
+                    &volume.velocity,
+                )
+                .map_err(|error| format!("mesh import: domains: {error}"))?;
+            self.apply_domain_view_with(&configs);
+        } else {
+            self.volume = volume;
+        }
+        Ok(serde_json::json!({
+            "triangles": triangle_count,
+            "samples": points.len(),
+            "hits": hits,
+            "cells_seeded": cells_seeded,
+            "density_sum": density_sum,
+            "density_max": density_max,
+            "grid": {
+                "size": target_grid.size,
+                "cell_size": target_grid.cell_size,
+            },
+            "domain": seed_domain,
+            "domain_name": configs.get(index).map(|config| config.name.clone()).unwrap_or_default(),
+            "seeded_domain": domain_active,
         }))
     }
 
@@ -1345,7 +1517,12 @@ fn export_vdb_with(unit_scale: f32, up_axis_z: u32) -> i32 {
 /// stats) to the output buffer. Rejects a non-finite or non-positive unit scale
 /// and any scaled voxel size that is not finite and positive.
 #[unsafe(no_mangle)]
-pub extern "C" fn oe_import_vdb(len: u32, unit_scale: f32, up_axis_z: u32) -> i32 {
+pub extern "C" fn oe_import_vdb(
+    len: u32,
+    unit_scale: f32,
+    up_axis_z: u32,
+    seed_domain: u32,
+) -> i32 {
     let result = (|| -> Result<(), String> {
         let bytes = input_bytes(len)?;
         let transform = vdb_transform(unit_scale, up_axis_z);
@@ -1354,7 +1531,53 @@ pub extern "C" fn oe_import_vdb(len: u32, unit_scale: f32, up_axis_z: u32) -> i3
             let Some(engine) = shared.engine.as_mut() else {
                 return Err("there is no loaded project to import into".to_string());
             };
-            engine.import_vdb(&bytes, transform)
+            engine.import_vdb_into(&bytes, transform, seed_domain)
+        })?;
+        SHARED.with(|shared| {
+            shared.borrow_mut().output = info.to_string().into_bytes();
+        });
+        Ok(())
+    })();
+    finish(result)
+}
+
+/// Parses OBJ text from the shared input buffer and seeds the owning domain
+/// (`seed_domain`, 0-based) with surface samples. `samples` is clamped to
+/// 1..=200000, `scale` is a positive multiplier, `offset` is in metres from
+/// the box centre, `density` and `temperature` are the per-cell values and
+/// `seed` makes the surface sampling deterministic. Writes a JSON summary to
+/// the output buffer.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn oe_import_mesh(
+    len: u32,
+    seed_domain: u32,
+    samples: u32,
+    scale: f32,
+    offset_x: f32,
+    offset_y: f32,
+    offset_z: f32,
+    density: f32,
+    temperature: f32,
+    seed: u32,
+) -> i32 {
+    let result = (|| -> Result<(), String> {
+        let bytes = input_bytes(len)?;
+        let info = SHARED.with(|shared| {
+            let mut shared = shared.borrow_mut();
+            let Some(engine) = shared.engine.as_mut() else {
+                return Err("there is no loaded project to import into".to_string());
+            };
+            engine.import_mesh(
+                &bytes,
+                seed_domain,
+                samples,
+                scale,
+                [offset_x, offset_y, offset_z],
+                density,
+                temperature,
+                seed,
+            )
         })?;
         SHARED.with(|shared| {
             shared.borrow_mut().output = info.to_string().into_bytes();
@@ -1854,6 +2077,59 @@ pub extern "C" fn oe_domain_order_ptr() -> u32 {
     SHARED.with(|shared| match shared.borrow().engine.as_ref() {
         Some(engine) => engine.domain_order.as_ptr() as usize as u32,
         None => 0,
+    })
+}
+
+/// Cells per axis of one domain's solver grid, 0 when the domain is not
+/// built yet.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_domain_resolution(index: u32) -> u32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine
+            .domains
+            .domain_grid(index as usize)
+            .map(|grid| grid.size[0])
+            .unwrap_or(0),
+        None => 0,
+    })
+}
+
+/// Sum of one domain's density field, 0 when the domain is not built yet.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_domain_density_sum(index: u32) -> f32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine
+            .domains
+            .domain_volume(index as usize)
+            .map(|volume| volume.density.iter().sum())
+            .unwrap_or(0.0),
+        None => 0.0,
+    })
+}
+
+/// Largest density in one domain, 0 when the domain is not built yet.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_domain_density_max(index: u32) -> f32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine
+            .domains
+            .domain_volume(index as usize)
+            .map(|volume| volume.density.iter().copied().fold(0.0f32, f32::max))
+            .unwrap_or(0.0),
+        None => 0.0,
+    })
+}
+
+/// Sum of one domain's temperature field, 0 when not built yet.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_domain_temperature_sum(index: u32) -> f32 {
+    SHARED.with(|shared| match shared.borrow().engine.as_ref() {
+        Some(engine) => engine
+            .domains
+            .domain_volume(index as usize)
+            .map(|volume| volume.temperature.iter().sum())
+            .unwrap_or(0.0),
+        None => 0.0,
     })
 }
 
@@ -3290,5 +3566,136 @@ mod tests {
             .import_vdb(b"not an OpenVDB file", transform)
             .expect_err("garbage must be rejected");
         assert!(error.contains("vdb import"), "unexpected error {error}");
+    }
+
+    #[test]
+    fn imports_seed_the_owning_domain_and_seed_domain_round_trips() {
+        use openember_graph::params::{MeshImportParams, VdbImportParams};
+        use openember_graph::{Document, DomainBlend, Graph, Project, SimDomain, SimulationParams};
+        let mut graph = Graph::default();
+        let sim = graph
+            .add_node(NodeKind::Simulation(SimulationParams::default()))
+            .expect("sim");
+        if let Some(node) = graph.node_mut(sim)
+            && let NodeKind::Simulation(params) = &mut node.kind
+        {
+            let mut embers = SimDomain::main(8, 1, None).with_name("Embers");
+            embers.blend = DomainBlend::Add;
+            params.domains = vec![SimDomain::main(16, 1, None), embers];
+        }
+        let vdb_node = graph
+            .add_node(NodeKind::VdbImport(VdbImportParams {
+                seed_domain: 1,
+                ..VdbImportParams::default()
+            }))
+            .expect("vdb node");
+        let mesh_node = graph
+            .add_node(NodeKind::MeshImport(MeshImportParams {
+                seed_domain: 1,
+                ..MeshImportParams::default()
+            }))
+            .expect("mesh node");
+        let project = Project::new(Document::new("import-domains", graph));
+        let saved = project.to_json().expect("save project");
+        let reopened = parse_project(&saved).expect("reopen project");
+        let saved_vdb = reopened
+            .document
+            .graph
+            .node(vdb_node)
+            .and_then(|node| match &node.kind {
+                NodeKind::VdbImport(params) => Some(params.seed_domain),
+                _ => None,
+            });
+        let saved_mesh =
+            reopened
+                .document
+                .graph
+                .node(mesh_node)
+                .and_then(|node| match &node.kind {
+                    NodeKind::MeshImport(params) => Some(params.seed_domain),
+                    _ => None,
+                });
+        assert_eq!(
+            saved_vdb,
+            Some(1),
+            "VDB Import seed_domain saved and reloaded"
+        );
+        assert_eq!(
+            saved_mesh,
+            Some(1),
+            "Mesh Import seed_domain saved and reloaded"
+        );
+        let mut engine = Engine::new(reopened, 16).expect("engine");
+        engine.step_once().expect("step");
+        let domain_sum = |engine: &Engine, index: usize| -> f32 {
+            engine
+                .domains
+                .domain_volume(index)
+                .map(|volume| volume.density.iter().sum())
+                .unwrap_or(0.0)
+        };
+        let before_main = domain_sum(&engine, 0);
+        let _before_embers = domain_sum(&engine, 1);
+        let source_grid = Grid {
+            size: [16, 16, 16],
+            cell_size: 2.16 / 16.0,
+        };
+        let density = vec![0.5f32; source_grid.cell_count()];
+        let temperature = vec![1.0f32; source_grid.cell_count()];
+        let transform = openember_io::VdbTransform {
+            unit_scale: 1.0,
+            up_axis: openember_io::VdbUpAxis::Y,
+        };
+        let bytes = openember_io::encode_vdb_compact_with_transform(
+            &source_grid,
+            &density,
+            &temperature,
+            0.0,
+            transform,
+        )
+        .expect("encoded VDB");
+        let info = engine
+            .import_vdb_into(&bytes, transform, 1)
+            .expect("import into second domain");
+        assert_eq!(info["domain"], 1);
+        assert_eq!(info["domain_name"], "Embers");
+        assert_eq!(info["seeded_domain"], true);
+        assert_eq!(info["grid"]["size"], serde_json::json!([8, 8, 8]));
+        let after_main = domain_sum(&engine, 0);
+        let after_embers = domain_sum(&engine, 1);
+        assert!(
+            (after_main - before_main).abs() < 1.0e-6,
+            "first domain must not change: {before_main} -> {after_main}"
+        );
+        assert!(
+            (after_embers - 0.5 * 8.0 * 8.0 * 8.0).abs() < 0.01,
+            "second domain holds the imported density: {after_embers}"
+        );
+        let error = engine
+            .import_vdb_into(&bytes, transform, 2)
+            .expect_err("out of range domain");
+        assert!(error.contains("seed domain 2 is out of range"), "{error}");
+        let obj = "v -0.5 -0.5 0\nv 0.5 -0.5 0\nv 0.5 0.5 0\nv -0.5 0.5 0\nf 1 2 3\nf 1 3 4\n";
+        let before_main = domain_sum(&engine, 0);
+        let mesh = engine
+            .import_mesh(obj.as_bytes(), 1, 2000, 1.0, [0.0; 3], 0.6, 0.0, 1)
+            .expect("mesh seed");
+        assert_eq!(mesh["domain"], 1);
+        assert_eq!(mesh["triangles"], 2);
+        assert!(mesh["cells_seeded"].as_u64().expect("cells") > 0);
+        let after_main = domain_sum(&engine, 0);
+        let after_embers = domain_sum(&engine, 1);
+        assert!(
+            (after_main - before_main).abs() < 1.0e-6,
+            "mesh import into the second domain leaves the first alone"
+        );
+        assert!(
+            after_embers > 0.0 && after_embers < 0.6 * 8.0 * 8.0 * 8.0,
+            "second domain holds sampled mesh cells: {after_embers}"
+        );
+        let error = engine
+            .import_mesh(b"not an OBJ file", 1, 100, 1.0, [0.0; 3], 0.6, 0.0, 1)
+            .expect_err("bad mesh");
+        assert!(error.contains("mesh import"), "{error}");
     }
 }
