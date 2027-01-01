@@ -2318,7 +2318,7 @@ function adoptSolverReply(r) {
   state.lastRenderAt = 0;
   return r;
 }
-function fieldPayload() {
+async function fieldPayload() {
   // WebGL 2 takes RGBA buffers packed inside the solver (worker or main);
   // WebGL 1 needs the separate fields.
   const raw = state.solver.enabled
@@ -2328,18 +2328,32 @@ function fieldPayload() {
   // v0.70.0 item 7: the active volume processing chain runs on a copy of the
   // solver fields before upload; the solver payload is never mutated and an
   // empty chain returns the raw payload unchanged.
+  // v0.71.0 item 2: with the solver worker, the chain runs inside that worker
+  // so the page thread only awaits the reply and uploads it. The synchronous
+  // main-thread path stays for ?worker=0 and for browsers without workers.
+  const document = clone(state.project.document);
+  let evaluated = document && document.graph ? document.graph : graph();
+  let chain = [];
+  let time = 0;
   try {
     // Use a runtime copy with the current frame's generic modulator writes
     // applied; the saved graph stays unchanged.
-    const document = clone(state.project.document);
-    const evaluated = document && document.graph ? document.graph : graph();
     applyGenericWrites(evaluated, state.frame || 0, nodeValueFps());
-    const chain = volumeProcessingChain(evaluated);
-    if (!chain.length) return raw;
-    const time = (state.frame || 0) / Math.max(1, nodeValueFps());
-    return applyVolumeProcessingGraph(raw, evaluated, { time });
+    chain = volumeProcessingChain(evaluated);
+    if (!chain.length) { state.volumePass = { mode: "none", chain: 0, cells: raw.cells, processMs: 0 }; return raw; }
+    time = (state.frame || 0) / Math.max(1, nodeValueFps());
+    if (state.solver.enabled && state.solver.client) {
+      const r = await state.solver.client.call("volume-chain", { chain, time, raw: solverRaw() });
+      state.volumePass = { mode: "worker", chain: chain.length, cells: r.cells, processMs: +Number(r.processMs || 0).toFixed(2) };
+      return r.payload;
+    }
+    const t0 = performance.now();
+    const out = applyVolumeProcessingGraph(raw, evaluated, { time });
+    state.volumePass = { mode: "main", chain: chain.length, cells: raw.cells, processMs: +(performance.now() - t0).toFixed(2) };
+    return out;
   } catch (err) {
     console.error("volume processing pass skipped:", err);
+    state.volumePass = { mode: "skipped", chain: chain.length, cells: raw.cells, processMs: 0, error: String((err && err.message) || err) };
     return raw;
   }
 }
@@ -2348,19 +2362,18 @@ async function drawNow(time) {
   const t0 = performance.now();
   let uploadMs = 0;
   if (state.fieldsDirty) {
-    const payload = fieldPayload();
-    // Clear before the async upload: a worker reply (for example a Domain
-    // view switch) that lands during `upload` sets fieldsDirty again, and
-    // clearing it after the await would drop that newer field set and leave
-    // the old volume in the texture (the domain view picker Boxes flake).
+    // Clear before the awaits: a worker reply (for example a Domain view
+    // switch, or a step while the volume chain runs) that lands during the
+    // processing call or `upload` sets fieldsDirty again, and clearing it
+    // after the await would drop that newer field set and leave the old
+    // volume in the texture (the domain view picker Boxes flake).
     state.fieldsDirty = false;
-    if (payload) {
-      try {
-        await state.renderer.upload(payload);
-      } catch (err) {
-        state.fieldsDirty = true;
-        throw err;
-      }
+    try {
+      const payload = await fieldPayload();
+      if (payload) await state.renderer.upload(payload);
+    } catch (err) {
+      state.fieldsDirty = true;
+      throw err;
     }
     uploadMs = performance.now() - t0;
   }
@@ -4295,8 +4308,9 @@ function canvasToBlob(canvasEl, type) {
 }
 async function renderStill(width, height, steps = 120, view = aovView()) {
   await state.renderer.resize(width, height);
-  await state.renderer.upload(fieldPayload());
+  const payload = await fieldPayload();
   state.fieldsDirty = false;
+  if (payload) await state.renderer.upload(payload);
   await state.renderer.resetHistory?.();
   await state.renderer.render({ camera: effectiveFrameCamera(), look: lookFromRender(), view, steps, shadowSteps: 4, time: 0, toneMap: toneMapIndex() });
   return $("#viewport");
@@ -5592,7 +5606,8 @@ async function exportFlipbook(stride) {
   try {
     for (let i = 0; i < cols * rows; i++) {
       await state.renderer.resize(tileW, tileH);
-      await state.renderer.upload(fieldPayload());
+      const payload = await fieldPayload();
+      if (payload) await state.renderer.upload(payload);
       await state.renderer.resetHistory?.();
       await state.renderer.render({ camera: effectiveFrameCamera(), look: lookFromRender(), view: aovView(), steps: 96, shadowSteps: 3, time: 0, toneMap: toneMapIndex() });
       ctx.drawImage(canvasEl, (i % cols) * tileW, Math.floor(i / cols) * tileH, tileW, tileH);
@@ -6159,7 +6174,7 @@ const api = {
   solverProject: () => JSON.parse(projectWithModulation()),
   colourValue: (id) => colourNodeValue(graph(), Number(id)),
   volumeChain: () => volumeProcessingChain(graph()).map((p) => ({ id: p.id, type: p.type, kind: p.kind })),
-  volumeProcessing: () => ({ maxCells: VOLUME_CPU_MAX_CELLS, chain: volumeProcessingChain(graph()).map((p) => ({ id: p.id, type: p.type, kind: p.kind })) }),
+  volumeProcessing: () => ({ maxCells: VOLUME_CPU_MAX_CELLS, chain: volumeProcessingChain(graph()).map((p) => ({ id: p.id, type: p.type, kind: p.kind })), last: state.volumePass || null, solverWorker: Boolean(state.solver.enabled) }),
   benchmarkSolver,
   hardwareReport,
   loadPreset,

@@ -16,6 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { validateVdbHeader } from "../src/export-formats.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -1039,6 +1040,77 @@ try {
     ok("a wired Volume Processing: Remap runs on the viewport field copy, changes the image, and returns when the node is off",
       vOn.chain.length === 1 && vOn.chain[0].type === "volume_remap" && vOff.chain.length === 0 && vAgain.chain.length === 1 && vChanged && Math.abs(vOn.probe.mean - vAgain.probe.mean) < 0.01 && vOn.probe.brightPixels > 5 && vOff.probe.brightPixels > 5,
       `chain ${JSON.stringify(vOn.chain.map((c) => c.type))} / off ${JSON.stringify(vOff.chain)}; mean on ${vOn.probe.mean} vs off ${vOff.probe.mean}, again ${vAgain.probe.mean}; bright ${vOn.probe.brightPixels}/${vOff.probe.brightPixels}`);
+
+    // v0.71.0 item 2: the same 64³ fixture with Blur + Volume Remap runs on
+    // the main thread with ?worker=0 (before) and in the solver worker by
+    // default (after). Both captures must be identical; the page timer gap
+    // shows the synchronous pass left the page thread.
+    section("Volume processing pass in the solver worker");
+    const workerVolumeProject = (name) => {
+      const p = volumeProject(name, true);
+      const g = p.document.graph;
+      const simNode = g.nodes.find((n) => n.type === "simulation");
+      const remapNode = g.nodes.find((n) => n.type === "volume_remap");
+      g.links = g.links.filter((l) => !(l.from?.node === simNode.id && l.to?.node === remapNode.id));
+      const blurId = Math.max(0, ...g.nodes.map((n) => Number(n.id) || 0)) + 1;
+      g.next_id = Math.max(Number(g.next_id) || 0, blurId + 1);
+      g.nodes.push({ id: blurId, name: "Volume Blur", canvas: [400, 300], type: "blur", on: true, radius: 2, passes: 2 });
+      g.links.push({ from: { node: simNode.id, pin: { kind: "simulation", direction: "output" } }, to: { node: blurId, pin: { kind: "simulation", direction: "input" } } });
+      g.links.push({ from: { node: blurId, pin: { kind: "volume", direction: "output" } }, to: { node: remapNode.id, pin: { kind: "volume", direction: "input" } } });
+      return p;
+    };
+    const runVolumeWorker = async (label, url, docName) => {
+      const vErrors = [];
+      const { context: vCtx, page: vp } = await boot(browser, url, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, vErrors);
+      try {
+        await pause(vp);
+        const file = writeTempProject(docName, workerVolumeProject(docName));
+        await vp.setInputFiles("#file-open", file);
+        await vp.waitForFunction((n) => { const s = window.__openember.status(); return !s.loading && s.preset === null && s.docName === n && s.frame <= 2; }, docName, { timeout: 30000 });
+        await pause(vp);
+        await vp.click("#btn-reset");
+        await vp.evaluate(() => window.__openember.stepFrames(6));
+        const run = await vp.evaluate(async () => {
+          let maxGap = 0, ticks = 0, last = performance.now();
+          const timer = setInterval(() => { const n = performance.now(); maxGap = Math.max(maxGap, n - last); last = n; ticks++; }, 2);
+          await new Promise((r) => setTimeout(r, 30));
+          last = performance.now();
+          const t0 = performance.now();
+          const probe = await window.__openember.renderNow();
+          const totalMs = performance.now() - t0;
+          await new Promise((r) => setTimeout(r, 30));
+          clearInterval(timer);
+          return {
+            probe: { mean: probe.mean, hash: probe.hash, bright: probe.brightPixels, frameMs: probe.frameMs },
+            totalMs: +totalMs.toFixed(2), maxGapMs: +maxGap.toFixed(2), ticks,
+            volume: window.__openember.volumeProcessing(),
+          };
+        });
+        const shot = await vp.locator("#viewport").screenshot();
+        if (WANT_SHOTS) fs.writeFileSync(path.join(CHECKS, `web-volume-worker-${label}.png`), shot);
+        const shotHash = createHash("sha256").update(shot).digest("hex");
+        const status = await vp.evaluate(() => { const s = window.__openember.status(); return { res: s.res, cells: s.cells, frame: s.frame, solver: s.solver.mode, renderer: s.renderer?.mode }; });
+        return { ...run, shotHash, shotBytes: shot.length, status, errors: vErrors };
+      } finally {
+        await vCtx.close();
+      }
+    };
+    const worker64 = base.replace("res=32", "res=64");
+    const before200 = await runVolumeWorker("before", `${worker64}&worker=0&autoplay=0`, "volume-worker-before");
+    const after200 = await runVolumeWorker("after", `${worker64}&autoplay=0`, "volume-worker-after");
+    numbers.volumeWorker = {
+      before: { status: before200.status, probe: before200.probe, maxGapMs: before200.maxGapMs, totalMs: before200.totalMs, shotHash: before200.shotHash, volume: before200.volume },
+      after: { status: after200.status, probe: after200.probe, maxGapMs: after200.maxGapMs, totalMs: after200.totalMs, shotHash: after200.shotHash, volume: after200.volume },
+    };
+    ok("the 64³ volume processing pass runs in the solver worker with the same rendered image as the main-thread pass",
+      before200.status.cells === 262144 && after200.status.cells === 262144 && before200.status.solver === "main" && after200.status.solver === "worker"
+      && before200.volume.last?.mode === "main" && after200.volume.last?.mode === "worker" && after200.volume.last?.chain === 2
+      && before200.probe.hash === after200.probe.hash && before200.probe.mean === after200.probe.mean
+      && before200.shotHash === after200.shotHash && after200.errors.length === 0 && before200.errors.length === 0,
+      `64³ cells ${before200.status.cells}; main pass ${before200.volume.last?.processMs} ms mode ${before200.volume.last?.mode}, worker pass ${after200.volume.last?.processMs} ms mode ${after200.volume.last?.mode}; probe hash ${before200.probe.hash}/${after200.probe.hash}, mean ${before200.probe.mean}/${after200.probe.mean}; shot sha256 ${before200.shotHash.slice(0, 16)}…/${after200.shotHash.slice(0, 16)}…`);
+    ok("moving the 64³ volume processing pass to the solver worker keeps the page thread responsive",
+      after200.maxGapMs < 60 && before200.maxGapMs > after200.maxGapMs && after200.volume.last?.processMs > 0,
+      `main-thread timer gap before ${before200.maxGapMs} ms, after ${after200.maxGapMs} ms; renderNow wall ${before200.totalMs} ms (main) vs ${after200.totalMs} ms (worker)`);
   }
 
   // v0.69.0 item 7: desktop light node kinds (Point, Spot, Directional,

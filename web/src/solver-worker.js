@@ -7,7 +7,8 @@
 // state: fields, frame counter and packing for the renderer.
 //
 // Messages in:  { id, cmd, args }
-//   init, load {json,res}, update {json}, reset, step {n,fields}, seek {reset,n}, view {view}
+//   init, load {json,res}, update {json}, reset, step {n,fields}, seek {reset,n}, view {view},
+//   volume-chain {chain,time,raw}
 // Messages out: { ok: true, frame, res, cells, substeps, forceCalls, steps,
 //                 solveMs, stats?, packed? | raw? } or { ok: false, error }
 //
@@ -16,6 +17,7 @@
 // transferred, not copied.
 
 import { loadEngine } from "./wasm.js";
+import { applyVolumeProcessingChain } from "./volume-processing.js";
 
 let engine = null;
 
@@ -106,7 +108,37 @@ async function handle({ id, cmd, args = {} }) {
       post(id, { ok: true, limits: { maxTexture: engine.maxTextureLimit(), memoryBytes: engine.memoryLimit(), bytesPerCell: 192 } });
       return;
     }
-    if (cmd === "load") {
+    if (cmd === "volume-chain") {
+      // v0.71.0 item 2: run the active volume processing chain on a copy of
+      // the worker's current fields, off the page thread. The worker run state
+      // is not changed; the result goes straight back for the WebGL upload.
+      const t0 = performance.now();
+      let payload;
+      if (args.raw) {
+        const f = engine.fields();
+        payload = {
+          kind: "webgl1", res: f.res, cells: f.cells,
+          density: f.density.slice(), temperature: f.temperature.slice(),
+          velocity: f.velocity.slice(), fuel: f.fuel.slice(),
+        };
+      } else {
+        const p = engine.packed();
+        payload = {
+          kind: "webgl2", res: p.res, cells: p.cells,
+          fields: p.fields.slice(), velocity: p.velocity.slice(),
+          pressureScale: p.pressureScale ?? 1.0e-4,
+        };
+      }
+      const processed = applyVolumeProcessingChain(payload, args.chain || [], { time: Number(args.time) || 0 });
+      const processMs = performance.now() - t0;
+      const buffers = new Set();
+      for (const key of ["density", "temperature", "fuel", "velocity"]) {
+        const a = processed[key];
+        if (a instanceof Float32Array && !buffers.has(a.buffer)) buffers.add(a.buffer);
+      }
+      if (processed.fields instanceof Float32Array && !buffers.has(processed.fields.buffer)) buffers.add(processed.fields.buffer);
+      post(id, { ok: true, payload: processed, processMs, cells: processed.cells, res: processed.res }, [...buffers]);
+    } else if (cmd === "load") {
       const t0 = performance.now();
       engine.loadProject(args.json, args.res);
       const { out, transfer } = snapshot(0, performance.now() - t0, true, Boolean(args.raw));
