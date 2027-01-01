@@ -2271,8 +2271,19 @@ async function drawNow(time) {
   let uploadMs = 0;
   if (state.fieldsDirty) {
     const payload = fieldPayload();
-    if (payload) await state.renderer.upload(payload);
+    // Clear before the async upload: a worker reply (for example a Domain
+    // view switch) that lands during `upload` sets fieldsDirty again, and
+    // clearing it after the await would drop that newer field set and leave
+    // the old volume in the texture (the domain view picker Boxes flake).
     state.fieldsDirty = false;
+    if (payload) {
+      try {
+        await state.renderer.upload(payload);
+      } catch (err) {
+        state.fieldsDirty = true;
+        throw err;
+      }
+    }
     uploadMs = performance.now() - t0;
   }
   const q = qualityFor();
