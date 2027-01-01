@@ -2884,6 +2884,106 @@ mod tests {
     }
 
     #[test]
+    fn sprite_flight_reads_live_modulated_force_strength() {
+        use openember_graph::params::{
+            ForceKind, ForceMode, ForceParams, ModulatorParams, ParticleParams, ParticleRender,
+        };
+        use openember_graph::{
+            Document, Graph, NodeKind, ParamTarget, Pin, PinKind, PinRef, Project,
+        };
+        fn project(strength: f32, modulate: bool) -> Project {
+            let mut graph = Graph::default();
+            let sim = graph
+                .add_node(NodeKind::Simulation(Default::default()))
+                .unwrap();
+            let particles = graph
+                .add_node(NodeKind::ParticleEmitter(ParticleParams {
+                    render: ParticleRender::Sprite,
+                    render_particles: true,
+                    continuous_emission: true,
+                    rate: 4.0,
+                    life: 1.0,
+                    size: 0.08,
+                    size_scale: 1.0,
+                    size_min: 0.08,
+                    size_max: 0.08,
+                    size_over_life: [1.0; 4],
+                    brightness: 1.0,
+                    opacity: 1.0,
+                    velocity: [0.0, 0.0, 0.0],
+                    velocity_rate: 0.0,
+                    gravity: 0.0,
+                    spread: 0.0,
+                    ..ParticleParams::default()
+                }))
+                .unwrap();
+            let force = graph
+                .add_node(NodeKind::Force(ForceParams {
+                    kind: ForceKind::Wind,
+                    mode: ForceMode::Particles,
+                    strength,
+                    direction: [1.0, 0.0, 0.0],
+                    position: [0.0, 0.0, 0.0],
+                    size: [4.0, 4.0, 4.0],
+                    falloff: 0.0,
+                    ..ForceParams::default()
+                }))
+                .unwrap();
+            graph
+                .add_link(
+                    PinRef::new(particles, Pin::output(PinKind::Emitter)),
+                    PinRef::new(sim, Pin::input(PinKind::Emitter)),
+                )
+                .unwrap();
+            graph
+                .add_link(
+                    PinRef::new(force, Pin::output(PinKind::Force)),
+                    PinRef::new(sim, Pin::input(PinKind::Force)),
+                )
+                .unwrap();
+            if modulate {
+                graph
+                    .add_node(NodeKind::Modulator(ModulatorParams {
+                        target_param: Some(ParamTarget::new(force, "strength")),
+                        ..ModulatorParams::constant(8.0)
+                    }))
+                    .unwrap();
+            }
+            Project::new(Document::new("sprite-force-live", graph))
+        }
+        let sum_x =
+            |sprites: &[f32]| -> f32 { (0..sprites.len()).step_by(11).map(|i| sprites[i]).sum() };
+        let base = Engine::new(project(0.05, false), 8).expect("base engine");
+        let live = Engine::new(project(0.05, true), 8).expect("live engine");
+        let base_sprites = base.sprites(0.25);
+        let live_sprites = live.sprites(0.25);
+        assert_eq!(base_sprites.len() % 11, 0);
+        assert_eq!(base_sprites.len(), live_sprites.len());
+        assert!(base_sprites.len() >= 11, "expected at least one sprite");
+        let base_x = sum_x(&base_sprites);
+        let live_x = sum_x(&live_sprites);
+        eprintln!(
+            "sprite force probe: base_x_sum={base_x:.6} live_x_sum={live_x:.6} stored_strength={:.6} runtime_strength={:.6}",
+            live.forces[0].strength,
+            runtime_compiled(&live.project, (0.25_f32 * 60.0).round() as u32)
+                .ok()
+                .flatten()
+                .expect("runtime compile")
+                .1
+                .forces[0]
+                .strength,
+        );
+        assert!(
+            live_x > base_x * 2.0 + 1.0e-3,
+            "live x sum {live_x} vs stored {base_x}"
+        );
+        assert!(
+            (live.forces[0].strength - 0.05).abs() < 1.0e-6,
+            "stored force strength must not be mutated"
+        );
+    }
+
+    #[test]
     fn vdb_export_fields_and_compression_use_the_shared_encoder() {
         let grid = openember_core::Grid {
             size: [16, 16, 16],
