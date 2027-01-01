@@ -2426,6 +2426,7 @@ impl State {
             domains: openember_core::DomainRuntime::new(),
             domain_volume: None,
             domain_pressure: None,
+            domain_age: None,
             document_path: None,
             workbench: false,
             timeline_ui: crate::timeline_bar::TimelineUi::default(),

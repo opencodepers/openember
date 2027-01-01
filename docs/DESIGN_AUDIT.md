@@ -967,6 +967,9 @@ Safari, Firefox or phone check was made.
   VM (no Chromium or display); owner eye-check is wrapping and contrast of the
   new card and the updated Volume Processing note in dark and light at 390 px
   and 1440 px. CI `workbench-shots` produces the fresh screenshots.
+- **Review fixes (PR #151).** Age advection uses the advected density; web
+  Volume Blend Add uses the desktop 120 s age bound; the domain runtime
+  composites and picks age and `paint.rs` uploads it in both branches.
 
 ## v0.72.0 item 4: mesh rotation rows and workbench case (2027-01-01)
 

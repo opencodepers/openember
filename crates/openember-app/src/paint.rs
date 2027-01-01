@@ -294,11 +294,16 @@ impl State {
                     self.renderer
                         .set_volume(&self.device, &self.queue, self.grid, &volume)?;
                 }
-                if let crate::solver::AppSolver::Gpu(solver) = &self.solver {
+                if let Some(age) = self
+                    .domain_age
+                    .as_ref()
+                    .filter(|_| self.domain_volume.is_some())
+                {
+                    self.renderer
+                        .set_age(&self.device, &self.queue, self.grid, age)?;
+                } else if let crate::solver::AppSolver::Gpu(solver) = &self.solver {
                     self.renderer
                         .set_age_gpu(&self.device, solver.age_texture());
-                    self.renderer
-                        .set_fuel_gpu(&self.device, solver.fuel_texture());
                 } else {
                     let age = self
                         .solver
@@ -306,6 +311,11 @@ impl State {
                         .map_err(|error| AppError::Simulation(error.to_string()))?;
                     self.renderer
                         .set_age(&self.device, &self.queue, self.grid, &age)?;
+                }
+                if let crate::solver::AppSolver::Gpu(solver) = &self.solver {
+                    self.renderer
+                        .set_fuel_gpu(&self.device, solver.fuel_texture());
+                } else {
                     let fuel = self
                         .solver
                         .read_fuel()
@@ -382,7 +392,14 @@ impl State {
                     &volume.velocity,
                     &pressure,
                 )?;
-                if let crate::solver::AppSolver::Gpu(solver) = &self.solver {
+                if let Some(age) = self
+                    .domain_age
+                    .as_ref()
+                    .filter(|_| self.domain_volume.is_some())
+                {
+                    self.renderer
+                        .set_age(&self.device, &self.queue, self.grid, age)?;
+                } else if let crate::solver::AppSolver::Gpu(solver) = &self.solver {
                     self.renderer
                         .set_age_gpu(&self.device, solver.age_texture());
                 } else {
