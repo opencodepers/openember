@@ -20,7 +20,13 @@ fn a_default_project_names_the_normal_preset() {
     // The sub-grid rows start at zero, so an old project steps as it did.
     assert_eq!(sim.subgrid_strength, 0.0);
     assert_eq!(sim.subgrid_scale, 4.0);
-    assert_eq!(node.to_sim_params(), SimParams::default());
+    // 0.68.0 fresh-scene default: quiet sheet curl and tear, while every
+    // other default stays the old solver default.
+    let mut sim = node.to_sim_params();
+    assert_eq!((sim.flame_curl, sim.flame_tear), (3.2, 6.0));
+    sim.flame_curl = 0.0;
+    sim.flame_tear = 0.0;
+    assert_eq!(sim, SimParams::default());
 }
 
 #[test]

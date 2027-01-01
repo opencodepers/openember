@@ -1338,8 +1338,8 @@ fn gradient_scalars_impl(gid: vec3<u32>) {
     fuel[a] = smoke_fuel;
 }
 
-// 0.61.0 thin-sheet flame pass A: burn, reaction band, curl boost and tear
-// quench with the same formulas as the CPU `combust_sheet`. Neighbour
+// 0.61.0 thin-sheet flame pass A: burn, reaction band, bounded curl boost and
+// bounded tear modulation with the same formulas as the CPU `combust_sheet`. Neighbour
 // derivatives read the temperature and velocity snapshots, never a cell
 // written in this dispatch. Scalar cooling and density dissipation follow.
 @compute @workgroup_size(8, 8, 2)
@@ -1390,21 +1390,25 @@ fn sheet_combust(@builtin(global_invocation_id) gid: vec3<u32>) {
         let shear = abs(dvx.y + dvy.x) + abs(dvx.z + dvz.x)
             + abs(dvy.z + dvz.y) + abs(dvx.x) + abs(dvy.y) + abs(dvz.z);
         let xb = (heat - sheet_centre) / sheet_width;
-        var band = exp(-xb * xb);
-        if (tear > 0.0 && shear > tear) {
-            band = band * exp(-(shear - tear) * 2.0);
+        // The reaction band stays intact at every tear strength: tear shapes
+        // and stirs the flame, it never removes the burn.
+        let band = exp(-xb * xb);
+        var tear_mod = 1.0;
+        if (tear > 0.0) {
+            let excess = max(shear - tear, 0.0);
+            let sat = select(0.0, excess / (tear + excess), excess > 0.0);
+            tear_mod = 1.0 + 0.15 * (sat - 0.5);
         }
         let over = clamp((heat - u.ignition) / 0.5, 0.0, 4.0);
-        var rate = clamp(over * over, 0.25, 4.0);
+        let base_rate = clamp(over * over, 0.25, 4.0);
+        var sheet_rate = 0.0;
         if (u.reaction_sheet > 0.0) {
-            rate = rate + u.reaction_sheet * band;
+            sheet_rate = sheet_rate + u.reaction_sheet * band;
         }
         if (curl_strength > 0.0) {
-            rate = rate + curl_strength * curl_mag * 0.20 * band;
+            sheet_rate = sheet_rate + curl_strength * 0.25 * (curl_mag / (curl_mag + 4.0)) * band;
         }
-        if (tear > 0.0 && shear > tear) {
-            rate = rate * exp(-(shear - tear) * 1.5);
-        }
+        let rate = base_rate + sheet_rate * tear_mod;
         let burn = min(3.0 * u.dt, 1.0);
         let burned = min(smoke_fuel * burn * rate, smoke_fuel);
         heat = heat + burned * 4.0;
@@ -1445,8 +1449,8 @@ fn sheet_swirl(@builtin(global_invocation_id) gid: vec3<u32>) {
     let smoke_fuel = sheet_fuel[a];
     var velocity = vec3<f32>(sheet_vx[a], sheet_vy[a], sheet_vz[a]);
     let curl_strength = clamp(u.flame_curl, 0.0, 8.0);
-    if (curl_strength > 0.0 && smoke_fuel > 0.0 && heat >= u.ignition) {
-        let tear = clamp(u.flame_tear, 0.0, 50.0);
+    let tear = clamp(u.flame_tear, 0.0, 50.0);
+    if ((curl_strength > 0.0 || tear > 0.0) && smoke_fuel > 0.0 && heat >= u.ignition) {
         let sheet_centre = u.ignition + 0.75;
         let sheet_width = max(u.sheet_thickness, 0.02);
         let gt = vec3<f32>(
@@ -1472,15 +1476,31 @@ fn sheet_swirl(@builtin(global_invocation_id) gid: vec3<u32>) {
         let shear = abs(dvx.y + dvy.x) + abs(dvx.z + dvz.x)
             + abs(dvy.z + dvz.y) + abs(dvx.x) + abs(dvy.y) + abs(dvz.z);
         let xb = (heat - sheet_centre) / sheet_width;
-        var band = exp(-xb * xb);
-        if (tear > 0.0 && shear > tear) {
-            band = band * exp(-(shear - tear) * 2.0);
+        let band = exp(-xb * xb);
+        var dx = 0.0;
+        var dz = 0.0;
+        if (curl_strength > 0.0) {
+            let swirl = curl_strength * band * u.dt * 0.35;
+            dx = clamp(-gt.z * swirl, -0.25, 0.25);
+            dz = clamp(gt.x * swirl, -0.25, 0.25);
         }
-        let swirl = curl_strength * band * u.dt * 0.35;
-        let dx = clamp(-gt.z * swirl, -0.25, 0.25);
-        let dz = clamp(gt.x * swirl, -0.25, 0.25);
-        velocity.x = clamp(velocity.x + dx, -30.0, 30.0);
-        velocity.z = clamp(velocity.z + dz, -30.0, 30.0);
+        if (tear > 0.0) {
+            let excess = max(shear - tear, 0.0);
+            let sat = select(0.0, excess / (tear + excess), excess > 0.0);
+            if (sat > 0.0) {
+                let sx = dvx.y + dvy.x;
+                let sz = dvx.z + dvz.x;
+                let sn = sqrt(sx * sx + sz * sz);
+                if (sn > 1.0e-6) {
+                    let push = min(tear * sat * band * u.dt * 0.5, 0.25);
+                    dx = dx + (sz / sn) * push;
+                    dz = dz - (sx / sn) * push;
+                }
+            }
+        }
+        let lateral = select(0.25, 0.35, tear > 0.0);
+        velocity.x = clamp(velocity.x + clamp(dx, -lateral, lateral), -30.0, 30.0);
+        velocity.z = clamp(velocity.z + clamp(dz, -lateral, lateral), -30.0, 30.0);
     }
     let damping = clamp(1.0 - u.velocity_damping * u.dt, 0.0, 1.0);
     velocity = clamp_velocity_edges(gid, velocity * damping);
