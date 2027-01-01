@@ -215,6 +215,31 @@ split, mesh bytes runtime-only, generic Modulator MIDI import file bytes stay
 runtime-only. No hardware GPU, display, Houdini, Safari, Firefox or phone
 check was made. Measurements: `docs/measurements/v0.71.0-item{1..6}.md`.
 
+v0.72.0 (1 January 2027, after the tagged v0.71.0): the v0.71.0 release was
+verified (tag `8e763453`, release id 506614951, 9 assets) and versions bumped
+to 0.72.0 / 0.72.0-web.1. The 72³/96³ volume processing pass was measured in
+the solver worker (64³ reference hash 3207822757 mean 42.53; 72³ pass
+722.1 ms, renderNow 1.96 s; 96³ pass 1,646.8 ms, renderNow 3.90 s); the
+default 64³ limit stays because the measurement does not support lifting it
+(`docs/measurements/v0.72.0-item2.md`). A second Simulation node now runs a
+second live wasm engine and provides web Blend its second operand (32³
+factor 0/0.5/1 means 39.04/38.95/38.97, hashes 3194612087/3568735776/
+3879605756; `?worker=0` factor 0.5 matches the worker) keeping one-solver
+self-blend cases unchanged (`v0.72.0-item3.md`). Desktop and web now transform
+velocity sampling with Volume Transform (`vx` along Z 3,2,1,0, raw pressure
+alpha kept) and apply MeshShape rotation in sampling, mesh gizmo, panels,
+web schema/overlay and collider voxelisation (overlay hash 1867030259 ->
+148023623, mean 49.44 -> 48.86; `v0.72.0-item4.md`). Smoke age is carried in
+the CPU/WASM solver, volume chain, WebGL 1/2 renderer and smoke-age ramp
+(10/20 frames ageMax 0.1279 -> 0.2827 s; target-all Remap scales ageMax to
+0.5654 and densitySum 140.69 -> 281.37; `v0.72.0-item5.md`). Remaining web
+limits: volume pass skipped above 64³ by default, Volume Blur per field cell,
+WebGL 1 extra AOV fallback, Six Point uses the web six-probe split, mesh bytes
+runtime-only, generic Modulator MIDI import file bytes runtime-only,
+multi-domain composite fuel 0 and single-grid age packing. No hardware GPU,
+display, Houdini, Safari, Firefox or phone check was made. Measurements:
+`docs/measurements/v0.72.0-item{1..5}.md`.
+
 v0.69.0 (1 January 2027): browser VDB source-memory budget (384 MiB before
 allocation); per-domain VDB/mesh import seeding with saved `seed_domain`
 (VDB seed density sum 256.0; twin-domain mesh seed [278.45, 38.40]);
