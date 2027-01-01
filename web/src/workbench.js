@@ -441,6 +441,7 @@ import { ICONS } from "./icons.js";
       wbRange(
         wbInput("wb-vdb-import-scale", "VDB import unit scale", "1", "number", { min: "0.001", max: "100", step: "0.01" }),
         wbPicker("wb-vdb-import-axis", "VDB import up axis", [["y", "Y up"], ["z", "Z up"]], "y"),
+        wbInput("wb-seed-domain", "Seed domain", "0", "number", { min: "0", step: "1" }),
         button("Import VDB", "spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn"),
         button("Import OBJ", "spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn")
       )),
@@ -448,16 +449,19 @@ import { ICONS } from "./icons.js";
       wbRange(
         wbInput("wb-vdb-import-scale-cm", "VDB import unit scale (centimetres)", "0.01", "number", { min: "0.001", max: "100", step: "0.01" }),
         wbPicker("wb-vdb-import-axis-z", "VDB import up axis (Z up)", [["y", "Y up"], ["z", "Z up"]], "z"),
+        wbInput("wb-seed-domain-2", "Seed domain (second domain)", "1", "number", { min: "0", step: "1" }),
         button("Import VDB", "spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn")
       )),
     row("error (positive scale)",
       wbRange(
-        wbInput("wb-vdb-import-scale-e", "VDB import unit scale (error)", "0", "number", { min: "0.001", max: "100", step: "0.01", "aria-invalid": "true" })
+        wbInput("wb-vdb-import-scale-e", "VDB import unit scale (error)", "0", "number", { min: "0.001", max: "100", step: "0.01", "aria-invalid": "true" }),
+        wbInput("wb-seed-domain-e", "Seed domain (error)", "9", "number", { min: "0", step: "1", "aria-invalid": "true" })
       )),
     row("disabled",
       wbRange(
         wbInput("wb-vdb-import-scale-d", "VDB import unit scale (disabled)", "1", "number", { disabled: "" }),
         wbPicker("wb-vdb-import-axis-d", "VDB import up axis (disabled)", [["y", "Y up"], ["z", "Z up"]], "y", { disabled: "" }),
+        wbInput("wb-seed-domain-d", "Seed domain (disabled)", "0", "number", { disabled: "" }),
         button("Import VDB", "spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn", { disabled: "" }),
         button("Import OBJ", "spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn", { disabled: "" })
       ))

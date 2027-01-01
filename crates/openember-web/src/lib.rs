@@ -3682,16 +3682,30 @@ mod tests {
             .expect("mesh seed");
         assert_eq!(mesh["domain"], 1);
         assert_eq!(mesh["triangles"], 2);
-        assert!(mesh["cells_seeded"].as_u64().expect("cells") > 0);
+        let cells_seeded = mesh["cells_seeded"].as_u64().expect("cells");
+        assert!(cells_seeded > 0);
         let after_main = domain_sum(&engine, 0);
         let after_embers = domain_sum(&engine, 1);
         assert!(
             (after_main - before_main).abs() < 1.0e-6,
             "mesh import into the second domain leaves the first alone"
         );
+        // The mesh replaced the earlier VDB seed (sum 256.0) with one
+        // 0.6-density seed per sampled cell; untouched cells are zero.
         assert!(
-            after_embers > 0.0 && after_embers < 0.6 * 8.0 * 8.0 * 8.0,
-            "second domain holds sampled mesh cells: {after_embers}"
+            (after_embers - 0.6 * cells_seeded as f32).abs() < 0.01,
+            "second domain holds the sampled mesh density: {after_embers} for {cells_seeded} cells"
+        );
+        assert!(
+            after_embers < 0.6 * 8.0 * 8.0 * 8.0,
+            "mesh seed must differ from the full VDB seed: {after_embers}"
+        );
+        let embers = engine.domains.domain_volume(1).expect("embers volume");
+        let zero_cells = embers.density.iter().filter(|&&v| v == 0.0).count();
+        assert_eq!(
+            zero_cells,
+            8 * 8 * 8 - cells_seeded as usize,
+            "untouched cells stay zero"
         );
         let error = engine
             .import_mesh(b"not an OBJ file", 1, 100, 1.0, [0.0; 3], 0.6, 0.0, 1)

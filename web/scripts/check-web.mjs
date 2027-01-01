@@ -3351,7 +3351,7 @@ try {
       return { out, before, after, outOfRange, badFile };
     });
     ok("a Mesh import from the selected Mesh Import node seeds its owning second domain, not the first, and rejects bad domains and files",
-      meshOut.out.info.seeded_domain === true && meshOut.out.info.domain === 1 && meshOut.out.info.domain_name === "Embers" && meshOut.out.info.triangles === 2 && meshOut.out.info.cells_seeded > 0 && meshOut.after[0].densitySum === meshOut.before[0].densitySum && meshOut.after[1].densitySum > 0 && /seed domain 9 is out of range: the project has 2 domain/.test(meshOut.outOfRange) && /mesh import/.test(meshOut.badFile),
+      meshOut.out.info.seeded_domain === true && meshOut.out.info.domain === 1 && meshOut.out.info.domain_name === "Embers" && meshOut.out.info.triangles === 2 && meshOut.out.info.cells_seeded > 0 && meshOut.after[0].densitySum === meshOut.before[0].densitySum && meshOut.after[1].densitySum !== meshOut.before[1].densitySum && Math.abs(meshOut.after[1].densitySum - meshOut.out.info.density_sum) < 1e-3 && /seed domain 9 is out of range: the project has 2 domain/.test(meshOut.outOfRange) && /mesh import/.test(meshOut.badFile),
       `domain ${meshOut.out.info.domain} (${meshOut.out.info.domain_name}), triangles ${meshOut.out.info.triangles}, cells ${meshOut.out.info.cells_seeded}; density ${JSON.stringify(meshOut.before.map((d) => d.densitySum))} -> ${JSON.stringify(meshOut.after.map((d) => d.densitySum))}; bad domain "${meshOut.outOfRange}"; bad file "${meshOut.badFile}"`);
     // Save the project and reopen it: both nodes keep seed_domain=1 and the
     // reopened selected VDB Import node still seeds the second domain.

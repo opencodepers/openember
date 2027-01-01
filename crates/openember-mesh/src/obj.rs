@@ -51,11 +51,13 @@ pub fn parse_named(text: &str, name: &str) -> Result<Vec<[[f32; 3]; 3]>, MeshErr
                 let corners: Vec<usize> = parts
                     .map(|token| vertex_index(token, vertices.len(), name, number))
                     .collect::<Result<_, _>>()?;
-                for corner in corners.windows(3) {
+                // Fan from the first corner so a quad 1 2 3 4 becomes the
+                // non-overlapping triangles 123 and 134 that cover the face.
+                for i in 1..corners.len().saturating_sub(1) {
                     triangles.push([
-                        vertices[corner[0]],
-                        vertices[corner[1]],
-                        vertices[corner[2]],
+                        vertices[corners[0]],
+                        vertices[corners[i]],
+                        vertices[corners[i + 1]],
                     ]);
                     if triangles.len() > MAX_TRIANGLES {
                         return Err(MeshError::new(

@@ -785,8 +785,8 @@ before/after screenshots remain unverified (no display/Vulkan on this VM).
   `node design/check-literals.mjs` and `node web/scripts/check-spectrum.mjs`
   stay green (`literal gate: clean`, Spectrum 2 static checks passed).
 - **Workbench and evidence.** Workbench case **VDB import transform controls**
-  now shows the Import VDB and Import OBJ buttons in default and disabled
-  states. The 1440x900 captures were not regenerated on this VM (no Chromium
+  now shows the Import VDB and Import OBJ buttons plus Seed domain number
+  rows in default, second-domain, error and disabled states. The 1440x900 captures were not regenerated on this VM (no Chromium
   host libraries); CI `workbench-shots` captures the workbench artifact. The
   owner should check the Export row wrapping and the Seed domain row in dark
   and light by eye.

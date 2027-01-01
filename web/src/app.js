@@ -4875,8 +4875,11 @@ async function importVdbBytes(bytes, options = {}) {
   return { info, report, unitScale, upAxis, seedDomain };
 }
 async function importVdbFile(file, options = {}) {
+  // Resolve the target domain before the read so a selection change while
+  // the file is loading cannot redirect the import.
+  const seedDomain = importSeedDomain(options.seedDomain);
   const bytes = new Uint8Array(await file.arrayBuffer());
-  return importVdbBytes(bytes, options);
+  return importVdbBytes(bytes, { ...options, seedDomain });
 }
 // Browser OBJ import: parses a local mesh and seeds its owning domain with
 // surface samples. Bad files are refused before any field changes.
@@ -4908,8 +4911,23 @@ async function importMeshBytes(bytes, options = {}) {
   return { info, seedDomain };
 }
 async function importMeshFile(file, options = {}) {
+  // Capture the owning domain and mesh settings before the read so closing
+  // the dialog or selecting another node cannot change the import target.
+  const seedDomain = importSeedDomain(options.seedDomain);
+  const selected = nodeById(state.selected?.id);
+  const mesh = selected && (selected.type === "mesh_import" || selected.type === "import") ? selected.mesh : null;
+  const captured = {
+    ...options,
+    seedDomain,
+    samples: options.samples ?? mesh?.samples,
+    scale: options.scale ?? mesh?.scale,
+    offset: options.offset ?? mesh?.offset,
+    density: options.density ?? mesh?.density,
+    temperature: options.temperature ?? mesh?.temperature,
+    seed: options.seed ?? mesh?.seed,
+  };
   const bytes = new Uint8Array(await file.arrayBuffer());
-  return importMeshBytes(bytes, options);
+  return importMeshBytes(bytes, captured);
 }
 function exportParticles(format = "json", stream = "full") {
   const text = state.engine.particlesExport(state.frame, format === "csv" ? "csv" : "json", stream !== "points");
