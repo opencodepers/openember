@@ -124,7 +124,8 @@ import { ICONS } from "./icons.js";
     row("error", sheetErr),
     row("disabled", curlOff),
     row("error", curlErr),
-    field("Reaction sheet band around ignition plus 0.75, the thickness of the band and the smoke column rows", thick)
+    field("Reaction sheet band around ignition plus 0.75, the thickness of the band and the smoke column rows", thick),
+    field("Curl and tear run on the desktop GPU solver and on the CPU reference solver; the browser workbench runs the CPU reference solver, and the headless CPU path applies the same terms without a usable GPU adapter.", curl)
   ));
 
   // 0.59.0 solver speed: Fast projection switch and Pressure tolerance field.

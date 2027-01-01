@@ -538,6 +538,10 @@ impl Engine {
             .as_ref()
             .map(|(_, compiled)| compiled.masks.as_slice())
             .unwrap_or(self.masks.as_slice());
+        // Mirror the desktop/GPU inject order: fuel takes the unmasked
+        // emitter density target, so flame_curl and flame_tear have fuel to
+        // burn in the browser CPU reference solver too.
+        let fuel_target = fields.density.clone();
         apply_masks(&mut fields, self.grid, masks);
         let [nx, ny, nz] = self.grid.size;
         if !fields.size.contains(&0) {
@@ -557,6 +561,10 @@ impl Engine {
                         let w = fields.weight[source].clamp(0.0, 1.0);
                         self.volume.density[index] +=
                             (fields.density[source] - self.volume.density[index]) * w;
+                        {
+                            let fuel = self.solver.fuel_mut();
+                            fuel[index] += (fuel_target[source] - fuel[index]) * w;
+                        }
                         self.volume.temperature[index] +=
                             (fields.temperature[source] - self.volume.temperature[index]) * w;
                         for axis in 0..3 {
@@ -1985,10 +1993,16 @@ mod tests {
             let engine = shared.engine.as_ref().expect("engine");
             let density: f32 = engine.volume.density.iter().sum();
             let temperature: f32 = engine.volume.temperature.iter().sum();
-            (density, temperature)
+            let fuel: f32 = engine.solver.fuel().iter().sum();
+            (density, temperature, fuel)
         });
         assert!(sums.0 > 0.0, "density sum was {}", sums.0);
         assert!(sums.1 > 0.0, "temperature sum was {}", sums.1);
+        assert!(
+            sums.2 > 0.0,
+            "fuel sum was {}: browser step must inject fuel",
+            sums.2
+        );
         assert!(oe_density_ptr() != 0);
         assert!(oe_last_substeps() >= 1);
     }

@@ -2,6 +2,43 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.67.0] — 2027-01-01
+
+GPU sheet parity and real proofs release (tag `v0.67.0`). Builds on the GPU
+`flame_curl` (0..8, 1/s) and `flame_tear` (0..50, 1/s) parity already merged
+in v0.66.0 item 2 (`sheet_outflow`, `sheet_swirl`, `sheet_combust`,
+`sheet_relax`; same units, ranges, clamps and defaults as CPU
+`combust_sheet`; old path kept when both are zero), whose pinned 16³ test
+states tolerance 5.0e-3 and measured density 1.788139e-7, temperature
+1.430511e-6, velocity 5.960464e-8, fuel 3.576279e-7 on llvmpipe software
+Vulkan (no hardware GPU). Adds a second CPU/GPU parity case in
+`crates/openember-gpu/tests/gpu.rs`: 8 steps at 32³ with curl 3.2, tear 12,
+sheet 8 and thickness 0.12, tolerance 1e-3, measured max differences density
+1.192e-6, temperature 1.764e-5, velocity 1.974e-6 on llvmpipe. Solver panel,
+web Solver hints and both workbenches state that both paths apply the terms
+and that the CPU fallback applies them when no usable GPU adapter is present.
+The headless CLI CPU paths (render-farm fallback and GPU-runner CPU branch)
+and the browser CPU reference solver now inject the unmasked emitter density
+target into solver fuel, so CPU-simulated proof stills and browser scenes burn
+fuel and the sheet terms see it; the browser multi-domain path does not inject
+emitter fuel yet.
+Real frame-30 128³ and 256³ proof stills for `scene_campfire` and
+`scene_column` with curl/tear on and off, with measured sheet thickness, edge
+gradient and smoke/fire separation, are in `docs/LOOK-REVIEW.md`,
+`docs/RENDER-QUALITY.md` and `docs/benchmarks/v0.67.0.json` (host
+`pfwjag8orq`, Intel Xeon E-2386G 4 threads, llvmpipe LLVM 17.0.6 software
+Vulkan, no hardware GPU). Proofs used 640x360, 1 sample and fixed `substeps=2`
+(not the adaptive preset default); the honest result is that curl/tear on at
+3.2/6.0 quenches both flames (campfire 0 fire pixels at 128³ and 256³; column
+0 and 527), while off gives bright flames (campfire edge mean 172.67 / 245.85,
+core p99 229,214,169 / 246,235,200; fire-vs-smoke gap 64-111 levels where
+flame exists). One 256³ CPU timing run at 1/2/4 threads with seeded fuel and active
+combustion, curl/tear off and on at defaults: off medians 2711.465 /
+2583.526 / 1038.059 ms, on medians 2914.360 / 2449.720 / 1384.583 ms
+(+7.5% / -5.2% / +33.4%); combustion-pass medians rise from 70.154 /
+90.920 / 64.961 ms to 575.527 / 633.389 / 460.223 ms; shared-VM ranges
+overlap and the 2-thread sign flip is noise, so no speedup is claimed. Earlier releases are unchanged.
+
 ## [0.66.0] — 2026-12-31
 
 The v0.66.0 round closes the v0.65.0 release-tag gap and the next open

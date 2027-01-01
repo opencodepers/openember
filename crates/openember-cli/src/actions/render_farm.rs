@@ -1318,6 +1318,10 @@ impl GpuRunner {
         );
         if let Some(cpu) = self.cpu.as_mut() {
             let mut fields = fields;
+            // The GPU inject pass runs before masks and does not attenuate
+            // fuel with the density mask; keep the unmasked density target
+            // for fuel injection on the CPU path too.
+            let fuel_target = fields.density.clone();
             apply_masks(&mut fields, self.grid, &cpu.masks);
             let [nx, ny, nz] = self.grid.size;
             if !fields.size.contains(&0) {
@@ -1337,6 +1341,15 @@ impl GpuRunner {
                             let w = fields.weight[source].clamp(0.0, 1.0);
                             cpu.volume.density[index] +=
                                 (fields.density[source] - cpu.volume.density[index]) * w;
+                            // The GPU inject pass mirrors the source density
+                            // target into the live fuel buffer; do the same
+                            // here so the CPU solver path burns fuel the same
+                            // way and the curl/tear terms have something to
+                            // act on in headless proof renders.
+                            {
+                                let fuel = cpu.solver.fuel_mut();
+                                fuel[index] += (fuel_target[source] - fuel[index]) * w;
+                            }
                             cpu.volume.temperature[index] +=
                                 (fields.temperature[source] - cpu.volume.temperature[index]) * w;
                             for axis in 0..3 {
@@ -1908,6 +1921,9 @@ impl CpuRunner {
             self.sim.substeps,
             time,
         );
+        // CPU fallback mirrors the GPU inject pass: fuel takes the unmasked
+        // emitter density target before masks are applied.
+        let fuel_target = fields.density.clone();
         apply_masks(&mut fields, self.grid, &self.masks);
         let [nx, ny, nz] = self.grid.size;
         if !fields.size.contains(&0) {
@@ -1927,6 +1943,10 @@ impl CpuRunner {
                         let w = fields.weight[source].clamp(0.0, 1.0);
                         self.volume.density[index] +=
                             (fields.density[source] - self.volume.density[index]) * w;
+                        {
+                            let fuel = self.solver.fuel_mut();
+                            fuel[index] += (fuel_target[source] - fuel[index]) * w;
+                        }
                         self.volume.temperature[index] +=
                             (fields.temperature[source] - self.volume.temperature[index]) * w;
                         for axis in 0..3 {

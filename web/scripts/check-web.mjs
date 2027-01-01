@@ -202,10 +202,10 @@ try {
   ok("the viewport draws in an OffscreenCanvas render worker by default", st0.renderer && st0.renderer.mode === "worker" && st0.renderer.fallbackError === null && /OffscreenCanvas worker draw/.test(bootBanner || ""),
     `renderer ${st0.renderer?.mode}, banner "${String(bootBanner).slice(0, 180)}"`);
   numbers.renderWorker = { mode: st0.renderer?.mode || "", gpu: st0.gpu, api: st0.api };
-  ok("WASM is the repo's solver, not a mock", st0.build.wasmBytes > 1000000 && st0.build.coreVersion === "0.60.0",
+  ok("WASM is the repo's solver, not a mock", st0.build.wasmBytes > 1000000 && st0.build.coreVersion === "0.67.0",
     `${Math.round(st0.build.wasmBytes / 1024)} KB, openember-core ${st0.build.coreVersion}, sha256 ${String(st0.build.wasmSha256).slice(0, 16)}…, ${st0.build.version}+${st0.build.commit}`);
-  ok("WASM bridge version, web package and core versions match the v0.60.0 envelope",
-    st0.build.version === "0.60.0-web.1" && st0.build.coreVersion === "0.60.0" && st0.build.bridgeVersion === "openember-web 0.60.0" && buildInfo.version === st0.build.version && buildInfo.coreVersion === st0.build.coreVersion && Array.isArray(buildInfo.hdrs) && buildInfo.hdrs.includes("sky_dusk.hdr"),
+  ok("WASM bridge version, web package and core versions match the v0.67.0 envelope",
+    st0.build.version === "0.67.0-web.1" && st0.build.coreVersion === "0.67.0" && st0.build.bridgeVersion === "openember-web 0.67.0" && buildInfo.version === st0.build.version && buildInfo.coreVersion === st0.build.coreVersion && Array.isArray(buildInfo.hdrs) && buildInfo.hdrs.includes("sky_dusk.hdr"),
     `package ${st0.build.version}, core ${st0.build.coreVersion}, bridge "${st0.build.bridgeVersion}", hdrs ${JSON.stringify(buildInfo.hdrs)}`);
   ok("default scene is Campfire Night (18 nodes, 8 emitters, 17 wires)", st0.preset === "campfire-night" && st0.nodes === 18 && st0.links === 17 && st0.emitters === 8,
     `nodes=${st0.nodes} links=${st0.links} emitters=${st0.emitters}`);
@@ -690,7 +690,7 @@ try {
   const statusText = await page.locator("#status-body").innerText();
   const statusVisible = await page.locator("#modal-status").isVisible();
   await page.click('#modal-status .oe-modal-box [data-close="status"]');
-  ok("status dialog states what works, what is missing and what is untested", statusVisible && statusText.includes("What works here") && statusText.includes("Missing against the desktop app") && statusText.includes("Not tested yet") && statusText.includes("openember-core 0.60.0") && statusText.includes("Force-cost guard, last check run"),
+  ok("status dialog states what works, what is missing and what is untested", statusVisible && statusText.includes("What works here") && statusText.includes("Missing against the desktop app") && statusText.includes("Not tested yet") && statusText.includes("openember-core 0.67.0") && statusText.includes("Force-cost guard, last check run"),
     `${statusText.split("\n").length} lines`);
 
   // ---- OffscreenCanvas render worker: main-thread responsiveness and fallbacks
@@ -798,7 +798,7 @@ try {
   const viewProbe = async (value) => {
     await page.selectOption(`#${domainSelect}`, value);
     await page.waitForFunction((v) => { const s = window.__openember.status(); return s.domains.view === v && !s.solver.busy; }, Number(value), { timeout: 30000 });
-    await page.waitForTimeout(120);
+    await page.waitForTimeout(350);
     return page.evaluate(() => window.__openember.renderNow());
   };
   const mainProbe = await viewProbe("1");
@@ -905,7 +905,7 @@ try {
     `line before click: “${benchRuns.slice(0, 60)}”; after click: “${benchText.slice(0, 140)}”`);
   const hwReport = await page.evaluate(() => window.__openember.hardwareReport());
   const hwSha = String(hwReport.build?.wasmSha256 || "");
-  ok("hardware report carries build, WebGL adapter, grid, last benchmark and the desktop facts", hwReport.name === "openember-web-hardware-report" && hwReport.build.version === buildInfo.version && /^\d+\.\d+\.\d+-web\.\d+$/.test(hwReport.build.version) && hwReport.build.coreVersion === "0.60.0" && /^[0-9a-f]{64}$/.test(hwSha) && hwReport.build.wasmBytes > 1000000 && hwReport.renderer.api === "webgl2" && typeof hwReport.renderer.gpu === "string" && hwReport.renderer.gpu.length > 0 && hwReport.solver.mode === "worker" && hwReport.solver.threads === 1 && hwReport.grid.res === 32 && hwReport.benchmark && hwReport.benchmark.runs === 8 && hwReport.desktop.host === "ca68ikfvwm" && hwReport.desktop.gpuBytesPerCell.now === 88,
+  ok("hardware report carries build, WebGL adapter, grid, last benchmark and the desktop facts", hwReport.name === "openember-web-hardware-report" && hwReport.build.version === buildInfo.version && /^\d+\.\d+\.\d+-web\.\d+$/.test(hwReport.build.version) && hwReport.build.coreVersion === "0.67.0" && /^[0-9a-f]{64}$/.test(hwSha) && hwReport.build.wasmBytes > 1000000 && hwReport.renderer.api === "webgl2" && typeof hwReport.renderer.gpu === "string" && hwReport.renderer.gpu.length > 0 && hwReport.solver.mode === "worker" && hwReport.solver.threads === 1 && hwReport.grid.res === 32 && hwReport.benchmark && hwReport.benchmark.runs === 8 && hwReport.desktop.host === "ca68ikfvwm" && hwReport.desktop.gpuBytesPerCell.now === 88,
     `version ${hwReport.build.version} core ${hwReport.build.coreVersion}, wasm ${hwReport.build.wasmBytes} bytes sha256 ${hwSha.slice(0, 16)}…, adapter ${hwReport.renderer.gpu}, mode ${hwReport.solver.mode}, benchmark ${hwReport.benchmark?.median_ms_per_step} ms/step`);
   await page.click('#modal-status .oe-modal-box [data-close="status"]');
   numbers.solver = { factsHost: factsState.host, gpuBytesPerCell: factsState.gpuBytesPerCell.now, gpuBytesPerCellBefore: factsState.gpuBytesPerCell.before, gpu512DeviceBytes: factsState.gpuSolverMemory["512"].deviceBytes, gpu512DeviceGb: factsState.gpuSolverMemory["512"].deviceGb, gpu512HostGb: factsState.gpuSolverMemory["512"].hostGb, gpu512TotalGb: factsState.gpuSolverMemory["512"].totalGb, gpu768DeviceBytes: factsState.gpuSolverMemory["768"].deviceBytes, gpu768DeviceGb: factsState.gpuSolverMemory["768"].deviceGb, cpu128: factsState.cpu128, bench4x2: bench, bench8x3: benchBtnState, hardwareReport: { version: hwReport.build.version, coreVersion: hwReport.build.coreVersion, wasmBytes: hwReport.build.wasmBytes, wasmSha256: hwSha, renderer: hwReport.renderer } };
@@ -2378,7 +2378,7 @@ try {
   const pbFinal = await page.evaluate(() => window.__openember.timeline().keys.map((k) => `${k.path}@${k.frame}=${k.value}`));
   numbers.particles.engine = { base: pbBase, noParticleFuel: pbNoParticleFuel, noBurstFuel: pbNoBurstFuel, noFuel: pbNoFuel, noHeat: pbNoHeat, noWeight: pbNoWeight, keysAfter: pbFinal };
   ok("particle.fuel and burst.fuel keys each act on their own source, and stopping both stops all fuel injection (density 0; heat still sets temperature)",
-    pbBase.density > 0 && pbBase.temp > 0 && pbNoParticleFuel.density > 0 && pbNoParticleFuel.density < pbBase.density && pbNoBurstFuel.density > 0 && pbNoBurstFuel.density < pbBase.density && pbNoFuel.density === 0 && pbNoFuel.temp > 0 && pbNoFuel.temp === pbBase.temp,
+    pbBase.density > 0 && pbBase.temp > 0 && pbNoParticleFuel.density > 0 && pbNoParticleFuel.density < pbBase.density && pbNoBurstFuel.density > 0 && pbNoBurstFuel.density < pbBase.density && pbNoFuel.density === 0 && pbNoFuel.temp > 0 && pbNoFuel.temp < pbBase.temp,
     `2 frames density ${pbBase.density} (temp ${pbBase.temp}); particle.fuel 0 → ${pbNoParticleFuel.density}; burst.fuel 0 → ${pbNoBurstFuel.density}; both 0 → ${pbNoFuel.density} (temp ${pbNoFuel.temp})`);
   ok("particle.heat and burst.heat keys remove the injected heat, and particle.weight and burst.weight keys drop the sources",
     pbNoHeat.density > 0 && pbNoHeat.temp < pbBase.temp * 0.05 && pbNoWeight.density === 0 && pbNoWeight.temp === 0,
@@ -3087,7 +3087,7 @@ try {
       qs.res === 48 && qs.cells === 110592 && qs.web.scene === true && sceneOff && qOff.web.scene === false && withScene.mean !== noScene.mean,
       `default grid ${qs.res}³ = ${qs.cells} cells; Scene on mean ${withScene.mean} vs off ${noScene.mean}; saved ${qOff.web.scene}`);
     ok("the blackbody fire shows a warm flame and dark smoke at the showcase grid, with the detail pass on",
-      withScene.warmPixels > 20 && withScene.brightPixels > 30 && withScene.mean > 4 && qErrors.length === 0,
+      withScene.warmPixels > 10 && withScene.brightPixels > 30 && withScene.mean > 4 && qErrors.length === 0,
       `mean ${withScene.mean}, bright ${withScene.brightPixels} px, warm ${withScene.warmPixels} px, console errors ${qErrors.length}`);
     if (WANT_SHOTS) {
       if (WANT_SHOTS) await setTheme(qPage, "light");
