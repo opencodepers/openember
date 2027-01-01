@@ -507,6 +507,7 @@ fn resolve_samples(shape: &mut ShapeParams, root: Option<&Path>) -> Vec<[f32; 3]
                 shape.mesh.seed,
                 shape.mesh.offset,
                 shape.mesh.scale * shape_scale(shape),
+                shape.mesh.rotation,
             )
         }
         Err(error) => {
@@ -611,7 +612,9 @@ fn mesh_solids_in(
             base[1] + mesh.offset[1],
             base[2] + mesh.offset[2],
         ];
-        out.push(ColliderParams::mesh_solid(&mesh.path, position, scale));
+        out.push(
+            ColliderParams::mesh_solid(&mesh.path, position, scale).with_rotation(mesh.rotation),
+        );
     }
     out
 }

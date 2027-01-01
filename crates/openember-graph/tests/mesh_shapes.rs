@@ -37,7 +37,7 @@ fn sampled_points_sit_on_the_mesh_surface() {
     let surface = openember_mesh::Surface::new(
         openember_graph::colliders::parse(TWO_TRIANGLES, "two").unwrap(),
     );
-    let points = surface.sample_surface(300, 11, [0.0, 0.0, 0.0], 1.0);
+    let points = surface.sample_surface(300, 11, [0.0, 0.0, 0.0], 1.0, [0.0; 3]);
     assert_eq!(points.len(), 300);
     for point in points {
         assert!(point[2].abs() < 1.0e-5, "off the plane: {point:?}");
@@ -52,8 +52,8 @@ fn the_same_seed_gives_the_same_points() {
     let surface = openember_mesh::Surface::new(
         openember_graph::colliders::parse(TWO_TRIANGLES, "two").unwrap(),
     );
-    let first = surface.sample_surface(64, 5, [0.0, 0.1, 0.0], 2.0);
-    let again = surface.sample_surface(64, 5, [0.0, 0.1, 0.0], 2.0);
+    let first = surface.sample_surface(64, 5, [0.0, 0.1, 0.0], 2.0, [0.0; 3]);
+    let again = surface.sample_surface(64, 5, [0.0, 0.1, 0.0], 2.0, [0.0; 3]);
     assert_eq!(first, again);
 }
 
@@ -84,6 +84,38 @@ fn a_missing_mesh_gives_a_plain_error_and_the_scene_still_loads() {
     let text = document.to_json().expect("json");
     let back = Document::parse_json(&text).expect("parse");
     assert_eq!(back, document);
+}
+
+#[test]
+fn a_mesh_shape_saves_its_rotation_and_defaults_to_zero() {
+    let mut document = presets::funnel_flame_document();
+    for id in shape_ids(&document) {
+        if let Some(node) = document.graph.node_mut(id)
+            && let openember_graph::NodeKind::Shape(shape) = &mut node.kind
+        {
+            shape.mesh.rotation = [15.0, 30.0, 45.0];
+        }
+    }
+    let text = document.to_json().expect("json");
+    assert!(
+        text.contains("\"rotation\""),
+        "rotation saved in the project"
+    );
+    let back = Document::parse_json(&text).expect("parse");
+    assert_eq!(back, document);
+    let saved = shape_ids(&back).into_iter().find_map(|id| {
+        let node = back.graph.node(id)?;
+        match &node.kind {
+            openember_graph::NodeKind::Shape(shape) => Some(shape.mesh.rotation),
+            _ => None,
+        }
+    });
+    assert_eq!(saved, Some([15.0, 30.0, 45.0]));
+    let old = MeshShape::emit("assets/meshes/sphere.obj", 10, [0.0; 3], 1.0);
+    assert_eq!(
+        old.rotation, [0.0; 3],
+        "old projects without rotation read zero"
+    );
 }
 
 #[test]

@@ -506,6 +506,7 @@ impl Engine {
         samples: u32,
         scale: f32,
         offset: [f32; 3],
+        rotation: [f32; 3],
         density_value: f32,
         temperature_value: f32,
         seed: u32,
@@ -530,6 +531,9 @@ impl Engine {
         if offset.iter().any(|value| !value.is_finite()) {
             return Err("mesh import: offset must be finite".to_string());
         }
+        if rotation.iter().any(|value| !value.is_finite()) {
+            return Err("mesh import: rotation must be finite".to_string());
+        }
         if !density_value.is_finite() || !temperature_value.is_finite() {
             return Err("mesh import: density and temperature must be finite".to_string());
         }
@@ -542,8 +546,13 @@ impl Engine {
         }
         let surface = openember_mesh::Surface::new(triangles);
         let triangle_count = surface.triangle_count();
-        let points =
-            surface.sample_surface(samples.clamp(1, 200_000), u64::from(seed), offset, scale);
+        let points = surface.sample_surface(
+            samples.clamp(1, 200_000),
+            u64::from(seed),
+            offset,
+            scale,
+            rotation,
+        );
         if points.is_empty() {
             return Err("mesh import: the OBJ file has no surface area to sample".to_string());
         }
@@ -1630,6 +1639,9 @@ pub extern "C" fn oe_import_mesh(
     density: f32,
     temperature: f32,
     seed: u32,
+    rotation_x: f32,
+    rotation_y: f32,
+    rotation_z: f32,
 ) -> i32 {
     let result = (|| -> Result<(), String> {
         let bytes = input_bytes(len)?;
@@ -1644,6 +1656,7 @@ pub extern "C" fn oe_import_mesh(
                 samples,
                 scale,
                 [offset_x, offset_y, offset_z],
+                [rotation_x, rotation_y, rotation_z],
                 density,
                 temperature,
                 seed,
@@ -3852,7 +3865,17 @@ mod tests {
         let obj = "v -0.5 -0.5 0\nv 0.5 -0.5 0\nv 0.5 0.5 0\nv -0.5 0.5 0\nf 1 2 3\nf 1 3 4\n";
         let before_main = domain_sum(&engine, 0);
         let mesh = engine
-            .import_mesh(obj.as_bytes(), 1, 2000, 1.0, [0.0; 3], 0.6, 0.0, 1)
+            .import_mesh(
+                obj.as_bytes(),
+                1,
+                2000,
+                1.0,
+                [0.0; 3],
+                [0.0; 3],
+                0.6,
+                0.0,
+                1,
+            )
             .expect("mesh seed");
         assert_eq!(mesh["domain"], 1);
         assert_eq!(mesh["triangles"], 2);
@@ -3882,7 +3905,17 @@ mod tests {
             "untouched cells stay zero"
         );
         let error = engine
-            .import_mesh(b"not an OBJ file", 1, 100, 1.0, [0.0; 3], 0.6, 0.0, 1)
+            .import_mesh(
+                b"not an OBJ file",
+                1,
+                100,
+                1.0,
+                [0.0; 3],
+                [0.0; 3],
+                0.6,
+                0.0,
+                1,
+            )
             .expect_err("bad mesh");
         assert!(error.contains("mesh import"), "{error}");
     }

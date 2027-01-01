@@ -91,7 +91,8 @@ async function handle({ id, cmd, args = {} }) {
     if (cmd === "mesh-import") {
       const info = engine.importMesh(args.bytes, {
         seedDomain: args.seedDomain, samples: args.samples, scale: args.scale,
-        offset: args.offset, density: args.density, temperature: args.temperature, seed: args.seed,
+        offset: args.offset, rotation: args.rotation,
+        density: args.density, temperature: args.temperature, seed: args.seed,
       });
       const { out, transfer } = snapshot(0, 0, true, Boolean(args.raw));
       post(id, { ...out, info, ok: true }, transfer);

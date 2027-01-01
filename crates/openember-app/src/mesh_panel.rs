@@ -53,6 +53,10 @@ pub(crate) fn mesh_panel(ui: &mut Ui, graph: &mut Graph, id: NodeId) -> bool {
         let label = ["Offset x", "Offset y", "Offset z"][axis];
         changed |= float(ui, label, &mut mesh.offset[axis]);
     }
+    for axis in 0..3 {
+        let label = ["Mesh rotation x", "Mesh rotation y", "Mesh rotation z"][axis];
+        changed |= row(ui, label, &mut mesh.rotation[axis], 1.0, -180.0..=180.0);
+    }
     changed |= row(ui, "Scale", &mut mesh.scale, 0.01, 0.01..=20.0);
     changed |= row(ui, "Density", &mut mesh.density, 0.01, 0.0..=1.0);
     changed |= float(ui, "Temperature", &mut mesh.temperature);

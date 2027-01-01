@@ -2,7 +2,7 @@
 //!
 //! The volume is drawn by the renderer's own pass, so the mesh is built as
 //! egui shapes in the same camera the renderer uses, with the same placement as
-//! the emitter (centred on the mesh bounds, then offset and scale). Nothing here
+//! the emitter (centred on the mesh bounds, rotated, then offset and scale). Nothing here
 //! changes the volume look. Mesh Import and Import nodes carry the Rendering
 //! rows (Show in viewport, Shaded fill, Wireframe, Mesh color, Opacity); other
 //! meshes keep the old accent wireframe.
@@ -46,6 +46,7 @@ pub(crate) struct Placed {
     pub triangles: Vec<[[f32; 3]; 3]>,
     pub offset: [f32; 3],
     pub scale: f32,
+    pub rotation: [f32; 3],
     look: Look,
 }
 
@@ -121,6 +122,7 @@ pub(crate) fn placed(graph: &Graph) -> Vec<Placed> {
                 triangles,
                 offset: mesh.offset,
                 scale: mesh.scale,
+                rotation: mesh.rotation,
                 look,
             });
         }
@@ -128,9 +130,11 @@ pub(crate) fn placed(graph: &Graph) -> Vec<Placed> {
     out
 }
 
-/// The placed point of a mesh vertex: centred on the bounds, then offset.
-fn place(point: [f32; 3], offset: [f32; 3], scale: f32, centre: Vec3) -> Vec3 {
-    Vec3::from(offset) + (Vec3::from(point) - centre) * scale
+/// The placed point of a mesh vertex: centred on the bounds, scaled, rotated
+/// about x then y then z (degrees), then moved by the offset.
+fn place(point: [f32; 3], offset: [f32; 3], scale: f32, rotation: [f32; 3], centre: Vec3) -> Vec3 {
+    let local = (Vec3::from(point) - centre) * scale;
+    Vec3::from(offset) + Vec3::from(openember_mesh::rotate_point(rotation, local.to_array()))
 }
 
 fn centre_of(triangles: &[[[f32; 3]; 3]]) -> Vec3 {
@@ -209,8 +213,8 @@ pub(crate) fn jobs(
                     if drawn >= MAX_SEGMENTS {
                         break;
                     }
-                    let from = place(triangle[a], mesh.offset, mesh.scale, centre);
-                    let to = place(triangle[b], mesh.offset, mesh.scale, centre);
+                    let from = place(triangle[a], mesh.offset, mesh.scale, mesh.rotation, centre);
+                    let to = place(triangle[b], mesh.offset, mesh.scale, mesh.rotation, centre);
                     let (Some(from), Some(to)) =
                         (project(from, camera, rect), project(to, camera, rect))
                     else {
@@ -232,9 +236,9 @@ pub(crate) fn jobs(
                 if filled >= MAX_FILLED {
                     break;
                 }
-                let a = place(triangle[0], mesh.offset, mesh.scale, centre);
-                let b = place(triangle[1], mesh.offset, mesh.scale, centre);
-                let c = place(triangle[2], mesh.offset, mesh.scale, centre);
+                let a = place(triangle[0], mesh.offset, mesh.scale, mesh.rotation, centre);
+                let b = place(triangle[1], mesh.offset, mesh.scale, mesh.rotation, centre);
+                let c = place(triangle[2], mesh.offset, mesh.scale, mesh.rotation, centre);
                 if let Some(shape) = filled_triangle(a, b, c, camera, rect, mesh.look) {
                     shapes.push(shape);
                     filled += 1;
