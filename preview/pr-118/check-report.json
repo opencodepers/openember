@@ -1,0 +1,55 @@
+{
+  "source": "web/checks/report.json",
+  "app": "openember-web",
+  "checkedAt": "2027-01-01T01:14:29.675Z",
+  "version": "0.61.0-web.1",
+  "coreVersion": "0.61.0",
+  "commit": "2d66a2e",
+  "guard": {
+    "32": {
+      "attempts": 1,
+      "retry": false,
+      "outcome": "inside",
+      "chosenAttempt": 1,
+      "budgetMs": 50,
+      "worstOverFactor": 0.44,
+      "worstDeltaMs": 21.79,
+      "worstKind": "turbulence",
+      "inside": true
+    },
+    "48": {
+      "attempts": 1,
+      "retry": false,
+      "outcome": "inside",
+      "chosenAttempt": 1,
+      "budgetMs": 168.75,
+      "worstOverFactor": 0.66,
+      "worstDeltaMs": 111.64,
+      "worstKind": "turbulence",
+      "inside": true
+    }
+  },
+  "proof": {
+    "budgetMs": 40.38,
+    "cleanWorstDeltaMs": 26.92,
+    "slowVmFactor": 4,
+    "retryInside": {
+      "outcome": "retry-inside",
+      "pass": true,
+      "chosenAttempt": 2,
+      "attempts": 2
+    },
+    "slowVm": {
+      "outcome": "slow-vm",
+      "pass": true,
+      "chosenAttempt": 1,
+      "attempts": 2
+    },
+    "overBudget": {
+      "outcome": "over-budget",
+      "pass": false,
+      "chosenAttempt": 1,
+      "attempts": 2
+    }
+  }
+}
