@@ -1069,13 +1069,13 @@ export const NODE_SCHEMAS = {
   camera_import: {
     label: "Camera Import",
     category: "Import",
-    description: "A camera read from a small JSON file, with its placement and field of view.",
+    description: "A camera read from a small JSON file, with its placement and field of view. The browser loads the chosen local file in the node panel.",
     accepts: [],
     out: "scene",
     defaults: { path: "", enabled: true, position: [2.0, 1.0, 2.0], target: [0, 0, 0], field_of_view: 45.0 },
     sections: [
       { title: "Asset", fields: [
-        txt("path", "Camera file", "Path to a small camera JSON file, relative to the project folder."),
+        txt("path", "Camera file", "Path to a small camera JSON file on desktop; the browser loads the chosen local file. Loaded data is not saved."),
         t("enabled", "Enabled", "Use the imported camera."),
       ] },
       { title: "Transform", fields: [
@@ -1089,13 +1089,13 @@ export const NODE_SCHEMAS = {
   midi_import: {
     label: "MIDI Import",
     category: "Import",
-    description: "A MIDI file whose channels drive simulation values over the timeline.",
+    description: "A MIDI file whose channels drive simulation values over the timeline. The browser loads the chosen local .mid or JSON note file in the node panel.",
     accepts: [],
     out: "scene",
     defaults: { path: "", tempo: 0.0 },
     sections: [
       { title: "MIDI Import", fields: [
-        txt("path", "MIDI file", "Path to a .mid file, relative to the project folder."),
+        txt("path", "MIDI file", "Path to a .mid or JSON note file on desktop; the browser loads the chosen local file. Loaded data is not saved."),
         r("tempo", "Tempo (BPM)", 0, 300, 0.1, 1, "0 uses the tempo in the MIDI file."),
       ] },
     ],

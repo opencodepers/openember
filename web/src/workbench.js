@@ -495,6 +495,22 @@ import { ICONS } from "./icons.js";
     p.textContent = text;
     return p;
   };
+  // 0.69.0 camera and MIDI import file loading: the file input, loaded value
+  // line and negative alert used by the node panel.
+  const wbImportFile = el("input", "spectrum-Text-input oe-text");
+  wbImportFile.type = "file"; wbImportFile.id = "wb-import-file"; wbImportFile.setAttribute("aria-label", "Choose camera JSON or MIDI file");
+  const wbImportFileOff = el("input", "spectrum-Text-input oe-text");
+  wbImportFileOff.type = "file"; wbImportFileOff.id = "wb-import-file-off"; wbImportFileOff.disabled = true; wbImportFileOff.setAttribute("aria-label", "Choose camera JSON or MIDI file (disabled)");
+  const wbImportErr = el("div", "spectrum-InLineAlert spectrum-InLineAlert--negative oe-info-box");
+  wbImportErr.setAttribute("role", "alert");
+  wbImportErr.appendChild(el("p", "oe-section-note spectrum-HelpText", "camera shot.json needs a field of view between 1 and 170 degrees, found 400"));
+  specs.push(card("Camera and MIDI import file loading",
+    row("default", field("Camera JSON or MIDI / note JSON file", wbImportFile)),
+    row("disabled", field("Choose file (disabled)", wbImportFileOff)),
+    row("loaded value", nodeValueLine("wb-import-value", "Loaded shot.json: position (1.50, 2.50, 3.50) · target (0.00, 0.50, 0.00) · 35.0° · 120.0 bpm · 4 note(s) · 1 track(s) · Drums")),
+    row("error", wbImportErr)
+  ));
+
   specs.push(card("Colour graph evaluated value",
     row("gradient map", nodeValueLine("wb-colour-value", 'Evaluated colour graph value: {"kind":"gradient_map","strength":0.5,"invert":true}')),
     row("long ramp output", nodeValueLine("wb-colour-value-long", 'Evaluated colour graph value: {"kind":"colour_ramp","source":2,"packed":[[0,0.02,0.02,0.03],[333.3333,0.34,0.33,0.32],[666.6667,0.66,0.64,0.61],[1000,0.98,0.95,0.9]],"ordered":[{"at":0,"color":[0.02,0.02,0.03]},{"at":1,"color":[0.98,0.95,0.9]}]}')),
