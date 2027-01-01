@@ -516,7 +516,10 @@ fn look_colour_at(temperature: f32, density: f32, point: vec3<f32>) -> vec3<f32>
 }
 
 fn sample_velocity(position: vec3<f32>) -> vec3<f32> {
-    let cell = aux_cell(position, textureDimensions(velocity_volume));
+    // The Velocity Transform moves, scales and turns the sample position like
+    // density, temperature and fuel; the stored velocity components stay live.
+    let point = look_volume_point(position);
+    let cell = aux_cell(point, textureDimensions(velocity_volume));
     return textureLoad(velocity_volume, cell, 0).rgb;
 }
 

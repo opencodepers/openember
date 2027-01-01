@@ -101,6 +101,7 @@ const meshShapeSection = (title = "Asset") => ({
     txt("mesh.path", "OBJ file", "Path relative to the project folder."),
     num("mesh.samples", "Surface samples", 1, 0, "Surface points sampled when emitting."),
     ...v3("mesh.offset", "Offset", -2.16, 2.16, 0.001, 3, "Placement offset in metres."),
+    ...v3("mesh.rotation", "Rotation", -180, 180, 1, 1, "Euler rotation in degrees about X, then Y, then Z, applied before the offset."),
     r("mesh.scale", "Scale", 0.01, 10, 0.01, 2),
     r("mesh.density", "Mesh fuel", 0, 4, 0.01, 2, "Fuel of every emitted sample."),
     r("mesh.temperature", "Mesh temperature", 0, 8, 0.01, 2, "Temperature of every emitted sample."),
@@ -334,7 +335,7 @@ export const NODE_SCHEMAS = {
     accepts: [],
     out: "shape",
     defaults: (() => ({
-      mesh: { mode: "emit", path: "assets/meshes/sphere.obj", samples: 2000, offset: [0, 0, 0], scale: 1.0, density: 0.6, temperature: 0.0, seed: 1 },
+      mesh: { mode: "emit", path: "assets/meshes/sphere.obj", samples: 2000, offset: [0, 0, 0], scale: 1.0, rotation: [0, 0, 0], density: 0.6, temperature: 0.0, seed: 1 },
       ...flowDefaults(), volume: vdbDefaults(), use_mesh: true, use_volume: false,
     }))(),
     sections: [
@@ -1045,7 +1046,7 @@ export const NODE_SCHEMAS = {
     accepts: [],
     out: "shape",
     defaults: {
-      mesh: { mode: "collide", path: "assets/meshes/chalice.obj", samples: 2000, offset: [0, 0, 0], scale: 1.0, density: 0.6, temperature: 0.0, seed: 1 },
+      mesh: { mode: "collide", path: "assets/meshes/chalice.obj", samples: 2000, offset: [0, 0, 0], scale: 1.0, rotation: [0, 0, 0], density: 0.6, temperature: 0.0, seed: 1 },
       ...flowDefaults(), seed_domain: 0,
     },
     sections: [

@@ -639,6 +639,30 @@ fn volume_light_shadow_taps_follow_self_shadow_steps_and_zero_disables() {
 }
 
 #[test]
+fn velocity_transform_samples_at_the_transformed_point_like_density() {
+    let src = include_str!("../src/raymarch.wgsl");
+    let start = src
+        .find("fn sample_velocity(position: vec3<f32>) -> vec3<f32> {")
+        .expect("sample_velocity exists");
+    let end = start + src[start..].find('}').expect("sample_velocity closes");
+    let body = &src[start..end];
+    assert!(
+        body.contains("let point = look_volume_point(position);"),
+        "sample_velocity applies the volume Transform like read_density"
+    );
+    assert!(
+        body.contains("aux_cell(point, textureDimensions(velocity_volume))"),
+        "velocity is read at the transformed point"
+    );
+    // Pressure keeps its raw grid, as on web.
+    let pstart = src
+        .find("fn sample_pressure(position: vec3<f32>) -> f32 {")
+        .expect("sample_pressure exists");
+    let pend = pstart + src[pstart..].find('}').expect("sample_pressure closes");
+    assert!(!src[pstart..pend].contains("look_volume_point"));
+}
+
+#[test]
 fn v046_golden_hashes_hold_for_three_settings_combinations() {
     let default = LookSettings::fire().pack_v046();
     let mut shadows = LookSettings::fire();

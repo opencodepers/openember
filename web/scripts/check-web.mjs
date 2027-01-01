@@ -3561,7 +3561,16 @@ try {
     // Rendering rows; Show in viewport off removes it again.
     const overlayOn = await domPage.evaluate(() => window.__openember.renderNow());
     const meshOn = await domPage.evaluate(() => window.__openember.meshView());
+    // v0.72.0 item 4: mesh rotation. Import the same square with a nonzero
+    // Euler rotation; overlay drawing and its projected pixels must change.
+    const meshRot = await domPage.evaluate(async () => {
+      const obj = ["v -0.5 -0.5 0", "v 0.5 -0.5 0", "v 0.5 0.5 0", "v -0.5 0.5 0", "f 1 2 3", "f 1 3 4", ""].join("\n");
+      await window.__openember.importMeshBytes(new TextEncoder().encode(obj), { rotation: [30, 0, 35] });
+      const probe = await window.__openember.renderNow();
+      return { probe, view: window.__openember.meshView() };
+    });
     await domPage.waitForTimeout(120);
+    numbers.meshRotation = { on: { mean: overlayOn.mean, warmPixels: overlayOn.warmPixels, hash: overlayOn.hash }, rotated: { mean: meshRot.probe.mean, warmPixels: meshRot.probe.warmPixels, hash: meshRot.probe.hash }, rotation: meshRot.view.nodes.map((n) => n.rotation) };
     const showViewportId = await domPage.evaluate(() => {
       const lab = Array.from(document.querySelectorAll("#details label")).find((l) => l.textContent.trim() === "Show in viewport");
       return lab ? lab.getAttribute("for") : "";
@@ -3583,6 +3592,10 @@ try {
     ok("an imported OBJ draws in the web viewport through the render worker and Show in viewport off removes it",
       Boolean(showViewportId) && meshOn.loaded.some((m) => m.triangles === 2) && meshOn.drawnTriangles > 0 && meshOn.drawnLines > 0 && meshOff.drawnTriangles === 0 && meshOff.drawnLines === 0 && (overlayOn.mean !== overlayOff.mean || overlayOn.warmPixels !== overlayOff.warmPixels),
       `loaded ${JSON.stringify(meshOn.loaded.map((m) => ({ path: m.path, triangles: m.triangles })))}; on lines ${meshOn.drawnLines}, tris ${meshOn.drawnTriangles}, mean ${overlayOn.mean}, warm ${overlayOn.warmPixels}; off lines ${meshOff.drawnLines}, tris ${meshOff.drawnTriangles}, mean ${overlayOff.mean}, warm ${overlayOff.warmPixels}`);
+    ok("mesh rotation changes the viewport mesh overlay and the node keeps its Euler rotation",
+      meshRot.view.nodes.some((n) => n.rotation && near(n.rotation[0], 30) && near(n.rotation[1], 0) && near(n.rotation[2], 35))
+      && (meshRot.probe.mean !== overlayOn.mean || meshRot.probe.warmPixels !== overlayOn.warmPixels || meshRot.probe.hash !== overlayOn.hash),
+      `rotation ${JSON.stringify(meshRot.view.nodes.map((n) => n.rotation))}; mean ${overlayOn.mean} -> ${meshRot.probe.mean}, warm ${overlayOn.warmPixels} -> ${meshRot.probe.warmPixels}, hash ${overlayOn.hash} -> ${meshRot.probe.hash}`);
     // Save the project and reopen it: both nodes keep seed_domain=1 and the
     // reopened selected VDB Import node still seeds the second domain.
     const savedProject = await grabDownload(domPage, () => domPage.click("#btn-save-project"));

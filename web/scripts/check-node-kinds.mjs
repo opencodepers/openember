@@ -6,6 +6,7 @@
 import { wave, oscillatorValue, constantModulatorValue, modulatorNodeValue, importNodeValue, meshImportFrameAt, meshImportFramePath, vdbImportFrameAt, vdbImportFramePath, vdbImportPathAt, vdbImportSequenceCount, isEvaluatedNode, genericWrites, applyGenericWrites, isIntegerTarget, colourRampSample, colourRampPacked, colourRampSourceCode, colourSelectorSample, colourAdjustApply, colourAdjustIsIdentity, colourChain, colourLook, colourNodeValue, flameRampColour, flameRampCoordinate, volumeNodeValue, volumeRemapSample, volumeCurveSample, volumeRemapTransform, volumeSliceSample, volumeBlendCell, isVolumeNode, parseCameraFile, parseMidiFile, cameraAim, cameraOrbitDirection, cameraShotPose, midiVelocityAt, midiRouteValue } from "../src/node-math.js";
 import { webLightPlan, webLightNodes, lightIsOn, spotLightDirection, directionalLightDirection, WEB_VOLUME_LIGHT_LIMIT } from "../src/light-list.js";
 import { applyVolumeProcessingChain, volumeProcessingChain, VOLUME_CPU_MAX_CELLS } from "../src/volume-processing.js";
+import { NODE_SCHEMAS } from "../src/node-schemas.js";
 
 const near = (a, b) => Math.abs(a - b) < 1e-4;
 let failed = 0;
@@ -701,6 +702,39 @@ console.log("node kinds check passed: mod_constant, oscillator, generic math, co
   const rawPressurePayload = { kind: "webgl1", res, cells, density: new Float32Array(cells).fill(0.5), temperature: new Float32Array(cells).fill(1), fuel: new Float32Array(cells).fill(0.2), velocity: new Float32Array(cells * 3) };
   const rawPressureOut = applyVolumeProcessingChain(rawPressurePayload, [volumeNodeValue(pressureRemap)], {});
   check("volume_remap Vorticity (pressure) source is 0 on the raw WebGL 1 path: density .5 -> .25", near(rawPressureOut.density[0], 0.25, 1e-4), String(rawPressureOut.density[0]));
+
+  // v0.72.0 item 4: Volume Transform moves velocity with the scalar fields.
+  // Rotation +90 about Y maps an output point (px, py, pz) to source (-pz, py, px),
+  // so a test field with vx = cell x index gives output vx [3, 2, 1, 0] along Z.
+  const velPayload = makePayload([0.5, 1, 0.2]);
+  for (let z = 0; z < res; z++) for (let y = 0; y < res; y++) for (let x = 0; x < res; x++) {
+    const i = x + res * (y + res * z);
+    velPayload.velocity[i * 4] = x;
+    velPayload.velocity[i * 4 + 3] = 0.1 + i;
+  }
+  const velInput = velPayload.velocity.slice();
+  const vtVelPlan = volumeNodeValue({ id: 21, type: "volume_transform", on: true, position: [0, 0, 0], rotation: [0, 90, 0], scale: [1, 1, 1], slice_on: false });
+  const vtVelOut = applyVolumeProcessingChain(velPayload, [vtVelPlan], {});
+  const velAt = (x, y, z, c = 0) => vtVelOut.velocity[(x + res * (y + res * z)) * 4 + c];
+  check("volume_transform rotates velocity sampling like density: vx along Z is 3,2,1,0",
+    near(velAt(0, 0, 0), 3) && near(velAt(1, 2, 1), 2) && near(velAt(3, 0, 2), 1) && near(velAt(2, 1, 3), 0),
+    `${velAt(0, 0, 0)}, ${velAt(1, 2, 1)}, ${velAt(3, 0, 2)}, ${velAt(2, 1, 3)}`);
+  check("volume_transform keeps raw pressure alpha on the raw grid and leaves its input velocity untouched",
+    near(velAt(1, 2, 1, 3), 0.1 + (1 + res * (2 + res * 1))) && near(velPayload.velocity[0], velInput[0]) && near(velPayload.velocity[3], velInput[3]) && vtVelOut.velocity !== velPayload.velocity,
+    `${velAt(1, 2, 1, 3)} vs ${0.1 + (1 + res * (2 + res * 1))}`);
+  const rawVelPayload = { kind: "webgl1", res, cells, density: new Float32Array(cells).fill(0.5), temperature: new Float32Array(cells).fill(1), fuel: new Float32Array(cells).fill(0.2), velocity: new Float32Array(cells * 3) };
+  for (let z = 0; z < res; z++) for (let y = 0; y < res; y++) for (let x = 0; x < res; x++) rawVelPayload.velocity[(x + res * (y + res * z)) * 3] = x;
+  const rawVelOut = applyVolumeProcessingChain(rawVelPayload, [vtVelPlan], {});
+  const rawVelAt = (x, y, z) => rawVelOut.velocity[(x + res * (y + res * z)) * 3];
+  check("volume_transform rotates raw WebGL 1 velocity with stride 3: vx along Z is 3,2,1,0",
+    near(rawVelAt(0, 0, 0), 3) && near(rawVelAt(0, 0, 1), 2) && near(rawVelAt(0, 0, 2), 1) && near(rawVelAt(0, 0, 3), 0),
+    `${rawVelAt(0, 0, 0)}, ${rawVelAt(0, 0, 1)}, ${rawVelAt(0, 0, 2)}, ${rawVelAt(0, 0, 3)}`);
+  const sliceOnlyPlan = volumeNodeValue({ id: 22, type: "volume_transform", on: true, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], slice_on: true, slice_offset: 0.5, slice_width: 0.5, slice_ramp: 1, slice_axis: "x" });
+  const sliceOnly = applyVolumeProcessingChain(makePayload([0.5, 1, 0.2]), [sliceOnlyPlan], {});
+  check("volume_transform slice-only pass leaves velocity untouched", sliceOnly.velocity.length === cells * 4);
+  check("mesh rotation schema default is zero and has X/Y/Z rows",
+    JSON.stringify(NODE_SCHEMAS.import.defaults.mesh.rotation) === "[0,0,0]" && JSON.stringify(NODE_SCHEMAS.mesh_import.defaults.mesh.rotation) === "[0,0,0]" && NODE_SCHEMAS.import.sections.some((sec) => sec.fields && sec.fields.some((f) => f.path === "mesh.rotation.0")),
+    JSON.stringify(NODE_SCHEMAS.import.defaults.mesh.rotation));
 }
 
 if (failed) { console.log(`node kinds check failed: ${failed}`); process.exit(1); }

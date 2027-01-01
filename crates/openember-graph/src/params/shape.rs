@@ -156,6 +156,9 @@ pub struct MeshShape {
     pub offset: [f32; 3],
     /// Uniform scale of the file.
     pub scale: f32,
+    /// Euler rotation about x, y and z in degrees, applied after centring and
+    /// scaling and before the offset, the same order as ShapeParams rotation.
+    pub rotation: [f32; 3],
     /// Fuel of every emitted sample, 0 to 1.
     pub density: f32,
     /// Temperature of every emitted sample.
@@ -176,6 +179,7 @@ impl Default for MeshShape {
             samples: 2_000,
             offset: [0.0; 3],
             scale: 1.0,
+            rotation: [0.0; 3],
             density: 0.6,
             temperature: 0.0,
             seed: 1,

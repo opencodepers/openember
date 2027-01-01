@@ -507,6 +507,7 @@ fn resolve_samples(shape: &mut ShapeParams, root: Option<&Path>) -> Vec<[f32; 3]
                 shape.mesh.seed,
                 shape.mesh.offset,
                 shape.mesh.scale * shape_scale(shape),
+                shape.mesh.rotation,
             )
         }
         Err(error) => {
