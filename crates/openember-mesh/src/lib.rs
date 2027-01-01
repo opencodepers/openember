@@ -76,8 +76,14 @@ f 1 3 4
         assert_eq!(triangles.len(), 2);
         // Fan from vertex 1: triangles 123 and 134 cover the whole square
         // without overlapping (the old sliding window gave 123 and 234).
-        assert_eq!(triangles[0], [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]]);
-        assert_eq!(triangles[1], [[0.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]]);
+        assert_eq!(
+            triangles[0],
+            [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]]
+        );
+        assert_eq!(
+            triangles[1],
+            [[0.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]]
+        );
     }
 
     #[test]
