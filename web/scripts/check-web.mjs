@@ -982,6 +982,63 @@ try {
     await page.waitForFunction((n) => { const s = window.__openember.status(); return !s.loading && s.preset === null && s.docName === n && s.frame <= 2; }, name, { timeout: 30000 });
     await pause(page);
   };
+
+  // v0.69.0 item 7: desktop light node kinds (Point, Spot, Directional,
+  // Ambient and Volume Light) in the web volumetric list.
+  section("Desktop light node kinds in the web volumetric list");
+  {
+    const lightProject = campProject();
+    lightProject.document.name = "web-light-list";
+    const lg = lightProject.document.graph;
+    const lr = lg.nodes.find((n) => n.type === "render");
+    const lb = Math.max(0, ...lg.nodes.map((n) => Number(n.id) || 0));
+    lg.next_id = Math.max(Number(lg.next_id) || 0, lb + 10);
+    const addLight = (id, type, fields) => {
+      lg.nodes.push({ id, type, name: fields.name, canvas: [700, id * 30], ...fields });
+      lg.links.push({ from: { node: id, pin: { kind: "scene", direction: "output" } }, to: { node: lr.id, pin: { kind: "scene", direction: "input" } } });
+    };
+    addLight(lb + 1, "point_light", { name: "Check Point", color: [1.0, 0.5, 0.25], intensity: 2.0, radius: 0.6, falloff: 2.0, position: [0.3, -0.2, 0.1] });
+    addLight(lb + 2, "spot_light", { name: "Check Spot", active: true, color: [0.4, 0.8, 1.0], intensity: 1.5, position: [0.9, 0.9, 0.9], direction_mode: 0, azimuth: -45, elevation: 45, target: [0, 0, 0], cone_angle: 30, penumbra_angle: 0, bulb_size: 0 });
+    addLight(lb + 3, "directional_light", { name: "Check Sun", color: [1.0, 0.9, 0.7], intensity: 1.2, azimuth: -52, elevation: 55 });
+    addLight(lb + 4, "ambient", { name: "Check Fill", color: [0.6, 0.7, 0.8], intensity: 0.14 });
+    addLight(lb + 5, "volume_light", { name: "Check Volume A", enabled: true, kind: "point", color: [1.0, 0.72, 0.42], intensity: 2.5, position: [0, 0.1, 0], direction: [0.35, -1, 0.2], falloff: 2.0, angle: 0, shadow_density: 1.0 });
+    addLight(lb + 6, "volume_light", { name: "Check Volume B", enabled: true, kind: "directional", color: [0.5, 0.6, 0.9], intensity: 1.5, position: [0, 0, 0], direction: [0, -1, 0], falloff: 2.0, angle: 0, shadow_density: 1.0 });
+    await openTempProject("web-light-list", lightProject);
+    await page.evaluate((id) => window.__openember.selectNode(id), lr.id);
+    await page.waitForTimeout(180);
+    const lState = await page.evaluate(() => ({
+      lights: window.__openember.webLights(),
+      look: window.__openember.look(),
+      panel: document.querySelector("#details")?.innerText || "",
+      limitText: document.querySelector("#details .oe-volume-lights-limit")?.textContent || "",
+      skippedText: document.querySelector("#details .oe-volume-lights-skipped")?.textContent || "",
+      switches: Array.from(document.querySelectorAll("#oe-volume-lights input[type=checkbox]")).map((el) => ({ id: el.id, checked: el.checked, label: el.closest(".oe-row-toggle")?.querySelector("label")?.textContent || "" })),
+    }));
+    const lKinds = lState.lights.nodes.map((n) => n.type).sort().join(",");
+    const lPacked = lState.lights.packed.map((p) => p.type).join(",");
+    const lAmb = lState.lights.skippedReasons.find((r) => r.type === "ambient");
+    const lLim = lState.lights.skippedReasons.find((r) => r.reason === "limit");
+    const lPanelOk = /Point Light/.test(lState.panel) && /Spot Light/.test(lState.panel) && /Directional Light/.test(lState.panel) && /Ambient/.test(lState.panel) && /at most four volume lights/.test(lState.limitText) && /Check Fill \(ambient light is uniform fill, not a volumetric beam\)/.test(lState.skippedText) && /Check Volume B \(four-light limit reached\)/.test(lState.skippedText);
+    ok("Render Settings lists all five desktop light kinds, packs four and shows the skipped reasons and four-light limit",
+      lKinds === "ambient,directional_light,point_light,spot_light,volume_light,volume_light" && lState.lights.limit === 4 && lState.lights.packedCount === 4 && lState.lights.skipped === 1 && lPacked === "point_light,spot_light,directional_light,volume_light" && lAmb && /uniform fill/.test(lAmb.message) && lLim && lLim.id === lb + 6 && lState.switches.length === 6 && lPanelOk,
+      `kinds ${lKinds}; packed ${lPacked} (${lState.lights.packedCount}/${lState.lights.totalOn}); skipped ${lState.lights.skipped}; reasons ${JSON.stringify(lState.lights.skippedReasons.map((r) => r.reason))}; panel "${lState.limitText}" / "${lState.skippedText}"`);
+    numbers.lightList = { kinds: lKinds, packed: lPacked, limit: lState.lights.limit, packedCount: lState.lights.packedCount, totalOn: lState.lights.totalOn, skipped: lState.lights.skipped, skippedReasons: lState.lights.skippedReasons, switches: lState.switches.length };
+    // Real render probe: step smoke, render with the packed lights, then switch
+    // all lights off in Render Settings and render again.
+    await page.click("#btn-reset");
+    await page.evaluate(() => window.__openember.stepFrames(24));
+    const litPx = await page.evaluate(() => window.__openember.renderNow());
+    const swCount = await page.locator("#oe-volume-lights input[type=checkbox]").count();
+    for (let i = 0; i < swCount; i++) await page.locator("#oe-volume-lights input[type=checkbox]").nth(i).click({ force: true });
+    await page.waitForFunction(() => window.__openember.webLights().packedCount === 0, null, { timeout: 5000 });
+    await page.waitForTimeout(140);
+    const offPx = await page.evaluate(() => window.__openember.renderNow());
+    const offLights = await page.evaluate(() => window.__openember.webLights());
+    ok("switching the light list off changes the rendered smoke pixels and the packed list says 0 of four",
+      Math.abs(litPx.mean - offPx.mean) > 0.001 && lState.look.volumeLights && lState.look.volumeLights.length === 4 && offLights.packedCount === 0 && offLights.nodes.every((n) => !n.on && !n.packed),
+      `mean ${litPx.mean} with 4 packed -> ${offPx.mean} with 0 packed; look.volumeLights ${lState.look.volumeLights?.length || 0} -> ${offLights.packedCount}`);
+    numbers.lightList.renderProbe = { litMean: litPx.mean, litBright: litPx.brightPixels, offMean: offPx.mean, offBright: offPx.brightPixels, litPacked: 4, offPacked: offLights.packedCount, litLookLights: lState.look.volumeLights?.length || 0 };
+  }
   const median = (list) => { const a = [...list].sort((x, y) => x - y); return a[Math.floor(a.length / 2)]; };
   const measureSteps = (frames = 10, runs = 3) => page.evaluate(async ({ frames, runs }) => {
     // Solver frame times: the solver's own clock (inside the Web Worker, or the
