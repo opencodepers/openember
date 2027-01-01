@@ -158,8 +158,10 @@ impl State {
                     &default_project_folder,
                 );
             });
-        if self.cpu_mode {
-            crate::status_bar::cpu_notice(ui);
+        if self.cpu_mode
+            && let Some(message) = self.cpu_notice.clone()
+        {
+            crate::status_bar::cpu_notice(ui, &message);
         }
         crate::status_bar::bar(ui, &facts);
 

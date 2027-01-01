@@ -744,7 +744,9 @@ browser multi-domain emitter fuel injection:
   adapter, and a software adapter (or `OPENEMBER_CPU=1`) runs the CPU
   reference solver with host-field snapshot uploads to the renderer. A clear
   theme-token banner with the Octicon alert icon says the app is running on
-  the CPU; no adapter at all exits with a printed error.
+  the CPU and why; no adapter at all exits with a printed error. Known CPU
+  limits are recorded in the release notes (zero-age smoke ramp source, Blend
+  second volume not drawn, approximated collider surface feel).
 - **Browser multi-domain emitter fuel.** `DomainRuntime::step_with_injection`
   takes scene-grid emitter fields and injects them into each domain at its
   bounds; the web engine passes masked fields and unmasked fuel, and

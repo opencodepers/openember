@@ -186,8 +186,10 @@ fn parse_size(text: &str) -> Option<[u32; 2]> {
 /// Draws one frame and writes it to `options.path`.
 pub fn run(options: &Options) -> Result<(), String> {
     let gpu = openember_gpu::headless().map_err(|error| error.to_string())?;
-    let cpu_mode = openember_gpu::adapter_is_software(&gpu.adapter_info)
-        || std::env::var("OPENEMBER_CPU").is_ok_and(|value| value == "1");
+    let software_adapter = openember_gpu::adapter_is_software(&gpu.adapter_info);
+    let forced_cpu = std::env::var("OPENEMBER_CPU").is_ok_and(|value| value == "1");
+    let cpu_mode = software_adapter || forced_cpu;
+    let cpu_notice = crate::startup::cpu_notice_for(software_adapter, forced_cpu);
     let parts = Parts {
         device: gpu.device,
         queue: gpu.queue,
@@ -195,6 +197,7 @@ pub fn run(options: &Options) -> Result<(), String> {
         size: options.size,
         adapter_name: gpu.adapter_info.name,
         cpu_mode,
+        cpu_notice,
         frame: options.frame,
     };
     let mut state = State::new_headless(parts, options.view).map_err(|error| error.to_string())?;

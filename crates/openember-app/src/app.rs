@@ -65,8 +65,10 @@ pub(crate) struct State {
     /// Adapter name shown in the UI.
     pub(crate) adapter_name: String,
     /// True when the simulation runs on the CPU reference solver because no
-    /// suitable GPU adapter was found.
+    /// suitable GPU adapter was found or the CPU mode was forced.
     pub(crate) cpu_mode: bool,
+    /// The honest sentence the CPU notice banner shows; None when GPU mode.
+    pub(crate) cpu_notice: Option<String>,
     pub(crate) egui_ctx: egui::Context,
     pub(crate) egui_winit: Option<egui_winit::State>,
     pub(crate) egui_renderer: egui_wgpu::Renderer,
@@ -304,6 +306,8 @@ pub(crate) struct Parts {
     pub(crate) adapter_name: String,
     /// True when the startup must use the CPU reference solver.
     pub(crate) cpu_mode: bool,
+    /// The honest sentence the CPU notice banner shows; None when GPU mode.
+    pub(crate) cpu_notice: Option<String>,
     /// Frame the headless startup must reach before the first picture.
     pub(crate) frame: Option<u64>,
 }

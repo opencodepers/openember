@@ -545,15 +545,9 @@ impl Engine {
         // burn in the browser CPU reference solver too.
         let fuel_target = fields.density.clone();
         apply_masks(&mut fields, self.grid, masks);
-        let domain_injection = DomainInjection {
-            grid: self.grid,
-            min: fields.min,
-            size: fields.size,
-            density: fields.density.clone(),
-            fuel: fuel_target.clone(),
-            temperature: fields.temperature.clone(),
-            velocity: fields.velocity.clone(),
-            weight: fields.weight.clone(),
+        let domains_run = match runtime_configs.as_deref() {
+            Some(configs) => domains_active_for(configs, self.domain_view),
+            None => self.domains_active(),
         };
         let [nx, ny, nz] = self.grid.size;
         if !fields.size.contains(&0) {
@@ -588,6 +582,22 @@ impl Engine {
                 }
             }
         }
+        // Only build the domain injection packet when the domain runtime runs;
+        // the single-grid path never reads it, so it stays allocation-free.
+        let domain_injection = if domains_run {
+            Some(DomainInjection {
+                grid: self.grid,
+                min: fields.min,
+                size: fields.size,
+                density: fields.density,
+                fuel: fuel_target,
+                temperature: fields.temperature,
+                velocity: fields.velocity,
+                weight: fields.weight,
+            })
+        } else {
+            None
+        };
         let solids: &[Vec<f32>] = if runtime_changed_colliders {
             &self.modulated_solids
         } else {
@@ -638,7 +648,7 @@ impl Engine {
         self.substeps = substeps;
         if let Some(configs) = runtime_configs.as_deref() {
             if domains_active_for(configs, self.domain_view) {
-                self.step_domains_with(configs, Some(&domain_injection))?;
+                self.step_domains_with(configs, domain_injection.as_ref())?;
                 self.runtime_domain_configs = Some(configs.to_vec());
             } else {
                 self.runtime_domain_configs = None;
@@ -646,7 +656,7 @@ impl Engine {
         } else if self.domains_active() {
             self.runtime_domain_configs = None;
             let configs = self.domain_configs.clone();
-            self.step_domains_with(&configs, Some(&domain_injection))?;
+            self.step_domains_with(&configs, domain_injection.as_ref())?;
         } else {
             self.runtime_domain_configs = None;
         }

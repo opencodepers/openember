@@ -20,10 +20,13 @@ phone check was made.
 - **Desktop CPU fallback.** `Gpu::new` retries the software fallback adapter;
   a software adapter or `OPENEMBER_CPU=1` runs the CPU reference solver for the
   window with snapshot uploads to the renderer, covering presets, graph
-  emitters, masks, colliders, forces, imports, extra grids and the second
-  Simulation node. A theme-token banner with the Octicon alert icon states
-  honestly that the app runs on the CPU with the software adapter. No adapter
-  at all exits with a printed error, not a dead window.
+  emitters, masks, colliders, forces (including emitter-local forces), imports,
+  extra grids and the second Simulation node. Known CPU-mode differences: no
+  age field (smoke-age ramp reads zero age), the Blend node's second volume is
+  not drawn, and collider surface feel is approximated. A theme-token banner
+  with the Octicon alert icon states honestly whether the software adapter or
+  OPENEMBER_CPU=1 selected CPU mode. No adapter at all exits with a printed
+  error, not a dead window.
 - **Browser multi-domain emitter fuel injection.** `DomainRuntime` takes a
   `DomainInjection` via `step_with_injection`, sampling emitter fields into each
   domain at its bounds; the web engine passes masked fields and unmasked fuel.
