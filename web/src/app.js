@@ -1190,7 +1190,7 @@ function detailsForRender(node) {
   };
   const ssid = addBinding(selfShadowStepsSpec);
   const ssv = String(selfShadowStepsSpec.get());
-  h += `<div class="oe-row spectrum-Slider spectrum-Slider--sizeM"><div class="oe-row-head"><label class="spectrum-FieldLabel" for="${ssid}" title="Extra density taps per shaded sample toward the key light; 0 or the switch above turns self-shadow off">Self-shadow steps</label></div>
+  h += `<div class="oe-row spectrum-Slider spectrum-Slider--sizeM"><div class="oe-row-head"><label class="spectrum-FieldLabel" for="${ssid}" title="Extra density taps per shaded sample and per volume-light shadow march toward the key light; 0 or the switch above turns density self-shadow off, and 0 turns volume-light shadow off">Self-shadow steps</label></div>
     <div class="oe-row-inputs"><input id="${ssid}" class="oe-range spectrum-Slider-input" type="range" data-bind="${ssid}" min="0" max="16" step="1" value="${ssv}" aria-label="Self-shadow steps">
     <span class="spectrum-NumberField spectrum-NumberField--sizeS"><input class="spectrum-NumberField-input oe-num" type="number" data-bind="${ssid}" min="0" max="16" step="1" value="${ssv}" aria-label="Self-shadow steps value" inputmode="numeric"></span></div></div>`;
   const motionSpec = {
@@ -5613,7 +5613,7 @@ function probeCanvas() {
   const ctx = t.getContext("2d", { willReadFrequently: true });
   ctx.drawImage(c, 0, 0, 48, 32);
   const d = ctx.getImageData(0, 0, 48, 32).data;
-  let sum = 0, max = 0, warm = 0, bright = 0;
+  let sum = 0, max = 0, warm = 0, bright = 0, hash = 2166136261;
   const n = 48 * 32;
   for (let i = 0; i < d.length; i += 4) {
     const r = d[i], g = d[i + 1], b = d[i + 2];
@@ -5621,8 +5621,11 @@ function probeCanvas() {
     sum += l; if (l > max) max = l;
     if (l > 40) bright++;
     if (r > 60 && r > g * 1.22 && r > b * 1.45) warm++;
+    hash = Math.imul(hash ^ r, 16777619);
+    hash = Math.imul(hash ^ g, 16777619);
+    hash = Math.imul(hash ^ b, 16777619);
   }
-  return { w: 48, h: 32, mean: +(sum / n).toFixed(2), max, brightPixels: bright, warmPixels: warm, total: n, canvasWidth: c.width, canvasHeight: c.height };
+  return { w: 48, h: 32, mean: +(sum / n).toFixed(2), meanRaw: +(sum / n).toFixed(4), hash: hash >>> 0, max, brightPixels: bright, warmPixels: warm, total: n, canvasWidth: c.width, canvasHeight: c.height };
 }
 function fieldStats() {
   if (state.solver.enabled) return state.solver.stats || zeroStats();

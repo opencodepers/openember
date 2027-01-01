@@ -155,6 +155,9 @@ uniform float uSkyHdrOn;
 // desktop look.vol_light block (position/directional, travel/intensity,
 // colour/falloff, cone angle/shadow density).
 uniform int uVolLightCount;
+// Volume light shadow march taps: the same Render settings self_shadow_steps
+// rule as desktop volume_light_at (0 disables, otherwise max(taps, 2) steps).
+uniform int uVolLightShadowTaps;
 uniform vec4 uVolLightPos[4];
 uniform vec4 uVolLightDir[4];
 uniform vec4 uVolLightCol[4];
@@ -358,7 +361,8 @@ vec3 volumeLightAt(vec3 point, vec3 viewDir, float jitter) {
   vec3 sum = vec3(0.0);
   vec3 center = vec3(0.0);
   float extent = WORLD * 1.7320508;
-  int steps = 4;
+  int taps = clamp(uVolLightShadowTaps, 0, 16);
+  int steps = max(taps, 2);
   for (int i = 0; i < 4; i++) {
     if (i >= uVolLightCount) break;
     vec4 place = uVolLightPos[i];
@@ -401,10 +405,11 @@ vec3 volumeLightAt(vec3 point, vec3 viewDir, float jitter) {
     }
     float shadow = 1.0;
     float densityScale = clamp(shape.y, 0.0, 4.0);
-    if (densityScale > 0.0) {
+    if (densityScale > 0.0 && taps > 0) {
       vec3 p = point + toLight * march * (0.25 + 0.5 * jitter);
       float optical = 0.0;
-      for (int s = 0; s < 4; s++) {
+      for (int s = 0; s < 16; s++) {
+        if (s >= steps) break;
         if (any(lessThan(p, vec3(-HALF_BOX))) || any(greaterThan(p, vec3(HALF_BOX)))) break;
         optical += max(texture(uFields, p / WORLD + 0.5).r, 0.0) * (1.0 + uAbsorb * 0.35);
         p += toLight * march;
@@ -1882,6 +1887,8 @@ export class VolumeRenderer {
         ls.set([Math.max(0, Math.min(89, Number(l.angle) || 0)), Math.max(0, Math.min(4, Number(l.shadowDensity) || 0)), 0, 0], i * 4);
       });
       if (u.uVolLightCount) gl.uniform1i(u.uVolLightCount, lights.length);
+      const volLightTaps = Math.max(0, Math.min(16, Math.round(Number(look.selfShadowSteps ?? 4))));
+      if (u.uVolLightShadowTaps) gl.uniform1i(u.uVolLightShadowTaps, volLightTaps);
       if (u.uVolLightPos) gl.uniform4fv(u.uVolLightPos, lp);
       if (u.uVolLightDir) gl.uniform4fv(u.uVolLightDir, ld);
       if (u.uVolLightCol) gl.uniform4fv(u.uVolLightCol, lc);

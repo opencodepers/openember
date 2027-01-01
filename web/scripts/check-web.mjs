@@ -1028,6 +1028,32 @@ try {
     await page.click("#btn-reset");
     await page.evaluate(() => window.__openember.stepFrames(24));
     const litPx = await page.evaluate(() => window.__openember.renderNow());
+    // v0.70.0 item 6: volume-light shadow taps follow the Render settings
+    // Self-shadow steps value (0 disables, max(taps, 2) steps), desktop rule.
+    const setSelfShadowSteps = async (n) => page.evaluate((v) => {
+      const lab = Array.from(document.querySelectorAll("#details label")).find((l) => l.textContent.trim() === "Self-shadow steps");
+      const el = lab ? document.getElementById(lab.getAttribute("for")) : null;
+      const range = el && el.type === "range" ? el : (el ? document.querySelector(`#details input[type=range][data-bind="${el.dataset.bind}"]`) : null);
+      if (!range) return false;
+      range.value = String(v);
+      range.dispatchEvent(new Event("input", { bubbles: true }));
+      range.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    }, n);
+    const tapProbes = {};
+    for (const taps of [0, 4, 8]) {
+      const setOk = await setSelfShadowSteps(taps);
+      await page.waitForTimeout(120);
+      const lookSteps = await page.evaluate(() => window.__openember.look().selfShadowSteps);
+      const p = await page.evaluate(() => window.__openember.renderNow());
+      tapProbes[taps] = { setOk, lookSteps, mean: p.mean, meanRaw: p.meanRaw, hash: p.hash, bright: p.brightPixels, drawMs: p.drawMs, frameMs: p.frameMs };
+    }
+    await setSelfShadowSteps(4);
+    await page.waitForTimeout(120);
+    ok("volume-light shadow taps follow Self-shadow steps: 0 differs from 4 and 8 differs from 4",
+      [0, 4, 8].every((t) => tapProbes[t].setOk && tapProbes[t].lookSteps === t) && tapProbes[0].hash !== tapProbes[4].hash && tapProbes[8].hash !== tapProbes[4].hash && tapProbes[0].meanRaw !== tapProbes[4].meanRaw,
+      `taps 0 mean ${tapProbes[0].mean} hash ${tapProbes[0].hash} draw ${tapProbes[0].drawMs} ms; 4 mean ${tapProbes[4].mean} hash ${tapProbes[4].hash} draw ${tapProbes[4].drawMs} ms; 8 mean ${tapProbes[8].mean} hash ${tapProbes[8].hash} draw ${tapProbes[8].drawMs} ms`);
+    numbers.lightList.shadowTaps = tapProbes;
     const swCount = await page.locator("#oe-volume-lights input[type=checkbox]").count();
     for (let i = 0; i < swCount; i++) await page.locator("#oe-volume-lights input[type=checkbox]").nth(i).click({ force: true });
     await page.waitForFunction(() => window.__openember.webLights().packedCount === 0, null, { timeout: 5000 });
