@@ -130,7 +130,7 @@ async function handle({ id, cmd, args = {} }) {
           pressureScale: p.pressureScale ?? 1.0e-4,
         };
       }
-      const processed = applyVolumeProcessingChain(payload, args.chain || [], { time: Number(args.time) || 0 });
+      const processed = applyVolumeProcessingChain(payload, args.chain || [], { time: Number(args.time) || 0, maxCells: args.maxCells });
       const processMs = performance.now() - t0;
       const buffers = new Set();
       for (const key of ["density", "temperature", "fuel", "velocity"]) {
@@ -138,7 +138,7 @@ async function handle({ id, cmd, args = {} }) {
         if (a instanceof Float32Array && !buffers.has(a.buffer)) buffers.add(a.buffer);
       }
       if (processed.fields instanceof Float32Array && !buffers.has(processed.fields.buffer)) buffers.add(processed.fields.buffer);
-      post(id, { ok: true, payload: processed, processMs, cells: processed.cells, res: processed.res }, [...buffers]);
+      post(id, { ok: true, payload: processed, processMs, applied: processed !== payload, cells: processed.cells, res: processed.res }, [...buffers]);
     } else if (cmd === "load") {
       const t0 = performance.now();
       engine.loadProject(args.json, args.res);

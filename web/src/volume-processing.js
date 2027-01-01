@@ -77,12 +77,12 @@ export function volumeProcessingChain(graph) {
   return found;
 }
 
-function payloadFields(payload) {
+function payloadFields(payload, maxCells = VOLUME_CPU_MAX_CELLS) {
   const res = Math.max(1, Math.trunc(finite(payload?.res, 0)));
   const cells = Math.max(0, Math.trunc(finite(payload?.cells, res * res * res)));
   if (!res || cells !== res * res * res) return null;
   // Check the CPU limit before copying or allocating any channel arrays.
-  if (cells > VOLUME_CPU_MAX_CELLS) return null;
+  if (cells > maxCells) return null;
   if (payload.fields instanceof Float32Array) {
     const den = new Float32Array(cells), tmp = new Float32Array(cells), fuel = new Float32Array(cells);
     const src = payload.fields;
@@ -450,7 +450,8 @@ function applyVolumeBlur(fields, plan) {
 // chain is empty, the payload is unknown or the grid is above the CPU limit.
 export function applyVolumeProcessingChain(payload, chain, opts = {}) {
   if (!payload || !Array.isArray(chain) || chain.length === 0) return payload;
-  const fields = payloadFields(payload);
+  const maxCells = Math.max(1, Math.trunc(finite(opts.maxCells, VOLUME_CPU_MAX_CELLS)));
+  const fields = payloadFields(payload, maxCells);
   if (!fields) return payload;
   const time = finite(opts.time, 0);
   for (const plan of chain) {
