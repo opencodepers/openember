@@ -932,9 +932,13 @@ Safari, Firefox or phone check was made.
   app text and `.oe-info` styling above. The CI workbench artifact for commit
   `f0c9db2` then showed the note clipped at the right edge in the flex row at
   390 px and 1440 px, dark and light; fixed by placing the `<p class="oe-info">`
-  directly in the card column (block wrapping) instead of inside a flex `row`,
-  without changing the text or `.oe-info` rule. Owner eye-check of the new
-  artifact is still required; this VM has no browser or display to render it.
+  directly in the card column (block wrapping) instead of inside a flex `row`.
+  The artifact for `ee24b47` showed the long slash token
+  (`value/shape/rate/phase/period/frequency/attack/decay/sustain/release`) still
+  clipped at card width; fixed by adding `overflow-wrap: anywhere;
+  word-break: break-word` to `.oe-info` in both `web/src/app.css` (the real node
+  panel note) and `web/src/workbench.css`, from tokens only. Owner eye-check of
+  the new artifact is still required; this VM has no browser or display.
   The Volume Processing note and its existing workbench row wording were
   updated by item 4 (separate DESIGN_AUDIT entry).
 ## v0.71.0 item 4: Blend processed-volume breadcrumb and workbench row (2027-01-01)
