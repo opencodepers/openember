@@ -10,6 +10,8 @@ use std::path::Path;
 
 use openember_core::{Grid, SimParams};
 use openember_gpu::{ColliderField, FieldSource, ForceSpec, GpuSolver, MaskField};
+
+use crate::solver::{AppSolver, CpuThread};
 use openember_graph::colliders::voxelise;
 use openember_graph::{
     ColliderParams, CompiledForce, EmitterSource, ForceKind, MaskGrid, Timeline,
@@ -147,6 +149,21 @@ fn spec(force: &CompiledForce, time: f32, scale: f32) -> ForceSpec {
 /// injects them, clears the colliders, and steps once with every force applied
 /// at each substep.
 pub(crate) fn step(
+    solver: &mut AppSolver,
+    grid: Grid,
+    scene: &GraphScene<'_>,
+    sim: &SimParams,
+    time: f32,
+    frame: f32,
+) -> Result<(), String> {
+    match solver {
+        AppSolver::Cpu(cpu) => step_cpu(cpu, grid, scene, sim, time, frame),
+        AppSolver::Gpu(solver) => step_gpu(solver, grid, scene, sim, time, frame),
+    }
+}
+
+/// One frame on the device solver.
+pub(crate) fn step_gpu(
     solver: &mut GpuSolver,
     grid: Grid,
     scene: &GraphScene<'_>,
@@ -214,9 +231,212 @@ pub(crate) fn step(
         .map_err(|error| error.to_string())
 }
 
+/// One frame on the CPU reference solver: sample the emitters, apply masks
+/// and colliders, inject into the host fields, then step with every force at
+/// each substep. Mirrors the browser engine and the GPU path.
+fn step_cpu(
+    cpu: &mut CpuThread,
+    grid: Grid,
+    scene: &GraphScene<'_>,
+    sim: &SimParams,
+    time: f32,
+    frame: f32,
+) -> Result<(), String> {
+    let fields = emitter_fields_over(
+        grid,
+        scene.emitters,
+        scene.timeline,
+        frame,
+        sim.substeps,
+        time,
+    );
+    let fuel_target = fields.density.clone();
+    let [nx, ny, nz] = grid.size;
+    if !fields.size.contains(&0) {
+        for z in 0..fields.size[2] {
+            for y in 0..fields.size[1] {
+                for x in 0..fields.size[0] {
+                    let cx = fields.min[0] + x;
+                    let cy = fields.min[1] + y;
+                    let cz = fields.min[2] + z;
+                    if cx >= nx || cy >= ny || cz >= nz {
+                        continue;
+                    }
+                    let source = x as usize
+                        + fields.size[0] as usize
+                            * (y as usize + fields.size[1] as usize * z as usize);
+                    let index = (cx + nx * (cy + ny * cz)) as usize;
+                    let w = fields.weight[source].clamp(0.0, 1.0);
+                    if w <= 0.0 {
+                        continue;
+                    }
+                    let density = fields.density[source];
+                    let temperature = fields.temperature[source];
+                    let velocity = fields.velocity[source];
+                    cpu.volume.density[index] += (density - cpu.volume.density[index]) * w;
+                    let fuel = cpu.solver.fuel_mut();
+                    fuel[index] += (fuel_target[source] - fuel[index]) * w;
+                    cpu.volume.temperature[index] +=
+                        (temperature - cpu.volume.temperature[index]) * w;
+                    for axis in 0..3 {
+                        cpu.volume.velocity[index][axis] +=
+                            (velocity[axis] - cpu.volume.velocity[index][axis]) * w;
+                    }
+                }
+            }
+        }
+    }
+    // Simulation masks act on the whole solved field after injection, the
+    // same order as the GPU pass (inject, masks, colliders). Fuel stays
+    // unmasked, as on the device inject pass.
+    let cells = grid.cell_count();
+    for mask in scene.masks {
+        if mask.factor.len() != cells {
+            continue;
+        }
+        for index in 0..cells {
+            let factor = mask.factor[index];
+            if mask.channels & 1 != 0 {
+                cpu.volume.density[index] *= factor;
+            }
+            if mask.channels & 2 != 0 {
+                cpu.volume.temperature[index] *= factor;
+            }
+            for (axis, value) in cpu.volume.velocity[index].iter_mut().enumerate() {
+                if mask.channels & (4 << axis) != 0 {
+                    *value *= factor;
+                }
+            }
+        }
+    }
+    // Collider cells and their surface feel: solid cells clear entering flow
+    // (one-way colliders keep flow along the allowed direction), free cells
+    // next to a solid bounce, lose friction, feel gravity and can kill smoke.
+    const GRAVITY_PER_PASS: f32 = 0.02;
+    let cell = grid.cell_size;
+    let size = [nx as usize, ny as usize, nz as usize];
+    let index_of = |x: i32, y: i32, z: i32| -> Option<usize> {
+        if x < 0 || y < 0 || z < 0 || x >= nx as i32 || y >= ny as i32 || z >= nz as i32 {
+            return None;
+        }
+        Some(x as usize + nx as usize * (y as usize + ny as usize * z as usize))
+    };
+    for solid in scene.colliders {
+        if solid.solid.len() != cells {
+            continue;
+        }
+        let is_solid = |x: i32, y: i32, z: i32| -> bool {
+            index_of(x, y, z).is_some_and(|i| solid.solid[i] > 0.5)
+        };
+        for z in 0..nz as i32 {
+            for y in 0..ny as i32 {
+                for x in 0..nx as i32 {
+                    let Some(index) = index_of(x, y, z) else {
+                        continue;
+                    };
+                    if solid.solid[index] > 0.5 {
+                        if let Some(n) = solid.one_way {
+                            let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+                            if len > 1.0e-6 {
+                                let n = [n[0] / len, n[1] / len, n[2] / len];
+                                let v = cpu.volume.velocity[index];
+                                let along = v[0] * n[0] + v[1] * n[1] + v[2] * n[2];
+                                if along > 0.0 {
+                                    cpu.volume.velocity[index] = [
+                                        v[0] - n[0] * along,
+                                        v[1] - n[1] * along,
+                                        v[2] - n[2] * along,
+                                    ];
+                                    cpu.volume.density[index] = 0.0;
+                                    cpu.volume.temperature[index] = 0.0;
+                                }
+                                continue;
+                            }
+                        }
+                        cpu.volume.density[index] = 0.0;
+                        cpu.volume.temperature[index] = 0.0;
+                        cpu.volume.velocity[index] = [0.0; 3];
+                        cpu.solver.fuel_mut()[index] = 0.0;
+                        continue;
+                    }
+                    let mut touch: Option<(usize, f32)> = None;
+                    if is_solid(x + 1, y, z) {
+                        touch = Some((0, 1.0));
+                    } else if is_solid(x - 1, y, z) {
+                        touch = Some((0, -1.0));
+                    } else if is_solid(x, y + 1, z) {
+                        touch = Some((1, 1.0));
+                    } else if is_solid(x, y - 1, z) {
+                        touch = Some((1, -1.0));
+                    } else if is_solid(x, y, z + 1) {
+                        touch = Some((2, 1.0));
+                    } else if is_solid(x, y, z - 1) {
+                        touch = Some((2, -1.0));
+                    }
+                    let Some((axis, sign)) = touch else {
+                        continue;
+                    };
+                    let bounce = solid.feel.0.clamp(0.0, 1.0);
+                    let keep = 1.0 - solid.feel.1.clamp(0.0, 1.0);
+                    let mut v = cpu.volume.velocity[index];
+                    let normal = v[axis] * sign;
+                    if normal > 0.0 && bounce > 0.0 {
+                        v[axis] = -normal * bounce;
+                    }
+                    for (other, value) in v.iter_mut().enumerate() {
+                        if other != axis {
+                            *value *= keep;
+                        }
+                    }
+                    if solid.gravity > 0.0 {
+                        v[1] -= solid.gravity * GRAVITY_PER_PASS;
+                    }
+                    cpu.volume.velocity[index] = v;
+                    if solid.feel.2 {
+                        cpu.volume.density[index] = 0.0;
+                        cpu.volume.temperature[index] = 0.0;
+                    }
+                }
+            }
+        }
+    }
+    let mut forces: Vec<CompiledForce> = solver_forces(scene.forces).cloned().collect();
+    // Emitter-local volume forces act over that emitter's shape box only.
+    for emitter in scene
+        .emitters
+        .iter()
+        .filter(|emitter| emitter.is_active(time))
+    {
+        let (min, max) = openember_graph::sample::bounds(&emitter.shape);
+        let size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
+        for force in solver_forces(&emitter.forces) {
+            let mut regional = force.clone();
+            regional.centre = emitter.shape.position;
+            regional.size = size;
+            regional.falloff = 0.6;
+            forces.push(regional);
+        }
+    }
+    let force_scale = scene.force_scale;
+    cpu.solver
+        .step_with_substep_hook(&mut cpu.volume, sim, |vol, dt| {
+            openember_graph::volume_forces::apply_volume_forces(
+                vol,
+                &forces,
+                force_scale,
+                time,
+                dt,
+                cell,
+                size,
+            );
+        })
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 /// Runs `frames` frames of a graph preset, with no readback.
 pub(crate) fn seed(
-    solver: &mut GpuSolver,
+    solver: &mut AppSolver,
     grid: Grid,
     scene: &GraphScene<'_>,
     sim: &SimParams,

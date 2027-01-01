@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::solver::AppSolver;
 use openember_gpu::Gpu;
-use openember_gpu::GpuSolver;
 use openember_graph::presets::plume_document;
 use openember_render::VolumeRenderer;
 use openember_ui::{Resolution, UiState};
@@ -2298,12 +2298,17 @@ impl State {
             )?,
         );
         let gpu = Gpu::new(Arc::clone(&window))?;
+        let forced_cpu = std::env::var("OPENEMBER_CPU").is_ok_and(|value| value == "1");
+        let cpu_mode = gpu.software || forced_cpu;
+        let cpu_notice = cpu_notice_for(gpu.software, forced_cpu);
         let parts = Parts {
             device: gpu.device.clone(),
             queue: gpu.queue.clone(),
             format: gpu.config.format,
             size: [gpu.config.width, gpu.config.height],
             adapter_name: gpu.adapter_info.name.clone(),
+            cpu_mode,
+            cpu_notice,
             frame: None,
         };
         let mut app = Self::assemble(parts)?;
@@ -2338,8 +2343,13 @@ impl State {
         let document = plume_document();
         apply_compiled(&document, &mut ui)?;
         let grid = ui.resolution.grid();
-        let mut solver = GpuSolver::new(parts.device.clone(), parts.queue.clone(), grid)
-            .map_err(|err| AppError::Simulation(err.to_string()))?;
+        let mut solver = AppSolver::new(
+            parts.device.clone(),
+            parts.queue.clone(),
+            grid,
+            parts.cpu_mode,
+        )
+        .map_err(|err| AppError::Simulation(err.to_string()))?;
         let steps = preset_source::seed(&mut solver, grid, ui.preset, &ui.sim, ui.resolution)?;
         // The details list shows the memory this solver measured.
         ui.bytes_per_cell = solver.bytes_per_cell();
@@ -2379,6 +2389,8 @@ impl State {
             format: parts.format,
             size: parts.size,
             adapter_name: parts.adapter_name,
+            cpu_mode: parts.cpu_mode,
+            cpu_notice: parts.cpu_notice,
             egui_ctx,
             egui_winit: None,
             egui_renderer,
@@ -2521,24 +2533,21 @@ impl State {
             if let Err(error) = app.resize_grid() {
                 eprintln!("openember: cannot resize to {cells}: {error}");
             }
-            let plan = app.solver.inject_plan();
+            let (slabs, slab_bytes) = app.solver.inject_plan();
             let size = app.solver.grid().size;
             eprintln!(
-                "openember: GPU buffer limit {} MB, grid {}x{}x{} in {} slab(s) of at most {} MB",
+                "openember: buffer limit {} MB, grid {}x{}x{} in {} slab(s) of at most {} MB",
                 app.solver.buffer_limit() / (1024 * 1024),
                 size[0],
                 size[1],
                 size[2],
-                plan.count,
-                plan.bytes(24) / (1024 * 1024)
+                slabs,
+                slab_bytes / (1024 * 1024)
             );
-            let widest = app.solver.field_plans().slab_count();
-            if let Some(field) = app.solver.field_plans().widest() {
+            if let Some((widest, name, bytes)) = app.solver.field_slabs() {
                 eprintln!(
-                    "openember: fields need {} slab(s), widest {} at {} MB a slab",
-                    widest,
-                    field.name,
-                    field.slab_bytes() / (1024 * 1024)
+                    "openember: fields need {widest} slab(s), widest {name} at {} MB a slab",
+                    bytes / (1024 * 1024)
                 );
             }
         }
@@ -2817,4 +2826,22 @@ fn window_size(text: &str) -> Option<(f64, f64)> {
     let height: f64 = height.trim().parse().ok()?;
     (width.is_finite() && height.is_finite() && width >= MIN_WIDTH && height >= MIN_HEIGHT)
         .then_some((width, height))
+}
+
+/// The sentence the CPU notice banner shows for the reason CPU mode started.
+pub(crate) fn cpu_notice_for(software_adapter: bool, forced: bool) -> Option<String> {
+    if !software_adapter && !forced {
+        return None;
+    }
+    if forced && !software_adapter {
+        Some(
+            "Running on the CPU: CPU simulation is forced (OPENEMBER_CPU=1). The GPU adapter is still used to draw the window."
+                .to_string(),
+        )
+    } else {
+        Some(
+            "Running on the CPU: no compatible GPU adapter was found. Simulation uses the CPU reference solver and rendering uses the software adapter."
+                .to_string(),
+        )
+    }
 }

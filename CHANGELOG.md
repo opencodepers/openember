@@ -7,11 +7,35 @@ All notable changes to OpenEmber go here. The project uses semantic versioning.
 VDB budget, per-domain import seeding, import file loading, MP4 refusal,
 volume node evaluation and light list round. Workspace/CLI version `0.69.0`,
 web package `0.69.0-web.1`; `docs/releases/v0.69.0.md` is ready for a later
-`v0.69.0` tag on the docs batch commit (tag not created yet). The round
+`v0.69.0` tag on the PR #133 merge commit. The round
 follows the released `v0.68.0` (tag on `f430328`, release id `506201962`, 9
 assets, notes 5883 chars). Software-only measurements; no hardware GPU,
 display, Houdini, Safari, Firefox or phone check was made.
 
+
+- **Curl/tear fix shipped in binaries.** PR #130 (`d31680470`) is in the
+  release binaries: fresh-scene defaults `flame_curl = 3.2`, `flame_tear = 6.0`,
+  reaction band always active with bounded burn modulation and push; old
+  projects load 0/0 and curl=tear=0 stays bit-for-bit. 12 viewed stills under
+  `docs/measurements/v0.69.0-*-f30.png`, `docs/benchmarks/v0.69.0.json` (v0.68.0
+  method; quiet fire pixels -5.4%..+0.5%, luminance -1.3%..+0.4% vs off; no
+  timing run, no speed claim).
+- **Desktop CPU fallback.** `Gpu::new` retries the software fallback adapter;
+  software adapter or `OPENEMBER_CPU=1` selects the CPU reference solver with
+  host-field snapshot uploads to the renderer. Presets, graph emitters, masks
+  (full-volume), colliders (one-way and surface feel), forces including
+  emitter-local forces, imports, extra grids and the second Simulation node
+  run on CPU. Known CPU differences: no age field (smoke-age ramp reads zero),
+  Blend second volume not drawn, collider surface feel approximated. A
+  theme-token banner with Octicon alert states whether a software adapter or
+  OPENEMBER_CPU=1 selected CPU mode; no adapter at all exits with a printed
+  error.
+- **Browser multi-domain emitter fuel.** `DomainRuntime::step_with_injection`
+  takes scene-grid `DomainInjection` and samples emitter fields into each
+  domain at its bounds; the web engine builds it only when domains run and
+  moves vectors instead of cloning on the single-grid path. Test
+  `multi_domain_emitter_fuel_lands_in_the_emitter_domain` proves fuel lands in
+  the emitter's domain only.
 - **Item 1 — triage and v0.68.0 tag.** Closed red, conflicting PR #121 with a
   comment (comment `8273915727`) and deleted `release/v0.68.0`. PR #123
   merged as `f430328a5b8d9f79522e81d347b787ae9ad74147`; tagged `v0.68.0` on

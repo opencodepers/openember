@@ -5,7 +5,7 @@
 //! the same string.
 
 use egui::{RichText, Ui};
-use openember_ui::theme;
+use openember_ui::{icons, theme};
 
 use crate::layout::StatusFacts;
 
@@ -29,6 +29,32 @@ pub fn bar(ui: &mut Ui, facts: &StatusFacts) -> egui::Rect {
                     RichText::new(crate::layout::status_line(facts))
                         .size(theme::FONT_SMALL)
                         .color(theme::muted()),
+                );
+            });
+        })
+        .response
+        .rect
+}
+
+/// A clear banner at the top of the window when the CPU reference solver
+/// runs because no suitable GPU adapter was found. Uses theme tokens so it
+/// follows light and dark mode, and an Octicon alert glyph.
+pub fn cpu_notice(ui: &mut Ui, message: &str) -> egui::Rect {
+    egui::Panel::top("openember_cpu_notice")
+        .frame(
+            egui::Frame::new()
+                .fill(theme::notice())
+                .stroke(egui::Stroke::new(1.0, theme::line())),
+        )
+        .show(ui, |ui| {
+            ui.horizontal_centered(|ui| {
+                ui.add_space(8.0);
+                icons::icon(ui, "alert", 14.0, theme::text());
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(message)
+                        .size(theme::FONT_SMALL)
+                        .color(theme::text()),
                 );
             });
         })
