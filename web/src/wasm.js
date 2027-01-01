@@ -282,7 +282,9 @@ export async function loadEngine(url) {
     /**
      * Packs the fields into RGBA buffers inside the module and returns views
      * over them; the renderer hands these straight to `texSubImage3D`. Read
-     * them before the next engine call.
+     * them before the next engine call. The velocity alpha channel carries the
+     * last projection pressure and `pressureScale` is its peak absolute value
+     * (at least 1e-4), the divisor of the pressure AOV.
      */
     packed() {
       call(ex.oe_pack());
@@ -293,6 +295,7 @@ export async function loadEngine(url) {
         cells,
         fields: new Float32Array(buffer, ex.oe_packed_fields_ptr(), cells * 4),
         velocity: new Float32Array(buffer, ex.oe_packed_velocity_ptr(), cells * 4),
+        pressureScale: typeof ex.oe_pressure_scale === "function" ? ex.oe_pressure_scale() : 1.0e-4,
       };
     },
 

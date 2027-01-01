@@ -323,6 +323,13 @@ print("zipfile ok", len(want))
     }
   }
   ok("layers EXR scanline offsets, headers and every layer float round-trip", layersPixelsOk);
+  const pressureLayer = new Float32Array(lw * lh * 4).fill(0.25);
+  const sixLayer = new Float32Array(lw * lh * 4).fill(0.75);
+  const pairBytes = encodeExrLayers(lw, lh, [{ name: "pressure", rgba: pressureLayer }, { name: "six-point", rgba: sixLayer }]);
+  const pairText = Buffer.from(pairBytes).toString("latin1");
+  const pairChannels = ["pressure.A", "pressure.B", "pressure.G", "pressure.R", "six-point.A", "six-point.B", "six-point.G", "six-point.R"];
+  ok("layers EXR carries the pressure and six-point AOV layers", pairChannels.every((name) => pairText.includes(name + "\u0000")),
+    `${pairBytes.length} bytes, ${pairChannels.join(" ")}`);
   let dupLayer = false, badLayer = false, emptyLayer = false;
   try { encodeExrLayers(1, 1, [{ name: "a", rgba: new Float32Array(4) }, { name: "a", rgba: new Float32Array(4) }]); } catch { dupLayer = true; }
   try { encodeExrLayers(1, 1, [{ name: "a", rgba: new Float32Array(3) }]); } catch { badLayer = true; }

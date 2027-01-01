@@ -1106,6 +1106,9 @@ struct Shared {
     message: Vec<u8>,
     packed_fields: Vec<f32>,
     packed_velocity: Vec<f32>,
+    /// Peak absolute pressure packed into the velocity alpha channel; the
+    /// pressure AOV divides by this, the same rule as desktop `pressure_scale`.
+    packed_pressure_scale: f32,
     sprites: Vec<f32>,
     /// OpenVDB bytes of the last `oe_export_vdb` call.
     vdb: Vec<u8>,
@@ -2206,9 +2209,10 @@ pub extern "C" fn oe_fuel_ptr() -> u32 {
     })
 }
 
-/// Packs density, temperature and fuel into one RGBA buffer and velocity into
-/// a second RGBA buffer inside the module, ready for `texSubImage3D`. The page
-/// no longer copies the fields in JavaScript. Returns 0 on success.
+/// Packs density, temperature and fuel into one RGBA buffer, velocity into a
+/// second RGBA buffer and the last projection's pressure into the velocity
+/// alpha channel, ready for `texSubImage3D`. The page no longer copies the
+/// fields in JavaScript. Returns 0 on success.
 #[unsafe(no_mangle)]
 pub extern "C" fn oe_pack() -> i32 {
     SHARED.with(|shared| {
@@ -2223,14 +2227,17 @@ pub extern "C" fn oe_pack() -> i32 {
         fields.resize(cells * 4, 0.0);
         velocity.clear();
         velocity.resize(cells * 4, 0.0);
+        let mut pressure_peak = 0.0f32;
         if let Some(engine) = shared.engine.as_ref() {
             let fuel = engine.solver.fuel();
+            let pressure = engine.solver.pressure();
             let domains = engine.domains_active();
             for i in 0..cells {
                 fields[i * 4] = engine.volume.density[i];
                 fields[i * 4 + 1] = engine.volume.temperature[i];
                 // A domain composite carries density, temperature and velocity;
-                // the single-grid path also packs the solver's fuel field.
+                // the single-grid path also packs the solver's fuel and last
+                // projection pressure fields.
                 fields[i * 4 + 2] = if domains {
                     0.0
                 } else {
@@ -2240,10 +2247,18 @@ pub extern "C" fn oe_pack() -> i32 {
                 velocity[i * 4] = v[0];
                 velocity[i * 4 + 1] = v[1];
                 velocity[i * 4 + 2] = v[2];
+                let p = if domains {
+                    0.0
+                } else {
+                    pressure.get(i).copied().unwrap_or(0.0)
+                };
+                velocity[i * 4 + 3] = p;
+                pressure_peak = pressure_peak.max(p.abs());
             }
         }
         shared.packed_fields = fields;
         shared.packed_velocity = velocity;
+        shared.packed_pressure_scale = pressure_peak.max(1.0e-4);
         0
     })
 }
@@ -2256,10 +2271,17 @@ pub extern "C" fn oe_packed_fields_ptr() -> u32 {
 }
 
 /// Address of the packed RGBA velocity buffer written by [`oe_pack`], four
-/// `f32` per cell: vx, vy, vz, 0.
+/// `f32` per cell: vx, vy, vz, pressure (last projection solve).
 #[unsafe(no_mangle)]
 pub extern "C" fn oe_packed_velocity_ptr() -> u32 {
     SHARED.with(|shared| shared.borrow().packed_velocity.as_ptr() as usize as u32)
+}
+
+/// Peak absolute pressure of the last [`oe_pack`], at least `1.0e-4`; the
+/// pressure AOV divides by it like desktop `pressure_scale`.
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_pressure_scale() -> f32 {
+    SHARED.with(|shared| shared.borrow().packed_pressure_scale)
 }
 
 #[cfg(test)]
@@ -2318,6 +2340,51 @@ mod tests {
         );
         assert!(oe_density_ptr() != 0);
         assert!(oe_last_substeps() >= 1);
+    }
+
+    #[test]
+    fn pressure_field_is_packed_into_the_velocity_alpha_channel() {
+        put_input("pressure-test");
+        assert_eq!(oe_new_project(8, 16), 0);
+        let json = output_text();
+        put_input(&json);
+        assert_eq!(
+            oe_load_project(json.len() as u32, 16),
+            0,
+            "{}",
+            message_text()
+        );
+        for _ in 0..12 {
+            assert_eq!(oe_step(1), 0, "{}", message_text());
+        }
+        assert_eq!(oe_pack(), 0);
+        let (scale, peak, alpha_peak) = SHARED.with(|shared| {
+            let shared = shared.borrow();
+            let engine = shared.engine.as_ref().expect("engine");
+            let pressure_peak = engine
+                .solver
+                .pressure()
+                .iter()
+                .fold(0.0f32, |peak, value| peak.max(value.abs()));
+            let alpha_peak = shared
+                .packed_velocity
+                .iter()
+                .skip(3)
+                .step_by(4)
+                .fold(0.0f32, |peak, value| peak.max(value.abs()));
+            (shared.packed_pressure_scale, pressure_peak, alpha_peak)
+        });
+        assert!(scale >= 1.0e-4, "pressure scale was {scale}");
+        assert!((scale - peak.max(1.0e-4)).abs() < 1.0e-6);
+        assert!(
+            (scale - alpha_peak).abs() < 1.0e-5,
+            "alpha peak {alpha_peak}"
+        );
+        assert!(
+            peak > 0.0,
+            "default emitter scene must solve a pressure field"
+        );
+        assert_eq!(oe_pressure_scale(), scale);
     }
 
     #[test]
