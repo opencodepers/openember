@@ -2,6 +2,63 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.68.0] — 2027-01-01
+
+Release housekeeping, sprite force proof and real folder-picker check. This
+round follows the already released `v0.67.0` (PR #118); `v0.67.0` was not
+moved or re-tagged. The workspace/CLI version is `0.68.0` and the web package
+is `0.68.0-web.1`; the `v0.68.0` tag is created in the next round after green
+CI. Software-only measurements; no hardware GPU, display, Houdini, Safari,
+Firefox or phone check was made.
+
+- **Item 1 — triage and release housekeeping.** No open issues or pull
+  requests at the start. Answered the late CodeRabbit finding on PR #118
+  with code evidence (fuel and heat are injected independently in
+  `sample/inject.rs`; no check threshold was loosened; reply
+  https://github.com/opencodepers/openember/pull/118#discussion_r5114521416).
+  Tagged the missing `v0.66.0` at `fe480fc` (green CI run `52930684337`,
+  green Pages run `53049140726`) and let its Release workflow run
+  `53084166832` publish the release. Re-ran the failed publish job for
+  `v0.61.0`, `v0.62.0` and `v0.63.0` (runs `52909226259`, `52909228020`,
+  `52909230010`) after removing the user-authored release shells, so each
+  release now carries 9 build assets and its original notes (4216, 5244 and
+  6037 characters). Main Pages push run `53079203418` failed on the known
+  `domain view picker` flake (Composite 376, Main 314, Embers 314, Boxes
+  128); rerun attempt 2 passed (`build-main` success, `deploy` success) with
+  no threshold change. Deleted `release/v0.59.0` (superseded by tag/release
+  `v0.59.0` at `fae4c9c`; PR #67 closed unmerged) and
+  `shared-web-design-system` (superseded by the v0.50.0 Spectrum 2 rebuild,
+  PR #37; PR #35 closed unmerged); kept `preview-store` because the Pages
+  workflow uses it. Measurements: `docs/measurements/v0.68.0-item1.md`.
+- **Item 2 — sprite flight live emitter and force probe.** The v0.65.0 fix
+  (#108) already made `Engine::sprites` read the same runtime-compiled
+  emitters, forces and colliders as the solver step. PR #119 adds
+  `sprite_flight_reads_live_modulated_force_strength`: a particle-mode wind
+  force with stored strength 0.05 gives sprite x sum 0.000457; a constant
+  8.0 modulator gives 3.100491 and the stored force stays 0.05. Measurement:
+  `docs/measurements/v0.68.0-item2.md`.
+- **Items 3–5 — already shipped in v0.66.0, not redone.** Item 3 (VDB
+  velocity/fuel grids with compression and GIF / multi-layer EXR folder
+  output with shared manifest/resume) shipped in v0.66.0 item 4 (#114);
+  item 4 (import node kinds live playback and edit/save only panels) shipped
+  in v0.66.0 item 5 (#115); item 5 (web VDB import unit scale and up axis
+  with the same rejections as export) shipped in v0.66.0 item 3 (#113) and
+  its follow-up #117. Item 5 was swapped out for the PR #118 review triage.
+  See `docs/measurements/v0.68.0-item{3,4,5}.md`.
+- **Item 6 — folder-picker browser check and docs batch.** PR #120 makes
+  `web/scripts/check-web.mjs` drive the real GIF folder, GIF resume and
+  multi-layer EXR folder buttons in Chromium with an init-script picker that
+  records whether `showDirectoryPicker` exists, counts three `readwrite`
+  calls (the first two share one OPFS folder for the GIF resume, the third
+  uses an EXR folder) and returns real OPFS `FileSystemDirectoryHandle`s.
+  CI passed 194/194 checks: GIF **38,085 bytes** (GIF89a), second click
+  **resumed 1** (checksum `fc0d806e0c149a43`), three multi-layer EXRs
+  **10,141,911 bytes each** with one manifest. CodeRabbit found the shared
+  GIF folder bug before merge; fixed in `adecf89` without loosening a
+  check. The OS native dialog itself remains an owner eye-check. README,
+  ROADMAP, PARITY, release notes and the six measurement files are updated.
+  Measurement: `docs/measurements/v0.68.0-item6.md`.
+
 ## [0.67.0] — 2027-01-01
 
 GPU sheet parity and real proofs release (tag `v0.67.0`). Builds on the GPU

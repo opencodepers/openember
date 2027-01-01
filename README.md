@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.65.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.65.0)
+[![Release](https://img.shields.io/badge/release-v0.67.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.67.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -181,6 +181,18 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > VDB import still has no source-memory budget for hostile 512³ files and
 > rejects imports while simulation domains are active; the native folder
 > picker check remains open. Measurements: `docs/measurements/v0.66.0-item*.md`.
+> The v0.68.0 round runs after v0.67.0 was already tagged and released
+> (PR #118), so it does not move that tag. It tagged the missing v0.66.0 at
+> `fe480fc`, repaired the v0.61.0–v0.63.0 releases so each has its 9 build
+> assets and original notes, answered the late PR #118 review finding with
+> code evidence, and deleted two superseded branches. The sprite-flight
+> proof gains a real emitter and force probe (stored force strength 0.05 →
+> live 8.0; sprite x sum 0.000457 → 3.100491). Items 3–5 were already
+> shipped in v0.66.0 and were not redone. The browser check now drives the
+> GIF folder, GIF resume and multi-layer EXR folder buttons through the
+> picker path with real Chromium OPFS directory handles. No hardware GPU,
+> display, Houdini, Safari, Firefox or phone check was made. Measurements:
+> `docs/measurements/v0.68.0-item*.md`.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window in the Adobe Spectrum 2 dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_spectrum2_dark_1600x1200.png)
@@ -680,6 +692,41 @@ checks with zero page errors; fresh web and desktop workbench captures
 [docs/SCREENSHOTS.md](docs/SCREENSHOTS.md),
 [docs/PERFORMANCE.md](docs/PERFORMANCE.md) and
 [docs/releases/v0.58.0.md](docs/releases/v0.58.0.md).
+
+## Release housekeeping, sprite force proof and folder-picker check (0.68.0)
+
+Version 0.68.0 follows the already released 0.67.0 and closes the remaining
+open proof and housekeeping gaps:
+
+- **Release housekeeping.** Tagged `v0.66.0` at `fe480fc` with green CI and
+  Pages, repaired the `v0.61.0`, `v0.62.0` and `v0.63.0` releases so each
+  carries its 9 build assets and its original notes, answered the late PR
+  #118 review finding with code evidence, and deleted the superseded
+  `release/v0.59.0` and `shared-web-design-system` branches. `preview-store`
+  is kept because the Pages workflow uses it for previews. The red main Pages
+  push was the known `domain view picker` flake (Composite 376, Main 314,
+  Embers 314, Boxes 128); its rerun passed without loosening the check.
+- **Sprite force probe.** The v0.65.0 fix already made sprite flight read the
+  live runtime emitters, forces and colliders. A new wasm engine test adds
+  the force half: a particle-mode wind force with stored strength 0.05 gives
+  sprite x sum 0.000457; a constant 8.0 modulator gives 3.100491 and the
+  stored force stays 0.05.
+- **Already shipped items.** Desktop/web VDB velocity and fuel grids with
+  compression plus GIF and multi-layer EXR folder output with the shared
+  manifest/resume (item 3, v0.66.0 item 4 #114), the import node kinds (item
+  4, v0.66.0 item 5 #115), and web VDB import unit scale/up axis (item 5,
+  v0.66.0 item 3 #113/#117) were already on `main` and were not redone.
+- **Folder-picker browser check.** `web/scripts/check-web.mjs` now drives the
+  real GIF folder, GIF resume and multi-layer EXR folder buttons in Chromium
+  with an init-script picker that returns real OPFS
+  `FileSystemDirectoryHandle`s (the first two calls share the GIF folder so
+  the second click resumes; the third uses an EXR folder), then reads the
+  written files and manifests back. CI passed 194/194 checks: GIF 38,085
+  bytes, resumed 1 with checksum `fc0d806e0c149a43`, and three multi-layer
+  EXRs of 10,141,911 bytes each with one manifest. The OS native dialog
+  itself is still an owner eye-check.
+- Details: [docs/releases/v0.68.0.md](docs/releases/v0.68.0.md) and
+  `docs/measurements/v0.68.0-item{1..6}.md`.
 
 ## GPU sheet parity and real proofs (0.67.0)
 
