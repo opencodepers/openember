@@ -460,7 +460,7 @@ export function applyVolumeProcessingChain(payload, chain, opts = {}) {
   // different grid the single-solver processed-volume operand is kept.
   let secondFields = null;
   if (opts.second) {
-    const candidate = payloadFields(opts.second);
+    const candidate = payloadFields(opts.second, maxCells);
     if (candidate && candidate.res === fields.res && candidate.cells === fields.cells) secondFields = candidate;
   }
   for (const plan of chain) {
