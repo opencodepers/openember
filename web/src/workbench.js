@@ -587,7 +587,7 @@ import { ICONS } from "./icons.js";
   const wbInfoNote = el("p", "oe-info", "The browser evaluates this node with the same maths and parameter names as the desktop for all seven kinds: Constant, Oscillator, Cycle, Math, Time shift, Combine and ADSR. Math, Combine and Time shift read sorted wired Modulator inputs (fallback value when an input is missing); Constant, Oscillator, Cycle and ADSR use their saved value/shape/rate/phase/period/frequency/attack/decay/sustain/release rows, then the range clamp. When a Source remap target is chosen, the browser reads that numeric parameter and applies the desktop input range, response curve, output range and clamp; a missing source node reads 0 before the remap. The Rust live solver applies the generic Output target to its runtime graph copy each step, and integer fields reject the float write as on the desktop.");
   wbInfoNote.id = "wb-modulator-note";
   specs.push(card("Generic modulator evaluation note (0.71.0)",
-    row("app note", wbInfoNote)
+    wbInfoNote
   ));
   specs.push(card("Volume processing viewport note (0.70.0)",
     row("applied", nodeValueLine("wb-volume-chain-value", "Volume processing applied to viewport fields up to 64³: Blur, Remap, Transform -> Slice, Volume Remap, Volume Blend (second operand is the processed volume at the Blend step; Mix/Max return the first operand unchanged with one solver volume), Volume Blur; solver fields unchanged.")),
