@@ -207,7 +207,7 @@ try {
   ok("WASM is the repo's solver, not a mock", st0.build.wasmBytes > 1000000 && st0.build.coreVersion === "0.72.0",
     `${Math.round(st0.build.wasmBytes / 1024)} KB, openember-core ${st0.build.coreVersion}, sha256 ${String(st0.build.wasmSha256).slice(0, 16)}…, ${st0.build.version}+${st0.build.commit}`);
   ok("WASM bridge version, web package and core versions match the v0.72.0 envelope",
-    st0.build.version === "0.71.0-web.1" && st0.build.coreVersion === "0.72.0" && st0.build.bridgeVersion === "openember-web 0.71.0" && buildInfo.version === st0.build.version && buildInfo.coreVersion === st0.build.coreVersion && Array.isArray(buildInfo.hdrs) && buildInfo.hdrs.includes("sky_dusk.hdr"),
+    st0.build.version === "0.72.0-web.1" && st0.build.coreVersion === "0.72.0" && st0.build.bridgeVersion === "openember-web 0.72.0" && buildInfo.version === st0.build.version && buildInfo.coreVersion === st0.build.coreVersion && Array.isArray(buildInfo.hdrs) && buildInfo.hdrs.includes("sky_dusk.hdr"),
     `package ${st0.build.version}, core ${st0.build.coreVersion}, bridge "${st0.build.bridgeVersion}", hdrs ${JSON.stringify(buildInfo.hdrs)}`);
   ok("default scene is Campfire Night (18 nodes, 8 emitters, 17 wires)", st0.preset === "campfire-night" && st0.nodes === 18 && st0.links === 17 && st0.emitters === 8,
     `nodes=${st0.nodes} links=${st0.links} emitters=${st0.emitters}`);
