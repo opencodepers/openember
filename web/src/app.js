@@ -228,8 +228,11 @@ function targetWiringHtml(node) {
 }
 function genericNodeNote(type) {
   if (BROWSER_NODE_NOTES[type]) return BROWSER_NODE_NOTES[type];
-  if (type === "import" || type === "mesh_import" || type === "vdb_import") {
-    return "Playback is evaluated live in the browser: the selected sequence frame and file path follow the node's saved playback parameters and the project timeline. The browser build does not read local OBJ or VDB file contents; the desktop app runs the file import, viewport and solver source.";
+  if (type === "mesh_import" || type === "import") {
+    return "Playback is evaluated live in the browser: the selected sequence frame and file path follow the node's saved playback parameters and the project timeline. Import OBJ loads a local OBJ in this page and draws it in the viewport through the render worker with the Rendering rows (Show in viewport, Shaded fill, Wireframe, Mesh colour, Opacity) and the mesh Offset/Scale placement. Mesh bytes are runtime-only: choose the file again after a page reload. Full mesh flow and solver injection stay desktop work in this build.";
+  }
+  if (type === "vdb_import") {
+    return "Playback is evaluated live in the browser: the selected sequence frame and file path follow the node's saved playback parameters and the project timeline. The browser build does not read local VDB sequence contents; the desktop app runs the file import, viewport and solver source.";
   }
   if (type === "camera_import" || type === "midi_import") {
     return "The browser reads the chosen local camera JSON or MIDI file in this page, validates it with the desktop rules, shows the imported values here, and names a bad file's problem. Loaded data is not saved; choose the file again after reopening the project. The desktop app reads the path relative to the project folder.";
@@ -327,6 +330,9 @@ const state = {
   presets: [],
   project: null,
   importLoaded: new Map(),
+  // Runtime-only OBJ geometry for the viewport mesh overlay, keyed by mesh path.
+  sessionMeshes: {},
+  meshOverlaySummary: { lines: 0, triangles: 0, nodes: [], missing: [] },
   web: { version: 1, resolution: 32, quality: "auto", tonemap: "aces", gamma: null, aov: "beauty", domainView: 0, scene: true, bloom: true, temporal: true, volumeLightsOff: {}, vdbUnitScale: 1, vdbUpAxis: "y" },
   camera: { yaw: 0.62, pitch: 0.36, zoom: 0.95 },
   selected: null,
@@ -1468,6 +1474,29 @@ function applyCameraImport(shot) {
   state.lastRenderAt = 0;
 }
 
+function meshImportLoadHtml(node) {
+  const id = Number(node.id);
+  const loaded = state.importLoaded.get(id);
+  const path = String(node.mesh?.path || "").trim();
+  const geometry = path ? state.sessionMeshes[path] : null;
+  let h = `<div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Viewport mesh file</div>`;
+  h += `<p class="oe-section-note spectrum-HelpText">Reads a local OBJ file in this page and draws its triangles in the viewport through the render worker, using the Rendering rows and the mesh Offset/Scale placement. The desktop reads the saved path from the project folder; the browser cannot. Mesh bytes are not saved: choose the file again after reopening the project or reloading the page.</p>`;
+  h += `<label class="spectrum-FieldLabel" for="import-mesh-node-file">OBJ file</label>`;
+  h += `<input id="import-mesh-node-file" class="spectrum-Text-input oe-text" type="file" data-node-file="${id}" accept=".obj,text/plain" aria-label="Choose OBJ file">`;
+  if (loaded && loaded.error) {
+    h += `<div class="spectrum-InLineAlert spectrum-InLineAlert--negative oe-info-box" role="alert" id="oe-mesh-import-error"><p class="oe-section-note spectrum-HelpText">${esc(loaded.error)}</p></div>`;
+  } else if (geometry) {
+    const bounds = geometry.boundsMin.map((v, i) => `${v.toFixed(2)}..${geometry.boundsMax[i].toFixed(2)}`).join(", ");
+    h += `<p class="oe-section-note spectrum-HelpText oe-node-value" id="oe-mesh-view-status">Loaded ${esc(path)}: ${geometry.triangleCount} triangle(s), bounds ${esc(bounds)}. Runtime-only bytes; the viewport draws it while Show in viewport is on${node.show_in_viewport === false ? " (currently off)" : ""}.</p>`;
+  } else if (path) {
+    h += `<p class="oe-section-note spectrum-HelpText" id="oe-mesh-view-status">Saved path ${esc(path)}: mesh bytes are not loaded in this page, so the viewport draws no mesh. Choose the OBJ file to draw it.</p>`;
+  } else {
+    h += `<p class="oe-section-note spectrum-HelpText" id="oe-mesh-view-status">No OBJ file loaded in this page yet.</p>`;
+  }
+  h += `</div>`;
+  return h;
+}
+
 function parseImportEntry(node, data, name) {
   const kind = node.type === "camera_import" ? "camera" : "midi";
   try {
@@ -1494,8 +1523,27 @@ function loadNodeImportEntry(node, entry) {
   return nodeImportSummary(node.id);
 }
 
+async function loadMeshNodeEntry(node, data, name) {
+  const fileName = name || "imported.obj";
+  try {
+    const out = await importMeshBytes(data, { nodeId: Number(node.id), meshPath: fileName });
+    const entry = { kind: "mesh", fileName, error: null, value: { triangles: out.mesh.triangles, boundsMin: out.mesh.boundsMin, boundsMax: out.mesh.boundsMax, info: out.info } };
+    state.importLoaded.set(Number(node.id), entry);
+    renderDetails();
+    showToast(`Loaded ${fileName}: ${out.mesh.triangles} triangle(s).`, "ok");
+    return nodeImportSummary(node.id);
+  } catch (err) {
+    const entry = { kind: "mesh", fileName, error: String(err && err.message ? err.message : err), value: null };
+    state.importLoaded.set(Number(node.id), entry);
+    renderDetails();
+    showToast(`Import failed: ${entry.error}`, "error");
+    return nodeImportSummary(node.id);
+  }
+}
+
 async function loadNodeImportFile(node, file) {
   const data = new Uint8Array(await file.arrayBuffer());
+  if (node.type === "mesh_import" || node.type === "import") return loadMeshNodeEntry(node, data, file.name || "imported.obj");
   return loadNodeImportEntry(node, parseImportEntry(node, data, file.name || "file"));
 }
 
@@ -1503,6 +1551,7 @@ function loadNodeImportBytes(id, bytes, name) {
   const node = nodeById(Number(id));
   if (!node) throw new Error("import node not found");
   const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (node.type === "mesh_import" || node.type === "import") return loadMeshNodeEntry(node, data, name || "imported.obj");
   return loadNodeImportEntry(node, parseImportEntry(node, data, name || "file"));
 }
 
@@ -1514,6 +1563,7 @@ function detailsForGeneric(node) {
   let h = `<p class="oe-section-note spectrum-HelpText">${esc(schema.description || "")}</p>`;
   h += `<p class="oe-info">${esc(genericNodeNote(node.type))}</p>`;
   if (node.type === "camera_import" || node.type === "midi_import") h += importLoadHtml(node);
+  if (node.type === "mesh_import" || node.type === "import") h += meshImportLoadHtml(node);
   h += targetWiringHtml(node);
   if (isColourNode(node)) {
     const value = colourNodeValue(graph(), node);
@@ -2153,6 +2203,10 @@ function lookFromRender() {
       };
     }
   }
+  const overlayCanvas = state.renderer?.canvas || $("#viewport");
+  const overlayW = overlayCanvas?.width || 1;
+  const overlayH = overlayCanvas?.height || 1;
+  look.meshOverlay = meshOverlayFor(effectiveCamera(effectiveFrameCamera(), overlayW, overlayH), overlayW, overlayH);
   return look;
 }
 // Desktop light node kinds in the project graph (Volume Light, Point Light,
@@ -4918,11 +4972,145 @@ async function importVdbFile(file, options = {}) {
 }
 // Browser OBJ import: parses a local mesh and seeds its owning domain with
 // surface samples. Bad files are refused before any field changes.
+//
+// The parsed triangles also stay in memory for the viewport mesh overlay
+// (desktop mesh_gizmo.rs parity): runtime-only, keyed by the saved mesh path.
+const MESH_OVERLAY_LIMITS = { segments: 4000, triangles: 6000 };
+function parseObjGeometry(text) {
+  const verts = [];
+  const flat = [];
+  const boundsMin = [Infinity, Infinity, Infinity];
+  const boundsMax = [-Infinity, -Infinity, -Infinity];
+  for (const raw of String(text).split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const parts = line.split(/\s+/);
+    if (parts[0] === "v" && parts.length >= 4) {
+      const p = parts.slice(1, 4).map(Number);
+      if (!p.every(Number.isFinite)) continue;
+      verts.push(p);
+      for (let i = 0; i < 3; i++) {
+        if (p[i] < boundsMin[i]) boundsMin[i] = p[i];
+        if (p[i] > boundsMax[i]) boundsMax[i] = p[i];
+      }
+    } else if (parts[0] === "f" && parts.length >= 4) {
+      const idx = parts.slice(1).map((tok) => {
+        const n = Number.parseInt(tok.split("/")[0], 10);
+        return n < 0 ? verts.length + n : n - 1;
+      });
+      if (!idx.every((i) => Number.isInteger(i) && i >= 0 && i < verts.length)) {
+        throw new Error("mesh import: face index outside the vertex list");
+      }
+      for (let i = 1; i + 1 < idx.length; i++) flat.push(...verts[idx[0]], ...verts[idx[i]], ...verts[idx[i + 1]]);
+    }
+  }
+  if (!flat.length) throw new Error("mesh import: the OBJ file has no faces");
+  const centre = [0, 1, 2].map((i) => (boundsMin[i] + boundsMax[i]) / 2);
+  return { triangles: new Float32Array(flat), triangleCount: flat.length / 9, boundsMin, boundsMax, centre };
+}
+function meshOverlayFor(camera, width, height) {
+  const out = { lines: new Float32Array(0), tris: new Float32Array(0), drawnLines: 0, drawnTriangles: 0, nodes: [], missing: [] };
+  const g = graph();
+  if (!camera || !g || !(width > 0) || !(height > 0)) { state.meshOverlaySummary = out; return out; }
+  const lines = [];
+  const tris = [];
+  let drawnLines = 0;
+  let drawnTris = 0;
+  const light = gzNorm([0.3, 0.8, 0.5]);
+  const projects = (p) => projectPoint(p, camera, width, height);
+  const visible = (q) => Boolean(q) && q.x >= 0 && q.x <= width && q.y >= 0 && q.y <= height;
+  const pushVertex = (arr, q, rgb, alpha) => {
+    arr.push(q.x, q.y, clamp(rgb[0], 0, 1), clamp(rgb[1], 0, 1), clamp(rgb[2], 0, 1), clamp(alpha, 0, 1));
+  };
+  for (const node of g.nodes || []) {
+    let mesh = null;
+    let look = null;
+    if (node.type === "shape" && node.enabled !== false && node.mesh && typeof node.mesh === "object") {
+      mesh = node.mesh;
+      look = { colour: arr3(node.mesh_color, [0.95, 0.47, 0.16]), shaded: false, wireframe: true, opacity: 1 };
+    } else if (node.type === "mesh_import") {
+      if (node.show_in_viewport === false) continue;
+      mesh = node.mesh && typeof node.mesh === "object" ? node.mesh : null;
+      look = { colour: arr3(node.mesh_color, [0.95, 0.47, 0.16]), shaded: node.shaded !== false, wireframe: node.wireframe !== false, opacity: clamp(num(node.opacity, 0.32), 0, 1) };
+    } else if (node.type === "import") {
+      if (node.use_mesh === false || node.show_in_viewport === false) continue;
+      mesh = node.mesh && typeof node.mesh === "object" ? node.mesh : null;
+      look = { colour: arr3(node.mesh_color, [0.95, 0.47, 0.16]), shaded: node.shaded !== false, wireframe: node.wireframe !== false, opacity: clamp(num(node.opacity, 0.32), 0, 1) };
+    }
+    if (!mesh || !look) continue;
+    const path = String(mesh.path || "").trim();
+    if (!path) continue;
+    const geometry = state.sessionMeshes[path];
+    if (!geometry) { out.missing.push({ nodeId: node.id, type: node.type, path }); continue; }
+    const offset = arr3(mesh.offset, [0, 0, 0]);
+    const scale = Number.isFinite(Number(mesh.scale)) ? Number(mesh.scale) : 1;
+    const centre = geometry.centre;
+    const place = (p) => [offset[0] + (p[0] - centre[0]) * scale, offset[1] + (p[1] - centre[1]) * scale, offset[2] + (p[2] - centre[2]) * scale];
+    const t = geometry.triangles;
+    const triCount = geometry.triangleCount;
+    const lineRgba = [look.colour[0], look.colour[1], look.colour[2], 0.9 * Math.max(look.opacity, 0.35)];
+    const nodeInfo = { nodeId: node.id, type: node.type, path, triangles: 0, segments: 0, shaded: look.shaded, wireframe: look.wireframe, opacity: look.opacity };
+    if (look.wireframe) {
+      for (let tri = 0; tri < triCount && drawnLines < MESH_OVERLAY_LIMITS.segments; tri++) {
+        const i = tri * 9;
+        const world = [place([t[i], t[i + 1], t[i + 2]]), place([t[i + 3], t[i + 4], t[i + 5]]), place([t[i + 6], t[i + 7], t[i + 8]])];
+        const screen = world.map(projects);
+        for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) {
+          if (drawnLines >= MESH_OVERLAY_LIMITS.segments) break;
+          if (!visible(screen[a]) || !visible(screen[b])) continue;
+          pushVertex(lines, screen[a], lineRgba, lineRgba[3]);
+          pushVertex(lines, screen[b], lineRgba, lineRgba[3]);
+          drawnLines++;
+          nodeInfo.segments++;
+        }
+      }
+    }
+    if (look.shaded && look.opacity > 0) {
+      for (let tri = 0; tri < triCount && drawnTris < MESH_OVERLAY_LIMITS.triangles; tri++) {
+        const i = tri * 9;
+        const a = [t[i], t[i + 1], t[i + 2]];
+        const b = [t[i + 3], t[i + 4], t[i + 5]];
+        const c = [t[i + 6], t[i + 7], t[i + 8]];
+        const normal = gzNorm(gzCross(gzSub(b, a), gzSub(c, a)));
+        const lambert = 0.45 + 0.55 * Math.abs(gzDot(normal, light));
+        const rgba = [look.colour[0] * lambert, look.colour[1] * lambert, look.colour[2] * lambert, look.opacity];
+        const screen = [place(a), place(b), place(c)].map(projects);
+        if (!screen.every(visible)) continue;
+        for (const q of screen) pushVertex(tris, q, rgba, rgba[3]);
+        drawnTris++;
+        nodeInfo.triangles++;
+      }
+    }
+    out.nodes.push(nodeInfo);
+  }
+  out.lines = new Float32Array(lines);
+  out.tris = new Float32Array(tris);
+  out.drawnLines = drawnLines;
+  out.drawnTriangles = drawnTris;
+  state.meshOverlaySummary = out;
+  return out;
+}
+function meshViewSummary() {
+  const loaded = Object.entries(state.sessionMeshes).map(([path, geometry]) => ({
+    path, triangles: geometry.triangleCount, boundsMin: geometry.boundsMin.slice(), boundsMax: geometry.boundsMax.slice(),
+  }));
+  const overlay = state.meshOverlaySummary || { drawnLines: 0, drawnTriangles: 0, nodes: [], missing: [] };
+  return { loaded, drawnLines: overlay.drawnLines, drawnTriangles: overlay.drawnTriangles, nodes: clone(overlay.nodes), missing: clone(overlay.missing) };
+}
 async function importMeshBytes(bytes, options = {}) {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const seedDomain = importSeedDomain(options.seedDomain);
   const selected = nodeById(state.selected?.id);
-  const mesh = selected && (selected.type === "mesh_import" || selected.type === "import") ? selected.mesh : null;
+  const targetId = options.nodeId !== undefined && options.nodeId !== null ? Number(options.nodeId) : (selected && (selected.type === "mesh_import" || selected.type === "import") ? Number(selected.id) : null);
+  const targetNode = targetId !== null ? nodeById(targetId) : null;
+  const mesh = targetNode?.mesh || (selected && (selected.type === "mesh_import" || selected.type === "import") ? selected.mesh : null);
+  let objText;
+  try {
+    objText = new TextDecoder("utf-8", { fatal: true }).decode(u8);
+  } catch (err) {
+    throw new Error("mesh import: the file is not UTF-8 OBJ text");
+  }
+  const geometry = parseObjGeometry(objText);
   const samples = Math.max(1, Math.min(200000, Math.round(Number(options.samples ?? mesh?.samples ?? 2000) || 2000)));
   const scale = Number(options.scale ?? mesh?.scale ?? 1);
   const offset = Array.isArray(options.offset) ? options.offset : (Array.isArray(mesh?.offset) ? mesh.offset : [0, 0, 0]);
@@ -4941,12 +5129,24 @@ async function importMeshBytes(bytes, options = {}) {
     state.lastRenderAt = 0;
     updateReadout();
   }
+  let meshPath = String(options.meshPath || "").trim();
+  if (!meshPath && targetNode?.mesh?.path) meshPath = String(targetNode.mesh.path).trim();
+  if (!meshPath) meshPath = "imported.obj";
+  state.sessionMeshes[meshPath] = geometry;
+  if (targetNode) {
+    if (!targetNode.mesh || typeof targetNode.mesh !== "object") targetNode.mesh = { mode: "collide", path: "", samples: 2000, offset: [0, 0, 0], scale: 1, density: 0.6, temperature: 0, seed: 1 };
+    targetNode.mesh.path = meshPath;
+    state.importLoaded.set(Number(targetNode.id), { kind: "mesh", fileName: meshPath, error: null, value: { triangles: geometry.triangleCount, boundsMin: geometry.boundsMin, boundsMax: geometry.boundsMax, info } });
+    if (state.selected?.id === Number(targetNode.id)) renderDetails();
+  }
   state.renderer?.resetHistory?.();
+  state.renderDirty = true;
+  state.lastRenderAt = 0;
   updateChrome();
-  return { info, seedDomain };
+  return { info, seedDomain, mesh: { path: meshPath, triangles: geometry.triangleCount, boundsMin: geometry.boundsMin, boundsMax: geometry.boundsMax, targetNodeId: targetNode ? Number(targetNode.id) : null } };
 }
 async function importMeshFile(file, options = {}) {
-  // Capture the owning domain and mesh settings before the read so closing
+  // Capture the owning domain, node and mesh settings before the read so closing
   // the dialog or selecting another node cannot change the import target.
   const seedDomain = importSeedDomain(options.seedDomain);
   const selected = nodeById(state.selected?.id);
@@ -4954,6 +5154,8 @@ async function importMeshFile(file, options = {}) {
   const captured = {
     ...options,
     seedDomain,
+    nodeId: options.nodeId ?? (selected && (selected.type === "mesh_import" || selected.type === "import") ? Number(selected.id) : undefined),
+    meshPath: options.meshPath ?? file.name,
     samples: options.samples ?? mesh?.samples,
     scale: options.scale ?? mesh?.scale,
     offset: options.offset ?? mesh?.offset,
@@ -5433,9 +5635,9 @@ function renderStatus() {
         <li>The wgpu GPU solver: desktop grids run 128³ to 768³; this page runs the CPU reference solver at 24³ to 256³ where the device ceiling allows it (24³ to 48³ are practical; above 64³ is slow, and the upload + draw still happen on the page's main thread). No multi-grid. Particle sprites are computed on the page's main thread from the project, not in the worker.</li>
         <li>The CPU force pass runs once per substep with the substep dt, like the GPU solver. The desktop CPU fallback does not run graph forces on the volume at all; this is a web-side CPU port.</li>
         <li>The sprite card shader is simpler than the desktop render pass (radial falloff, approximate tone map, no depth occlusion against the volume), and WebGL 1 skips sprites.</li>
-        <li>Timeline curve copy and paste handle one key at a time and use an in-page clipboard (not the OS clipboard); Paste replaces a key already on the target frame. The key list shows the selected parameter's keys only. Emitter, Shape, Particle Emitter and Burst keys are shared paths, so one key drives that parameter on every node of that kind; for Particle Emitters only fuel, rate, heat and weight are keyed, and for Bursts only fuel, heat and weight (count, lifetime and burst time are not keyed). The timeline curve editor does zoom, pan and loop-handle drags; emission curves have their own session clipboard in the Emitter panel. Force region bounds and mesh-file wireframes are not drawn in the browser viewport; collider outlines are drawn from the saved primitive.</li>
+        <li>Timeline curve copy and paste handle one key at a time and use an in-page clipboard (not the OS clipboard); Paste replaces a key already on the target frame. The key list shows the selected parameter's keys only. Emitter, Shape, Particle Emitter and Burst keys are shared paths, so one key drives that parameter on every node of that kind; for Particle Emitters only fuel, rate, heat and weight are keyed, and for Bursts only fuel, heat and weight (count, lifetime and burst time are not keyed). The timeline curve editor does zoom, pan and loop-handle drags; emission curves have their own session clipboard in the Emitter panel. Force region bounds are not drawn in the browser viewport; collider outlines are drawn from the saved primitive. OBJ files loaded with Import OBJ or the node's OBJ file picker are drawn in the browser viewport with the Rendering rows (wireframe and Lambert-shaded fill, Mesh colour, Opacity) and the mesh Offset/Scale placement; mesh bytes stay runtime-only, so choose the file again after a page reload, and other mesh paths show that their bytes are not loaded.</li>
         <li>Render AOVs on WebGL 1 fall back to Render, and the browser renders one domain grid full-screen at 24³ to 64³ and steps the domains on the CPU; the desktop GPU solver runs 128³ to 768³. The viewport draws in an OffscreenCanvas Web Worker by default; browsers without OffscreenCanvas (or <code>?offscreen=0</code>) draw on the main thread.</li>
-        <li>No OBJ mesh import, MP4 through ffmpeg (use the Frame sequence PNG ZIP with ffmpeg, or the desktop Render queue), Blender bridge, render farm, MCP server, keymap editor, project manager or the other 30-plus node kinds.</li>
+        <li>MP4 through ffmpeg (use the Frame sequence PNG ZIP with ffmpeg, or the desktop Render queue), full mesh flow/solver render, Blender bridge, render farm, MCP server, keymap editor, project manager or the other 30-plus node kinds.</li>
       </ul></div>
       <div class="oe-status-card"><h3>${icon("alert", 14)} Not tested yet</h3><ul>
         <li>A physical phone, iOS Safari, Firefox and a hardware GPU. Checks run in headless Chromium at 1440 px and 390 px, dark and light, WebGL 2 and the WebGL 1 fallback; the Web Worker uses module worker syntax (covered in Chromium; the main-thread fallback is covered with <code>?worker=0</code>).</li>
@@ -5847,6 +6049,7 @@ const api = {
     return { type: node.type, frame: state.frame || 0, fps: nodeValueFps(), value: nodeMathValue(node) };
   },
   nodeImport: (id) => nodeImportSummary(id),
+  meshView: () => meshViewSummary(),
   loadNodeImportBytes: (id, bytes, name) => loadNodeImportBytes(id, bytes, name),
   cameraState: () => ({ yaw: state.camera.yaw, pitch: state.camera.pitch, zoom: state.camera.zoom, fov: state.camera.fov }),
   linkList: () => (graph()?.links || []).map((l) => ({ from: l.from?.node, kind: l.from?.pin?.kind || "", to: l.to?.node })),
