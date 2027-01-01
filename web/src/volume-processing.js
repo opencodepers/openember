@@ -379,9 +379,9 @@ function applyBlend(fields, plan, operand) {
   const ot = temp ? new Float32Array(tmp.length) : tmp;
   const oa = ageOn ? new Float32Array(age.length) : age;
   for (let i = 0; i < den.length; i++) {
-    if (smoke) od[i] = Math.max(0, volumeBlendCell(mode, den[i], processed.den[i], factor));
-    if (temp) ot[i] = Math.max(0, volumeBlendCell(mode, tmp[i], processed.tmp[i], factor));
-    if (ageOn) oa[i] = Math.max(0, volumeBlendCell(mode, age[i], processed.age[i], factor, 120));
+    if (smoke) od[i] = Math.max(0, volumeBlendCell(mode, den[i], operand.den[i], factor));
+    if (temp) ot[i] = Math.max(0, volumeBlendCell(mode, tmp[i], operand.tmp[i], factor));
+    if (ageOn) oa[i] = Math.max(0, volumeBlendCell(mode, age[i], operand.age[i], factor, 120));
   }
   fields.den = od; fields.tmp = ot; fields.age = oa;
   void fuel;
