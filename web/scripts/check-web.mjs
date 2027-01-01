@@ -3194,8 +3194,10 @@ try {
   {
     const fErrors = [];
     // Keep the real Chromium showDirectoryPicker presence check, then point
-    // the picker at a fresh Origin Private File System directory per call.
-    // OPFS handles are real FileSystemDirectoryHandle objects with real
+    // the picker at a fresh Origin Private File System folder per export: the
+    // first two calls share the GIF folder (second click resumes from it) and
+    // the third call gets a separate multi-layer EXR folder. OPFS handles are
+    // real FileSystemDirectoryHandle objects with real
     // getFileHandle/createWritable/entries, so the app's own write, manifest,
     // checksum and resume code runs against a real browser filesystem.
     const initPicker = () => {
@@ -3206,7 +3208,8 @@ try {
         window.__pickerCalls += 1;
         window.__pickerModes.push(options && options.mode ? options.mode : "");
         const root = await navigator.storage.getDirectory();
-        return root.getDirectoryHandle(`openember-picker-check-${window.__pickerCalls}`, { create: true });
+        const name = window.__pickerCalls <= 2 ? "openember-picker-check-gif" : "openember-picker-check-exr";
+        return root.getDirectoryHandle(name, { create: true });
       };
     };
     const { context: fCtx, page: fPage } = await boot(browser, `http://127.0.0.1:${port}/`, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, fErrors, initPicker);
@@ -3225,7 +3228,8 @@ try {
     };
     const readPickerDir = (index) => fPage.evaluate(async (n) => {
       const root = await navigator.storage.getDirectory();
-      const dir = await root.getDirectoryHandle(`openember-picker-check-${n}`, { create: true });
+      const name = n <= 2 ? "openember-picker-check-gif" : "openember-picker-check-exr";
+      const dir = await root.getDirectoryHandle(name, { create: true });
       const files = {};
       for await (const [name, handle] of dir.entries()) {
         if (handle.kind !== "file") continue;
