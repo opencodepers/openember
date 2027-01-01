@@ -2204,7 +2204,9 @@ function lookFromRender() {
     }
   }
   const overlayCanvas = state.renderer?.canvas || $("#viewport");
-  look.meshOverlay = meshOverlayFor(effectiveFrameCamera(), overlayCanvas?.width || 1, overlayCanvas?.height || 1);
+  const overlayW = overlayCanvas?.width || 1;
+  const overlayH = overlayCanvas?.height || 1;
+  look.meshOverlay = meshOverlayFor(effectiveCamera(effectiveFrameCamera(), overlayW, overlayH), overlayW, overlayH);
   return look;
 }
 // Desktop light node kinds in the project graph (Volume Light, Point Light,
