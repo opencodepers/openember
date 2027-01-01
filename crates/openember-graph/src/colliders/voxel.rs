@@ -122,22 +122,34 @@ fn fill_inside(
         1.0
     };
     let centre = surface.centre();
+    let rotation = collider.rotation;
     let placed = |point: [f32; 3]| {
+        let scaled = [
+            (point[0] - centre[0]) * scale,
+            (point[1] - centre[1]) * scale,
+            (point[2] - centre[2]) * scale,
+        ];
+        let turned = turn(scaled, rotation);
         [
-            (point[0] - centre[0]) * scale + collider.position[0],
-            (point[1] - centre[1]) * scale + collider.position[1],
-            (point[2] - centre[2]) * scale + collider.position[2],
+            turned[0] + collider.position[0],
+            turned[1] + collider.position[1],
+            turned[2] + collider.position[2],
         ]
     };
     // Work in the mesh's own frame: move the cell centre back instead.
     let unplace = |point: [f32; 3]| {
+        let moved = [
+            point[0] - collider.position[0],
+            point[1] - collider.position[1],
+            point[2] - collider.position[2],
+        ];
+        let unturned = rotate(moved, rotation);
         [
-            (point[0] - collider.position[0]) / scale + centre[0],
-            (point[1] - collider.position[1]) / scale + centre[1],
-            (point[2] - collider.position[2]) / scale + centre[2],
+            unturned[0] / scale + centre[0],
+            unturned[1] / scale + centre[1],
+            unturned[2] / scale + centre[2],
         ]
     };
-    let _ = placed;
     let mut world_low = [f32::MAX; 3];
     let mut world_high = [f32::MIN; 3];
     let corners = [
@@ -166,15 +178,34 @@ fn fill_inside(
 }
 
 /// The triangles moved and scaled like a shell mesh collider.
+///
+/// Rotation turns the scaled triangle about the collider position; zero
+/// rotation keeps the old placement exactly.
 fn scale_triangles(triangles: Vec<[[f32; 3]; 3]>, collider: &ColliderParams) -> Vec<[[f32; 3]; 3]> {
-    if (collider.mesh_scale - 1.0).abs() < 1.0e-6 {
+    let scale = collider.mesh_scale.max(1.0e-6);
+    if (collider.mesh_scale - 1.0).abs() < 1.0e-6
+        && collider.rotation.iter().all(|value| *value == 0.0)
+    {
         return triangles;
     }
-    let scale = collider.mesh_scale.max(1.0e-6);
+    let position = collider.position;
+    let rotation = collider.rotation;
     triangles
         .into_iter()
         .map(|triangle| {
-            triangle.map(|corner| [corner[0] * scale, corner[1] * scale, corner[2] * scale])
+            triangle.map(|corner| {
+                let local = [
+                    corner[0] * scale - position[0],
+                    corner[1] * scale - position[1],
+                    corner[2] * scale - position[2],
+                ];
+                let turned = turn(local, rotation);
+                [
+                    turned[0] + position[0],
+                    turned[1] + position[1],
+                    turned[2] + position[2],
+                ]
+            })
         })
         .collect()
 }
@@ -326,6 +357,11 @@ fn local(collider: &ColliderParams, point: [f32; 3]) -> [f32; 3] {
         point[2] - collider.position[2],
     ];
     rotate(moved, collider.rotation)
+}
+
+/// Turns a point by `degrees` about x, then y, then z.
+fn turn(point: [f32; 3], degrees: [f32; 3]) -> [f32; 3] {
+    rotate(point, [-degrees[0], -degrees[1], -degrees[2]])
 }
 
 /// Turns a point by the negative of `degrees` about x, then y, then z.

@@ -126,6 +126,8 @@ f 1 3 4
         let surface = Surface::new(parse(TWO).expect("two triangles parse"));
         let base = surface.sample_surface(300, 11, [0.0; 3], 1.0, [0.0; 3]);
         let rotated = surface.sample_surface(300, 11, [0.5, 0.0, 0.0], 2.0, [0.0, 0.0, 90.0]);
+        assert_eq!(base.len(), 300, "unrotated sample count");
+        assert_eq!(rotated.len(), 300, "rotated sample count");
         for (before, after) in base.iter().zip(rotated.iter()) {
             // Z rotation +90 maps (x, y, 0) -> (-y, x, 0); then scale 2 and offset.
             let want = [0.5 - 2.0 * before[1], 2.0 * before[0], 0.0];

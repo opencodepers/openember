@@ -123,7 +123,7 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
                 for axis in 0..3 {
                     changed |= row(
                         ui,
-                        &format!("Rotation {}", ["X", "Y", "Z"][axis]),
+                        &format!("Mesh rotation {}", ["X", "Y", "Z"][axis]),
                         &mut params.mesh.rotation[axis],
                         1.0,
                         -180.0..=180.0,

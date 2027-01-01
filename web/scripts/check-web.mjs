@@ -3561,16 +3561,35 @@ try {
     // Rendering rows; Show in viewport off removes it again.
     const overlayOn = await domPage.evaluate(() => window.__openember.renderNow());
     const meshOn = await domPage.evaluate(() => window.__openember.meshView());
-    // v0.72.0 item 4: mesh rotation. Import the same square with a nonzero
-    // Euler rotation; overlay drawing and its projected pixels must change.
-    const meshRot = await domPage.evaluate(async () => {
+    // v0.72.0 item 4: mesh rotation. Change only the stored mesh.rotation
+    // through the node inspector on the already imported mesh, so the volume
+    // is not reseeded; the overlay and its projected pixels must change.
+    await domPage.evaluate((id) => window.__openember.selectNode(id), meshNodeId);
+    await domPage.waitForTimeout(120);
+    const meshRotSet = await domPage.evaluate(() => {
+      const labels = ["Rotation X", "Rotation Y", "Rotation Z"];
+      const set = [];
+      for (let i = 0; i < 3; i++) {
+        const el = Array.from(document.querySelectorAll("#details input")).find((input) => (input.getAttribute("aria-label") || "") === `${labels[i]} value`);
+        if (!el) return { ok: false, set, labels: Array.from(document.querySelectorAll("#details input")).map((input) => input.getAttribute("aria-label")) };
+        el.value = String([30, 0, 35][i]);
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+        set.push(el.value);
+      }
+      return { ok: true, set };
+    });
+    await domPage.waitForTimeout(150);
+    const meshRotProbe = await domPage.evaluate(() => window.__openember.renderNow());
+    const meshRotView = await domPage.evaluate(() => window.__openember.meshView());
+    // A rotated import still stores the Euler rotation on the Mesh Import node.
+    const rotatedImport = await domPage.evaluate(async () => {
       const obj = ["v -0.5 -0.5 0", "v 0.5 -0.5 0", "v 0.5 0.5 0", "v -0.5 0.5 0", "f 1 2 3", "f 1 3 4", ""].join("\n");
       await window.__openember.importMeshBytes(new TextEncoder().encode(obj), { rotation: [30, 0, 35] });
-      const probe = await window.__openember.renderNow();
-      return { probe, view: window.__openember.meshView() };
+      return window.__openember.meshView().nodes.map((n) => n.rotation);
     });
-    await domPage.waitForTimeout(120);
-    numbers.meshRotation = { on: { mean: overlayOn.mean, warmPixels: overlayOn.warmPixels, hash: overlayOn.hash }, rotated: { mean: meshRot.probe.mean, warmPixels: meshRot.probe.warmPixels, hash: meshRot.probe.hash }, rotation: meshRot.view.nodes.map((n) => n.rotation) };
+    const meshRot = { probe: meshRotProbe, view: meshRotView };
+    numbers.meshRotation = { on: { mean: overlayOn.mean, warmPixels: overlayOn.warmPixels, hash: overlayOn.hash }, rotated: { mean: meshRot.probe.mean, warmPixels: meshRot.probe.warmPixels, hash: meshRot.probe.hash }, rotation: meshRot.view.nodes.map((n) => n.rotation), inspector: meshRotSet, rotatedImport };
     const showViewportId = await domPage.evaluate(() => {
       const lab = Array.from(document.querySelectorAll("#details label")).find((l) => l.textContent.trim() === "Show in viewport");
       return lab ? lab.getAttribute("for") : "";
@@ -3593,9 +3612,10 @@ try {
       Boolean(showViewportId) && meshOn.loaded.some((m) => m.triangles === 2) && meshOn.drawnTriangles > 0 && meshOn.drawnLines > 0 && meshOff.drawnTriangles === 0 && meshOff.drawnLines === 0 && (overlayOn.mean !== overlayOff.mean || overlayOn.warmPixels !== overlayOff.warmPixels),
       `loaded ${JSON.stringify(meshOn.loaded.map((m) => ({ path: m.path, triangles: m.triangles })))}; on lines ${meshOn.drawnLines}, tris ${meshOn.drawnTriangles}, mean ${overlayOn.mean}, warm ${overlayOn.warmPixels}; off lines ${meshOff.drawnLines}, tris ${meshOff.drawnTriangles}, mean ${overlayOff.mean}, warm ${overlayOff.warmPixels}`);
     ok("mesh rotation changes the viewport mesh overlay and the node keeps its Euler rotation",
-      meshRot.view.nodes.some((n) => n.rotation && near(n.rotation[0], 30) && near(n.rotation[1], 0) && near(n.rotation[2], 35))
+      meshRotSet.ok && meshRot.view.nodes.some((n) => n.rotation && near(n.rotation[0], 30) && near(n.rotation[1], 0) && near(n.rotation[2], 35))
+      && rotatedImport.some((r) => near(r[0], 30) && near(r[1], 0) && near(r[2], 35))
       && (meshRot.probe.mean !== overlayOn.mean || meshRot.probe.warmPixels !== overlayOn.warmPixels || meshRot.probe.hash !== overlayOn.hash),
-      `rotation ${JSON.stringify(meshRot.view.nodes.map((n) => n.rotation))}; mean ${overlayOn.mean} -> ${meshRot.probe.mean}, warm ${overlayOn.warmPixels} -> ${meshRot.probe.warmPixels}, hash ${overlayOn.hash} -> ${meshRot.probe.hash}`);
+      `inspector ${JSON.stringify(meshRotSet)}; rotation ${JSON.stringify(meshRot.view.nodes.map((n) => n.rotation))}; rotated import ${JSON.stringify(rotatedImport)}; mean ${overlayOn.mean} -> ${meshRot.probe.mean}, warm ${overlayOn.warmPixels} -> ${meshRot.probe.warmPixels}, hash ${overlayOn.hash} -> ${meshRot.probe.hash}`);
     // Save the project and reopen it: both nodes keep seed_domain=1 and the
     // reopened selected VDB Import node still seeds the second domain.
     const savedProject = await grabDownload(domPage, () => domPage.click("#btn-save-project"));

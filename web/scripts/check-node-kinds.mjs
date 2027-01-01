@@ -730,8 +730,17 @@ console.log("node kinds check passed: mod_constant, oscillator, generic math, co
     near(rawVelAt(0, 0, 0), 3) && near(rawVelAt(0, 0, 1), 2) && near(rawVelAt(0, 0, 2), 1) && near(rawVelAt(0, 0, 3), 0),
     `${rawVelAt(0, 0, 0)}, ${rawVelAt(0, 0, 1)}, ${rawVelAt(0, 0, 2)}, ${rawVelAt(0, 0, 3)}`);
   const sliceOnlyPlan = volumeNodeValue({ id: 22, type: "volume_transform", on: true, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], slice_on: true, slice_offset: 0.5, slice_width: 0.5, slice_ramp: 1, slice_axis: "x" });
-  const sliceOnly = applyVolumeProcessingChain(makePayload([0.5, 1, 0.2]), [sliceOnlyPlan], {});
-  check("volume_transform slice-only pass leaves velocity untouched", sliceOnly.velocity.length === cells * 4);
+  const sliceInput = makePayload([0.5, 1, 0.2]);
+  for (let i = 0; i < cells; i++) {
+    sliceInput.velocity[i * 4] = (i % 9) + 1;
+    sliceInput.velocity[i * 4 + 1] = -((i % 5) + 1);
+    sliceInput.velocity[i * 4 + 2] = 0.25;
+  }
+  const sliceSnapshot = sliceInput.velocity.slice();
+  const sliceOnly = applyVolumeProcessingChain(sliceInput, [sliceOnlyPlan], {});
+  check("volume_transform slice-only pass leaves velocity untouched",
+    sliceOnly.velocity.length === cells * 4 && sliceOnly.velocity.every((v, i) => v === sliceSnapshot[i]) && sliceOnly.velocity.some((v) => v !== 0),
+    `${sliceOnly.velocity.length} values, first ${sliceOnly.velocity[0]}, input ${sliceSnapshot[0]}`);
   check("mesh rotation schema default is zero and has X/Y/Z rows",
     JSON.stringify(NODE_SCHEMAS.import.defaults.mesh.rotation) === "[0,0,0]" && JSON.stringify(NODE_SCHEMAS.mesh_import.defaults.mesh.rotation) === "[0,0,0]" && NODE_SCHEMAS.import.sections.some((sec) => sec.fields && sec.fields.some((f) => f.path === "mesh.rotation.0")),
     JSON.stringify(NODE_SCHEMAS.import.defaults.mesh.rotation));
