@@ -1757,6 +1757,13 @@ function applyDomainView(view) {
   state.web.domainView = next;
   syncWeb();
   try { state.engine.setDomainView(next); } catch (err) { state.web.domainView = 0; }
+  if (state.secondEngine) {
+    // The picker lists the primary domains; keep the second engine on its
+    // composite view when the selected index does not exist there.
+    const count = typeof state.secondEngine.domainCount === "function" ? state.secondEngine.domainCount() : 0;
+    const valid = next === 0 || next === 255 || (next >= 1 && next <= count);
+    try { state.secondEngine.setDomainView(valid ? next : 0); } catch (err) {}
+  }
   state.fieldsDirty = true;
   state.renderDirty = true;
   state.lastRenderAt = 0;
@@ -1786,6 +1793,13 @@ function syncSecondEngine(json, res, mode = "update") {
     const target = state.engine ? state.engine.frame() : 0;
     if (target > 0) state.secondEngine.step(target);
   } else state.secondEngine.updateProject(secondJson);
+  // Keep a newly activated second engine on the primary's selected domain
+  // view (Boxes 255 clears it too); fall back to composite when the picker
+  // index does not exist on the second engine.
+  const view = Number(state.web.domainView) || 0;
+  const count = typeof state.secondEngine.domainCount === "function" ? state.secondEngine.domainCount() : 0;
+  const valid = view === 0 || view === 255 || (view >= 1 && view <= count);
+  try { state.secondEngine.setDomainView(valid ? view : 0); } catch (err) {}
   state.secondLoaded = true;
 }
 function projectWithModulation() {

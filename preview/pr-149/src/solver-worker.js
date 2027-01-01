@@ -49,6 +49,13 @@ function secondProjectFrom(json) {
   try { return secondSimulationProject(JSON.parse(json)); } catch (err) { return null; }
 }
 
+function applySecondDomainView(se) {
+  const view = typeof engine.domainView === "function" ? engine.domainView() : 0;
+  const count = typeof se.domainCount === "function" ? se.domainCount() : 0;
+  const valid = view === 0 || view === 255 || (view >= 1 && view <= count);
+  se.setDomainView(valid ? view : 0);
+}
+
 async function ensureSecondEngine() {
   if (secondEngine) return secondEngine;
   if (!wasmUrl) throw new Error("the solver worker is not loaded yet");
@@ -179,6 +186,7 @@ async function handle({ id, cmd, args = {} }) {
         se.loadProject(secondJson, args.res);
         const target = engine.frame();
         if (target > 0) se.step(target);
+        applySecondDomainView(se);
       } else {
         secondEngine = null;
       }
@@ -197,6 +205,7 @@ async function handle({ id, cmd, args = {} }) {
           const target = engine.frame();
           if (target > 0) se.step(target);
         } else se.updateProject(secondJson);
+        applySecondDomainView(se);
       } else {
         secondEngine = null;
       }
