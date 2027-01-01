@@ -3,7 +3,7 @@
 // Modulator: Constant, Oscillator, Combine and the generic Math and Time
 // shift modes. The Rust twin tests are
 // crates/openember-graph/tests/v061_web_node_math.rs and v062_web_node_math.rs.
-import { wave, oscillatorValue, constantModulatorValue, modulatorNodeValue, importNodeValue, meshImportFrameAt, meshImportFramePath, vdbImportFrameAt, vdbImportFramePath, vdbImportPathAt, vdbImportSequenceCount, isEvaluatedNode, genericWrites, applyGenericWrites, isIntegerTarget, colourRampSample, colourRampPacked, colourRampSourceCode, colourSelectorSample, colourAdjustApply, colourAdjustIsIdentity, colourChain, colourLook, colourNodeValue, flameRampColour, flameRampCoordinate, parseCameraFile, parseMidiFile, cameraAim, cameraOrbitDirection, cameraShotPose, midiVelocityAt, midiRouteValue } from "../src/node-math.js";
+import { wave, oscillatorValue, constantModulatorValue, modulatorNodeValue, importNodeValue, meshImportFrameAt, meshImportFramePath, vdbImportFrameAt, vdbImportFramePath, vdbImportPathAt, vdbImportSequenceCount, isEvaluatedNode, genericWrites, applyGenericWrites, isIntegerTarget, colourRampSample, colourRampPacked, colourRampSourceCode, colourSelectorSample, colourAdjustApply, colourAdjustIsIdentity, colourChain, colourLook, colourNodeValue, flameRampColour, flameRampCoordinate, volumeNodeValue, volumeRemapSample, volumeCurveSample, volumeRemapTransform, volumeSliceSample, volumeBlendCell, isVolumeNode, parseCameraFile, parseMidiFile, cameraAim, cameraOrbitDirection, cameraShotPose, midiVelocityAt, midiRouteValue } from "../src/node-math.js";
 import { webLightPlan, webLightNodes, lightIsOn, spotLightDirection, directionalLightDirection, WEB_VOLUME_LIGHT_LIMIT } from "../src/light-list.js";
 
 const near = (a, b) => Math.abs(a - b) < 1e-4;
@@ -456,6 +456,76 @@ for (const [blend, weight, expected] of combineCases) {
   check("MIDI JSON note list refuses malformed text", /note list bad\.json is not valid JSON/.test(midiErr), midiErr);
 }
 
+// ---- v0.69.0: volume processing node kinds ------------------------------
+{
+  // Merge RemapParams::sample fixtures.
+  check("remap default sample 0.51 -> 0.5", near(volumeRemapSample({ low: 0.02, high: 1.0, curve: 1.0, clamp: true }, 0.51), 0.5), String(volumeRemapSample({ low: 0.02, high: 1.0, curve: 1.0, clamp: true }, 0.51)));
+  check("remap curve 2 sample 0.51 -> 0.25", near(volumeRemapSample({ low: 0.02, high: 1.0, curve: 2.0, clamp: true }, 0.51), 0.25));
+  check("remap open clamp sample 1.5 -> 1.510204", near(volumeRemapSample({ low: 0.02, high: 1.0, curve: 1.0, clamp: false }, 1.5), 1.510204));
+  check("volume curve smooth at 0.5 -> 0.5", near(volumeCurveSample([0, 0.2, 0.8, 1], "smooth", 0.5), 0.5));
+
+  // Split Volume Processing: Remap fixtures.
+  const vr = { id: 1, type: "volume_remap", on: true, active: true, source: "smoke", source_range: [0, 2], target_range: [0.1, 1.5], interpolation: "smooth", remapping_curve: [0, 0.2, 0.8, 1], operator: "add_sub", masking_source: "none", masking_range: [0, 1] };
+  check("volume_remap add_sub source 1 target 0.1 -> 0.9", near(volumeRemapTransform(vr, 1.0, 0.1, 0.0), 0.9), String(volumeRemapTransform(vr, 1.0, 0.1, 0.0)));
+  const vrm = { ...vr, masking_source: "height", masking_range: [0.1, 0.9] };
+  check("volume_remap masked height 0.5 -> 0.5", near(volumeRemapTransform(vrm, 1.0, 0.1, 0.5), 0.5), String(volumeRemapTransform(vrm, 1.0, 0.1, 0.5)));
+  for (const [operator, want] of [["replace", 0.8], ["min", 0.1], ["max", 0.8], ["multiply", 0.08]]) {
+    const got = volumeRemapTransform({ ...vr, operator }, 1.0, 0.1, 0.0);
+    check(`volume_remap ${operator} -> ${want}`, near(got, want), String(got));
+  }
+  check("volume_remap inactive is off", volumeNodeValue({ id: 1, type: "volume_remap", on: true, active: false }).on === false);
+  const vrPlan = volumeNodeValue({ ...vr, source: "noise", target: "all", operator: "add_sub", interpolation: "smooth", masking_source: "height" });
+  check("volume_remap plan codes match desktop enums", vrPlan.on === true && vrPlan.source === 11 && vrPlan.target === 5 && vrPlan.operator === 1 && vrPlan.interpolation === 1 && vrPlan.masking === 7, JSON.stringify(vrPlan));
+
+  // Transform slice mask and plan.
+  const sliceNode = { id: 2, type: "volume_transform", slice_on: true, slice_offset: 0.2, slice_width: 0.3, slice_ramp: 1.5 };
+  check("volume slice sample 0.35 -> 0.35355338", near(volumeSliceSample(sliceNode, 0.35), 0.35355338), String(volumeSliceSample(sliceNode, 0.35)));
+  check("volume slice off -> 1", volumeSliceSample({ ...sliceNode, slice_on: false }, 0.35) === 1);
+  const trPlan = volumeNodeValue({ id: 2, type: "volume_transform", on: true, position: [0.5, 0, 0], rotation: [0, 45, 0], scale: [1, 0, -0.0005], slice_on: true, slice_axis: "z" });
+  check("volume_transform plan radians, safe scale and axis", trPlan.on === true && trPlan.xform_on === true && trPlan.slice_on === true && near(trPlan.rotation_rad[1], Math.PI / 4) && near(trPlan.scale[1], 0.001) && near(trPlan.scale[2], -0.001) && trPlan.slice_axis === 2, JSON.stringify(trPlan));
+  check("volume_transform default is off", volumeNodeValue({ id: 2, type: "volume_transform" }).on === false);
+
+  // Blend cell arithmetic from crates/openember-render/src/blend.rs.
+  for (const [mode, want] of [["mix", 0.5], ["add", 0.6], ["max", 0.5], ["multiply", 0.38]]) {
+    const got = volumeBlendCell(mode, 0.4, 0.8, 0.25);
+    check(`volume blend cell ${mode} a=0.4 b=0.8 f=0.25 -> ${want}`, near(got, want), String(got));
+  }
+  const blendNode = { id: 3, type: "blend", on: true, mode: "multiply", factor: 0.75 };
+  const blendWires = [{ from: { node: 1, pin: { kind: "volume", direction: "output" } }, to: { node: 3, pin: { kind: "volume", direction: "input" } } }, { from: { node: 2, pin: { kind: "simulation", direction: "output" } }, to: { node: 3, pin: { kind: "simulation", direction: "input" } } }];
+  const blendPlan = volumeNodeValue(blendNode, { nodes: [blendNode], links: blendWires });
+  check("blend plan is on only with both wires", blendPlan.on === true && blendPlan.mode === "multiply" && near(blendPlan.factor, 0.75) && blendPlan.smoke && blendPlan.temperature && blendPlan.age && volumeNodeValue(blendNode, { nodes: [blendNode], links: [] }).on === false, JSON.stringify(blendPlan));
+
+  // Merged Blur, Remap, Transform plans.
+  const blurPlan = volumeNodeValue({ id: 4, type: "blur", radius: 3, passes: 7 });
+  check("blur plan clamps passes to 3", blurPlan.on === true && blurPlan.radius === 3 && blurPlan.passes === 3, JSON.stringify(blurPlan));
+  check("blur radius 0 is off", volumeNodeValue({ id: 4, type: "blur", radius: 0, passes: 2 }).on === false);
+  const remapPlan = volumeNodeValue({ id: 5, type: "remap" });
+  check("remap plan defaults match desktop", remapPlan.on === true && remapPlan.low === 0.02 && remapPlan.high === 1 && remapPlan.curve === 1 && remapPlan.clamp === true, JSON.stringify(remapPlan));
+  const trMerged = volumeNodeValue({ id: 6, type: "transform", position: [0.5, 0, 0], rotation: [0, 90, 0], scale: [1, 0, -0.0005] });
+  check("merged transform plan radians and safe scale", trMerged.on === true && near(trMerged.rotation_rad[1], Math.PI / 2) && near(trMerged.scale[1], 0.001) && near(trMerged.scale[2], -0.001), JSON.stringify(trMerged));
+  check("merged transform default is off", volumeNodeValue({ id: 6, type: "transform" }).on === false);
+
+  // Split Volume Processing: Blur plan.
+  const vbPlan = volumeNodeValue({ id: 7, type: "volume_blur", on: true, post_process: "sharpen", motion_blur_intensity: 0.8, smoke_style: "gaussian", temperature_style: "box", fuel_style: "none", flames_style: "gaussian", sharpen: [0, 0.2, 0, 0, 0], dilate: [0.1, 0.2, 0.3, 0.4, 0.5], dilate_softness: 0.2 });
+  check("volume_blur sharpen plan matches desktop codes", vbPlan.on === true && vbPlan.mode === 2 && vbPlan.styles.join(",") === "2,1,0,2" && vbPlan.sharpen[1] === 0.2 && near(vbPlan.motion_blur_intensity, 0.8) && near(vbPlan.dilate_softness, 0.2), JSON.stringify(vbPlan));
+  check("volume_blur default is off", volumeNodeValue({ id: 7, type: "volume_blur" }).on === false && volumeNodeValue({ id: 7, type: "volume_blur" }).mode === 0);
+
+  // Split Volume Processing: Blend plan.
+  const vblend = { id: 8, type: "volume_blend", on: true, mode: "add", factor: 0.4, blend_smoke: true, blend_temperature: true, blend_age: true };
+  const vbWires = [{ from: { node: 1, pin: { kind: "volume", direction: "output" } }, to: { node: 8, pin: { kind: "volume", direction: "input" } } }, { from: { node: 2, pin: { kind: "simulation", direction: "output" } }, to: { node: 8, pin: { kind: "simulation", direction: "input" } } }];
+  const vblendPlan = volumeNodeValue(vblend, { nodes: [vblend], links: vbWires });
+  check("volume_blend plan on with wires, off without", vblendPlan.on === true && vblendPlan.mode === "add" && near(vblendPlan.factor, 0.4) && volumeNodeValue(vblend, { nodes: [vblend], links: [] }).on === false, JSON.stringify(vblendPlan));
+  check("volume_blend all channels off is off", volumeNodeValue({ ...vblend, blend_smoke: false, blend_temperature: false, blend_age: false }, { nodes: [vblend], links: vbWires }).on === false);
+
+  for (const type of ["blur", "remap", "transform", "blend", "volume_blur", "volume_remap", "volume_transform", "volume_blend"]) {
+    const node = { id: 9, type };
+    check(`${type} is an evaluated volume node`, isVolumeNode(type) && isEvaluatedNode(node) && volumeNodeValue(node) !== null);
+  }
+}
+
+if (failed) { console.log(`node kinds check failed: ${failed}`); process.exit(1); }
+console.log("node kinds check passed: mod_constant, oscillator, generic math, combine, time shift, import playback, volume processing plans, parameter wiring and colour graph kinds match the desktop fixtures");
+
 // ---- v0.69.0 item 7: desktop light node kinds in the web volumetric list ----
 {
   const graph = (nodes) => ({ nodes, links: [] });
@@ -486,4 +556,4 @@ for (const [blend, weight, expected] of combineCases) {
 }
 
 if (failed) { console.log(`node kinds check failed: ${failed}`); process.exit(1); }
-console.log("node kinds check passed: mod_constant, oscillator, generic math, combine, time shift, import playback, camera/MIDI file readers, parameter wiring, colour graph kinds and desktop light node mapping match the desktop fixtures");
+console.log("node kinds check passed: mod_constant, oscillator, generic math, combine, time shift, import playback, volume processing plans, camera/MIDI file readers, parameter wiring, colour graph kinds and desktop light node mapping match the desktop fixtures");

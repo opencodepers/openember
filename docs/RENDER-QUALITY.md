@@ -280,8 +280,11 @@ emission; cooler smoke keeps full absorption, so the flame core stays bright
 under a dark rolling smoke body. The default 0 leaves the old image unchanged.
 The sheet solver adds `flame_curl` (0..8, 1/s) and `flame_tear` (0..50, 1/s);
 `scene_column` uses curl 3.2, tear 6.0, lean 14 degrees and split 0.9. This VM
-has no Vulkan runtime, so no 0.60.0 still or gradient number was measured;
-`docs/LOOK-REVIEW.md` carries the baseline proofs and the open items.
+had no Vulkan runtime in 0.60.0, so no 0.60.0 still or gradient number was
+measured; `docs/LOOK-REVIEW.md` carries the baseline proofs and the open items.
+Note (0.68.0): the 0.60.0 rule that shear above the tear threshold quenches
+the sheet was replaced; tear now shapes and pushes the sheet with bounded
+terms and never quenches. See the 0.68.0 addendum below.
 
 
 ## 0.67.0: real 0.60.0 proof stills (curl/tear on and off)
@@ -313,3 +316,58 @@ default), because 256³ adaptive stills were not practical on this shared
   silhouette only 1-5%); coarse 640x360 one-sample dither. Details and the full
   table are in `docs/LOOK-REVIEW.md`; raw metrics are in
   `docs/benchmarks/v0.67.0.json`.
+
+## 0.68.0: curl/tear shape without quenching
+
+The 0.60.0 shear quench is gone on both CPU `combust_sheet` and GPU
+`sheet_combust`/`sheet_swirl`. The reaction band `exp(-xb²)` always reacts;
+tear adds a bounded burn modulation `1 + 0.15 * (sat - 0.5)` (0.925..1.075) on
+the sheet and curl rate and a bounded sideways push along the rotated shear
+direction (`min(tear * sat * band * dt * 0.5, 0.25)`); curl adds
+`0.25 * curl * (curl_mag / (curl_mag + 4)) * band`; combined lateral clamp is
+±0.25 (tear 0) or ±0.35 (tear > 0). curl=tear=0 keeps the old path bit-for-bit.
+Fresh default is 3.2 / 6.0 (`SimulationParams::default()`, `scene_campfire`,
+`scene_plume`, `scene_column`); `base_sim` zeroes both for smoke presets,
+`SimParams::default()` stays 0/0.
+
+Twelve frame-30 stills (`scene_campfire`, `scene_column`; 128³ and 256³; off
+0/0, quiet 3.2/6.0, strong 8.0/50.0) were rendered on the same host and
+quality as 0.67.0 (`pfwjag8orq`, Xeon E-2386G 4 threads, 15 GiB, no hardware
+GPU, CPU reference solver + llvmpipe LLVM 20.1.2 / Mesa 25.2.8, 640x360,
+1 sample, SSAA 1, fixed `substeps=2`):
+`docs/measurements/v0.68.0-{campfire,column}-{off,quiet,strong}-{128,256}-f30.png`.
+All 12 were viewed; all have 0 clipped pixels; full values are in
+`docs/benchmarks/v0.68.0.json`.
+
+- Acceptance target: fire pixels within ±10% and fire mean luminance within
+  ±3% of off at quiet (3.2/6.0). Measured over both scenes and resolutions:
+  fire pixels -5.4%..+0.5%, luminance -1.3%..+0.4%. Strong (8.0/50.0):
+  -4.6%..+0.8% and -1.9%..+0.4%. No combination is quenched.
+- Campfire quiet: 128³ 29344 px / 144.14 lum vs off 29856 / 143.59 (edge mean
+  178.20 vs 172.67, height 168 vs 171, tilt 23.48 vs 28.74 px, roughness
+  0.0244 vs 0.0231, perimeter/area 0.0984 vs 0.0939); 256³ 49624 / 175.97 vs
+  off 49356 / 178.31 (edge 245.95 vs 245.85, height 209 vs 208, tilt 22.42 vs
+  18.65 px, roughness 0.0106 vs 0.0094, perimeter/area 0.0453 vs 0.0404).
+  Strong 256³ 49733 / 174.97, tilt 22.66, roughness 0.0105, perimeter/area
+  0.0455.
+- Column quiet: 128³ 28500 px / 138.25 lum vs off 30121 / 138.09 (edge 98.93
+  vs 96.19, height 360 = 360, tilt 43.90 vs 43.78 px, roughness 0.0240 vs
+  0.0191, perimeter/area 0.0924 vs 0.0716, p90 horizontal thickness 109 vs
+  177 px); 256³ 28543 / 149.09 vs off 29090 / 149.26 (edge 144.80 vs 141.85,
+  tilt 41.04 vs 39.22 px, roughness 0.0268 vs 0.0237, perimeter/area 0.1052
+  vs 0.0912, thickness med/p90 24/124 vs 24/127, fire-vs-silhouette gap 69.43
+  vs 72.07, core p99 210,193,154 vs 211,193,154). Strong 128³ 28730 / 138.20,
+  edge 99.23, roughness 0.0259, perimeter/area 0.1005.
+- 128³ sweep, 18 cases (curl {0.8, 3.2, 8} at tear 6; tear {1, 6, 12, 50} at
+  curl 3.2; off; 4/12; 8/6; 8/50): no quench. Lowest fire count 27736 px
+  (column, 8/6, -7.9% of off), highest 30626 (column, 3.2/50, +1.7%);
+  brightness within ±0.63% of off. The old quench point is removed over the
+  whole tested 0..8 / 0..50 range; no untested quench point is claimed.
+- What still looks wrong: both scenes keep the 0.67.0 soft rounded blobs and
+  the straight column stem with a blunt cap; quiet adds only subtle ragged
+  edges and slight lean, not razor-thin curling sheets or a tall rolling smoke
+  stack. The 640x360 one-sample dither remains.
+- Honest limits: no hardware GPU, no timing run and no speedup claim; proofs
+  fix `substeps=2` and frame 30; sweep is 128³ two scenes only; CPU/GPU parity
+  is shown by the pinned tests on llvmpipe, not by every proof still.
+  `docs/LOOK-REVIEW.md` has the default reasoning and open items.

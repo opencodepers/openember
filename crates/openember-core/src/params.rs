@@ -95,14 +95,14 @@ pub struct SimParams {
     /// sweep and the GPU stops when it is at or below this tolerance.
     pub pressure_tolerance: f32,
     /// Curl strength of the thin-sheet flame solver, in inverse seconds. The
-    /// solver reads local flow vorticity, boosts the reaction sheet where the
-    /// gas curls, and adds a baroclinic swirl along the temperature gradient.
-    /// Zero leaves the old combustion path bit for bit.
+    /// solver reads local flow vorticity, adds a bounded burn boost, and adds
+    /// a baroclinic swirl along the temperature gradient. Zero leaves the old
+    /// combustion path bit for bit.
     pub flame_curl: f32,
     /// Tear threshold of the thin-sheet flame solver, in inverse seconds.
-    /// Where local shear strain exceeds this value the sheet quenches and
-    /// leaves unburned fuel, so the flame tears into separate wisps. Zero
-    /// turns tearing off.
+    /// Above this local shear strain the solver adds a bounded sideways tear
+    /// push and a bounded 0.925..1.075 modulation of the sheet burn, so the
+    /// flame tears into wisps without quenching. Zero turns tearing off.
     pub flame_tear: f32,
 }
 

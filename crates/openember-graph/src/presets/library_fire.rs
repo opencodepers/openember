@@ -302,6 +302,8 @@ pub fn scene_campfire_document() -> Document {
                 sim.ignition_temperature = 0.40;
                 sim.reaction_sheet = 12.0;
                 sim.sheet_thickness = 0.12;
+                sim.flame_curl = 3.2;
+                sim.flame_tear = 6.0;
                 sim.smoke_dissipation = 0.0;
                 sim.temperature_dissipation = 0.80;
                 sim.buoyancy = 5.5;
@@ -355,6 +357,8 @@ pub fn scene_plume_document() -> Document {
         ignition_temperature: 0.40,
         reaction_sheet: 12.0,
         sheet_thickness: 0.12,
+        flame_curl: 3.2,
+        flame_tear: 6.0,
         ..base_sim()
     };
     let mut graph = crate::Graph::default();
