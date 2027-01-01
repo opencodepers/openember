@@ -259,7 +259,7 @@ function genericNodeNote(type) {
   }
   if (isVolumeNode(type)) {
     return type.startsWith("volume_")
-      ? "The browser evaluates this Volume Processing node with the desktop maths and parameter names, shows the plan here and through window.__openember.nodeValue, and applies the active wired chain to a copy of the solver fields before the viewport upload (up to 64³; larger grids keep the plan only). Remap, Transform, Slice and Blend arithmetic match desktop; Blend uses the second live solver output as its second operand when the graph has a second Simulation node (matching desktop); with one solver volume it uses the processed volume at the Blend step (the result of upstream chain nodes), so Mix and Max return the first operand unchanged while Add and Multiply act on the processed field; the web fields have no age channel, and Volume Blur runs once per field cell rather than per ray sample."
+      ? "The browser evaluates this Volume Processing node with the desktop maths and parameter names, shows the plan here and through window.__openember.nodeValue, and applies the active wired chain to a copy of the solver fields before the viewport upload (up to 64³; larger grids keep the plan only). Remap, Transform, Slice and Blend arithmetic match desktop; Blend uses the second live solver output as its second operand when the graph has a second Simulation node (matching desktop); with one solver volume it uses the processed volume at the Blend step (the result of upstream chain nodes), so Mix and Max return the first operand unchanged while Add and Multiply act on the processed field; the web fields carry a smoke age channel (Blend age switch and target all remap), and Volume Blur runs once per field cell rather than per ray sample."
       : "The browser evaluates this volume node with the desktop maths and parameter names, shows the plan here and through window.__openember.nodeValue, and applies the active wired chain to a copy of the solver fields before the viewport upload (up to 64³; larger grids keep the plan only). Blur, Remap and Transform use the desktop formulas; the solver output stays unchanged.";
   }
   if (type === "colour_ramp" || type === "gradient_map" || type === "colour_adjust" || type === "colour" || type === "colour_selector") {
@@ -2287,7 +2287,7 @@ function resizeCanvas() {
   state.lastRenderAt = 0;
 }
 function zeroStats() {
-  return { cells: state.engine?.cells?.() || 0, densitySum: 0, densityMax: 0, temperatureSum: 0, temperatureMax: 0, fuelSum: 0, speedSum: 0, speedMax: 0 };
+  return { cells: state.engine?.cells?.() || 0, densitySum: 0, densityMax: 0, temperatureSum: 0, temperatureMax: 0, fuelSum: 0, ageSum: 0, ageMax: 0, speedSum: 0, speedMax: 0 };
 }
 // ---------- solver device limits ----------
 function solverLimits() {
@@ -2348,12 +2348,40 @@ function adoptSolverReply(r) {
     state.solver.payload = { kind: "webgl2", res: r.packed.res, cells: r.packed.cells, fields: r.packed.fields, velocity: r.packed.velocity, pressureScale: r.packed.pressureScale ?? 1.0e-4 };
     state.fieldsDirty = true;
   } else if (r.raw) {
-    state.solver.payload = { kind: "webgl1", res: r.raw.res, cells: r.raw.cells, density: r.raw.density, temperature: r.raw.temperature, velocity: r.raw.velocity, fuel: r.raw.fuel };
+    state.solver.payload = { kind: "webgl1", res: r.raw.res, cells: r.raw.cells, density: r.raw.density, temperature: r.raw.temperature, velocity: r.raw.velocity, fuel: r.raw.fuel, age: r.raw.age || new Float32Array(r.raw.cells) };
     state.fieldsDirty = true;
   }
   state.renderDirty = true;
   state.lastRenderAt = 0;
   return r;
+}
+// Field totals for a payload that passed through the volume processing chain
+// (packed RGBA WebGL 2 or separate WebGL 1 arrays), so fields() stays the
+// solver state while the processed age and density can be checked too.
+function payloadFieldStats(p) {
+  if (!p) return null;
+  let dSum = 0, dMax = 0, aSum = 0, aMax = 0;
+  const cells = Number(p.cells) || 0;
+  if (p.fields instanceof Float32Array) {
+    const f = p.fields;
+    for (let i = 0; i < cells; i++) {
+      const d = f[i * 4];
+      dSum += d; if (d > dMax) dMax = d;
+      const a = f[i * 4 + 3];
+      aSum += a; if (a > aMax) aMax = a;
+    }
+  } else if (p.density instanceof Float32Array) {
+    for (let i = 0; i < cells; i++) {
+      const d = p.density[i];
+      dSum += d; if (d > dMax) dMax = d;
+      const a = p.age instanceof Float32Array ? p.age[i] : 0;
+      aSum += a; if (a > aMax) aMax = a;
+    }
+  } else return null;
+  return {
+    cells, densitySum: +dSum.toFixed(2), densityMax: +dMax.toFixed(3),
+    ageSum: +aSum.toFixed(3), ageMax: +aMax.toFixed(4),
+  };
 }
 async function fieldPayload() {
   // WebGL 2 takes RGBA buffers packed inside the solver (worker or main);
@@ -2383,7 +2411,7 @@ async function fieldPayload() {
     const maxCells = Number(state.volumeMaxCells) || VOLUME_CPU_MAX_CELLS;
     if (state.solver.enabled && state.solver.client) {
       const r = await state.solver.client.call("volume-chain", { chain, time, raw: solverRaw(), maxCells });
-      state.volumePass = { mode: "worker", chain: chain.length, cells: r.cells, processMs: +Number(r.processMs || 0).toFixed(2), applied: r.applied !== false, maxCells, second: Boolean(r.second), secondCells: r.secondCells || 0 };
+      state.volumePass = { mode: "worker", chain: chain.length, cells: r.cells, processMs: +Number(r.processMs || 0).toFixed(2), applied: r.applied !== false, maxCells, stats: payloadFieldStats(r.payload), second: Boolean(r.second), secondCells: r.secondCells || 0 };
       return r.payload;
     }
     // Main-thread path: the second live solver output is the Blend second
@@ -2393,7 +2421,7 @@ async function fieldPayload() {
       : null;
     const t0 = performance.now();
     const out = applyVolumeProcessingGraph(raw, evaluated, { time, second: secondRaw, maxCells });
-    state.volumePass = { mode: "main", chain: chain.length, cells: raw.cells, processMs: +(performance.now() - t0).toFixed(2), applied: out !== raw, maxCells, second: Boolean(secondRaw), secondCells: secondRaw?.cells || 0 };
+    state.volumePass = { mode: "main", chain: chain.length, cells: raw.cells, processMs: +(performance.now() - t0).toFixed(2), applied: out !== raw, maxCells, stats: payloadFieldStats(out), second: Boolean(secondRaw), secondCells: secondRaw?.cells || 0 };
     return out;
   } catch (err) {
     console.error("volume processing pass skipped:", err);
@@ -4251,6 +4279,12 @@ async function adoptProject(project, { presetId = null, description = "", title 
   state.view = AOV_TABS[state.web.aov] ?? 0;
   paintViewTabs();
   try { state.engine.setDomainView(state.web.domainView); } catch (err) { state.web.domainView = 0; }
+  if (state.secondEngine) {
+    const count = typeof state.secondEngine.domainCount === "function" ? state.secondEngine.domainCount() : 0;
+    const view = Number(state.web.domainView) || 0;
+    const valid = view === 0 || view === 255 || (view >= 1 && view <= count);
+    try { state.secondEngine.setDomainView(valid ? view : 0); } catch (err) {}
+  }
   state.camera = cameraFromProject(project);
   state.presetId = presetId;
   state.selected = { kind: "node", id: simNode()?.id };
@@ -6019,11 +6053,12 @@ function fieldStats() {
   if (state.solver.enabled) return state.solver.stats || zeroStats();
   if (!state.engine || !state.engine.res()) return null;
   const f = state.engine.fields();
-  let dSum = 0, tSum = 0, fSum = 0, dMax = 0, tMax = 0, vSum = 0, vMax = 0;
+  let dSum = 0, tSum = 0, fSum = 0, aSum = 0, dMax = 0, tMax = 0, vSum = 0, vMax = 0, aMax = 0;
   for (let i = 0; i < f.cells; i++) {
     const d = f.density[i]; dSum += d; if (d > dMax) dMax = d;
     const t = f.temperature[i]; tSum += t; if (t > tMax) tMax = t;
     fSum += f.fuel[i];
+    const a = f.age ? f.age[i] : 0; aSum += a; if (a > aMax) aMax = a;
     const vx = f.velocity[i * 3], vy = f.velocity[i * 3 + 1], vz = f.velocity[i * 3 + 2];
     const sp = Math.sqrt(vx * vx + vy * vy + vz * vz);
     vSum += sp; if (sp > vMax) vMax = sp;
@@ -6031,7 +6066,8 @@ function fieldStats() {
   return {
     cells: f.cells, densitySum: +dSum.toFixed(2), densityMax: +dMax.toFixed(3),
     temperatureSum: +tSum.toFixed(2), temperatureMax: +tMax.toFixed(3),
-    fuelSum: +fSum.toFixed(2), speedSum: +vSum.toFixed(2), speedMax: +vMax.toFixed(3),
+    fuelSum: +fSum.toFixed(2), ageSum: +aSum.toFixed(3), ageMax: +aMax.toFixed(4),
+    speedSum: +vSum.toFixed(2), speedMax: +vMax.toFixed(3),
   };
 }
 const api = {
