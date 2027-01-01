@@ -16,6 +16,7 @@ import { NODE_SCHEMAS, ADD_MENU_GROUPS, NODE_TYPE_LABELS } from "./node-schemas.
 import { modulatorNodeValue, volumeNodeValue, isVolumeNode, importNodeValue, isEvaluatedNode, genericWrites, colourNodeValue, isColourNode, parseCameraFile, parseMidiFile, cameraShotPose } from "./node-math.js";
 import { hdrUrlFor, parseSkyHdr, parseSkyHdrStream } from "./sky-hdr.js";
 import { webLightNodes, webLightPlan, lightIsOn, LIGHT_TYPE_LABELS, WEB_VOLUME_LIGHT_LIMIT } from "./light-list.js";
+import { applyVolumeProcessingGraph, volumeProcessingChain, VOLUME_CPU_MAX_CELLS } from "./volume-processing.js";
 
 const NODE_W = 156;
 const NODE_H = 56;
@@ -251,8 +252,8 @@ function genericNodeNote(type) {
   }
   if (isVolumeNode(type)) {
     return type.startsWith("volume_")
-      ? "The browser evaluates this Volume Processing node with the desktop maths and parameter names and shows the resulting plan here and through window.__openember.nodeValue (post process mode and styles, remap operator/range/curve, transform and slice, or blend settings). The web viewport does not run the Volume Processing shader pass yet; the desktop app applies it to the rendered volume."
-      : "The browser evaluates this volume node with the desktop maths and parameter names and shows the resulting plan here and through window.__openember.nodeValue (blur radius/passes, remap levels/curve/clamp, transform radians and safe scale, or blend settings with wire readiness). The web viewport does not run volume blur, remap, transform or blend passes yet; the desktop app applies them to the rendered volume.";
+      ? "The browser evaluates this Volume Processing node with the desktop maths and parameter names, shows the plan here and through window.__openember.nodeValue, and applies the active wired chain to a copy of the solver fields before the viewport upload (up to 64³; larger grids keep the plan only). Remap, Transform, Slice and Blend arithmetic match desktop; Blend uses the original solver volume as its second operand because the page has one solver volume and has no age channel, and Volume Blur runs once per field cell rather than per ray sample."
+      : "The browser evaluates this volume node with the desktop maths and parameter names, shows the plan here and through window.__openember.nodeValue, and applies the active wired chain to a copy of the solver fields before the viewport upload (up to 64³; larger grids keep the plan only). Blur, Remap and Transform use the desktop formulas; the solver output stays unchanged.";
   }
   if (type === "colour_ramp" || type === "gradient_map" || type === "colour_adjust" || type === "colour" || type === "colour_selector") {
     return "The browser evaluates this colour node with the desktop maths and parameter names (ramp sampling/packing, selector, gradient map, hue/saturation/brightness/contrast adjust, flat colour) and shows the value here and through window.__openember.colourValue. When the node is wired into the Render Colour input, the evaluated colour look drives the viewport (background, smoke shade colour, and the flame colour ramp); without a wired colour node the viewport keeps the plain Render look and the gas-temperature blackbody flame.";
@@ -2262,8 +2263,22 @@ function adoptSolverReply(r) {
 function fieldPayload() {
   // WebGL 2 takes RGBA buffers packed inside the solver (worker or main);
   // WebGL 1 needs the separate fields.
-  if (state.solver.enabled) return state.solver.payload;
-  return state.renderer && state.renderer.api === "webgl2" ? state.engine.packed() : state.engine.fields();
+  const raw = state.solver.enabled
+    ? state.solver.payload
+    : (state.renderer && state.renderer.api === "webgl2" ? state.engine.packed() : state.engine.fields());
+  if (!raw) return raw;
+  // v0.70.0 item 7: the active volume processing chain runs on a copy of the
+  // solver fields before upload; the solver payload is never mutated and an
+  // empty chain returns the raw payload unchanged.
+  try {
+    const chain = volumeProcessingChain(graph());
+    if (!chain.length) return raw;
+    const time = (state.frame || 0) / Math.max(1, nodeValueFps());
+    return applyVolumeProcessingGraph(raw, graph(), { time });
+  } catch (err) {
+    console.error("volume processing pass skipped:", err);
+    return raw;
+  }
 }
 async function drawNow(time) {
   if (!state.renderer || !state.engine) return;
@@ -5842,6 +5857,8 @@ const api = {
   modulatorWrites: () => genericWrites(graph(), state.frame || 0, nodeValueFps()).map((w) => ({ node: w.node, param: w.param, value: w.value })),
   solverProject: () => JSON.parse(projectWithModulation()),
   colourValue: (id) => colourNodeValue(graph(), Number(id)),
+  volumeChain: () => volumeProcessingChain(graph()).map((p) => ({ id: p.id, type: p.type, kind: p.kind })),
+  volumeProcessing: () => ({ maxCells: VOLUME_CPU_MAX_CELLS, chain: volumeProcessingChain(graph()).map((p) => ({ id: p.id, type: p.type, kind: p.kind })) }),
   benchmarkSolver,
   hardwareReport,
   loadPreset,

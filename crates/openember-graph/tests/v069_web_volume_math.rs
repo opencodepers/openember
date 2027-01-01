@@ -1,7 +1,8 @@
 //! v0.69.0 item 6: desktop fixtures shared with the browser volume-node
 //! evaluator (`web/src/node-math.js` and `web/scripts/check-node-kinds.mjs`).
-//! The browser evaluates the saved parameters and shows the resulting plan;
-//! the web viewport does not run the volume processing shader passes yet.
+//! The browser evaluates the saved parameters, shows the resulting plan, and
+//! since v0.70.0 applies the active wired chain to a copy of the field buffers
+//! before upload (`web/src/volume-processing.js`, CPU pass up to 64³).
 
 use openember_graph::params::{
     CurveInterp, ModOperator, ModSource, PostProcessMode, RemapParams, SliceAxis, VolumeBlend,

@@ -983,6 +983,50 @@ try {
     await pause(page);
   };
 
+  // v0.70.0 item 7: wired volume processing nodes run in the viewport on a
+  // copy of the solver fields. Build campfire-night with a Volume Processing:
+  // Remap between Simulation and Render, active then inactive, and check the
+  // pixels change and return when the node is off.
+  section("Volume processing nodes in the viewport");
+  {
+    const volumeProject = (name, active) => {
+      const p = campProject();
+      p.document.name = name;
+      const g = p.document.graph;
+      const vsim = g.nodes.find((n) => n.type === "simulation");
+      const vrender = g.nodes.find((n) => n.type === "render");
+      g.links = g.links.filter((l) => !(l.from?.node === vsim.id && l.to?.node === vrender.id));
+      const vid = Math.max(0, ...g.nodes.map((n) => Number(n.id) || 0)) + 1;
+      g.next_id = Math.max(Number(g.next_id) || 0, vid + 1);
+      g.nodes.push({
+        id: vid, name: "Volume Remap", canvas: [500, 400], type: "volume_remap",
+        on: true, active, source: "smoke", noise_seed: 1, noise_scale: 1.0, noise_position: [0, 0, 0],
+        noise_speed: 0.0, noise_octaves: 3, noise_lacunarity: 2.0, noise_gain: 0.5, constant_amplitude: 1.0,
+        target: "smoke", operator: "multiply", source_range: [0.0, 0.002], target_range: [0.5, 2.0],
+        interpolation: "linear", remapping_curve: [0, 1 / 3, 2 / 3, 1], masking_source: "none", masking_range: [0, 1],
+      });
+      g.links.push({ from: { node: vsim.id, pin: { kind: "simulation", direction: "output" } }, to: { node: vid, pin: { kind: "simulation", direction: "input" } } });
+      g.links.push({ from: { node: vid, pin: { kind: "volume", direction: "output" } }, to: { node: vrender.id, pin: { kind: "volume", direction: "input" } } });
+      return p;
+    };
+    const probeVolume = async (name, active) => {
+      await openTempProject(name, volumeProject(name, active));
+      await page.click("#btn-reset");
+      await page.evaluate(() => window.__openember.stepFrames(20));
+      const chain = await page.evaluate(() => window.__openember.volumeChain());
+      const probe = await page.evaluate(() => window.__openember.renderNow());
+      return { chain, probe };
+    };
+    const vOn = await probeVolume("volume-remap-on", true);
+    const vOff = await probeVolume("volume-remap-off", false);
+    const vAgain = await probeVolume("volume-remap-on-again", true);
+    const vChanged = Math.abs(vOn.probe.mean - vOff.probe.mean) > 0.05 || vOn.probe.brightPixels !== vOff.probe.brightPixels;
+    numbers.volumeProcessing = { onChain: vOn.chain, offChain: vOff.chain, on: { mean: vOn.probe.mean, bright: vOn.probe.brightPixels }, off: { mean: vOff.probe.mean, bright: vOff.probe.brightPixels }, again: { mean: vAgain.probe.mean, bright: vAgain.probe.brightPixels } };
+    ok("a wired Volume Processing: Remap runs on the viewport field copy, changes the image, and returns when the node is off",
+      vOn.chain.length === 1 && vOn.chain[0].type === "volume_remap" && vOff.chain.length === 0 && vAgain.chain.length === 1 && vChanged && Math.abs(vOn.probe.mean - vAgain.probe.mean) < 0.01 && vOn.probe.brightPixels > 5 && vOff.probe.brightPixels > 5,
+      `chain ${JSON.stringify(vOn.chain.map((c) => c.type))} / off ${JSON.stringify(vOff.chain)}; mean on ${vOn.probe.mean} vs off ${vOff.probe.mean}, again ${vAgain.probe.mean}; bright ${vOn.probe.brightPixels}/${vOff.probe.brightPixels}`);
+  }
+
   // v0.69.0 item 7: desktop light node kinds (Point, Spot, Directional,
   // Ambient and Volume Light) in the web volumetric list.
   section("Desktop light node kinds in the web volumetric list");

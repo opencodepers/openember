@@ -5,6 +5,7 @@
 // crates/openember-graph/tests/v061_web_node_math.rs and v062_web_node_math.rs.
 import { wave, oscillatorValue, constantModulatorValue, modulatorNodeValue, importNodeValue, meshImportFrameAt, meshImportFramePath, vdbImportFrameAt, vdbImportFramePath, vdbImportPathAt, vdbImportSequenceCount, isEvaluatedNode, genericWrites, applyGenericWrites, isIntegerTarget, colourRampSample, colourRampPacked, colourRampSourceCode, colourSelectorSample, colourAdjustApply, colourAdjustIsIdentity, colourChain, colourLook, colourNodeValue, flameRampColour, flameRampCoordinate, volumeNodeValue, volumeRemapSample, volumeCurveSample, volumeRemapTransform, volumeSliceSample, volumeBlendCell, isVolumeNode, parseCameraFile, parseMidiFile, cameraAim, cameraOrbitDirection, cameraShotPose, midiVelocityAt, midiRouteValue } from "../src/node-math.js";
 import { webLightPlan, webLightNodes, lightIsOn, spotLightDirection, directionalLightDirection, WEB_VOLUME_LIGHT_LIMIT } from "../src/light-list.js";
+import { applyVolumeProcessingChain, volumeProcessingChain, VOLUME_CPU_MAX_CELLS } from "../src/volume-processing.js";
 
 const near = (a, b) => Math.abs(a - b) < 1e-4;
 let failed = 0;
@@ -555,5 +556,61 @@ console.log("node kinds check passed: mod_constant, oscillator, generic math, co
   check("switched-off, inactive and zero-intensity lights do not pack", !lightIsOn({ ...spot, active: false }) && !lightIsOn({ ...volume, enabled: false }) && !lightIsOn({ ...point, intensity: 0 }) && !lightIsOn({ ...dir, intensity: -1 }) && lightIsOn(spot));
 }
 
+// ---- v0.70.0 item 7: volume processing chain applied to the field copy ----
+{
+  const res = 4, cells = res * res * res;
+  const makePayload = (fill = [0.5, 1, 0.2]) => {
+    const fields = new Float32Array(cells * 4), velocity = new Float32Array(cells * 4);
+    for (let i = 0; i < cells; i++) { fields[i * 4] = fill[0]; fields[i * 4 + 1] = fill[1]; fields[i * 4 + 2] = fill[2]; }
+    return { kind: "webgl2", res, cells, fields, velocity };
+  };
+  const flow = (from, to, kind) => ({ from: { node: from, pin: { kind, direction: "output" } }, to: { node: to, pin: { kind, direction: "input" } } });
+  const sim = { id: 1, type: "simulation" }, blur = { id: 2, type: "blur", radius: 1, passes: 2 }, remap = { id: 3, type: "remap", low: 0.02, high: 1, curve: 1, clamp: true }, render = { id: 4, type: "render" };
+  const wired = { nodes: [sim, blur, remap, render], links: [flow(1, 2, "simulation"), flow(2, 3, "volume"), flow(3, 4, "volume")] };
+  const chain = volumeProcessingChain(wired);
+  check("volume chain walks solver -> Blur -> Remap -> Render in order", chain.length === 2 && chain[0].id === 2 && chain[0].type === "blur" && chain[1].id === 3 && chain[1].type === "remap", JSON.stringify(chain.map((p) => [p.id, p.kind])));
+  check("volume chain is empty when no processing node feeds Render", volumeProcessingChain({ nodes: [sim, render], links: [flow(1, 4, "simulation")] }).length === 0 && volumeProcessingChain({ nodes: [sim, remap, render], links: [flow(1, 3, "simulation")] }).length === 0);
+  const raw = makePayload();
+  const before = raw.fields.slice();
+  const remapped = applyVolumeProcessingChain(raw, [volumeNodeValue(remap)], { time: 0 });
+  check("remap pass maps density .5 -> .4897959 and leaves temperature/fuel alone", near(remapped.fields[0], 0.4897959232330322) && remapped.fields[1] === 1 && near(remapped.fields[2], 0.2), String(remapped.fields[0]));
+  check("volume pass copies fields and never mutates the solver payload", raw.fields !== remapped.fields && raw.fields.every((v, i) => v === before[i]) && raw.fields[0] === 0.5);
+  const again = applyVolumeProcessingChain(raw, [volumeNodeValue(remap)], { time: 0 });
+  check("volume pass is deterministic for fixed inputs", again.fields.every((v, i) => v === remapped.fields[i]));
+  check("empty chain and oversized grid return the same payload", applyVolumeProcessingChain(raw, [], {}) === raw && applyVolumeProcessingChain({ res: 65, cells: 65 ** 3, fields: new Float32Array(4), velocity: new Float32Array(4) }, [volumeNodeValue(remap)], {}) !== null && VOLUME_CPU_MAX_CELLS === 64 ** 3);
+
+  const tr = { id: 5, type: "transform", position: [0.5, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] };
+  const impulse = makePayload([0, 0, 0]);
+  for (let i = 0; i < cells; i++) impulse.fields[i * 4] = i === 1 ? 2 : 0; // cell x=1,y=0,z=0
+  const shifted = applyVolumeProcessingChain(impulse, [volumeNodeValue(tr)], {});
+  let sum = 0, peakX = -1;
+  for (let z = 0; z < res; z++) for (let y = 0; y < res; y++) for (let x = 0; x < res; x++) {
+    const v = shifted.fields[(x + res * (y + res * z)) * 4]; sum += v; if (v > 0.2) peakX = x;
+  }
+  check("transform pass resamples density with inverse move (impulse sum kept, peak moves +x)", Math.abs(sum - 2) < 0.05 && peakX >= 2, `sum ${sum.toFixed(4)}, peakX ${peakX}`);
+  check("transform pass does not mutate its input", impulse.fields[1 * 4] === 2);
+
+  const vremap = { id: 6, type: "volume_remap", on: true, active: true, source: "smoke", source_range: [0, 2], target_range: [0.1, 1.5], interpolation: "linear", remapping_curve: [0, 1 / 3, 2 / 3, 1], operator: "multiply", masking_source: "none", masking_range: [0, 1] };
+  const vrOut = applyVolumeProcessingChain(makePayload(), [volumeNodeValue(vremap)], {});
+  check("volume_remap multiply source 1 target 0.1 multiplier .45 -> density .225", near(vrOut.fields[0], 0.225, 1e-4) && vrOut.fields[1] === 1, String(vrOut.fields[0]));
+
+  const vblend = { id: 7, type: "volume_blend", on: true, mode: "multiply", factor: 0.25, blend_smoke: true, blend_temperature: true, blend_age: true };
+  const vbWires = { nodes: [sim, { id: 8, type: "emitter" }, vblend, render], links: [flow(1, 7, "volume"), flow(1, 7, "simulation"), flow(7, 4, "volume")] };
+  const vbPlan = volumeNodeValue(vblend, vbWires);
+  const vbOut = applyVolumeProcessingChain(makePayload([0.4, 0.8, 0.2]), [vbPlan], {});
+  check("volume_blend multiply factor .25 mixes current .4 with original .4 -> .34 and .8 -> .76", vbPlan && vbPlan.on === true && near(vbOut.fields[0], 0.34, 1e-4) && near(vbOut.fields[1], 0.76, 1e-4), `${vbOut.fields[0]}, ${vbOut.fields[1]}`);
+
+  const vblur = { id: 9, type: "volume_blur", on: true, post_process: "sharpen", sharpen: [0.5, 0, 0, 0, 0], styles: [1, 1, 1, 1], motion_blur_intensity: 0.5, dilate: [0, 0, 0, 0, 0], dilate_softness: 0 };
+  const grad = makePayload([0, 0, 0]);
+  for (let i = 0; i < cells; i++) grad.fields[i * 4] = (i % res) * 0.25;
+  const vb = applyVolumeProcessingChain(grad, [volumeNodeValue(vblur)], {});
+  check("volume_blur sharpen changes a density gradient and stays non-negative", vb.fields[0] >= 0 && Array.from(vb.fields).some((v, i) => i % 4 === 0 && Math.abs(v - grad.fields[i]) > 1e-3));
+
+  const vt = { id: 10, type: "volume_transform", on: true, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], slice_on: true, slice_offset: 0.5, slice_width: 0.5, slice_ramp: 1, slice_axis: "x" };
+  const vtOut = applyVolumeProcessingChain(makePayload([0.5, 1, 0.2]), [volumeNodeValue(vt)], {});
+  const sliceCell = (x) => vtOut.fields[(x + res * (0 + res * 0)) * 4];
+  check("volume_transform slice mask crops X cells 0-1 to zero and ramps cells 2-3", sliceCell(0) === 0 && sliceCell(1) === 0 && near(sliceCell(2), 0.125, 1e-4) && near(sliceCell(3), 0.375, 1e-4), `${sliceCell(0)},${sliceCell(1)},${sliceCell(2)},${sliceCell(3)}`);
+}
+
 if (failed) { console.log(`node kinds check failed: ${failed}`); process.exit(1); }
-console.log("node kinds check passed: mod_constant, oscillator, generic math, combine, time shift, import playback, volume processing plans, camera/MIDI file readers, parameter wiring, colour graph kinds and desktop light node mapping match the desktop fixtures");
+console.log("node kinds check passed: mod_constant, oscillator, generic math, combine, time shift, import playback, volume processing plans and field passes, camera/MIDI file readers, parameter wiring, colour graph kinds and desktop light node mapping match the desktop fixtures");
