@@ -3242,6 +3242,39 @@ try {
       return out;
     });
     ok("browser VDB import rejects zero, negative and non-finite unit scales", badVdb.length === 4 && badVdb.every((r) => r === "ok"), badVdb.join(" "));
+    // Hostile 512^3 header fixture in the real browser path: export a small
+    // real VDB, rewrite its file_bbox_max metadata to 511, and check the import
+    // refuses with the budget figures without changing the live volume.
+    const hostileVdb = await vPage.evaluate(async () => {
+      const bytes = (await window.__openember.exportVdb({ unitScale: 1, upAxis: "y" })).bytes;
+      const out = new Uint8Array(bytes);
+      const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
+      const needle = new TextEncoder().encode("file_bbox_max");
+      let patched = 0;
+      for (let i = 0; i + needle.length <= out.length; i++) {
+        let match = true;
+        for (let k = 0; k < needle.length; k++) if (out[i + k] !== needle[k]) { match = false; break; }
+        if (!match) continue;
+        let p = i + needle.length;
+        const typeLen = view.getUint32(p, true); p += 4;
+        const type = String.fromCharCode(...out.slice(p, p + typeLen)); p += typeLen;
+        const size = view.getUint32(p, true); p += 4;
+        if (type !== "vec3i" || size !== 12) continue;
+        for (let axis = 0; axis < 3; axis++) view.setInt32(p + axis * 4, 511, true);
+        patched++;
+        i = p + 11;
+      }
+      const before = window.__openember.status();
+      let message = "";
+      try { await window.__openember.importVdbBytes(out, { unitScale: 1, upAxis: "y" }); }
+      catch (err) { message = String(err.message || err); }
+      const after = window.__openember.status();
+      return { bytes: out.length, patched, message, before: before.web?.vdbUnitScale, after: after.web?.vdbUnitScale };
+    });
+    numbers.vdbBudget = hostileVdb;
+    ok("browser VDB import refuses a hostile 512^3 header fixture with the budget figures and limit",
+      hostileVdb.patched === 2 && /VDB source budget exceeded/.test(hostileVdb.message) && /header declares 2 grid\(s\)/.test(hostileVdb.message) && /512x512x512/.test(hostileVdb.message) && /134217728/.test(hostileVdb.message) && /536870912/.test(hostileVdb.message) && /402653184/.test(hostileVdb.message) && /384 MiB/.test(hostileVdb.message) && hostileVdb.before === hostileVdb.after,
+      `${hostileVdb.bytes}-byte fixture, ${hostileVdb.patched} bbox patches, message "${hostileVdb.message.slice(0, 220)}"`);
     ok("VDB import page has no console errors", vErrors.length === 0, vErrors.join(" | ").slice(0, 220));
     await vCtx.close();
   }
