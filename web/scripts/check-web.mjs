@@ -3236,10 +3236,11 @@ try {
     await iPage.waitForTimeout(150);
     const camReopened = await iPage.evaluate((id) => window.__openember.nodeImport(id), camReopenId);
     const camReopenPanel = await iPage.locator("#details").innerText();
-    numbers.importFiles.cameraRoundTrip = { savedBytes: importSaved.buf.length, savedPosition: importSavedNode?.position, reopened: camReopened };
-    ok("camera file data is runtime only: the saved project keeps the node defaults and reopen asks for the file again",
-      importSavedNode && Array.isArray(importSavedNode.position) && importSavedNode.position[0] === 2 && importSavedNode.position[1] === 1 && importSavedNode.position[2] === 2 && camReopened === null && /No local file loaded in this page yet/.test(camReopenPanel),
-      `saved position ${JSON.stringify(importSavedNode?.position)}; reopened loaded ${camReopened === null ? "null" : "value"}`);
+    numbers.importFiles.cameraRoundTrip = { savedBytes: importSaved.buf.length, savedKeys: Object.keys(importSavedNode || {}), reopened: camReopened };
+    const runtimeKeysSaved = ["position", "target", "field_of_view"].filter((k) => importSavedNode && importSavedNode[k] !== undefined);
+    ok("camera file data is runtime only: the saved project omits position, target and field of view, and reopen asks for the file again",
+      Boolean(importSavedNode) && importSavedNode.type === "camera_import" && runtimeKeysSaved.length === 0 && camReopened === null && /No local file loaded in this page yet/.test(camReopenPanel),
+      `saved runtime keys ${runtimeKeysSaved.join(",") || "none"}; reopened loaded ${camReopened === null ? "null" : "value"}`);
 
     function importVlq(value) {
       const bytes = [value & 0x7f];
