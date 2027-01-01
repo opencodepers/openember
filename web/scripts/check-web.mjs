@@ -1061,21 +1061,24 @@ try {
       await openTempProject(name, ageProject(name, active));
       await page.click("#btn-reset");
       await page.evaluate((n) => window.__openember.stepFrames(n), frames);
-      const stats = await page.evaluate(() => window.__openember.fields());
       const chain = await page.evaluate(() => window.__openember.volumeChain());
       const probe = await page.evaluate(() => window.__openember.renderNow());
+      const volume = await page.evaluate(() => window.__openember.volumeProcessing());
+      // The solver fields() stats are the raw state; the processed payload
+      // stats are recorded on the last volume pass when a chain ran.
+      const stats = active ? volume.last?.stats : await page.evaluate(() => window.__openember.fields());
       return { stats, chain, probe: { mean: probe.mean, hash: probe.hash, bright: probe.brightPixels } };
     };
     const age10 = await probeAge("age-10", 10, false);
     const age20 = await probeAge("age-20", 20, false);
     const age20Remap = await probeAge("age-20-remap", 20, true);
-    numbers.smokeAge = { age10: age10.stats, age20: age20.stats, age20Remap: { ageSum: age20Remap.stats.ageSum, ageMax: age20Remap.stats.ageMax, densitySum: age20Remap.stats.densitySum, chain: age20Remap.chain, probe: age20Remap.probe } };
+    numbers.smokeAge = { age10: age10.stats, age20: age20.stats, age20Remap: { stats: age20Remap.stats, chain: age20Remap.chain, probe: age20Remap.probe } };
     ok("the solver exposes smoke age in seconds like density and temperature and it grows with frame time",
       age10.stats.ageMax > 0 && age10.stats.ageSum > 0 && age20.stats.ageMax > age10.stats.ageMax && age20.stats.ageSum >= age10.stats.ageSum,
       `10 frames ageSum ${age10.stats.ageSum}, ageMax ${age10.stats.ageMax}; 20 frames ageSum ${age20.stats.ageSum}, ageMax ${age20.stats.ageMax}`);
     ok("a target-all Volume Remap scales smoke age and density through the volume chain",
-      age20Remap.chain.length === 1 && age20Remap.chain[0].type === "volume_remap" && age20Remap.stats.ageMax > age20.stats.ageMax * 1.5 && age20Remap.stats.densitySum > age20.stats.densitySum * 1.5,
-      `ageMax ${age20.stats.ageMax} -> ${age20Remap.stats.ageMax}, densitySum ${age20.stats.densitySum} -> ${age20Remap.stats.densitySum}, probe mean ${age20.probe.mean} -> ${age20Remap.probe.mean}`);
+      age20Remap.chain.length === 1 && age20Remap.chain[0].type === "volume_remap" && Boolean(age20Remap.stats) && age20Remap.stats.ageMax > age20.stats.ageMax * 1.5 && age20Remap.stats.densitySum > age20.stats.densitySum * 1.5,
+      `ageMax ${age20.stats.ageMax} -> ${age20Remap.stats?.ageMax}, densitySum ${age20.stats.densitySum} -> ${age20Remap.stats?.densitySum}, probe mean ${age20.probe.mean} -> ${age20Remap.probe.mean}`);
 
     // v0.71.0 item 2: the same 64³ fixture with Blur + Volume Remap runs on
     // the main thread with ?worker=0 (before) and in the solver worker by

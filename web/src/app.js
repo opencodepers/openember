@@ -2318,6 +2318,34 @@ function adoptSolverReply(r) {
   state.lastRenderAt = 0;
   return r;
 }
+// Field totals for a payload that passed through the volume processing chain
+// (packed RGBA WebGL 2 or separate WebGL 1 arrays), so fields() stays the
+// solver state while the processed age and density can be checked too.
+function payloadFieldStats(p) {
+  if (!p) return null;
+  let dSum = 0, dMax = 0, aSum = 0, aMax = 0;
+  const cells = Number(p.cells) || 0;
+  if (p.fields instanceof Float32Array) {
+    const f = p.fields;
+    for (let i = 0; i < cells; i++) {
+      const d = f[i * 4];
+      dSum += d; if (d > dMax) dMax = d;
+      const a = f[i * 4 + 3];
+      aSum += a; if (a > aMax) aMax = a;
+    }
+  } else if (p.density instanceof Float32Array) {
+    for (let i = 0; i < cells; i++) {
+      const d = p.density[i];
+      dSum += d; if (d > dMax) dMax = d;
+      const a = p.age instanceof Float32Array ? p.age[i] : 0;
+      aSum += a; if (a > aMax) aMax = a;
+    }
+  } else return null;
+  return {
+    cells, densitySum: +dSum.toFixed(2), densityMax: +dMax.toFixed(3),
+    ageSum: +aSum.toFixed(3), ageMax: +aMax.toFixed(4),
+  };
+}
 async function fieldPayload() {
   // WebGL 2 takes RGBA buffers packed inside the solver (worker or main);
   // WebGL 1 needs the separate fields.
@@ -2344,12 +2372,12 @@ async function fieldPayload() {
     time = (state.frame || 0) / Math.max(1, nodeValueFps());
     if (state.solver.enabled && state.solver.client) {
       const r = await state.solver.client.call("volume-chain", { chain, time, raw: solverRaw() });
-      state.volumePass = { mode: "worker", chain: chain.length, cells: r.cells, processMs: +Number(r.processMs || 0).toFixed(2) };
+      state.volumePass = { mode: "worker", chain: chain.length, cells: r.cells, processMs: +Number(r.processMs || 0).toFixed(2), stats: payloadFieldStats(r.payload) };
       return r.payload;
     }
     const t0 = performance.now();
     const out = applyVolumeProcessingGraph(raw, evaluated, { time });
-    state.volumePass = { mode: "main", chain: chain.length, cells: raw.cells, processMs: +(performance.now() - t0).toFixed(2) };
+    state.volumePass = { mode: "main", chain: chain.length, cells: raw.cells, processMs: +(performance.now() - t0).toFixed(2), stats: payloadFieldStats(out) };
     return out;
   } catch (err) {
     console.error("volume processing pass skipped:", err);
