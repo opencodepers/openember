@@ -2,6 +2,55 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.70.0] — 2027-01-01
+
+Round on `main` after the released `v0.69.0` (tag on PR #133 merge commit
+`90b87817876a66b7dc84b43df3b8072e88dbe3bd`, release id `506341735`, 9 assets,
+notes 9833 chars). Workspace/CLI version `0.70.0`, web package
+`0.70.0-web.1`. No `v0.70.0` tag or release was created in this round. The
+250 ms gate was left untouched. Software-only measurements; no hardware GPU,
+display, Houdini, Safari, Firefox or phone check was made.
+
+- **Item 1 — triage and v0.69.0 release housekeeping.** No open issues; PR #133
+  answered and squash-merged; tag `v0.69.0` created on `90b8781`, release
+  id `506341735` with 9 assets and notes 9833 characters equal to
+  `docs/releases/v0.69.0.md`; PR #133 follow-ups fixed (CPU profile device
+  label, CPU burner holes, CPU notice workbench case). `docs/benchmarks/v0.69.0.json`
+  `app_version` corrected to `0.68.0` while `target_release` stays `0.69.0`.
+  `docs/measurements/v0.70.0-item1.md`.
+- **Item 2 — domain view picker flake.** Root cause: `drawNow` cleared
+  `fieldsDirty` after `await upload`, dropping a worker view reply that set it
+  during the await; now cleared before and restored on error. Before: Boxes
+  128 bright pixels (mean 18.6); after: Boxes **0** (mean 12.28), Composite
+  462 (56.69), Main 411 (51.83), Embers 445 (52.87). No threshold changed.
+  PR #134; `docs/measurements/v0.70.0-item2.md`.
+- **Item 3 — web particle export node parity.** Export dialog initializes
+  from and writes back the saved Export: Particles node, adds spawn-range
+  controls and passes `spawn_range` through `oe_particles_export_range` to the
+  shared desktop rows; node mapping, write-back, reopen and folder resume 3
+  checks passed. PR #135; `docs/measurements/v0.70.0-item3.md`.
+- **Item 4 — web imported OBJ viewport.** OBJ triangles are retained in memory
+  and drawn in the viewport through the render worker and WebGL 1/2 with
+  desktop placement and Rendering rows; probe: on 6 lines / 2 triangles /
+  mean 49.44, off 0 / 0 / 52.34. PR #136; `docs/measurements/v0.70.0-item4.md`.
+- **Item 5 — web Pressure and Six Point AOVs.** CPU pressure packs into
+  velocity alpha; WebGL 2 draws 13 AOV passes in desktop order; PNG,
+  flipbook, EXR and multi-layer EXR carry both layers. PR #137;
+  `docs/measurements/v0.70.0-item5.md`.
+- **Item 6 — web volume-light shadow taps.** Follows desktop Self-shadow
+  steps (0 disables, clamp 0..16, max(taps,2)); taps 0/4/8 means
+  46.39 / 46.11 / 45.99, hashes 2168636543 / 455417407 / 1260350614.
+  PR #138; `docs/measurements/v0.70.0-item6.md`.
+- **Item 7 — web volume processing chain.** Active wired chain runs on a copy
+  of the viewport fields up to 64³ (32³ fixture 111.7 ms, density sum
+  445.3795 -> 238.5849); CodeRabbit findings fixed; synchronous page-thread
+  pass recorded as an open limit. PR #139;
+  `docs/measurements/v0.70.0-item7.md`.
+- **Item 8 — docs and proof batch.** README, CHANGELOG, ROADMAP, PARITY,
+  `docs/releases/v0.70.0.md`, one measurement per shipped item, workbench
+  cases and DESIGN_AUDIT entries; version bumped to `0.70.0` / `0.70.0-web.1`.
+  `docs/measurements/v0.70.0-item8.md`.
+
 ## [0.69.0] — 2027-01-01
 
 VDB budget, per-domain import seeding, import file loading, MP4 refusal,

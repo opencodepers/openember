@@ -872,3 +872,32 @@ here); CI workbench-shots and the browser check cover them. The owner should
 check panel wrapping and switch states in dark/light by eye, and the visual
 look of Point/Spot/Directional beams on a real GPU. No hardware GPU, display,
 Safari, Firefox or phone check was made.
+
+## v0.70.0 docs batch: web parity controls and workbench cases (item 8, 2027-01-01)
+
+- **New workbench cases.** `Imported mesh viewport (0.70.0)` (default OBJ file
+  input, loaded summary line, hidden/off note, disabled input);
+  `Particle spawn range controls (0.70.0)` (default spawn start/end and stream,
+  combined-file state, invalid spawn range error, disabled state);
+  `Pressure and Six Point AOV controls (0.70.0)` (default buttons, selected
+  WebGL 2 buttons, WebGL 1 fallback note); and `Volume processing viewport
+  note (0.70.0)` (applied readout, plan-only 96³ readout, chain-off note). They
+  reuse the existing S2 Picker, NumberField, TextInput, secondary/accent
+  Button and HelpText classes plus the existing `wbRange`, `wbPicker`,
+  `wbInput`, `field` and `nodeValueLine` helpers; no colour, font-size, spacing
+  or radius literal is added. The existing item 1 CPU notice case, item 6
+  self-shadow note and item 7 plan readouts are unchanged.
+- **Defects fixed in this turn (item 4).** The first CI run of PR #136 failed
+  because the overlay received a lens-only `effectiveFrameCamera()` with no
+  eye; it now resolves `effectiveCamera(effectiveFrameCamera(), w, h)` before
+  projecting. No visual defect was observed by eye on this VM (Playwright
+  Chromium is unavailable here), so screenshots were not viewed. Owner
+  eye-check: dark/light and comfortable/compact captures of the four new cases
+  and the proxy controls, spawn-range row wrapping and error state, mesh file
+  input truncation, AOV button selected contrast, volume note wrapping at
+  1440x900 and narrow width.
+- **Owner eye-checks for the round.** CPU notice banner contrast/wrapping/glyph;
+  export dialog spawn-range rows; mesh overlay colour/wire visibility; new AOV
+  buttons/panel; volume processing note; real-GPU look of Pressure/Six Point,
+  volume-light shadow taps and mesh overlay against the volume; OS native
+  dialog; hardware GPU, Houdini, Safari, Firefox and phone checks.
