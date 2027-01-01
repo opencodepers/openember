@@ -773,6 +773,23 @@ before/after screenshots remain unverified (no display/Vulkan on this VM).
   by eye, and try the two folder pickers in a browser with the File System
   Access API.
 
+## v0.69.0 per-domain import seeding (item 3, 2026-01-01)
+
+- **New controls.** The web Export panel's OpenVDB row adds an **Import OBJ**
+  button beside **Import VDB** (file input `#file-mesh-import`), and the VDB
+  Import / Mesh Import / Import nodes add a **Seed domain** number row
+  (`seed_domain`, 0 seeds the first domain, 1 the second). The row uses the
+  existing Spectrum 2 NumberField/Button primitives and tokens only; no new
+  colour, font size, spacing step or radius was added.
+- **Primitives and tokens.** `node design/gen-tokens.mjs --check`,
+  `node design/check-literals.mjs` and `node web/scripts/check-spectrum.mjs`
+  stay green (`literal gate: clean`, Spectrum 2 static checks passed).
+- **Workbench and evidence.** Workbench case **VDB import transform controls**
+  now shows the Import VDB and Import OBJ buttons plus Seed domain number
+  rows in default, second-domain, error and disabled states. The 1440x900 captures were not regenerated on this VM (no Chromium
+  host libraries); CI `workbench-shots` captures the workbench artifact. The
+  owner should check the Export row wrapping and the Seed domain row in dark
+  and light by eye.
 
 ## v0.69.0 volume node evaluation and particle folder picker (item 6, 2027-01-01)
 

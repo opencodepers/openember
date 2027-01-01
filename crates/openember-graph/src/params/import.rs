@@ -234,6 +234,11 @@ pub struct MeshImportParams {
     /// Why the file could not be read, when it could not. Not saved.
     #[serde(skip)]
     pub error: Option<String>,
+    /// Simulation domain that owns this mesh import: 0 seeds the first
+    /// domain, 1 the second, and so on. Saved with the node; desktop behaviour
+    /// is unchanged and uses the main grid.
+    #[serde(default)]
+    pub seed_domain: u32,
 }
 
 impl Default for MeshImportParams {
@@ -245,6 +250,7 @@ impl Default for MeshImportParams {
             bounds_min: [0.0; 3],
             bounds_max: [0.0; 3],
             error: None,
+            seed_domain: 0,
         }
     }
 }
@@ -715,6 +721,11 @@ pub struct VdbImportParams {
     pub loaded_frame: u32,
     /// Why the file could not be read, when it could not. Not saved.
     pub error: Option<String>,
+    /// Simulation domain that owns this volume import: 0 seeds the first
+    /// domain, 1 the second, and so on. Saved with the node; desktop behaviour
+    /// is unchanged and uses the main grid.
+    #[serde(default)]
+    pub seed_domain: u32,
 }
 
 /// Older projects have no import unit scale; 1.0 keeps their files.
@@ -753,6 +764,7 @@ impl Default for VdbImportParams {
             frames_loaded: 0,
             loaded_frame: 0,
             error: None,
+            seed_domain: 0,
         }
     }
 }

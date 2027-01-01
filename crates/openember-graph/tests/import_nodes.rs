@@ -105,6 +105,7 @@ fn an_import_saves_its_file_and_not_its_loaded_numbers() {
             bounds_min: [-0.5, -0.5, -0.5],
             bounds_max: [0.5, 0.5, 0.5],
             error: Some("a stale reason".to_string()),
+            seed_domain: 0,
         }))
         .expect("fits");
     let document = Document::new("imports", graph);

@@ -72,7 +72,18 @@ f 1 3 4
     #[test]
     fn a_quad_is_fanned_into_two_triangles() {
         let text = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf 1 2 3 4\n";
-        assert_eq!(parse(text).expect("a quad parses").len(), 2);
+        let triangles = parse(text).expect("a quad parses");
+        assert_eq!(triangles.len(), 2);
+        // Fan from vertex 1: triangles 123 and 134 cover the whole square
+        // without overlapping (the old sliding window gave 123 and 234).
+        assert_eq!(
+            triangles[0],
+            [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]]
+        );
+        assert_eq!(
+            triangles[1],
+            [[0.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]]
+        );
     }
 
     #[test]

@@ -393,6 +393,50 @@ impl DomainRuntime {
         self.slots.get(index).map(|slot| &slot.grid).copied()
     }
 
+    /// Builds or refreshes the solvers for every configured domain without
+    /// stepping them, so callers can seed one domain before the next step.
+    pub fn prepare(
+        &mut self,
+        configs: &[DomainConfig],
+        fallback_seed: u32,
+    ) -> Result<(), SimError> {
+        self.sync(configs, fallback_seed)
+    }
+
+    /// Replaces one domain's fields with imported data. The three slices must
+    /// match that domain's grid cell count. Returns the grid that was written
+    /// so callers can report its resolution and voxel size.
+    pub fn seed_domain(
+        &mut self,
+        configs: &[DomainConfig],
+        fallback_seed: u32,
+        index: usize,
+        density: &[f32],
+        temperature: &[f32],
+        velocity: &[[f32; 3]],
+    ) -> Result<Grid, SimError> {
+        self.sync(configs, fallback_seed)?;
+        let slot = self
+            .slots
+            .get_mut(index)
+            .ok_or(SimError::InvalidParameter {
+                field: "seed_domain",
+            })?;
+        let expected = slot.grid.cell_count();
+        for found in [density.len(), temperature.len(), velocity.len()] {
+            if found != expected {
+                return Err(SimError::DimensionMismatch { expected, found });
+            }
+        }
+        slot.volume.density.copy_from_slice(density);
+        slot.volume.temperature.copy_from_slice(temperature);
+        slot.volume.velocity.copy_from_slice(velocity);
+        slot.zero = density.iter().all(|value| *value == 0.0)
+            && temperature.iter().all(|value| *value == 0.0)
+            && velocity.iter().all(|value| *value == [0.0; 3]);
+        Ok(slot.grid)
+    }
+
     /// Builds the composite of every enabled domain in list order into the
     /// composite grid, and returns it. Every domain is sampled directly into
     /// the composite in one pass, so no per-domain temporary grid is made.
