@@ -2,8 +2,6 @@
 
 use std::time::{Duration, Instant};
 
-use openember_core::Solver;
-
 use crate::app::{AppError, State};
 use crate::graph_scene;
 use crate::preset_source;
@@ -232,7 +230,7 @@ impl State {
         let mut record = openember_core::FrameRecord::new(
             self.ui.frame,
             self.grid.size,
-            openember_core::Solver::threads(&self.solver),
+            self.solver.threads(),
             self.adapter_name.clone(),
             self.solver.last_substeps(),
         );

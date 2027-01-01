@@ -1,15 +1,15 @@
 //! The classic preset path: the device burner for plume, explosion, candle and
 //! chimney. The graph presets use [`crate::graph_scene`] instead.
 
+use crate::solver::AppSolver;
 use openember_core::{Grid, SimParams};
-use openember_gpu::GpuSolver;
 use openember_ui::{Resolution, ScenePreset};
 
 use crate::app::AppError;
 
 /// Runs the frames a preset needs before the window shows it.
 pub(crate) fn seed(
-    solver: &mut GpuSolver,
+    solver: &mut AppSolver,
     grid: Grid,
     preset: ScenePreset,
     sim: &SimParams,
@@ -40,7 +40,7 @@ pub(crate) fn seed(
 /// Sends one frame of the preset's burner to the device. Explosion frames 0
 /// to 7 are the burst; later frames use a smaller and cooler burner.
 pub(crate) fn inject(
-    solver: &mut GpuSolver,
+    solver: &mut AppSolver,
     preset: ScenePreset,
     frame: u64,
     grid: Grid,

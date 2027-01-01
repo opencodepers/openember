@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::solver::AppSolver;
 use openember_core::{Grid, SimParams};
 use openember_gpu::Gpu;
-use openember_gpu::GpuSolver;
 use openember_graph::{CompiledForce, CompiledMask, Document, EmitterSource, MaskGrid};
 use openember_render::{LookSettings, VolumeRenderer};
 use openember_ui::{RenderKnobs, Resolution, ScenePreset, UiOutput, UiState};
@@ -64,13 +64,16 @@ pub(crate) struct State {
     pub(crate) size: [u32; 2],
     /// Adapter name shown in the UI.
     pub(crate) adapter_name: String,
+    /// True when the simulation runs on the CPU reference solver because no
+    /// suitable GPU adapter was found.
+    pub(crate) cpu_mode: bool,
     pub(crate) egui_ctx: egui::Context,
     pub(crate) egui_winit: Option<egui_winit::State>,
     pub(crate) egui_renderer: egui_wgpu::Renderer,
     pub(crate) renderer: VolumeRenderer,
-    pub(crate) solver: GpuSolver,
+    pub(crate) solver: AppSolver,
     /// The solver of a second Simulation node, when the graph has one.
-    pub(crate) second: Option<GpuSolver>,
+    pub(crate) second: Option<AppSolver>,
     /// The extra grids of the Simulation node and their solvers.
     pub(crate) grids: crate::multigrid::ExtraGrids,
     /// The dynamic simulation domains and their solvers, when more than one
@@ -299,6 +302,8 @@ pub(crate) struct Parts {
     pub(crate) format: wgpu::TextureFormat,
     pub(crate) size: [u32; 2],
     pub(crate) adapter_name: String,
+    /// True when the startup must use the CPU reference solver.
+    pub(crate) cpu_mode: bool,
     /// Frame the headless startup must reach before the first picture.
     pub(crate) frame: Option<u64>,
 }

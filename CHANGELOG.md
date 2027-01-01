@@ -2,6 +2,35 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.69.0] — 2027-01-01
+
+Curl/tear fix in release binaries, desktop CPU fallback without a GPU adapter
+and browser multi-domain emitter fuel injection. Follows `v0.68.0` without
+moving its tag or release. Workspace/CLI `0.69.0`, web package `0.69.0-web.1`.
+Software-only checks; no hardware GPU, display, Houdini, Safari, Firefox or
+phone check was made.
+
+- **Curl/tear fix shipped in binaries.** PR #130 (`d31680470`) is now in
+  release binaries: fresh-scene defaults `flame_curl = 3.2`, `flame_tear = 6.0`,
+  reaction band always active with bounded burn modulation and lateral push;
+  old projects load 0/0 and curl=tear=0 stays bit-for-bit. Proof stills
+  recopied as `docs/measurements/v0.69.0-*-f30.png` and measured in
+  `docs/benchmarks/v0.69.0.json` with the v0.68.0 method (quiet fire pixels
+  -5.4%..+0.5%, luminance -1.3%..+0.4% vs off; no timing run, no speed claim).
+- **Desktop CPU fallback.** `Gpu::new` retries the software fallback adapter;
+  a software adapter or `OPENEMBER_CPU=1` runs the CPU reference solver for the
+  window with snapshot uploads to the renderer, covering presets, graph
+  emitters, masks, colliders, forces, imports, extra grids and the second
+  Simulation node. A theme-token banner with the Octicon alert icon states
+  honestly that the app runs on the CPU with the software adapter. No adapter
+  at all exits with a printed error, not a dead window.
+- **Browser multi-domain emitter fuel injection.** `DomainRuntime` takes a
+  `DomainInjection` via `step_with_injection`, sampling emitter fields into each
+  domain at its bounds; the web engine passes masked fields and unmasked fuel.
+  Test `multi_domain_emitter_fuel_lands_in_the_emitter_domain` proves fuel lands
+  in the right domain and not the other.
+- Docs: `docs/releases/v0.69.0.md`, `README.md`, `docs/ROADMAP.md`.
+
 ## [0.68.0] — 2027-01-01
 
 Release housekeeping, sprite force proof and real folder-picker check. This

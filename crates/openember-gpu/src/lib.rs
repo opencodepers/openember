@@ -226,6 +226,17 @@ fn render_features(adapter: &wgpu::Adapter) -> wgpu::Features {
     features
 }
 
+/// True when an adapter is a software rasteriser on the CPU.
+pub fn adapter_is_software(info: &wgpu::AdapterInfo) -> bool {
+    if info.device_type == wgpu::DeviceType::Cpu {
+        return true;
+    }
+    let name = info.name.to_ascii_lowercase();
+    ["llvmpipe", "lavapipe", "swiftshader", "software", "warp"]
+        .iter()
+        .any(|word| name.contains(word))
+}
+
 /// Everything the app needs to draw and present frames.
 pub struct Gpu {
     /// The window surface.
@@ -238,6 +249,9 @@ pub struct Gpu {
     pub queue: wgpu::Queue,
     /// Current surface configuration.
     pub config: wgpu::SurfaceConfiguration,
+    /// True when the adapter is a software rasteriser (CPU) rather than a
+    /// hardware GPU.
+    pub software: bool,
 }
 
 impl Gpu {
@@ -253,12 +267,20 @@ impl Gpu {
             display: None,
         });
         let surface = instance.create_surface(window)?;
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        let options = |fallback: bool| wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
             compatible_surface: Some(&surface),
-            force_fallback_adapter: false,
+            force_fallback_adapter: fallback,
             apply_limit_buckets: false,
-        }))?;
+        };
+        // Ask for a hardware adapter first. When the machine has none that can
+        // present to the window, retry with the software fallback (lavapipe,
+        // SwiftShader, WARP) so the window still opens and renders.
+        let adapter = match pollster::block_on(instance.request_adapter(&options(false))) {
+            Ok(adapter) => adapter,
+            Err(_) => pollster::block_on(instance.request_adapter(&options(true)))
+                .map_err(GpuError::Adapter)?,
+        };
         let (device, queue) =
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
                 label: Some("openember device"),
@@ -308,6 +330,7 @@ impl Gpu {
         };
         surface.configure(&device, &config);
         let adapter_info = adapter.get_info();
+        let software = adapter_is_software(&adapter_info);
 
         Ok(Self {
             surface,
@@ -315,6 +338,7 @@ impl Gpu {
             device,
             queue,
             config,
+            software,
         })
     }
 

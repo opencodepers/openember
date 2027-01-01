@@ -227,6 +227,32 @@ pub struct DomainStepStats {
     pub order: Vec<usize>,
 }
 
+/// Emitter fields ready to inject into each domain, sampled on the scene grid.
+///
+/// The runtime samples these fields into each domain's own grid at the
+/// domain bounds before the domain steps, so a domain only receives fuel and
+/// heat inside its box. Fields are stored on the source grid (the scene grid):
+/// density, fuel, temperature, velocity and the blend weight per cell.
+#[derive(Clone, Debug)]
+pub struct DomainInjection {
+    /// Grid the fields were sampled on, normally the scene grid.
+    pub grid: Grid,
+    /// First cell of the injected box, in cells on the source grid.
+    pub min: [u32; 3],
+    /// Size of the injected box, in cells. A zero axis means no injection.
+    pub size: [u32; 3],
+    /// Density target per cell.
+    pub density: Vec<f32>,
+    /// Fuel target per cell.
+    pub fuel: Vec<f32>,
+    /// Temperature target per cell.
+    pub temperature: Vec<f32>,
+    /// Velocity target per cell.
+    pub velocity: Vec<[f32; 3]>,
+    /// Blend weight per cell, 0 to 1.
+    pub weight: Vec<f32>,
+}
+
 /// The persistent solvers and buffers of the domains of one Simulation node.
 #[derive(Default)]
 pub struct DomainRuntime {
@@ -331,6 +357,18 @@ impl DomainRuntime {
         base: &SimParams,
         composite_grid: Grid,
     ) -> Result<DomainStepStats, SimError> {
+        self.step_with_injection(configs, base, composite_grid, None)
+    }
+
+    /// Advances every enabled domain once, cheapest to expensive, after
+    /// injecting emitter fields into each domain grid at the domain bounds.
+    pub fn step_with_injection(
+        &mut self,
+        configs: &[DomainConfig],
+        base: &SimParams,
+        composite_grid: Grid,
+        injection: Option<&DomainInjection>,
+    ) -> Result<DomainStepStats, SimError> {
         self.sync(configs, base.turbulence_seed)?;
         let mut stats = DomainStepStats::default();
         let order = Self::step_order(configs, base.turbulence_seed);
@@ -338,6 +376,12 @@ impl DomainRuntime {
             let Some(slot) = self.slots.get_mut(index) else {
                 continue;
             };
+            if let Some(injection) = injection {
+                let config = configs[index].clone().normalized(base.turbulence_seed);
+                if inject_domain(slot, &config, injection) {
+                    slot.zero = false;
+                }
+            }
             if slot.zero {
                 stats.skipped_zero += 1;
                 continue;
@@ -391,6 +435,11 @@ impl DomainRuntime {
     /// The grid of one domain.
     pub fn domain_grid(&self, index: usize) -> Option<Grid> {
         self.slots.get(index).map(|slot| &slot.grid).copied()
+    }
+
+    /// The fuel field of one domain, or `None` when the index is not built yet.
+    pub fn domain_fuel(&self, index: usize) -> Option<&[f32]> {
+        self.slots.get(index).map(|slot| slot.solver.fuel())
     }
 
     /// Builds the composite of every enabled domain in list order into the
@@ -533,6 +582,81 @@ fn ignite(volume: &mut Volume, grid: Grid, seed: u32, index: usize) {
             }
         }
     }
+}
+
+/// Samples the source fields into one domain grid at the domain's bounds and
+/// blends them into the domain's volume and fuel. Returns true when any cell
+/// received a non-zero weight.
+fn inject_domain(slot: &mut Slot, config: &DomainConfig, source: &DomainInjection) -> bool {
+    let grid = slot.grid;
+    let src = source.grid;
+    if source.size.contains(&0) {
+        return false;
+    }
+    let box_cells = source.size[0] as usize * source.size[1] as usize * source.size[2] as usize;
+    if source.density.len() != box_cells
+        || source.fuel.len() != box_cells
+        || source.temperature.len() != box_cells
+        || source.velocity.len() != box_cells
+        || source.weight.len() != box_cells
+    {
+        return false;
+    }
+    let [nx, ny, nz] = grid.size;
+    let extent = [
+        (config.bounds_max[0] - config.bounds_min[0]).max(1.0e-6),
+        (config.bounds_max[1] - config.bounds_min[1]).max(1.0e-6),
+        (config.bounds_max[2] - config.bounds_min[2]).max(1.0e-6),
+    ];
+    let mut touched = false;
+    for z in 0..nz {
+        let wz = config.bounds_min[2] + (z as f32 + 0.5) / nz as f32 * extent[2];
+        let cz = (wz * src.size[2] as f32).floor() as i64;
+        for y in 0..ny {
+            let wy = config.bounds_min[1] + (y as f32 + 0.5) / ny as f32 * extent[1];
+            let cy = (wy * src.size[1] as f32).floor() as i64;
+            for x in 0..nx {
+                let wx = config.bounds_min[0] + (x as f32 + 0.5) / nx as f32 * extent[0];
+                if !(0.0..1.0).contains(&wx)
+                    || !(0.0..1.0).contains(&wy)
+                    || !(0.0..1.0).contains(&wz)
+                {
+                    continue;
+                }
+                let cx = (wx * src.size[0] as f32).floor() as i64;
+                let lx = cx - source.min[0] as i64;
+                let ly = cy - source.min[1] as i64;
+                let lz = cz - source.min[2] as i64;
+                if lx < 0
+                    || ly < 0
+                    || lz < 0
+                    || lx >= source.size[0] as i64
+                    || ly >= source.size[1] as i64
+                    || lz >= source.size[2] as i64
+                {
+                    continue;
+                }
+                let si = lx as usize
+                    + source.size[0] as usize
+                        * (ly as usize + source.size[1] as usize * lz as usize);
+                let w = source.weight[si].clamp(0.0, 1.0);
+                if w <= 0.0 {
+                    continue;
+                }
+                let di = x as usize + nx as usize * (y as usize + ny as usize * z as usize);
+                slot.volume.density[di] += (source.density[si] - slot.volume.density[di]) * w;
+                slot.solver.fuel_mut()[di] += (source.fuel[si] - slot.solver.fuel_mut()[di]) * w;
+                slot.volume.temperature[di] +=
+                    (source.temperature[si] - slot.volume.temperature[di]) * w;
+                for axis in 0..3 {
+                    slot.volume.velocity[di][axis] +=
+                        (source.velocity[si][axis] - slot.volume.velocity[di][axis]) * w;
+                }
+                touched = true;
+            }
+        }
+    }
+    touched
 }
 
 /// Blends one domain volume into the composite grid at the domain bounds.

@@ -28,13 +28,13 @@ impl State {
         // The status figures are read before the fields are borrowed one by one.
         let cells = self.grid.cell_count() as u64;
         let grid = self.grid;
-        let substeps = openember_core::Solver::last_substeps(&self.solver);
-        let peak_velocity = openember_core::Solver::last_peak_velocity(&self.solver);
-        let cfl_reached = openember_core::Solver::last_cfl(&self.solver);
+        let substeps = self.solver.last_substeps();
+        let peak_velocity = self.solver.last_peak_velocity();
+        let cfl_reached = self.solver.last_cfl();
         let profiler_solver = crate::profiler_panel::SolverInfo {
             grid: self.grid.size,
-            threads: openember_core::Solver::threads(&self.solver),
-            gpu: true,
+            threads: self.solver.threads(),
+            gpu: !self.cpu_mode,
             bytes_per_cell: self.solver.bytes_per_cell(),
             substeps,
             peak_velocity,
@@ -46,12 +46,12 @@ impl State {
             frame_ms: self.ui.frame_ms,
             cells_per_s: self.ui.cells_per_s,
             grid: self.grid.size,
-            threads: openember_core::Solver::threads(&self.solver),
+            threads: self.solver.threads(),
             substeps,
             peak_velocity,
             cfl: cfl_reached,
             adapter: adapter_name.clone(),
-            gpu: true,
+            gpu: !self.cpu_mode,
         };
         let facts = crate::layout::StatusFacts {
             vram_used: Some(self.grid_memory_bytes()),
@@ -71,8 +71,8 @@ impl State {
                     picked: self.picked_resolution.size(),
                     particles: self.particle_count,
                     gpu_bytes: cells * 4 * 6,
-                    slabs: self.solver.inject_plan().count,
-                    slab_bytes: self.solver.inject_plan().bytes(24),
+                    slabs: self.solver.inject_plan().0,
+                    slab_bytes: self.solver.inject_plan().1,
                 },
             )
         } else {
@@ -158,6 +158,9 @@ impl State {
                     &default_project_folder,
                 );
             });
+        if self.cpu_mode {
+            crate::status_bar::cpu_notice(ui);
+        }
         crate::status_bar::bar(ui, &facts);
 
         let body = ui.available_rect_before_wrap();

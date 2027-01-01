@@ -30,7 +30,9 @@
 
 use std::cell::{Cell, RefCell};
 
-use openember_core::{CpuSolver, DomainConfig, DomainRuntime, Grid, SimParams, Volume};
+use openember_core::{
+    CpuSolver, DomainConfig, DomainInjection, DomainRuntime, Grid, SimParams, Volume,
+};
 use openember_graph::sample::sprite_puffs_with_scene;
 use openember_graph::{
     ColliderParams, CompiledForce, CompiledMask, EmitterSource, ExportParticlesParams, NodeKind,
@@ -543,6 +545,16 @@ impl Engine {
         // burn in the browser CPU reference solver too.
         let fuel_target = fields.density.clone();
         apply_masks(&mut fields, self.grid, masks);
+        let domain_injection = DomainInjection {
+            grid: self.grid,
+            min: fields.min,
+            size: fields.size,
+            density: fields.density.clone(),
+            fuel: fuel_target.clone(),
+            temperature: fields.temperature.clone(),
+            velocity: fields.velocity.clone(),
+            weight: fields.weight.clone(),
+        };
         let [nx, ny, nz] = self.grid.size;
         if !fields.size.contains(&0) {
             for z in 0..fields.size[2] {
@@ -626,14 +638,15 @@ impl Engine {
         self.substeps = substeps;
         if let Some(configs) = runtime_configs.as_deref() {
             if domains_active_for(configs, self.domain_view) {
-                self.step_domains_with(configs)?;
+                self.step_domains_with(configs, Some(&domain_injection))?;
                 self.runtime_domain_configs = Some(configs.to_vec());
             } else {
                 self.runtime_domain_configs = None;
             }
         } else if self.domains_active() {
             self.runtime_domain_configs = None;
-            self.step_domains()?;
+            let configs = self.domain_configs.clone();
+            self.step_domains_with(&configs, Some(&domain_injection))?;
         } else {
             self.runtime_domain_configs = None;
         }
@@ -648,20 +661,17 @@ impl Engine {
         domains_active_for(&self.domain_configs, self.domain_view)
     }
 
-    /// Steps every enabled domain once (cheapest first), then puts the picked
-    /// view into `self.volume`: the composite, one domain, or nothing for the
-    /// box view. The same `DomainRuntime` the desktop CPU path uses.
-    fn step_domains(&mut self) -> Result<(), String> {
-        let configs = self.domain_configs.clone();
-        self.step_domains_with(&configs)
-    }
-
     /// Steps with the frame's configurations (runtime graph when modulation is
-    /// active, otherwise the stored graph's configurations).
-    fn step_domains_with(&mut self, configs: &[DomainConfig]) -> Result<(), String> {
+    /// active, otherwise the stored graph's configurations), injecting the
+    /// frame's emitter fields into each domain at its bounds.
+    fn step_domains_with(
+        &mut self,
+        configs: &[DomainConfig],
+        injection: Option<&DomainInjection>,
+    ) -> Result<(), String> {
         let stats = self
             .domains
-            .step(configs, &self.sim, self.grid)
+            .step_with_injection(configs, &self.sim, self.grid, injection)
             .map_err(|error| format!("domains: {error}"))?;
         self.domain_steps = stats.stepped as u32;
         self.domain_order = stats.order.iter().map(|index| *index as u32).collect();
@@ -3290,5 +3300,74 @@ mod tests {
             .import_vdb(b"not an OpenVDB file", transform)
             .expect_err("garbage must be rejected");
         assert!(error.contains("vdb import"), "unexpected error {error}");
+    }
+
+    #[test]
+    fn multi_domain_emitter_fuel_lands_in_the_emitter_domain() {
+        use openember_graph::{
+            Document, DomainBlend, EmitterParams, Graph, NodeKind, Pin, PinKind, PinRef, Project,
+            SimDomain, SimulationParams,
+        };
+        let mut graph = Graph::default();
+        let sim = graph
+            .add_node(NodeKind::Simulation(SimulationParams::default()))
+            .unwrap();
+        if let Some(node) = graph.node_mut(sim)
+            && let NodeKind::Simulation(params) = &mut node.kind
+        {
+            let mut left = SimDomain::main(16, 1, None).with_name("Left");
+            left.bounds_min = [0.0, 0.0, 0.0];
+            left.bounds_max = [0.5, 1.0, 1.0];
+            left.blend = DomainBlend::Replace;
+            let mut right = SimDomain::main(16, 1, None).with_name("Right");
+            right.bounds_min = [0.5, 0.0, 0.0];
+            right.bounds_max = [1.0, 1.0, 1.0];
+            right.blend = DomainBlend::Add;
+            params.domains = vec![left, right];
+        }
+        let shape = openember_graph::ShapeParams {
+            kind: openember_graph::ShapeKind::Sphere,
+            radius: 0.12,
+            position: [0.54, 0.0, 0.0],
+            ..Default::default()
+        };
+        let emitter = graph
+            .add_node(NodeKind::Emitter(EmitterParams {
+                fuel: 3.0,
+                rate: 1.0,
+                temperature: 2.0,
+                velocity: [0.0, 1.0, 0.0],
+                velocity_rate: 1.0,
+                shape,
+                ..EmitterParams::default()
+            }))
+            .unwrap();
+        graph
+            .add_link(
+                PinRef::new(emitter, Pin::output(PinKind::Emitter)),
+                PinRef::new(sim, Pin::input(PinKind::Emitter)),
+            )
+            .unwrap();
+        let project = Project::new(Document::new("domain-fuel", graph));
+        let mut engine = Engine::new(project, 16).expect("engine");
+        engine.step_once().expect("step");
+        let left: f32 = engine
+            .domains
+            .domain_fuel(0)
+            .expect("left domain")
+            .iter()
+            .sum();
+        let right: f32 = engine
+            .domains
+            .domain_fuel(1)
+            .expect("right domain")
+            .iter()
+            .sum();
+        println!("domain fuel left/right {left}/{right}");
+        assert!(right > 0.0, "fuel reaches the right domain: {right}");
+        assert_eq!(
+            left, 0.0,
+            "the left domain receives no emitter fuel: {left}"
+        );
     }
 }
