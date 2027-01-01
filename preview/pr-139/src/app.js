@@ -2327,10 +2327,15 @@ function fieldPayload() {
   // solver fields before upload; the solver payload is never mutated and an
   // empty chain returns the raw payload unchanged.
   try {
-    const chain = volumeProcessingChain(graph());
+    // Use a runtime copy with the current frame's generic modulator writes
+    // applied; the saved graph stays unchanged.
+    const document = clone(state.project.document);
+    const evaluated = document && document.graph ? document.graph : graph();
+    applyGenericWrites(evaluated, state.frame || 0, nodeValueFps());
+    const chain = volumeProcessingChain(evaluated);
     if (!chain.length) return raw;
     const time = (state.frame || 0) / Math.max(1, nodeValueFps());
-    return applyVolumeProcessingGraph(raw, graph(), { time });
+    return applyVolumeProcessingGraph(raw, evaluated, { time });
   } catch (err) {
     console.error("volume processing pass skipped:", err);
     return raw;

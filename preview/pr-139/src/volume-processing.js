@@ -79,6 +79,8 @@ function payloadFields(payload) {
   const res = Math.max(1, Math.trunc(finite(payload?.res, 0)));
   const cells = Math.max(0, Math.trunc(finite(payload?.cells, res * res * res)));
   if (!res || cells !== res * res * res) return null;
+  // Check the CPU limit before copying or allocating any channel arrays.
+  if (cells > VOLUME_CPU_MAX_CELLS) return null;
   if (payload.fields instanceof Float32Array) {
     const den = new Float32Array(cells), tmp = new Float32Array(cells), fuel = new Float32Array(cells);
     const src = payload.fields;
@@ -121,6 +123,11 @@ function repack(fields) {
 }
 
 const cellAt = (x, y, z, res) => x + res * (y + res * z);
+
+// Web viewport world half-extent in metres (renderer WORLD = 2.16).
+// Metre-based processing parameters (Transform position, Noise offset/scale)
+// are converted to the solver's normalized -1..1 space with this factor.
+const WORLD_HALF = 1.08;
 
 // Trilinear sample at cell coordinates, ClampToEdge like the desktop sampler.
 function sampleCell(arr, res, cx, cy, cz) {
@@ -174,9 +181,9 @@ function inversePoint(plan, px, py, pz) {
   const pos = Array.isArray(plan.position) ? plan.position : [0, 0, 0];
   const scale = Array.isArray(plan.scale) ? plan.scale : [1, 1, 1];
   const rot = Array.isArray(plan.rotation_rad) ? plan.rotation_rad : [0, 0, 0];
-  let x = (px - finite(pos[0], 0)) / finite(scale[0], 1);
-  let y = (py - finite(pos[1], 0)) / finite(scale[1], 1);
-  let z = (pz - finite(pos[2], 0)) / finite(scale[2], 1);
+  let x = (px - finite(pos[0], 0) / WORLD_HALF) / finite(scale[0], 1);
+  let y = (py - finite(pos[1], 0) / WORLD_HALF) / finite(scale[1], 1);
+  let z = (pz - finite(pos[2], 0) / WORLD_HALF) / finite(scale[2], 1);
   let cz = Math.cos(-finite(rot[2], 0)), sz = Math.sin(-finite(rot[2], 0));
   let nx = x * cz - y * sz, ny = x * sz + y * cz;
   x = nx; y = ny;
@@ -246,12 +253,15 @@ function vpNoise(plan, p, time) {
   const octaves = clamp(Math.trunc(finite(plan.noise_octaves, 3)), 1, 8);
   const lacunarity = Math.max(1.0e-4, finite(plan.noise_lacunarity, 2));
   const gain = Math.max(0, finite(plan.noise_gain, 0.5));
-  const qx = (p[0] - finite(offset[0], 0)) / scale;
-  const qy = (p[1] - finite(offset[1], 0)) / scale;
-  const qz = (p[2] - finite(offset[2], 0)) / scale + time * finite(plan.noise_speed, 0);
+  const unitOffset = [finite(offset[0], 0) / WORLD_HALF, finite(offset[1], 0) / WORLD_HALF, finite(offset[2], 0) / WORLD_HALF];
+  const unitScale = scale / WORLD_HALF;
+  const qx = (p[0] - unitOffset[0]) / unitScale;
+  const qy = (p[1] - unitOffset[1]) / unitScale;
+  const qz = (p[2] - unitOffset[2]) / unitScale + time * finite(plan.noise_speed, 0);
   let amplitude = 1, frequency = 1, sum = 0, norm = 0;
   for (let i = 0; i < octaves; i++) {
-    sum += amplitude * vpValueNoise(qx * frequency + i * 13.1, qy * frequency, qz * frequency, seed + i);
+    const shifted = i * 13.1;
+    sum += amplitude * vpValueNoise(qx * frequency + shifted, qy * frequency + shifted, qz * frequency + shifted, seed + i);
     norm += amplitude; amplitude *= gain; frequency *= lacunarity;
   }
   return sum / Math.max(norm, 1.0e-4);
@@ -316,8 +326,8 @@ function applyBlend(fields, plan, original) {
   const od = smoke ? new Float32Array(den.length) : den;
   const ot = temp ? new Float32Array(tmp.length) : tmp;
   for (let i = 0; i < den.length; i++) {
-    if (smoke) od[i] = Math.max(0, Math.min(4, volumeBlendCell(mode, den[i], original.den[i], factor)));
-    if (temp) ot[i] = Math.max(0, Math.min(4, volumeBlendCell(mode, tmp[i], original.tmp[i], factor)));
+    if (smoke) od[i] = Math.max(0, volumeBlendCell(mode, den[i], original.den[i], factor));
+    if (temp) ot[i] = Math.max(0, volumeBlendCell(mode, tmp[i], original.tmp[i], factor));
   }
   fields.den = od; fields.tmp = ot;
   // Fuel has no age/blend channel on desktop; keep it unchanged.
@@ -369,19 +379,21 @@ function applyVolumeBlur(fields, plan) {
       of[i] = Math.max(fuel[i] + gFuel * (fuel[i] - fRing), 0);
     }
   } else if (mode === 3) {
-    const rDen = Math.max(1, finite(dilate[0], 0) + finite(dilate[4], 0));
-    const rTmp = Math.max(1, finite(dilate[1], 0) + finite(dilate[2], 0));
-    const rFuel = Math.max(1, motion * Math.max(1, Math.trunc(finite(styles[2], 1))));
-    const grow = (arr, x, y, z, i, reach) => {
-      const ring = 0.5 * (sampleCell(arr, res, x - reach, y, z) + sampleCell(arr, res, x + reach, y, z));
+    const rDen = Math.max(0, finite(dilate[0], 0) + finite(dilate[4], 0));
+    const rTmp = Math.max(0, finite(dilate[1], 0) + finite(dilate[2], 0));
+    const rFuel = Math.max(0, motion * Math.max(1, Math.trunc(finite(styles[2], 1))));
+    const grow = (arr, x, y, z, i, reach, useMax) => {
+      if (!(reach > 0)) return arr[i];
+      const left = sampleCell(arr, res, x - reach, y, z), right = sampleCell(arr, res, x + reach, y, z);
+      const ring = useMax ? Math.max(left, right) : 0.5 * (left + right);
       const grown = Math.max(arr[i], ring);
       return arr[i] + (grown - arr[i]) * (1 - softness);
     };
     for (let z = 0; z < res; z++) for (let y = 0; y < res; y++) for (let x = 0; x < res; x++) {
       const i = cellAt(x, y, z, res);
-      od[i] = grow(den, x, y, z, i, rDen);
-      ot[i] = grow(tmp, x, y, z, i, rTmp);
-      of[i] = grow(fuel, x, y, z, i, rFuel);
+      od[i] = grow(den, x, y, z, i, rDen, false);
+      ot[i] = grow(tmp, x, y, z, i, rTmp, false);
+      of[i] = grow(fuel, x, y, z, i, rFuel, true);
     }
   }
   fields.den = od; fields.tmp = ot; fields.fuel = of;
@@ -394,7 +406,6 @@ export function applyVolumeProcessingChain(payload, chain, opts = {}) {
   if (!payload || !Array.isArray(chain) || chain.length === 0) return payload;
   const fields = payloadFields(payload);
   if (!fields) return payload;
-  if (fields.cells > VOLUME_CPU_MAX_CELLS) return payload;
   const original = { den: fields.den.slice(), tmp: fields.tmp.slice(), fuel: fields.fuel.slice() };
   const time = finite(opts.time, 0);
   for (const plan of chain) {
