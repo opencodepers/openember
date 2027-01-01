@@ -540,6 +540,56 @@ import { ICONS } from "./icons.js";
     row("empty", nodeValueLine("wb-colour-value-empty", "Evaluated colour graph value: null"))
   ));
 
+  // 0.70.0 web parity controls: particle spawn range, imported mesh overlay,
+  // Pressure/Six Point AOV buttons and the volume processing note.
+  const wbMeshFile = el("input", "spectrum-Text-input oe-text");
+  wbMeshFile.type = "file"; wbMeshFile.id = "wb-mesh-file"; wbMeshFile.setAttribute("aria-label", "Choose OBJ mesh file");
+  const wbMeshFileOff = el("input", "spectrum-Text-input oe-text");
+  wbMeshFileOff.type = "file"; wbMeshFileOff.id = "wb-mesh-file-off"; wbMeshFileOff.disabled = true; wbMeshFileOff.setAttribute("aria-label", "Choose OBJ mesh file (disabled)");
+  specs.push(card("Imported mesh viewport (0.70.0)",
+    row("default", field("OBJ mesh file", wbMeshFile)),
+    row("loaded", nodeValueLine("wb-mesh-value", "Loaded chalice.obj: 3 vertices, 2 triangles · placement offset (0.00, 0.00, 0.00) · shaded, opacity 1.00")),
+    row("hidden", nodeValueLine("wb-mesh-hidden", "Show in viewport off: mesh bytes kept for this session, 0 lines and 0 triangles drawn")),
+    row("disabled", field("Choose OBJ mesh file (disabled)", wbMeshFileOff))
+  ));
+  specs.push(card("Particle spawn range controls (0.70.0)",
+    row("default", wbRange(
+      wbPicker("wb-pf-spawn-stream", "Particle stream", [["full", "Full stream"], ["points", "Points only"]], "full"),
+      wbInput("wb-pf-spawn-start", "Particle first spawn frame", "0", "number", { min: "0", step: "1" }),
+      wbInput("wb-pf-spawn-end", "Particle last spawn frame", "3", "number", { min: "0", step: "1" }),
+      wbInput("wb-pf-spawn-filename", "Particle base name", "spark", "text")
+    )),
+    row("combined file", wbRange(
+      wbPicker("wb-pf-spawn-one", "Particle one file per frame (combined)", [["1", "One file per frame"], ["0", "One combined file"]], "0"),
+      wbInput("wb-pf-spawn-filename-b", "Particle base name (combined)", "spark", "text")
+    )),
+    row("error spawn range", wbRange(
+      wbInput("wb-pf-spawn-start-e", "Particle first spawn frame (error)", "9", "number", { "aria-invalid": "true" }),
+      wbInput("wb-pf-spawn-end-e", "Particle last spawn frame (error)", "2", "number", { "aria-invalid": "true" })
+    )),
+    row("disabled", wbRange(
+      wbInput("wb-pf-spawn-start-d", "Particle first spawn frame (disabled)", "0", "number", { disabled: "" }),
+      wbInput("wb-pf-spawn-end-d", "Particle last spawn frame (disabled)", "3", "number", { disabled: "" })
+    ))
+  ));
+  specs.push(card("Pressure and Six Point AOV controls (0.70.0)",
+    row("default buttons", wbRange(
+      button("Beauty", "spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn"),
+      button("Pressure", "spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn"),
+      button("Six Point", "spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn")
+    )),
+    row("selected WebGL 2", wbRange(
+      button("Pressure", "spectrum-Button spectrum-Button--fill spectrum-Button--accent spectrum-Button--sizeS oe-btn--accent"),
+      button("Six Point", "spectrum-Button spectrum-Button--fill spectrum-Button--accent spectrum-Button--sizeS oe-btn--accent")
+    )),
+    row("WebGL 1 note", el("p", "oe-section-note spectrum-HelpText", "WebGL 1 falls back to Render: Pressure and Six Point need WebGL 2 (13 passes in desktop order)."))
+  ));
+  specs.push(card("Volume processing viewport note (0.70.0)",
+    row("applied", nodeValueLine("wb-volume-chain-value", "Volume processing applied to viewport fields up to 64³: Blur, Remap, Transform -> Slice, Volume Remap, Volume Blend (second operand is the original solver volume), Volume Blur; solver fields unchanged.")),
+    row("plan only", nodeValueLine("wb-volume-chain-large", "Volume processing plan only above 64³: grid 96³ exceeds the 64³ viewport chain limit; solver fields unchanged.")),
+    row("disabled", el("p", "oe-section-note spectrum-HelpText", "Volume chain off: no processing node is wired into Render; the viewport draws the solver fields directly."))
+  ));
+
   specs.push(card("Density self-shadow controls",
     ssSwitch("wb-self-shadow-on", "Density self-shadow", true, false),
     ssSwitch("wb-self-shadow-off", "Density self-shadow (off)", false, false),

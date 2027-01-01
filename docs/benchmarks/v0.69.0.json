@@ -2,7 +2,7 @@
   "schema": "openember-bench-report",
   "version": 1,
   "date": "2027-01-01",
-  "app_version": "0.69.0",
+  "app_version": "0.68.0",
   "target_release": "0.69.0",
   "machine": "pfwjag8orq",
   "os": "Ubuntu 24.04.5 LTS",

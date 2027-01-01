@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.67.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.67.0)
+[![Release](https://img.shields.io/badge/release-v0.69.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.69.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -16,7 +16,7 @@ EXR frame sequence with a manifest to a folder.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.60.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.70.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 69 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
@@ -208,6 +208,20 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > `docs/releases/v0.69.0.md`. No hardware GPU, display,
 > Houdini, Safari, Firefox or phone check was made. Measurements:
 > `docs/measurements/v0.69.0-item*.md`.
+> The v0.70.0 round fixes the `domain view picker` web flake at its cause (the
+> `drawNow` dirty flag was cleared after the async upload; it now clears
+> before and restores on error: Composite 462 / Main 411 / Embers 445 /
+> Boxes **0** bright pixels, Boxes mean 12.28), drives the browser particle
+> export from the saved Export: Particles node with `spawn_range` controls,
+> draws imported OBJ meshes in the web viewport (Show in viewport on/off:
+> 6 lines, 2 triangles, mean 49.44 vs 52.34), adds WebGL 2 Pressure and Six
+> Point AOVs (13 passes; means 14.06 and 11.65), wires web volume-light shadow
+> taps to Self-shadow steps (taps 0/4/8 means 46.39 / 46.11 / 45.99, different
+> hashes) and applies the wired volume processing chain to the viewport field
+> copy up to 64³ (32³ fixture 111.7 ms; synchronous page-thread pass stays a
+> recorded limit). No v0.70.0 tag was created in this round. No hardware GPU,
+> display, Houdini, Safari, Firefox or phone check was made. Measurements:
+> `docs/measurements/v0.70.0-item*.md`.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window in the Adobe Spectrum 2 dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_spectrum2_dark_1600x1200.png)
@@ -743,6 +757,39 @@ open proof and housekeeping gaps:
   itself is still an owner eye-check.
 - Details: [docs/releases/v0.68.0.md](docs/releases/v0.68.0.md) and
   `docs/measurements/v0.68.0-item{1..6}.md`.
+
+## Browser mesh viewport, volume chain, AOV passes and particle export (0.70.0)
+
+Version 0.70.0 closes six web parity gaps and the domain view picker flake:
+
+- **Domain view picker flake fixed.** `drawNow` clears the dirty flag before
+  the asynchronous field upload and restores it on error, so a worker view
+  reply that lands during the upload is not dropped. The check thresholds are
+  unchanged; after the fix Boxes reports 0 bright pixels (mean 12.28).
+- **Particle export node parity.** The Export dialog initializes from and
+  writes back to the saved Export: Particles node (filename/directory prefix,
+  format, stream, one file per frame, spawn per frame, frame range, step and
+  spawn range); `oe_particles_export_range` passes `spawn_range` to the shared
+  desktop rows.
+- **Imported OBJ meshes in the viewport.** The browser parses and retains OBJ
+  triangles for the session and draws them through the render worker and
+  WebGL 1/2 with the desktop placement and Rendering rows (2-triangle probe:
+  6 lines, 2 triangles, mean 49.44 on vs 52.34 off).
+- **Pressure and Six Point AOVs.** WebGL 2 adds modes 12 and 13 after Fuel
+  (13 passes in desktop order), carried through PNG, flipbook, EXR and
+  multi-layer EXR; WebGL 1 falls back to Render.
+- **Volume-light shadow taps.** Web volume lights follow the desktop
+  Self-shadow steps rule (0 disables, clamp 0..16, max(taps,2)); taps 0/4/8
+  produced means 46.39 / 46.11 / 45.99 and three different pixel hashes.
+- **Wired volume processing in the viewport.** Blur, Remap, Transform/Slice,
+  Volume Remap/Blend/Blur run on a copy of the packed fields before upload up
+  to 64³ (32³ fixture 111.7 ms, density sum 445.3795 -> 238.5849; browser
+  Remap on/off mean 43.63 vs 44.38, again 43.63); larger grids keep the plan
+  only. The pass is synchronous on the page thread, and
+  Blend uses the original solver volume as second operand; these limits are
+  recorded in `docs/PARITY.md`.
+
+Release notes: [docs/releases/v0.70.0.md](docs/releases/v0.70.0.md).
 
 ## Curl/tear in binaries, desktop CPU fallback and browser domain fuel (0.69.0)
 
