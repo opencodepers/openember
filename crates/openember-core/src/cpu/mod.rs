@@ -796,11 +796,13 @@ fn combust(
 /// Thin-sheet flame solver for the 0.60.0 look controls.
 ///
 /// The reaction sheet stays a Gaussian band of `sheet_thickness`. Local flow
-/// curl (vorticity, 1/s) sharpens and speeds the burn along curling edges, a
-/// baroclinic swirl along the temperature gradient feeds the existing
-/// vorticity confinement, and local shear strain above `flame_tear` quenches
-/// the burn so the sheet tears into wisps. With both controls zero the old
-/// `combust` loop runs and the default numbers stay unchanged.
+/// curl (vorticity, 1/s) adds a bounded burn boost and a baroclinic swirl
+/// along the temperature gradient that feeds the existing vorticity
+/// confinement. Local shear strain above `flame_tear` adds a bounded sideways
+/// tear push across shear layers and a bounded 0.925..1.075 modulation of the
+/// sheet burn, so the fire tears into wisps without quenching. With both
+/// controls zero the old `combust` loop runs and the default numbers stay
+/// unchanged.
 #[allow(clippy::too_many_arguments)]
 fn combust_sheet(
     density: &mut [f32],
@@ -883,36 +885,69 @@ fn combust_sheet(
                     + (dvy[2] + dvz[1]).abs()
                     + (dvx[0].abs() + dvy[1].abs() + dvz[2].abs());
                 let xb = (t - sheet_centre) / sheet_width;
-                let mut band = (-xb * xb).exp();
-                if tear > 0.0 && shear > tear {
-                    band *= (-(shear - tear) * 2.0).exp();
+                // The reaction band stays intact at every tear strength: tear
+                // shapes and stirs the flame, it never removes the burn.
+                let band = (-xb * xb).exp();
+                // Tear acts above its shear threshold as a bounded modulation
+                // of the sheet part of the burn (0.925..1.075): high-shear
+                // cells burn a little harder and low-shear cells a little
+                // softer, so the total heat release stays close to tear off.
+                let mut tear_mod = 1.0f32;
+                let mut tear_dx = 0.0f32;
+                let mut tear_dz = 0.0f32;
+                if tear > 0.0 {
+                    let excess = (shear - tear).max(0.0);
+                    let sat = if excess > 0.0 {
+                        excess / (tear + excess)
+                    } else {
+                        0.0
+                    };
+                    tear_mod = 1.0 + 0.15 * (sat - 0.5);
+                    if sat > 0.0 {
+                        // Shear tears tongues sideways: push along the rotated
+                        // shear direction, so neighbouring shear layers pull
+                        // apart into wisps. Bounded per substep like curl.
+                        let sx = dvx[1] + dvy[0];
+                        let sz = dvx[2] + dvz[0];
+                        let sn = (sx * sx + sz * sz).sqrt();
+                        if sn > 1.0e-6 {
+                            let push = (tear * sat * band * dt * 0.5).min(0.25);
+                            tear_dx = (sz / sn) * push;
+                            tear_dz = -(sx / sn) * push;
+                        }
+                    }
                 }
                 let over = ((t - p.ignition_temperature) / 0.5).clamp(0.0, 4.0);
-                let mut rate = (over * over).clamp(0.25, 4.0);
+                let base_rate = (over * over).clamp(0.25, 4.0);
+                let mut sheet_rate = 0.0f32;
                 if sheet_on {
-                    rate += p.reaction_sheet * band;
+                    sheet_rate += p.reaction_sheet * band;
                 }
                 if curl_strength > 0.0 {
-                    // Curling gas burns hotter along the sheet band.
-                    rate += curl_strength * curl_mag * 0.20 * band;
+                    // Curling gas burns a little hotter, bounded so curl never
+                    // blows out the sheet for a curl sweep.
+                    sheet_rate += curl_strength * 0.25 * (curl_mag / (curl_mag + 4.0)) * band;
                 }
-                if tear > 0.0 && shear > tear {
-                    rate *= (-(shear - tear) * 1.5).exp();
-                }
+                let rate = base_rate + sheet_rate * tear_mod;
                 let burned = (f * burn * rate).min(f);
                 fuel[i] = f - burned;
                 temperature[i] = t + burned * HEAT_RELEASE;
                 density[i] += burned * SMOKE_YIELD;
+                let mut dx = 0.0f32;
+                let mut dz = 0.0f32;
                 if curl_strength > 0.0 {
                     // Baroclinic swirl: a sideways push along the temperature
                     // gradient cross the vertical. Buoyancy heats the gas and
                     // the existing vorticity confinement then curls it.
                     let swirl = curl_strength * band * dt * 0.35;
-                    let dx = (-gt[2] * swirl).clamp(-0.25, 0.25);
-                    let dz = (gt[0] * swirl).clamp(-0.25, 0.25);
-                    velocity[i][0] = (velocity[i][0] + dx).clamp(-30.0, 30.0);
-                    velocity[i][2] = (velocity[i][2] + dz).clamp(-30.0, 30.0);
+                    dx = (-gt[2] * swirl).clamp(-0.25, 0.25);
+                    dz = (gt[0] * swirl).clamp(-0.25, 0.25);
                 }
+                let lateral = if tear > 0.0 { 0.35 } else { 0.25 };
+                velocity[i][0] =
+                    (velocity[i][0] + (dx + tear_dx).clamp(-lateral, lateral)).clamp(-30.0, 30.0);
+                velocity[i][2] =
+                    (velocity[i][2] + (dz + tear_dz).clamp(-lateral, lateral)).clamp(-30.0, 30.0);
             }
         }
     }
@@ -1118,9 +1153,13 @@ mod sheet_combust_tests {
     }
 
     #[test]
-    fn tear_quenches_the_sheet_above_threshold() {
+    fn tear_shapes_above_threshold_without_quenching() {
         let (d, mut d0, mut t0, mut f0, mut v0) = seeded(5);
-        let p = SimParams::default();
+        let p = SimParams {
+            reaction_sheet: 8.0,
+            sheet_thickness: 0.12,
+            ..SimParams::default()
+        };
         let inv = 1.0 / 0.05f32;
         for z in 0..d.nz {
             for y in 0..d.ny {
@@ -1139,7 +1178,24 @@ mod sheet_combust_tests {
         combust_sheet(&mut d0, &mut t0, &mut f0, &mut v0, &d, 0.05, &p, 0.01);
         combust_sheet(&mut d1, &mut t1, &mut f1, &mut v1, &d, 0.05, &pt, 0.01);
         let i = d.index(2, 2, 2);
-        assert!(t1[i] < t0[i] || f1[i] > f0[i]);
-        assert!(f1[i] > f0[i]);
+        // The cell still burns (fuel drops, heat rises); tear adds a bounded
+        // sideways push and never quenches the reaction.
+        assert!(
+            f1[i] < f0[i],
+            "tear must not stop the burn: fuel {} vs {}",
+            f1[i],
+            f0[i]
+        );
+        assert!(
+            t1[i] > t0[i],
+            "tear must keep burning: temperature {} vs {}",
+            t1[i],
+            t0[i]
+        );
+        assert!(
+            v1[i][2].abs() > 1.0e-4 && v1[i][2].abs() <= 0.35 + 1.0e-4,
+            "tear should add a bounded lateral push, got {:?}",
+            v1[i]
+        );
     }
 }

@@ -58,6 +58,52 @@ Firefox or phone check was made.
   check. The OS native dialog itself remains an owner eye-check. README,
   ROADMAP, PARITY, release notes and the six measurement files are updated.
   Measurement: `docs/measurements/v0.68.0-item6.md`.
+- **Item 7 — curl/tear shape fire without quenching it.** The CPU
+  `combust_sheet` and GPU `sheet_combust`/`sheet_swirl` no longer remove the
+  reaction band above a shear threshold: the band `exp(-xb²)` always reacts,
+  tear adds a bounded burn modulation `1 + 0.15 * (sat - 0.5)` (0.925..1.075)
+  on the sheet and curl rate plus a bounded sideways push along the rotated
+  shear direction (`min(tear * sat * band * dt * 0.5, 0.25)`), and curl adds
+  `0.25 * curl * (curl_mag / (curl_mag + 4)) * band`; lateral push is clamped to
+  ±0.25 (tear=0) or ±0.35 (tear>0). With curl=tear=0 the old path is kept
+  bit-for-bit. New defaults `flame_curl = 3.2`, `flame_tear = 6.0` in
+  `SimulationParams::default()` and the `scene_campfire`, `scene_plume` and
+  `scene_column` presets (previously campfire/plume shipped 0/0); `base_sim`
+  zeroes both so smoke presets stay neutral, `SimParams::default()` stays 0/0,
+  old projects without the fields still load 0, and the default project test
+  now checks the new flame pair while the rest equals `SimParams::default()`.
+  Solver panel, web hints and both workbenches state the new semantics.
+    Measured acceptance (frame 30, 640x360, 1 sample, fixed `substeps=2`,
+  `OPENEMBER_CPU_SIM=1`, llvmpipe LLVM 20.1.2 / Mesa 25.2.8, host `pfwjag8orq`:
+  Intel Xeon E-2386G 4 threads, 15 GiB RAM, no hardware GPU): at the quiet
+  default (3.2/6.0) fire pixel count stays within -5.4%..+0.5% and mean fire
+  luminance within -1.3%..+0.4% of off on both scenes at 128³ and 256³
+  (campfire 128³ off 29856 px / 143.59 lum, quiet 29344 / 144.14; campfire 256³
+  off 49356 / 178.31, quiet 49624 / 175.97; column 128³ off 30121 / 138.09,
+  quiet 28500 / 138.25; column 256³ off 29090 / 149.26, quiet 28543 / 149.09),
+  inside the stated ±10% fire-pixel and ±3% luminance band. Strong (8.0/50.0)
+  stays within -4.6%..+0.8% fire pixels and -1.9%..+0.4% luminance. Shape
+  changes at quiet are visible: campfire 256³ tilt 18.65 -> 22.42 px, edge
+  roughness 0.0094 -> 0.0106, perimeter/area 0.0404 -> 0.0453; campfire 128³
+  tilt 28.74 -> 23.48, roughness 0.0231 -> 0.0244; column 128³ roughness 0.0191
+  -> 0.0240, perimeter/area 0.0716 -> 0.0924, p90 horizontal thickness 177 ->
+  109 px. The 128³ sweep (curl {0.8, 3.2, 8} at tear 6, tear {1, 6, 12, 50} at
+  curl 3.2, off, 4/12, 8/6, 8/50) found no quenched combination: minimum
+  fire pixels 27736 (column, curl 8 / tear 6, -7.9%), brightness within ±0.63%
+  of off; the old quench point is removed over the whole parameter range, and
+  the sweep tests that range at 128³ frame 30. All 12 proof stills (128³ and
+  256³, off/quiet/strong for `scene_campfire` and `scene_column`) are in
+  `docs/measurements/v0.68.0-*-f30.png`, viewed, and measured in
+  `docs/benchmarks/v0.68.0.json` (all have 0 clipped pixels). GPU parity tests
+  pass on llvmpipe: `v066_flame_sheet` 2/2 (on: density 1.49e-8, temperature
+  4.77e-7, velocity 7.45e-8, fuel 1.19e-7, tolerance 5e-3) and `gpu.rs`
+  (32³ sheet parity density 1.192e-6, temperature 1.764e-5, velocity 1.974e-6;
+  64³ parity 7.153e-7 / 2.146e-6 / 1.442e-4; 128³ 7.153e-7 / 2.146e-6 /
+  2.364e-5). Docs: `docs/releases/v0.68.0.md`, `docs/LOOK-REVIEW.md` (default
+  reasoning and limits), `docs/RENDER-QUALITY.md`, `docs/ROADMAP.md`, README.
+  No timing run and no speedup claim. Not reached: desktop CPU fallback when no
+  adapter is present and browser multi-domain emitter fuel injection
+  (`DomainRuntime` has no emitter injection yet). Earlier releases are unchanged.
 
 ## [0.67.0] — 2027-01-01
 

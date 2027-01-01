@@ -728,6 +728,44 @@ open proof and housekeeping gaps:
 - Details: [docs/releases/v0.68.0.md](docs/releases/v0.68.0.md) and
   `docs/measurements/v0.68.0-item{1..6}.md`.
 
+## Curl and tear that shape fire without quenching it (0.68.0)
+
+Version 0.68.0 replaces the shear quench in the thin-sheet flame solver so
+`flame_curl` and `flame_tear` shape and stir the flame while it keeps burning:
+
+- **Bounded shaping instead of quench.** The reaction band `exp(-xb²)` always
+  reacts. Tear adds a bounded burn modulation (0.925..1.075) on the sheet and
+  curl rate and a bounded sideways push along the rotated shear direction
+  (capped at 0.25 per step); curl adds a bounded lateral pull; combined lateral
+  push is clamped to ±0.25 (tear 0) or ±0.35 (tear > 0). CPU `combust_sheet`
+  and GPU `sheet_combust`/`sheet_swirl` apply the same formulas; curl=tear=0
+  keeps the old path bit-for-bit.
+- **New fresh-scene default: 3.2 / 6.0.** `SimulationParams::default()` and the
+  `scene_campfire`, `scene_plume` and `scene_column` presets now use
+  `flame_curl = 3.2`, `flame_tear = 6.0` (campfire and plume shipped 0/0
+  before). Smoke presets zero both, `SimParams::default()` stays 0/0, and old
+  projects load 0. Reasoning is in [docs/LOOK-REVIEW.md](docs/LOOK-REVIEW.md).
+- **Measured acceptance.** Frame-30 stills at 128³ and 256³ for off (0/0),
+  quiet (3.2/6.0) and strong (8.0/50.0) on `scene_campfire` and
+  `scene_column`, host `pfwjag8orq` (Intel Xeon E-2386G, 4 threads, 15 GiB,
+  no hardware GPU), CPU reference solver + llvmpipe LLVM 20.1.2 / Mesa 25.2.8
+  renderer, 640x360, 1 sample, fixed `substeps=2`. At the quiet default fire
+  pixels stay within -5.4%..+0.5% and fire mean luminance within
+  -1.3%..+0.4% of off, inside the stated ±10% / ±3% band. Shape changes:
+  campfire 256³ plume tilt 18.65 -> 22.42 px, roughness 0.0094 -> 0.0106,
+  perimeter/area 0.0404 -> 0.0453; column 128³ roughness 0.0191 -> 0.0240,
+  perimeter/area 0.0716 -> 0.0924, p90 thickness 177 -> 109 px.
+- **Sweep and quench point.** A 128³ sweep of 18 combinations (curl 0.8, 3.2,
+  8; tear 1, 6, 12, 50; off; 4/12; 8/6; 8/50) quenches nothing: minimum fire
+  count is 27736 px (column 8/6, -7.9%), brightness stays within ±0.63% of
+  off. The old quench point is gone over the tested parameter range.
+- **GPU parity.** `v066_flame_sheet` 2/2 and `gpu.rs` parity tests pass on
+  llvmpipe software Vulkan (no hardware GPU). All 12 stills and full numbers:
+  [docs/LOOK-REVIEW.md](docs/LOOK-REVIEW.md),
+  `docs/benchmarks/v0.68.0.json`, [docs/releases/v0.68.0.md](docs/releases/v0.68.0.md).
+  No timing run, no speedup claim. Not reached: desktop CPU fallback without an
+  adapter, browser multi-domain emitter fuel injection.
+
 ## GPU sheet parity and real proofs (0.67.0)
 
 Version 0.67.0 makes the GPU solver match the CPU solver for the thin-sheet
@@ -766,13 +804,16 @@ flame controls and replaces the carried-over look review with real stills:
 
 ## Flame look: curling sheets, bending column, smoke/fire split (0.60.0)
 
-Version 0.60.0 adds the flame look controls:
+Version 0.60.0 adds the flame look controls (the tear quench described here was replaced in 0.68.0):
 
 - **Thin-sheet flame solver:** `flame_curl` (0..8, 1/s) and `flame_tear`
   (0..50, 1/s) beside `sheet_thickness` (0.02..2.0 T). Curl sharpens the
   reaction band and adds a bounded baroclinic swirl that feeds buoyancy and
-  vorticity confinement; shear above the tear threshold quenches the sheet.
-  Both default 0, leaving the old path bit-for-bit unchanged.
+  vorticity confinement. In 0.60.0 shear above the tear threshold quenched the
+  sheet and both defaulted 0; as of 0.68.0 tear shapes and pushes the sheet
+  with bounded terms instead of quenching, and the fresh-scene default is
+  3.2 / 6.0 (smoke presets and `SimParams::default()` stay 0/0). The old path
+  is still kept bit-for-bit when both are 0.
 - **Bending column stem:** `EmitterParams.lean_angle` (-45..45 deg) keeps the
   base on the emitter shape and leans the sampled path with a matching lateral
   velocity push. `scene_column` now uses lean 14, curl 3.2, tear 6.0 and
