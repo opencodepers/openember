@@ -53,6 +53,7 @@ impl State {
         let configs = self.domain_configs();
         if !self.domains_active(&configs) {
             self.domain_volume = None;
+            self.domain_pressure = None;
             return Ok(());
         }
         let seed = self.ui.sim.turbulence_seed;
@@ -67,7 +68,16 @@ impl State {
                 .unwrap_or_else(|| empty_volume(self.grid)),
             DomainView::Boxes => empty_volume(self.grid),
         };
+        let pressure = match self.ui.domain_view {
+            DomainView::Composite => self.domains.composite_pressure(&configs, self.grid, seed),
+            DomainView::Single(index) => self
+                .domains
+                .composite_one_pressure(&configs, index, self.grid, seed)
+                .unwrap_or_else(|| vec![0.0; self.grid.cell_count()]),
+            DomainView::Boxes => vec![0.0; self.grid.cell_count()],
+        };
         self.domain_volume = Some(volume);
+        self.domain_pressure = Some(pressure);
         Ok(())
     }
 
@@ -76,6 +86,7 @@ impl State {
     pub(crate) fn reset_domains(&mut self) {
         self.domains = DomainRuntime::new();
         self.domain_volume = None;
+        self.domain_pressure = None;
     }
 
     /// The boxes of the domains the viewport draws in the Boxes view, mapped

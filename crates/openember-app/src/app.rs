@@ -83,6 +83,9 @@ pub(crate) struct State {
     pub(crate) domains: openember_core::DomainRuntime,
     /// The composited or picked domain volume the viewport draws.
     pub(crate) domain_volume: Option<openember_core::Volume>,
+    /// The composited or picked domain pressure for data passes, when the
+    /// domain runtime runs.
+    pub(crate) domain_pressure: Option<Vec<f32>>,
     /// Forces, masks and colliders wired to the second Simulation node.
     pub(crate) second_physics: Option<crate::second_solver::SecondPhysics>,
     pub(crate) grid: Grid,
