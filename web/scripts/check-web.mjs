@@ -3233,7 +3233,7 @@ try {
     await domPage.locator('input[aria-label="Seed domain"]').dispatchEvent("change");
     await domPage.waitForTimeout(100);
     const meshOut = await domPage.evaluate(async () => {
-      const obj = "v -0.5 -0.5 0\\nv 0.5 -0.5 0\\nv 0.5 0.5 0\\nv -0.5 0.5 0\\nf 1 2 3\\nf 1 3 4\\n";
+      const obj = ["v -0.5 -0.5 0", "v 0.5 -0.5 0", "v 0.5 0.5 0", "v -0.5 0.5 0", "f 1 2 3", "f 1 3 4", ""].join("\n");
       const before = window.__openember.domainStats();
       const out = await window.__openember.importMeshBytes(new TextEncoder().encode(obj), {});
       const after = window.__openember.domainStats();
