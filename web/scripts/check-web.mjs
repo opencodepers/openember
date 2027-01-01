@@ -3353,6 +3353,33 @@ try {
     ok("a Mesh import from the selected Mesh Import node seeds its owning second domain, not the first, and rejects bad domains and files",
       meshOut.out.info.seeded_domain === true && meshOut.out.info.domain === 1 && meshOut.out.info.domain_name === "Embers" && meshOut.out.info.triangles === 2 && meshOut.out.info.cells_seeded > 0 && meshOut.after[0].densitySum === meshOut.before[0].densitySum && meshOut.after[1].densitySum !== meshOut.before[1].densitySum && Math.abs(meshOut.after[1].densitySum - meshOut.out.info.density_sum) < 1e-3 && /seed domain 9 is out of range: the project has 2 domain/.test(meshOut.outOfRange) && /mesh import/.test(meshOut.badFile),
       `domain ${meshOut.out.info.domain} (${meshOut.out.info.domain_name}), triangles ${meshOut.out.info.triangles}, cells ${meshOut.out.info.cells_seeded}; density ${JSON.stringify(meshOut.before.map((d) => d.densitySum))} -> ${JSON.stringify(meshOut.after.map((d) => d.densitySum))}; bad domain "${meshOut.outOfRange}"; bad file "${meshOut.badFile}"`);
+    // Browser viewport OBJ mesh overlay (v0.70.0 item 4): the imported OBJ
+    // stays in memory and draws through the render worker with the node's
+    // Rendering rows; Show in viewport off removes it again.
+    const overlayOn = await domPage.evaluate(() => window.__openember.renderNow());
+    const meshOn = await domPage.evaluate(() => window.__openember.meshView());
+    await domPage.waitForTimeout(120);
+    const showViewportId = await domPage.evaluate(() => {
+      const lab = Array.from(document.querySelectorAll("#details label")).find((l) => l.textContent.trim() === "Show in viewport");
+      return lab ? lab.getAttribute("for") : "";
+    });
+    const setShowViewport = async (value) => domPage.evaluate(({ id, on }) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.checked = on;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    }, { id: showViewportId, on: value });
+    if (showViewportId) await setShowViewport(false);
+    await domPage.waitForTimeout(150);
+    const overlayOff = await domPage.evaluate(() => window.__openember.renderNow());
+    const meshOff = await domPage.evaluate(() => window.__openember.meshView());
+    if (showViewportId) await setShowViewport(true);
+    await domPage.waitForTimeout(150);
+    numbers.meshOverlay = { meshOn, meshOff, on: overlayOn, off: overlayOff };
+    ok("an imported OBJ draws in the web viewport through the render worker and Show in viewport off removes it",
+      Boolean(showViewportId) && meshOn.loaded.some((m) => m.triangles === 2) && meshOn.drawnTriangles > 0 && meshOn.drawnLines > 0 && meshOff.drawnTriangles === 0 && meshOff.drawnLines === 0 && (overlayOn.mean !== overlayOff.mean || overlayOn.warmPixels !== overlayOff.warmPixels),
+      `loaded ${JSON.stringify(meshOn.loaded.map((m) => ({ path: m.path, triangles: m.triangles })))}; on lines ${meshOn.drawnLines}, tris ${meshOn.drawnTriangles}, mean ${overlayOn.mean}, warm ${overlayOn.warmPixels}; off lines ${meshOff.drawnLines}, tris ${meshOff.drawnTriangles}, mean ${overlayOff.mean}, warm ${overlayOff.warmPixels}`);
     // Save the project and reopen it: both nodes keep seed_domain=1 and the
     // reopened selected VDB Import node still seeds the second domain.
     const savedProject = await grabDownload(domPage, () => domPage.click("#btn-save-project"));
