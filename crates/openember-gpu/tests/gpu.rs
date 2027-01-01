@@ -187,6 +187,62 @@ fn parity(gpu: HeadlessGpu) -> Result<(), String> {
             fuel_errors
         ));
     }
+
+    // 0.61.0: the same thin-sheet terms on both paths. A sheared hot fuel
+    // slab drives curl from the baroclinic edge and tear from the speed
+    // gradient, so both new passes run for every step.
+    let sheet_params = SimParams {
+        substeps: 2,
+        turbulence: 0.0,
+        vorticity: 0.0,
+        flame_curl: 3.2,
+        flame_tear: 12.0,
+        reaction_sheet: 8.0,
+        sheet_thickness: 0.12,
+        ..params
+    };
+    let mut cpu_volume = seed_volume(grid);
+    let mut gpu_volume = cpu_volume.clone();
+    let mut fuel = vec![0.0f32; cells];
+    for z in 0..grid.size[2] {
+        for x in 0..nx {
+            for y in 0..(ny / 2) {
+                let i = (x + nx * (y + ny * z)) as usize;
+                let shear = 1.5 * (y as f32 / ny as f32 - 0.25);
+                fuel[i] = 1.0;
+                cpu_volume.temperature[i] = 3.0 + shear;
+                gpu_volume.temperature[i] = 3.0 + shear;
+                cpu_volume.velocity[i][0] = shear;
+                gpu_volume.velocity[i][0] = shear;
+            }
+        }
+    }
+    cpu.fuel_mut().copy_from_slice(&fuel);
+    gpu_solver
+        .upload_fuel(&fuel)
+        .map_err(|error| error.to_string())?;
+    let sheet_steps = 8;
+    for _ in 0..sheet_steps {
+        cpu.step(&mut cpu_volume, &sheet_params)
+            .map_err(|error| error.to_string())?;
+        gpu_solver
+            .step(&mut gpu_volume, &sheet_params)
+            .map_err(|error| error.to_string())?;
+    }
+    let sheet_errors = compare(&cpu_volume, &gpu_volume);
+    println!(
+        "parity (flame curl and tear, sheet on): {sheet_steps} steps, max |density| {:.3e}, |temperature| {:.3e}, |velocity| {:.3e}",
+        sheet_errors.0, sheet_errors.1, sheet_errors.2
+    );
+    if sheet_errors.0 > tolerance || sheet_errors.1 > tolerance || sheet_errors.2 > tolerance {
+        return Err(format!(
+            "curl/tear max error {:?} is above the tolerance {tolerance:e}",
+            sheet_errors
+        ));
+    }
+    if !finite(&cpu_volume) || !finite(&gpu_volume) {
+        return Err("a curl/tear parity volume holds a non-finite value".to_string());
+    }
     Ok(())
 }
 

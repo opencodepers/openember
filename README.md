@@ -681,6 +681,40 @@ checks with zero page errors; fresh web and desktop workbench captures
 [docs/PERFORMANCE.md](docs/PERFORMANCE.md) and
 [docs/releases/v0.58.0.md](docs/releases/v0.58.0.md).
 
+## GPU sheet parity and real proofs (0.61.0)
+
+Version 0.61.0 makes the GPU solver match the CPU solver for the thin-sheet
+flame controls and replaces the carried-over look review with real stills:
+
+- **GPU parity.** `flame_curl` (0..8, 1/s) and `flame_tear` (0..50, 1/s) run
+  on the wgpu compute path (merged on `main` in v0.66.0 item 2: `sheet_outflow`,
+  `sheet_swirl`, `sheet_combust`, `sheet_relax`; same formulas, units, ranges,
+  clamps and defaults as the CPU solver, old path kept when both are zero).
+  Its pinned 16³ test (`tests/v066_flame_sheet.rs`, tolerance 5.0e-3) measured
+  density 1.788139e-7, temperature 1.430511e-6, velocity 5.960464e-8, fuel
+  3.576279e-7. This release adds a 32³ `gpu.rs` parity case with tolerance
+  1e-3 that measured density 1.192e-6, temperature 1.764e-5, velocity 1.974e-6
+  after 8 steps, on llvmpipe software Vulkan (LLVM 17.0.6, Mesa 24.0.5, no
+  hardware GPU).
+- **UI states.** Solver panel, web Solver hints and both workbenches state
+  that the GPU solver and CPU reference apply the same terms, and that the
+  CPU fallback applies them when no usable GPU adapter is found.
+- **Real proofs.** Frame-30 stills of `scene_campfire` and `scene_column` at
+  128³ and 256³ with curl/tear on and off, rendered through the headless CLI
+  and llvmpipe software Vulkan on `pfwjag8orq` (Intel Xeon E-2386G, 4
+  threads, 15 GiB RAM, no hardware GPU), are in
+  [docs/LOOK-REVIEW.md](docs/LOOK-REVIEW.md), with measurements in
+  `docs/benchmarks/v0.61.0.json`.
+- **Look finding.** The proofs use 640x360, 1 sample and fixed `substeps=2`
+  instead of the adaptive preset default. Curl/tear on at 3.2/6.0 quenches
+  both flames (campfire 0 fire pixels; column 0 at 128³ and 527 at 256³);
+  off gives bright flames (campfire edge mean 172.67 / 245.85). Tuning tear
+  down against EmberGen 288³ stays open.
+- **Timing.** 256³ CPU step medians with curl/tear off / on at defaults:
+  1 thread 1648.023 / 1660.270 ms, 2 threads 1209.574 / 1452.114 ms, 4
+  threads 741.924 / 873.917 ms. Shared-VM ranges overlap widely; no speedup
+  is claimed. Details: [docs/releases/v0.61.0.md](docs/releases/v0.61.0.md).
+
 ## Flame look: curling sheets, bending column, smoke/fire split (0.60.0)
 
 Version 0.60.0 adds the flame look controls:

@@ -65,7 +65,7 @@ fn version_prints_the_workspace_version() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).trim(),
-        "openember-cli 0.60.0"
+        "openember-cli 0.61.0"
     );
 }
 

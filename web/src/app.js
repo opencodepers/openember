@@ -618,7 +618,7 @@ function detailsForSim(node) {
   h += rangeRow(node, "pressure_tolerance", "Pressure tolerance", 0, 1, 0.005, "Largest pressure residual that stops the fast projection (CPU and GPU) and the CPU multi-cycle solve, in grid divergence units; 0 never stops early. On the GPU fast path the residual is read back after each sweep.");
   h += rangeRow(node, "reaction_sheet", "Reaction sheet", 0, 32, 0.1, "Thin reaction-sheet burn boost around ignition + 0.75; 0 keeps the old flame front.");
   h += rangeRow(node, "sheet_thickness", "Sheet thickness (T)", 0.02, 2, 0.01, "Temperature width of the reaction sheet band, in simulation temperature units.");
-  h += rangeRow(node, "flame_curl", "Curl strength (1/s)", 0, 8, 0.1, "Thin-sheet flame curl strength in inverse seconds; boosts the reaction band where flow vorticity curls and adds a baroclinic swirl. 0 keeps the old path.");
+  h += rangeRow(node, "flame_curl", "Curl strength (1/s)", 0, 8, 0.1, "Thin-sheet flame curl strength in inverse seconds; boosts the reaction band where flow vorticity curls and adds a baroclinic swirl. The desktop GPU solver and the CPU reference apply the same terms; without a usable GPU adapter the CPU fallback applies them. 0 keeps the old path.");
   h += rangeRow(node, "flame_tear", "Tear threshold (1/s)", 0, 50, 0.5, "Local shear strain in inverse seconds above which the flame sheet quenches and tears. 0 turns tearing off.");
   h += `</div>`;
   return h;

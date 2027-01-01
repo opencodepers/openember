@@ -1337,6 +1337,15 @@ impl GpuRunner {
                             let w = fields.weight[source].clamp(0.0, 1.0);
                             cpu.volume.density[index] +=
                                 (fields.density[source] - cpu.volume.density[index]) * w;
+                            // The GPU inject pass mirrors the source density
+                            // target into the live fuel buffer; do the same
+                            // here so the CPU solver path burns fuel the same
+                            // way and the curl/tear terms have something to
+                            // act on in headless proof renders.
+                            {
+                                let fuel = cpu.solver.fuel_mut();
+                                fuel[index] += (fields.density[source] - fuel[index]) * w;
+                            }
                             cpu.volume.temperature[index] +=
                                 (fields.temperature[source] - cpu.volume.temperature[index]) * w;
                             for axis in 0..3 {

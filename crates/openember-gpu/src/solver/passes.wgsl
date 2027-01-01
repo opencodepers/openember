@@ -50,8 +50,8 @@ struct Uniforms {
     pad_rk4_c: u32,
     flame_curl: f32,
     flame_tear: f32,
-    pad_flame_c: u32,
-    pad_flame_d: u32,
+    pad_rk4_d: f32,
+    pad_rk4_e: f32,
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -100,14 +100,14 @@ struct Uniforms {
 @group(1) @binding(35) var<storage, read_write> age_dst: array<f32>;
 // The same density, read only, for the age pass.
 @group(1) @binding(36) var<storage, read> rho_ro: array<f32>;
-
-// Pre-combustion snapshots used by the thin-sheet flame controls. They copy
-// velocity and temperature after outflow, so gradients and shear read the
-// fields as they were when combustion started, matching the CPU path.
-@group(1) @binding(37) var<storage, read> sheet_vx: array<f32>;
-@group(1) @binding(38) var<storage, read> sheet_vy: array<f32>;
-@group(1) @binding(39) var<storage, read> sheet_vz: array<f32>;
-@group(1) @binding(40) var<storage, read> sheet_temp: array<f32>;
+// 0.61.0 thin-sheet snapshots: temperature and velocity copied before the
+// curl and tear terms read neighbour gradients, so no cell sees a neighbour
+// burned in the same dispatch. Fuel is read live by the swirl pass.
+@group(1) @binding(37) var<storage, read> sheet_temp: array<f32>;
+@group(1) @binding(38) var<storage, read> sheet_vx: array<f32>;
+@group(1) @binding(39) var<storage, read> sheet_vy: array<f32>;
+@group(1) @binding(40) var<storage, read> sheet_vz: array<f32>;
+@group(1) @binding(41) var<storage, read> sheet_fuel: array<f32>;
 
 struct Cell {
     base: vec3<u32>,
@@ -150,63 +150,6 @@ fn burn_rate(heat: f32) -> f32 {
         rate = rate + u.reaction_sheet * exp(-x * x);
     }
     return rate;
-}
-
-struct SheetFlow {
-    gt: vec3<f32>,
-    curl_mag: f32,
-    shear: f32,
-};
-
-// Gradients, curl magnitude and shear strain of the pre-combustion fields,
-// using the CPU's central differences at every cell including the faces.
-fn sheet_flow(gid: vec3<u32>) -> SheetFlow {
-    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    let xm = select(i, i - 1u, gid.x > 0u);
-    let xp = select(i, i + 1u, gid.x + 1u < u.nx);
-    let ym = select(i, i - u.nx, gid.y > 0u);
-    let yp = select(i, i + u.nx, gid.y + 1u < u.ny);
-    let zm = select(i, i - u.nx * u.ny, gid.z > 0u);
-    let zp = select(i, i + u.nx * u.ny, gid.z + 1u < u.nz);
-    let inv = 1.0 / max(u.cell_size, 1.0e-4);
-    let half = 0.5 * inv;
-    let dvx = vec3<f32>(
-        (sheet_vx[slab_address(xp)] - sheet_vx[slab_address(xm)]) * half,
-        (sheet_vx[slab_address(yp)] - sheet_vx[slab_address(ym)]) * half,
-        (sheet_vx[slab_address(zp)] - sheet_vx[slab_address(zm)]) * half,
-    );
-    let dvy = vec3<f32>(
-        (sheet_vy[slab_address(xp)] - sheet_vy[slab_address(xm)]) * half,
-        (sheet_vy[slab_address(yp)] - sheet_vy[slab_address(ym)]) * half,
-        (sheet_vy[slab_address(zp)] - sheet_vy[slab_address(zm)]) * half,
-    );
-    let dvz = vec3<f32>(
-        (sheet_vz[slab_address(xp)] - sheet_vz[slab_address(xm)]) * half,
-        (sheet_vz[slab_address(yp)] - sheet_vz[slab_address(ym)]) * half,
-        (sheet_vz[slab_address(zp)] - sheet_vz[slab_address(zm)]) * half,
-    );
-    let gt = vec3<f32>(
-        (sheet_temp[slab_address(xp)] - sheet_temp[slab_address(xm)]) * half,
-        (sheet_temp[slab_address(yp)] - sheet_temp[slab_address(ym)]) * half,
-        (sheet_temp[slab_address(zp)] - sheet_temp[slab_address(zm)]) * half,
-    );
-    let curl = vec3<f32>(
-        dvz.y - dvy.z,
-        dvx.z - dvz.x,
-        dvy.x - dvx.y,
-    );
-    let shear = abs(dvx.y + dvy.x) + abs(dvx.z + dvz.x)
-        + abs(dvy.z + dvz.y) + abs(dvx.x) + abs(dvy.y) + abs(dvz.z);
-    return SheetFlow(gt, length(curl), shear);
-}
-
-fn sheet_band(t: f32, shear: f32, tear: f32) -> f32 {
-    let xb = (t - (u.ignition + 0.75)) / max(u.sheet_thickness, 0.02);
-    var band = exp(-xb * xb);
-    if (tear > 0.0 && shear > tear) {
-        band = band * exp(-(shear - tear) * 2.0);
-    }
-    return band;
 }
 
 fn cell_coordinates(p: vec3<f32>) -> Cell {
@@ -1348,6 +1291,19 @@ fn gradient_scalars_impl(gid: vec3<u32>) {
             smoke_fuel = smoke_fuel * keep;
         }
     }
+    // 0.61.0: with curl or tear on, the dedicated sheet passes do combustion,
+    // swirl and relax from snapshots. This pass keeps only the velocity
+    // gradient clamp and open-top outflow so the snapshots match the CPU
+    // combust_sheet inputs.
+    if (u.flame_curl > 0.0 || u.flame_tear > 0.0) {
+        vx[a] = velocity.x;
+        vy[a] = velocity.y;
+        vz[a] = velocity.z;
+        rho[a] = density;
+        temp[a] = heat;
+        fuel[a] = smoke_fuel;
+        return;
+    }
     // Combustion: fuel above the ignition point burns into heat and smoke.
     let burn = min(3.0 * u.dt, 1.0);
     if (smoke_fuel > 0.0 && heat >= u.ignition) {
@@ -1380,6 +1336,157 @@ fn gradient_scalars_impl(gid: vec3<u32>) {
     rho[a] = density;
     temp[a] = heat;
     fuel[a] = smoke_fuel;
+}
+
+// 0.61.0 thin-sheet flame pass A: burn, reaction band, curl boost and tear
+// quench with the same formulas as the CPU `combust_sheet`. Neighbour
+// derivatives read the temperature and velocity snapshots, never a cell
+// written in this dispatch. Scalar cooling and density dissipation follow.
+@compute @workgroup_size(8, 8, 2)
+fn sheet_combust(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let a = slab_address(i);
+    let xm = select(i, i - 1u, gid.x > 0u);
+    let xp = select(i, i + 1u, gid.x + 1u < u.nx);
+    let ym = select(i, i - u.nx, gid.y > 0u);
+    let yp = select(i, i + u.nx, gid.y + 1u < u.ny);
+    let zm = select(i, i - u.nx * u.ny, gid.z > 0u);
+    let zp = select(i, i + u.nx * u.ny, gid.z + 1u < u.nz);
+    let inv = 1.0 / max(u.cell_size, 1.0e-4);
+
+    var heat = temp[a];
+    var density = rho[a];
+    let smoke_fuel = fuel[a];
+    if (smoke_fuel > 0.0 && heat >= u.ignition) {
+        let curl_strength = clamp(u.flame_curl, 0.0, 8.0);
+        let tear = clamp(u.flame_tear, 0.0, 50.0);
+        let sheet_centre = u.ignition + 0.75;
+        let sheet_width = max(u.sheet_thickness, 0.02);
+        let gt = vec3<f32>(
+            (sheet_temp[slab_address(xp)] - sheet_temp[slab_address(xm)]) * 0.5 * inv,
+            (sheet_temp[slab_address(yp)] - sheet_temp[slab_address(ym)]) * 0.5 * inv,
+            (sheet_temp[slab_address(zp)] - sheet_temp[slab_address(zm)]) * 0.5 * inv,
+        );
+        let dvx = vec3<f32>(
+            (sheet_vx[slab_address(xp)] - sheet_vx[slab_address(xm)]) * 0.5 * inv,
+            (sheet_vx[slab_address(yp)] - sheet_vx[slab_address(ym)]) * 0.5 * inv,
+            (sheet_vx[slab_address(zp)] - sheet_vx[slab_address(zm)]) * 0.5 * inv,
+        );
+        let dvy = vec3<f32>(
+            (sheet_vy[slab_address(xp)] - sheet_vy[slab_address(xm)]) * 0.5 * inv,
+            (sheet_vy[slab_address(yp)] - sheet_vy[slab_address(ym)]) * 0.5 * inv,
+            (sheet_vy[slab_address(zp)] - sheet_vy[slab_address(zm)]) * 0.5 * inv,
+        );
+        let dvz = vec3<f32>(
+            (sheet_vz[slab_address(xp)] - sheet_vz[slab_address(xm)]) * 0.5 * inv,
+            (sheet_vz[slab_address(yp)] - sheet_vz[slab_address(ym)]) * 0.5 * inv,
+            (sheet_vz[slab_address(zp)] - sheet_vz[slab_address(zm)]) * 0.5 * inv,
+        );
+        let curl = vec3<f32>(dvz.y - dvy.z, dvx.z - dvz.x, dvy.x - dvx.y);
+        let curl_mag = length(curl);
+        let shear = abs(dvx.y + dvy.x) + abs(dvx.z + dvz.x)
+            + abs(dvy.z + dvz.y) + abs(dvx.x) + abs(dvy.y) + abs(dvz.z);
+        let xb = (heat - sheet_centre) / sheet_width;
+        var band = exp(-xb * xb);
+        if (tear > 0.0 && shear > tear) {
+            band = band * exp(-(shear - tear) * 2.0);
+        }
+        let over = clamp((heat - u.ignition) / 0.5, 0.0, 4.0);
+        var rate = clamp(over * over, 0.25, 4.0);
+        if (u.reaction_sheet > 0.0) {
+            rate = rate + u.reaction_sheet * band;
+        }
+        if (curl_strength > 0.0) {
+            rate = rate + curl_strength * curl_mag * 0.20 * band;
+        }
+        if (tear > 0.0 && shear > tear) {
+            rate = rate * exp(-(shear - tear) * 1.5);
+        }
+        let burn = min(3.0 * u.dt, 1.0);
+        let burned = min(smoke_fuel * burn * rate, smoke_fuel);
+        heat = heat + burned * 4.0;
+        density = density + burned * 0.5;
+        fuel[a] = smoke_fuel - burned;
+    }
+    // Relax the scalars here; velocity damping runs in sheet_swirl.
+    let cooling = clamp(1.0 - u.cooling * u.dt, 0.0, 1.0);
+    let dissipation = clamp(1.0 - u.density_dissipation * u.dt, 0.0, 1.0);
+    if (cooling < 1.0) {
+        heat = u.ambient + (heat - u.ambient) * cooling;
+    }
+    if (dissipation < 1.0) {
+        density = density * dissipation;
+    }
+    temp[a] = heat;
+    rho[a] = density;
+}
+
+// 0.61.0 thin-sheet flame pass B: baroclinic swirl from the snapshot
+// temperature gradient plus velocity damping and the edge rule. It runs
+// before sheet_combust so fuel is still the pre-burn value the CPU uses.
+@compute @workgroup_size(8, 8, 2)
+fn sheet_swirl(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
+        return;
+    }
+    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
+    let a = slab_address(i);
+    let xm = select(i, i - 1u, gid.x > 0u);
+    let xp = select(i, i + 1u, gid.x + 1u < u.nx);
+    let ym = select(i, i - u.nx, gid.y > 0u);
+    let yp = select(i, i + u.nx, gid.y + 1u < u.ny);
+    let zm = select(i, i - u.nx * u.ny, gid.z > 0u);
+    let zp = select(i, i + u.nx * u.ny, gid.z + 1u < u.nz);
+    let inv = 1.0 / max(u.cell_size, 1.0e-4);
+    let heat = sheet_temp[a];
+    let smoke_fuel = sheet_fuel[a];
+    var velocity = vec3<f32>(sheet_vx[a], sheet_vy[a], sheet_vz[a]);
+    let curl_strength = clamp(u.flame_curl, 0.0, 8.0);
+    if (curl_strength > 0.0 && smoke_fuel > 0.0 && heat >= u.ignition) {
+        let tear = clamp(u.flame_tear, 0.0, 50.0);
+        let sheet_centre = u.ignition + 0.75;
+        let sheet_width = max(u.sheet_thickness, 0.02);
+        let gt = vec3<f32>(
+            (sheet_temp[slab_address(xp)] - sheet_temp[slab_address(xm)]) * 0.5 * inv,
+            (sheet_temp[slab_address(yp)] - sheet_temp[slab_address(ym)]) * 0.5 * inv,
+            (sheet_temp[slab_address(zp)] - sheet_temp[slab_address(zm)]) * 0.5 * inv,
+        );
+        let dvx = vec3<f32>(
+            (sheet_vx[slab_address(xp)] - sheet_vx[slab_address(xm)]) * 0.5 * inv,
+            (sheet_vx[slab_address(yp)] - sheet_vx[slab_address(ym)]) * 0.5 * inv,
+            (sheet_vx[slab_address(zp)] - sheet_vx[slab_address(zm)]) * 0.5 * inv,
+        );
+        let dvy = vec3<f32>(
+            (sheet_vy[slab_address(xp)] - sheet_vy[slab_address(xm)]) * 0.5 * inv,
+            (sheet_vy[slab_address(yp)] - sheet_vy[slab_address(ym)]) * 0.5 * inv,
+            (sheet_vy[slab_address(zp)] - sheet_vy[slab_address(zm)]) * 0.5 * inv,
+        );
+        let dvz = vec3<f32>(
+            (sheet_vz[slab_address(xp)] - sheet_vz[slab_address(xm)]) * 0.5 * inv,
+            (sheet_vz[slab_address(yp)] - sheet_vz[slab_address(ym)]) * 0.5 * inv,
+            (sheet_vz[slab_address(zp)] - sheet_vz[slab_address(zm)]) * 0.5 * inv,
+        );
+        let shear = abs(dvx.y + dvy.x) + abs(dvx.z + dvz.x)
+            + abs(dvy.z + dvz.y) + abs(dvx.x) + abs(dvy.y) + abs(dvz.z);
+        let xb = (heat - sheet_centre) / sheet_width;
+        var band = exp(-xb * xb);
+        if (tear > 0.0 && shear > tear) {
+            band = band * exp(-(shear - tear) * 2.0);
+        }
+        let swirl = curl_strength * band * u.dt * 0.35;
+        let dx = clamp(-gt.z * swirl, -0.25, 0.25);
+        let dz = clamp(gt.x * swirl, -0.25, 0.25);
+        velocity.x = clamp(velocity.x + dx, -30.0, 30.0);
+        velocity.z = clamp(velocity.z + dz, -30.0, 30.0);
+    }
+    let damping = clamp(1.0 - u.velocity_damping * u.dt, 0.0, 1.0);
+    velocity = clamp_velocity_edges(gid, velocity * damping);
+    vx[a] = velocity.x;
+    vy[a] = velocity.y;
+    vz[a] = velocity.z;
 }
 
 @compute @workgroup_size(8, 8, 2)
@@ -1431,109 +1538,6 @@ fn scalars_step(@builtin(global_invocation_id) gid: vec3<u32>) {
         vy[i] = vy[i] * damping;
         vz[i] = vz[i] * damping;
     }
-}
-
-// Thin-sheet flame path: outflow first, then swirl and combustion read the
-// pre-combustion snapshots, then relax and the face boundary rule match the
-// CPU substep order. With flame_curl and flame_tear both zero the solver keeps
-// the original combined gradient_scalars dispatch.
-@compute @workgroup_size(8, 8, 2)
-fn scalars_outflow(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
-        return;
-    }
-    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    let a = slab_address(i);
-    if (gid.y + 1u == u.ny) {
-        let out = clamp(vy[a] * u.k, 0.0, 1.0);
-        if (out > 0.0) {
-            let keep = 1.0 - out;
-            rho[a] = rho[a] * keep;
-            temp[a] = temp[a] * keep;
-            fuel[a] = fuel[a] * keep;
-        }
-    }
-}
-
-@compute @workgroup_size(8, 8, 2)
-fn sheet_swirl(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
-        return;
-    }
-    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    let a = slab_address(i);
-    let t = sheet_temp[a];
-    if (fuel[a] <= 0.0 || t < u.ignition) {
-        return;
-    }
-    let curl_strength = finite_clamp(u.flame_curl, 8.0);
-    if (curl_strength <= 0.0) {
-        return;
-    }
-    let tear = finite_clamp(u.flame_tear, 50.0);
-    let flow = sheet_flow(gid);
-    let band = sheet_band(t, flow.shear, tear);
-    let swirl = curl_strength * band * u.dt * 0.35;
-    let dx = clamp(-flow.gt.z * swirl, -0.25, 0.25);
-    let dz = clamp(flow.gt.x * swirl, -0.25, 0.25);
-    vx[a] = clamp(vx[a] + dx, -30.0, 30.0);
-    vz[a] = clamp(vz[a] + dz, -30.0, 30.0);
-}
-
-@compute @workgroup_size(8, 8, 2)
-fn sheet_combust(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
-        return;
-    }
-    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    let a = slab_address(i);
-    let t = sheet_temp[a];
-    let f = fuel[a];
-    if (f <= 0.0 || t < u.ignition) {
-        return;
-    }
-    let curl_strength = finite_clamp(u.flame_curl, 8.0);
-    let tear = finite_clamp(u.flame_tear, 50.0);
-    let flow = sheet_flow(gid);
-    let band = sheet_band(t, flow.shear, tear);
-    let over = clamp((t - u.ignition) / 0.5, 0.0, 4.0);
-    var rate = clamp(over * over, 0.25, 4.0);
-    if (u.reaction_sheet > 0.0) {
-        rate = rate + u.reaction_sheet * band;
-    }
-    if (curl_strength > 0.0) {
-        rate = rate + curl_strength * flow.curl_mag * 0.20 * band;
-    }
-    if (tear > 0.0 && flow.shear > tear) {
-        rate = rate * exp(-(flow.shear - tear) * 1.5);
-    }
-    let burn = min(3.0 * u.dt, 1.0);
-    let burned = min(f * burn * rate, f);
-    fuel[a] = f - burned;
-    temp[a] = t + burned * 4.0;
-    rho[a] = rho[a] + burned * 0.5;
-}
-
-@compute @workgroup_size(8, 8, 2)
-fn sheet_relax(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= u.nx || gid.y >= u.ny || !in_slab(gid.z)) {
-        return;
-    }
-    let i = gid.x + u.nx * (gid.y + u.ny * gid.z);
-    let a = slab_address(i);
-    let cooling = clamp(1.0 - u.cooling * u.dt, 0.0, 1.0);
-    let dissipation = clamp(1.0 - u.density_dissipation * u.dt, 0.0, 1.0);
-    let damping = clamp(1.0 - u.velocity_damping * u.dt, 0.0, 1.0);
-    if (cooling < 1.0) {
-        temp[a] = u.ambient + (temp[a] - u.ambient) * cooling;
-    }
-    if (dissipation < 1.0) {
-        rho[a] = rho[a] * dissipation;
-    }
-    let velocity = clamp_velocity_edges(gid, vec3<f32>(vx[a] * damping, vy[a] * damping, vz[a] * damping));
-    vx[a] = velocity.x;
-    vy[a] = velocity.y;
-    vz[a] = velocity.z;
 }
 
 @compute @workgroup_size(8, 8, 2)

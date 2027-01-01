@@ -282,3 +282,34 @@ The sheet solver adds `flame_curl` (0..8, 1/s) and `flame_tear` (0..50, 1/s);
 `scene_column` uses curl 3.2, tear 6.0, lean 14 degrees and split 0.9. This VM
 has no Vulkan runtime, so no 0.60.0 still or gradient number was measured;
 `docs/LOOK-REVIEW.md` carries the baseline proofs and the open items.
+
+
+## 0.61.0: real 0.60.0 proof stills (curl/tear on and off)
+
+First real rendered evidence for the 0.60.0 thin-sheet controls and split.
+Eight headless-CLI frame-30 stills at 128³ and 256³ for `scene_campfire` and
+`scene_column`, curl/tear off (0/0) and on (3.2/6.0), 640x360, 1 sample, SSAA
+1, detail 1.0, CPU reference solver + GPU renderer on llvmpipe software Vulkan
+(LLVM 17.0.6, Mesa 24.0.5, no hardware GPU), host `pfwjag8orq`. All eight used
+`adaptive_substeps = false, substeps = 2` (deviation from the adaptive preset
+default), because 256³ adaptive stills were not practical on this shared
+4-vCPU host. Files: `docs/measurements/v0.61.0-{campfire,column}-{on,off}-{128,256}-f30.png`.
+
+- Curl/tear off: campfire edge mean 172.67 (128³) / 245.85 (256³), max 487.84
+  / 587.46, core p99 229,214,169 / 246,235,200, 29856 / 49356 fire pixels,
+  median horizontal fire run 26 / 52 px, fire-vs-smoke luminance gap 87.36 /
+  111.06 levels, 0 clipped pixels. Column off: edge mean 96.19 / 141.85, max
+  198.77 / 336.47, core p99 207,190,151 / 211,193,154, 30121 / 29090 fire
+  pixels, median run 32 / 24 px, gap 64.14 / 72.07, 0 clips.
+- Curl/tear on: the sheet quenches. Campfire on has 0 fire pixels at both
+  resolutions, edge mean 26.26 / 36.91; column on has 0 / 527 fire pixels,
+  edge mean 82.26 / 80.27, core p99 0,0,0 at 128³ and 175,150,128 at 256³.
+  The `flame_tear` 6/s shear threshold removes the reaction sheet in these
+  flames; the 0.60.0 `scene_column` default therefore renders as unlit smoke.
+  Tuning tear down against the 288³ reference stays open.
+- What still looks wrong: rounded soft flame blobs, no razor-thin curling
+  sheets; column stem is straight with a blunt mushroom cap; faint reddish-grey
+  smoke on the on images; no tall dark rolling smoke stack (upper-band
+  silhouette only 1-5%); coarse 640x360 one-sample dither. Details and the full
+  table are in `docs/LOOK-REVIEW.md`; raw metrics are in
+  `docs/benchmarks/v0.61.0.json`.

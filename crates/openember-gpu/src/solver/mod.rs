@@ -98,8 +98,8 @@ struct Uniforms {
     pad_rk4_c: u32,
     flame_curl: f32,
     flame_tear: f32,
-    pad_flame_c: u32,
-    pad_flame_d: u32,
+    pad_rk4_d: f32,
+    pad_rk4_e: f32,
 }
 
 #[repr(C)]
@@ -177,10 +177,8 @@ struct Layouts {
     residual: wgpu::BindGroupLayout,
     gradient: wgpu::BindGroupLayout,
     gradient_scalars: wgpu::BindGroupLayout,
-    sheet_outflow: wgpu::BindGroupLayout,
     sheet_swirl: wgpu::BindGroupLayout,
     sheet_combust: wgpu::BindGroupLayout,
-    sheet_relax: wgpu::BindGroupLayout,
     sanitize: wgpu::BindGroupLayout,
 }
 
@@ -204,10 +202,8 @@ struct Pipelines {
     residual: wgpu::ComputePipeline,
     gradient_clamped: wgpu::ComputePipeline,
     gradient_scalars: wgpu::ComputePipeline,
-    scalars_outflow: wgpu::ComputePipeline,
     sheet_swirl: wgpu::ComputePipeline,
     sheet_combust: wgpu::ComputePipeline,
-    sheet_relax: wgpu::ComputePipeline,
     sanitize: wgpu::ComputePipeline,
     emit: wgpu::ComputePipeline,
     field_to_texture: wgpu::ComputePipeline,
@@ -278,10 +274,8 @@ pub struct GpuSolver {
     /// sanitize, emit, field copy and CFL groups are built from.
     turbulence_layout: wgpu::BindGroupLayout,
     gradient_scalars_layout: wgpu::BindGroupLayout,
-    sheet_outflow_layout: wgpu::BindGroupLayout,
     sheet_swirl_layout: wgpu::BindGroupLayout,
     sheet_combust_layout: wgpu::BindGroupLayout,
-    sheet_relax_layout: wgpu::BindGroupLayout,
     sanitize_layout: wgpu::BindGroupLayout,
     emit_layout: wgpu::BindGroupLayout,
     field_layout: wgpu::BindGroupLayout,
@@ -722,28 +716,23 @@ impl GpuSolver {
                     (17, false),
                 ],
             ),
-            sheet_outflow: storage_layout(
-                &device,
-                "sheet outflow layout",
-                &[(13, false), (15, false), (16, false), (17, false)],
-            ),
             sheet_swirl: storage_layout(
                 &device,
-                "sheet swirl layout",
+                "thin-sheet swirl layout",
                 &[
                     (37, true),
                     (38, true),
                     (39, true),
                     (40, true),
+                    (41, true),
                     (12, false),
                     (13, false),
                     (14, false),
-                    (17, false),
                 ],
             ),
             sheet_combust: storage_layout(
                 &device,
-                "sheet combustion layout",
+                "thin-sheet combustion layout",
                 &[
                     (37, true),
                     (38, true),
@@ -752,17 +741,6 @@ impl GpuSolver {
                     (15, false),
                     (16, false),
                     (17, false),
-                ],
-            ),
-            sheet_relax: storage_layout(
-                &device,
-                "sheet relax layout",
-                &[
-                    (12, false),
-                    (13, false),
-                    (14, false),
-                    (15, false),
-                    (16, false),
                 ],
             ),
             sanitize: storage_layout(
@@ -999,13 +977,6 @@ impl GpuSolver {
                 &layouts.gradient_scalars,
                 "gradient_scalars",
             ),
-            scalars_outflow: pipeline(
-                &device,
-                &shader,
-                &uniform_layout,
-                &layouts.sheet_outflow,
-                "scalars_outflow",
-            ),
             sheet_swirl: pipeline(
                 &device,
                 &shader,
@@ -1019,13 +990,6 @@ impl GpuSolver {
                 &uniform_layout,
                 &layouts.sheet_combust,
                 "sheet_combust",
-            ),
-            sheet_relax: pipeline(
-                &device,
-                &shader,
-                &uniform_layout,
-                &layouts.sheet_relax,
-                "sheet_relax",
             ),
             sanitize: pipeline(
                 &device,
@@ -1068,10 +1032,8 @@ impl GpuSolver {
         let subgrid_layout = layouts.subgrid.clone();
         let gradient_layout = layouts.gradient.clone();
         let gradient_scalars_layout = layouts.gradient_scalars.clone();
-        let sheet_outflow_layout = layouts.sheet_outflow.clone();
         let sheet_swirl_layout = layouts.sheet_swirl.clone();
         let sheet_combust_layout = layouts.sheet_combust.clone();
-        let sheet_relax_layout = layouts.sheet_relax.clone();
         let forces_layout = layouts.forces.clone();
         // The passes that run once a slab too keep their layouts, so a bind
         // group can be made for each slab of a cut field.
@@ -1244,10 +1206,8 @@ impl GpuSolver {
             forces_layout,
             turbulence_layout,
             gradient_scalars_layout,
-            sheet_outflow_layout,
             sheet_swirl_layout,
             sheet_combust_layout,
-            sheet_relax_layout,
             sanitize_layout,
             emit_layout,
             field_layout,
@@ -2421,6 +2381,83 @@ impl GpuSolver {
         }
     }
 
+    /// Records the 0.61.0 thin-sheet flame passes once for each slab.
+    ///
+    /// The gradient pass has already clamped velocity and applied the open-top
+    /// outflow. Copy temperature and velocity into the scratch fields, refresh
+    /// their slab halo planes, then run the swirl pass (fuel is still pre-burn)
+    /// and the burn pass from those snapshots. Both passes stay within the
+    /// eight storage buffer limit of the default wgpu downlevel layout.
+    fn encode_sheet_passes(&self, encoder: &mut wgpu::CommandEncoder) {
+        let velocity = &self.buffers.velocity;
+        let scalars = &self.buffers.scalars;
+        for run in &self.advect_runs {
+            self.encode_field_halo(encoder, &scalars.temperature, run, &self.advect_runs);
+            self.encode_field_halo(encoder, &velocity.x, run, &self.advect_runs);
+            self.encode_field_halo(encoder, &velocity.y, run, &self.advect_runs);
+            self.encode_field_halo(encoder, &velocity.z, run, &self.advect_runs);
+        }
+        copy_same_shape(encoder, &scalars.temperature, &self.buffers.scratch.a);
+        copy_same_shape(encoder, &velocity.x, &self.buffers.scratch.b);
+        copy_same_shape(encoder, &velocity.y, &self.buffers.scratch.c);
+        copy_same_shape(encoder, &velocity.z, &self.buffers.scratch.d);
+        for run in &self.advect_runs {
+            for field in [
+                &self.buffers.scratch.a,
+                &self.buffers.scratch.b,
+                &self.buffers.scratch.c,
+                &self.buffers.scratch.d,
+            ] {
+                self.encode_field_halo(encoder, field, run, &self.advect_runs);
+            }
+        }
+        for run in &self.advect_runs {
+            let slab = run.index;
+            let swirl = bind_group(
+                &self.device,
+                &self.sheet_swirl_layout,
+                &[
+                    (37, self.buffers.scratch.a.slab(slab)),
+                    (38, self.buffers.scratch.b.slab(slab)),
+                    (39, self.buffers.scratch.c.slab(slab)),
+                    (40, self.buffers.scratch.d.slab(slab)),
+                    (41, scalars.fuel.slab(slab)),
+                    (12, velocity.x.slab(slab)),
+                    (13, velocity.y.slab(slab)),
+                    (14, velocity.z.slab(slab)),
+                ],
+            );
+            self.run_with(
+                encoder,
+                &self.pipelines.sheet_swirl,
+                &self.advect_groups[slab as usize],
+                &swirl,
+            );
+        }
+        for run in &self.advect_runs {
+            let slab = run.index;
+            let combust = bind_group(
+                &self.device,
+                &self.sheet_combust_layout,
+                &[
+                    (37, self.buffers.scratch.a.slab(slab)),
+                    (38, self.buffers.scratch.b.slab(slab)),
+                    (39, self.buffers.scratch.c.slab(slab)),
+                    (40, self.buffers.scratch.d.slab(slab)),
+                    (15, scalars.density.slab(slab)),
+                    (16, scalars.temperature.slab(slab)),
+                    (17, scalars.fuel.slab(slab)),
+                ],
+            );
+            self.run_with(
+                encoder,
+                &self.pipelines.sheet_combust,
+                &self.advect_groups[slab as usize],
+                &combust,
+            );
+        }
+    }
+
     fn encode_boundaries(&self, encoder: &mut wgpu::CommandEncoder) {
         let velocity = &self.buffers.velocity;
         for run in &self.advect_runs {
@@ -2663,10 +2700,18 @@ impl GpuSolver {
             reaction_sheet: p.reaction_sheet.max(0.0),
             sheet_thickness: p.sheet_thickness.max(0.02),
             pad_rk4_c: 0,
-            flame_curl: p.flame_curl,
-            flame_tear: p.flame_tear,
-            pad_flame_c: 0,
-            pad_flame_d: 0,
+            flame_curl: if p.flame_curl.is_finite() {
+                p.flame_curl.clamp(0.0, 8.0)
+            } else {
+                0.0
+            },
+            flame_tear: if p.flame_tear.is_finite() {
+                p.flame_tear.clamp(0.0, 50.0)
+            } else {
+                0.0
+            },
+            pad_rk4_d: 0.0,
+            pad_rk4_e: 0.0,
         };
         self.queue
             .write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniforms));
@@ -2879,118 +2924,22 @@ impl GpuSolver {
         // cell-local dispatch. The scalar step only scales velocity, so zero
         // face values stay zero and no boundary dispatch follows it.
         let started = now();
-        if p.flame_curl > 0.0 || p.flame_tear > 0.0 {
-            self.encode_sheet_combustion(encoder);
+        self.encode_gradient_scalars(encoder);
+        let curl = if p.flame_curl.is_finite() {
+            p.flame_curl.clamp(0.0, 8.0)
         } else {
-            self.encode_gradient_scalars(encoder);
+            0.0
+        };
+        let tear = if p.flame_tear.is_finite() {
+            p.flame_tear.clamp(0.0, 50.0)
+        } else {
+            0.0
+        };
+        if curl > 0.0 || tear > 0.0 {
+            self.encode_sheet_passes(encoder);
         }
         self.pass_ms
             .add(ProfilePass::TemperatureCombustion, elapsed_ms(started));
-    }
-
-    /// Records the thin-sheet flame path: pressure gradient, open-top outflow,
-    /// a snapshot of temperature and velocity, the baroclinic swirl, sheet
-    /// combustion and relax. The snapshots let every cell read the fields as
-    /// they were when combustion started, as the CPU solver does, even when a
-    /// slab seam needs halo planes.
-    fn encode_sheet_combustion(&mut self, encoder: &mut wgpu::CommandEncoder) {
-        self.encode_gradient(encoder);
-        let velocity = &self.buffers.velocity;
-        let scalars = &self.buffers.scalars;
-        for run in &self.advect_runs {
-            let slab = run.index;
-            let group = bind_group(
-                &self.device,
-                &self.sheet_outflow_layout,
-                &[
-                    (13, velocity.y.slab(slab)),
-                    (15, scalars.density.slab(slab)),
-                    (16, scalars.temperature.slab(slab)),
-                    (17, scalars.fuel.slab(slab)),
-                ],
-            );
-            self.run_with(
-                encoder,
-                &self.pipelines.scalars_outflow,
-                &self.advect_groups[slab as usize],
-                &group,
-            );
-        }
-        let scratch = &self.buffers.scratch;
-        copy_same_shape(encoder, &velocity.x, &scratch.a);
-        copy_same_shape(encoder, &velocity.y, &scratch.b);
-        copy_same_shape(encoder, &velocity.z, &scratch.c);
-        copy_same_shape(encoder, &scalars.temperature, &scratch.d);
-        for run in &self.advect_runs {
-            for field in [&scratch.a, &scratch.b, &scratch.c, &scratch.d] {
-                self.encode_field_halo(encoder, field, run, &self.advect_runs);
-            }
-        }
-        for run in &self.advect_runs {
-            let slab = run.index;
-            let group = bind_group(
-                &self.device,
-                &self.sheet_swirl_layout,
-                &[
-                    (37, scratch.a.slab(slab)),
-                    (38, scratch.b.slab(slab)),
-                    (39, scratch.c.slab(slab)),
-                    (40, scratch.d.slab(slab)),
-                    (12, velocity.x.slab(slab)),
-                    (13, velocity.y.slab(slab)),
-                    (14, velocity.z.slab(slab)),
-                    (17, scalars.fuel.slab(slab)),
-                ],
-            );
-            self.run_with(
-                encoder,
-                &self.pipelines.sheet_swirl,
-                &self.advect_groups[slab as usize],
-                &group,
-            );
-        }
-        for run in &self.advect_runs {
-            let slab = run.index;
-            let group = bind_group(
-                &self.device,
-                &self.sheet_combust_layout,
-                &[
-                    (37, scratch.a.slab(slab)),
-                    (38, scratch.b.slab(slab)),
-                    (39, scratch.c.slab(slab)),
-                    (40, scratch.d.slab(slab)),
-                    (15, scalars.density.slab(slab)),
-                    (16, scalars.temperature.slab(slab)),
-                    (17, scalars.fuel.slab(slab)),
-                ],
-            );
-            self.run_with(
-                encoder,
-                &self.pipelines.sheet_combust,
-                &self.advect_groups[slab as usize],
-                &group,
-            );
-        }
-        for run in &self.advect_runs {
-            let slab = run.index;
-            let group = bind_group(
-                &self.device,
-                &self.sheet_relax_layout,
-                &[
-                    (12, velocity.x.slab(slab)),
-                    (13, velocity.y.slab(slab)),
-                    (14, velocity.z.slab(slab)),
-                    (15, scalars.density.slab(slab)),
-                    (16, scalars.temperature.slab(slab)),
-                ],
-            );
-            self.run_with(
-                encoder,
-                &self.pipelines.sheet_relax,
-                &self.advect_groups[slab as usize],
-                &group,
-            );
-        }
     }
 
     fn encode_substep(&mut self, encoder: &mut wgpu::CommandEncoder, p: &SimParams) {
