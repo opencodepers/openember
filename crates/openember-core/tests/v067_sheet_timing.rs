@@ -1,7 +1,7 @@
-//! v0.61.0 release timing: 256³ CPU step with the thin-sheet curl and tear
+//! v0.67.0 release timing: 256³ CPU step with the thin-sheet curl and tear
 //! terms off (0, 0) and on at their defaults (3.2, 6.0), at 1, 2 and 4 threads.
 //! Ignored so normal test runs stay fast; run with:
-//! `cargo test --release -p openember-core --test v061_sheet_timing -- --ignored --nocapture`
+//! `cargo test --release -p openember-core --test v067_sheet_timing -- --ignored --nocapture`
 
 use openember_core::{CpuSolver, Grid, ProfilePass, SimParams, Solver, Volume};
 use std::time::Instant;
@@ -55,6 +55,15 @@ fn build(res: u32, threads: usize, on: bool) -> (CpuSolver, Volume, SimParams) {
         ..SimParams::default()
     };
     let mut volume = seeded(grid);
+    // Seed fuel to match the density so combustion (and the curl/tear sheet
+    // terms) are active for every measured step, as in a burning scene.
+    let mut fuel = vec![0.0f32; volume.density.len()];
+    for (index, density) in volume.density.iter().enumerate() {
+        if *density > 0.0 {
+            fuel[index] = 1.0;
+        }
+    }
+    solver.fuel_mut().copy_from_slice(&fuel);
     solver.step(&mut volume, &p).expect("warmup");
     (solver, volume, p)
 }
@@ -91,6 +100,14 @@ fn measure_sheet_cost_at_256() {
             sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
             let mid = rounds / 2;
             let median = sorted[mid];
+            let mut sorted_combust = combust[slot].clone();
+            sorted_combust.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            let combust_median = sorted_combust[mid];
+            assert!(
+                combust_median > 0.0,
+                "combustion must be active for the {threads}-thread sheet={} run",
+                if *on { "on" } else { "off" }
+            );
             let runs_json: Vec<String> = times[slot].iter().map(|v| format!("{v:.3}")).collect();
             println!(
                 "SHEET_TIMING threads={threads} sheet={} step_ms={:.3} min={:.3} max={:.3} combust_ms={:.3} runs=[{}]",
@@ -98,7 +115,7 @@ fn measure_sheet_cost_at_256() {
                 median,
                 sorted[0],
                 sorted[rounds - 1],
-                combust[slot][mid],
+                combust_median,
                 runs_json.join(",")
             );
         }

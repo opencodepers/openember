@@ -854,7 +854,7 @@ pub(crate) fn solver_tab(ui: &mut Ui, params: &mut openember_graph::SimulationPa
         0.0..=50.0,
     );
     ui.label(
-        RichText::new("Curl and tear run on the GPU solver and on the CPU reference solver; zero keeps the old path. Without a usable GPU adapter the CPU fallback applies the same terms.")
+        RichText::new("Curl and tear run on the GPU solver and on the CPU reference solver; zero keeps the old path. Without a usable GPU adapter the headless CPU solver and the browser CPU reference solver apply the same terms.")
             .size(theme::FONT_SMALL)
             .color(theme::faint()),
     );

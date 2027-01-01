@@ -2,8 +2,8 @@
   "schema": "openember-bench-report",
   "version": 1,
   "date": "2027-01-01",
-  "app_version": "0.61.0",
-  "target_release": "0.61.0",
+  "app_version": "0.67.0",
+  "target_release": "0.67.0",
   "machine": "pfwjag8orq",
   "os": "Ubuntu 24.04.5 LTS",
   "arch": "x86_64",
@@ -13,7 +13,7 @@
   "gpu": "llvmpipe (LLVM 17.0.6, 256 bits)",
   "driver": "llvmpipe Mesa 24.0.5-1ubuntu1 (LLVM 17.0.6) | Vulkan | Cpu",
   "hardware_gpu": false,
-  "note": "No hardware GPU. All GPU work ran on llvmpipe software Vulkan (extracted Ubuntu 24.04 libvulkan1 1.3.275 + mesa-vulkan-drivers 24.0.5). CPU and GPU timings are on a shared 4-vCPU cloud VM.",
+  "note": "No hardware GPU. All GPU work ran on llvmpipe software Vulkan (extracted Ubuntu 24.04 libvulkan1 1.3.275 + mesa-vulkan-drivers 24.0.5). CPU and GPU timings are on a shared 4-vCPU cloud VM. The v0.67.0 timing fixture seeds fuel to match density and asserts active combustion; values regenerated after review.",
   "cases": [
     {
       "id": "sheet_256_threads_1_off",
@@ -21,19 +21,19 @@
       "status": "measured",
       "metric": "ms/step",
       "unit": "ms",
-      "value": 1648.023,
-      "minimum": 1553.091,
-      "median": 1648.023,
-      "maximum": 1813.367,
+      "value": 1997.179,
+      "minimum": 1820.245,
+      "median": 1997.179,
+      "maximum": 2427.113,
       "runs": [
-        1553.091,
-        1624.098,
-        1648.023,
-        1701.113,
-        1813.367
+        2225.366,
+        1861.948,
+        1997.179,
+        1820.245,
+        2427.113
       ],
       "machine": "pfwjag8orq",
-      "detail": "256\u00b3 CPU solver, 1 worker thread, 5 ABBA interleaved rounds, fixed 1 substep, seeded dense field; curl=0 tear=0; combustion pass 5.771 ms median"
+      "detail": "256\u00b3 CPU solver, 1 worker threads, 5 ABBA interleaved rounds, fixed 1 substep, seeded dense field with matching seed fuel (combustion active and asserted); curl=0 tear=0; combustion pass 97.638 ms median; baseline"
     },
     {
       "id": "sheet_256_threads_1_on",
@@ -41,19 +41,19 @@
       "status": "measured",
       "metric": "ms/step",
       "unit": "ms",
-      "value": 1660.27,
-      "minimum": 1419.263,
-      "median": 1660.27,
-      "maximum": 1684.451,
+      "value": 2492.399,
+      "minimum": 2192.542,
+      "median": 2492.399,
+      "maximum": 2762.649,
       "runs": [
-        1419.263,
-        1659.235,
-        1660.27,
-        1664.086,
-        1684.451
+        2375.619,
+        2723.806,
+        2492.399,
+        2192.542,
+        2762.649
       ],
       "machine": "pfwjag8orq",
-      "detail": "256\u00b3 CPU solver, 1 worker thread, 5 ABBA interleaved rounds, fixed 1 substep, seeded dense field; curl=3.2 tear=6.0 defaults; combustion pass 5.653 ms median; on/off medians within shared-VM noise (+0.7%)"
+      "detail": "256\u00b3 CPU solver, 1 worker threads, 5 ABBA interleaved rounds, fixed 1 substep, seeded dense field with matching seed fuel (combustion active and asserted); curl=3.2 tear=6.0 defaults; combustion pass 438.220 ms median; +24.8% median increase"
     },
     {
       "id": "sheet_256_threads_2_off",
@@ -61,19 +61,19 @@
       "status": "measured",
       "metric": "ms/step",
       "unit": "ms",
-      "value": 1209.574,
-      "minimum": 1147.194,
-      "median": 1209.574,
-      "maximum": 1741.333,
+      "value": 1505.619,
+      "minimum": 1280.324,
+      "median": 1505.619,
+      "maximum": 1952.46,
       "runs": [
-        1147.194,
-        1160.01,
-        1209.574,
-        1249.224,
-        1741.333
+        1952.46,
+        1280.324,
+        1429.046,
+        1516.38,
+        1505.619
       ],
       "machine": "pfwjag8orq",
-      "detail": "256\u00b3 CPU solver, 2 worker threads, 5 ABBA interleaved rounds, fixed 1 substep, seeded dense field; curl=0 tear=0; combustion pass 5.127 ms median"
+      "detail": "256\u00b3 CPU solver, 2 worker threads, 5 ABBA interleaved rounds, fixed 1 substep, seeded dense field with matching seed fuel (combustion active and asserted); curl=0 tear=0; combustion pass 56.878 ms median; baseline"
     },
     {
       "id": "sheet_256_threads_2_on",
@@ -81,19 +81,19 @@
       "status": "measured",
       "metric": "ms/step",
       "unit": "ms",
-      "value": 1452.114,
-      "minimum": 1309.584,
-      "median": 1452.114,
-      "maximum": 1563.855,
+      "value": 1712.845,
+      "minimum": 1554.124,
+      "median": 1712.845,
+      "maximum": 2059.178,
       "runs": [
-        1309.584,
-        1387.344,
-        1452.114,
-        1544.271,
-        1563.855
+        2059.178,
+        1554.124,
+        1865.632,
+        1712.845,
+        1624.331
       ],
       "machine": "pfwjag8orq",
-      "detail": "256\u00b3 CPU solver, 2 worker threads, 5 ABBA interleaved rounds, fixed 1 substep, seeded dense field; curl=3.2 tear=6.0 defaults; combustion pass 5.33 ms median; +20% median with overlapping ranges"
+      "detail": "256\u00b3 CPU solver, 2 worker threads, 5 ABBA interleaved rounds, fixed 1 substep, seeded dense field with matching seed fuel (combustion active and asserted); curl=3.2 tear=6.0 defaults; combustion pass 378.400 ms median; +13.8% median increase"
     },
     {
       "id": "sheet_256_threads_4_off",
@@ -101,19 +101,19 @@
       "status": "measured",
       "metric": "ms/step",
       "unit": "ms",
-      "value": 741.924,
-      "minimum": 716.086,
-      "median": 741.924,
-      "maximum": 1103.764,
+      "value": 834.518,
+      "minimum": 665.487,
+      "median": 834.518,
+      "maximum": 1205.013,
       "runs": [
-        716.086,
-        735.154,
-        741.924,
-        947.871,
-        1103.764
+        1205.013,
+        885.688,
+        665.487,
+        734.9,
+        834.518
       ],
       "machine": "pfwjag8orq",
-      "detail": "256\u00b3 CPU solver, 4 worker threads, 5 ABBA interleaved rounds, fixed 1 substep, seeded dense field; curl=0 tear=0; combustion pass 5.295 ms median"
+      "detail": "256\u00b3 CPU solver, 4 worker threads, 5 ABBA interleaved rounds, fixed 1 substep, seeded dense field with matching seed fuel (combustion active and asserted); curl=0 tear=0; combustion pass 46.617 ms median; baseline"
     },
     {
       "id": "sheet_256_threads_4_on",
@@ -121,19 +121,19 @@
       "status": "measured",
       "metric": "ms/step",
       "unit": "ms",
-      "value": 873.917,
-      "minimum": 809.751,
-      "median": 873.917,
-      "maximum": 908.065,
+      "value": 1154.647,
+      "minimum": 1039.773,
+      "median": 1154.647,
+      "maximum": 1286.083,
       "runs": [
-        809.751,
-        824.554,
-        873.917,
-        896.366,
-        908.065
+        1286.083,
+        1154.647,
+        1039.773,
+        1040.773,
+        1241.171
       ],
       "machine": "pfwjag8orq",
-      "detail": "256\u00b3 CPU solver, 4 worker threads, 5 ABBA interleaved rounds, fixed 1 substep, seeded dense field; curl=3.2 tear=6.0 defaults; combustion pass 5.911 ms median; +17.8% median, no speedup claimed and shared-VM noise is large"
+      "detail": "256\u00b3 CPU solver, 4 worker threads, 5 ABBA interleaved rounds, fixed 1 substep, seeded dense field with matching seed fuel (combustion active and asserted); curl=3.2 tear=6.0 defaults; combustion pass 372.311 ms median; +38.4% median increase"
     },
     {
       "id": "gpu_sheet_parity",
@@ -156,7 +156,7 @@
       "status": "measured",
       "metric": "still image metrics",
       "unit": "pixels / levels",
-      "image": "docs/measurements/v0.61.0-campfire-off-128-f30.png",
+      "image": "docs/measurements/v0.67.0-campfire-off-128-f30.png",
       "resolution": [
         640,
         360
@@ -208,7 +208,7 @@
       "status": "measured",
       "metric": "still image metrics",
       "unit": "pixels / levels",
-      "image": "docs/measurements/v0.61.0-campfire-off-256-f30.png",
+      "image": "docs/measurements/v0.67.0-campfire-off-256-f30.png",
       "resolution": [
         640,
         360
@@ -260,7 +260,7 @@
       "status": "measured",
       "metric": "still image metrics",
       "unit": "pixels / levels",
-      "image": "docs/measurements/v0.61.0-campfire-on-128-f30.png",
+      "image": "docs/measurements/v0.67.0-campfire-on-128-f30.png",
       "resolution": [
         640,
         360
@@ -312,7 +312,7 @@
       "status": "measured",
       "metric": "still image metrics",
       "unit": "pixels / levels",
-      "image": "docs/measurements/v0.61.0-campfire-on-256-f30.png",
+      "image": "docs/measurements/v0.67.0-campfire-on-256-f30.png",
       "resolution": [
         640,
         360
@@ -364,7 +364,7 @@
       "status": "measured",
       "metric": "still image metrics",
       "unit": "pixels / levels",
-      "image": "docs/measurements/v0.61.0-column-off-128-f30.png",
+      "image": "docs/measurements/v0.67.0-column-off-128-f30.png",
       "resolution": [
         640,
         360
@@ -416,7 +416,7 @@
       "status": "measured",
       "metric": "still image metrics",
       "unit": "pixels / levels",
-      "image": "docs/measurements/v0.61.0-column-off-256-f30.png",
+      "image": "docs/measurements/v0.67.0-column-off-256-f30.png",
       "resolution": [
         640,
         360
@@ -468,7 +468,7 @@
       "status": "measured",
       "metric": "still image metrics",
       "unit": "pixels / levels",
-      "image": "docs/measurements/v0.61.0-column-on-128-f30.png",
+      "image": "docs/measurements/v0.67.0-column-on-128-f30.png",
       "resolution": [
         640,
         360
@@ -520,7 +520,7 @@
       "status": "measured",
       "metric": "still image metrics",
       "unit": "pixels / levels",
-      "image": "docs/measurements/v0.61.0-column-on-256-f30.png",
+      "image": "docs/measurements/v0.67.0-column-on-256-f30.png",
       "resolution": [
         640,
         360

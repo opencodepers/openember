@@ -284,7 +284,7 @@ has no Vulkan runtime, so no 0.60.0 still or gradient number was measured;
 `docs/LOOK-REVIEW.md` carries the baseline proofs and the open items.
 
 
-## 0.61.0: real 0.60.0 proof stills (curl/tear on and off)
+## 0.67.0: real 0.60.0 proof stills (curl/tear on and off)
 
 First real rendered evidence for the 0.60.0 thin-sheet controls and split.
 Eight headless-CLI frame-30 stills at 128³ and 256³ for `scene_campfire` and
@@ -293,7 +293,7 @@ Eight headless-CLI frame-30 stills at 128³ and 256³ for `scene_campfire` and
 (LLVM 17.0.6, Mesa 24.0.5, no hardware GPU), host `pfwjag8orq`. All eight used
 `adaptive_substeps = false, substeps = 2` (deviation from the adaptive preset
 default), because 256³ adaptive stills were not practical on this shared
-4-vCPU host. Files: `docs/measurements/v0.61.0-{campfire,column}-{on,off}-{128,256}-f30.png`.
+4-vCPU host. Files: `docs/measurements/v0.67.0-{campfire,column}-{on,off}-{128,256}-f30.png`.
 
 - Curl/tear off: campfire edge mean 172.67 (128³) / 245.85 (256³), max 487.84
   / 587.46, core p99 229,214,169 / 246,235,200, 29856 / 49356 fire pixels,
@@ -312,4 +312,4 @@ default), because 256³ adaptive stills were not practical on this shared
   smoke on the on images; no tall dark rolling smoke stack (upper-band
   silhouette only 1-5%); coarse 640x360 one-sample dither. Details and the full
   table are in `docs/LOOK-REVIEW.md`; raw metrics are in
-  `docs/benchmarks/v0.61.0.json`.
+  `docs/benchmarks/v0.67.0.json`.

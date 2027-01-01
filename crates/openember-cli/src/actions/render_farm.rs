@@ -1318,6 +1318,10 @@ impl GpuRunner {
         );
         if let Some(cpu) = self.cpu.as_mut() {
             let mut fields = fields;
+            // The GPU inject pass runs before masks and does not attenuate
+            // fuel with the density mask; keep the unmasked density target
+            // for fuel injection on the CPU path too.
+            let fuel_target = fields.density.clone();
             apply_masks(&mut fields, self.grid, &cpu.masks);
             let [nx, ny, nz] = self.grid.size;
             if !fields.size.contains(&0) {
@@ -1344,7 +1348,7 @@ impl GpuRunner {
                             // act on in headless proof renders.
                             {
                                 let fuel = cpu.solver.fuel_mut();
-                                fuel[index] += (fields.density[source] - fuel[index]) * w;
+                                fuel[index] += (fuel_target[source] - fuel[index]) * w;
                             }
                             cpu.volume.temperature[index] +=
                                 (fields.temperature[source] - cpu.volume.temperature[index]) * w;

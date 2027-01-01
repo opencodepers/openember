@@ -1,8 +1,8 @@
-# OpenEmber look review — 0.61.0 proof stills (0.60.0 flame look)
+# OpenEmber look review — 0.67.0 proof stills (0.60.0 flame look)
 
 
 These are the real frame-30 stills for the 0.60.0 thin-sheet flame work,
-rendered for 0.61.0 on the headless CLI (`OPENEMBER_CPU_SIM=1`, CPU reference
+rendered for 0.67.0 on the headless CLI (`OPENEMBER_CPU_SIM=1`, CPU reference
 solver; GPU renderer on llvmpipe software Vulkan, LLVM 17.0.6, Mesa 24.0.5, no
 hardware GPU) on host `pfwjag8orq` (Ubuntu 24.04.5, Intel Xeon E-2386G, 4
 vCPU, 15 GiB RAM). All are 640x360, 1 sample, SSAA 1, detail 1.0. To fit the
@@ -13,14 +13,14 @@ proofs. On 256³ curl/tear on, the target `flame_curl = 3.2, flame_tear = 6.0`
 is the `scene_column` preset default and the 0.60.0 default range top; the
 campfire preset ships curl/tear 0, so "on" sets the same 3.2/6.0 by hand.
 
-## 0.61.0 render table (curl/tear on and off)
+## 0.67.0 render table (curl/tear on and off)
 
 | Scene | Curl/tear | 128³ | 256³ |
 | --- | --- | --- | --- |
-| `scene_campfire` | off (0 / 0) | ![campfire off 128](measurements/v0.61.0-campfire-off-128-f30.png) | ![campfire off 256](measurements/v0.61.0-campfire-off-256-f30.png) |
-| `scene_campfire` | on (3.2 / 6.0) | ![campfire on 128](measurements/v0.61.0-campfire-on-128-f30.png) | ![campfire on 256](measurements/v0.61.0-campfire-on-256-f30.png) |
-| `scene_column` | off (0 / 0) | ![column off 128](measurements/v0.61.0-column-off-128-f30.png) | ![column off 256](measurements/v0.61.0-column-off-256-f30.png) |
-| `scene_column` | on (3.2 / 6.0) | ![column on 128](measurements/v0.61.0-column-on-128-f30.png) | ![column on 256](measurements/v0.61.0-column-on-256-f30.png) |
+| `scene_campfire` | off (0 / 0) | ![campfire off 128](measurements/v0.67.0-campfire-off-128-f30.png) | ![campfire off 256](measurements/v0.67.0-campfire-off-256-f30.png) |
+| `scene_campfire` | on (3.2 / 6.0) | ![campfire on 128](measurements/v0.67.0-campfire-on-128-f30.png) | ![campfire on 256](measurements/v0.67.0-campfire-on-256-f30.png) |
+| `scene_column` | off (0 / 0) | ![column off 128](measurements/v0.67.0-column-off-128-f30.png) | ![column off 256](measurements/v0.67.0-column-off-256-f30.png) |
+| `scene_column` | on (3.2 / 6.0) | ![column on 128](measurements/v0.67.0-column-on-128-f30.png) | ![column on 256](measurements/v0.67.0-column-on-256-f30.png) |
 
 ## Measured numbers (`tools/still_metrics.py`)
 
@@ -30,7 +30,7 @@ sheet thickness; a zero run means no fire pixels. Edge gradient is levels per
 1% image width. Smoke/fire separation is mean fire luminance minus mean
 non-fire silhouette luminance in the upper 65% of the frame (silhouette = any
 channel differs from the row-edge sky by more than 12 levels), in 0-255 levels.
-Full values are in `docs/benchmarks/v0.61.0.json`.
+Full values are in `docs/benchmarks/v0.67.0.json`.
 
 | Scene | Res | Curl/tear | Edge mean / max | Core p99 RGB | Fire px | Sheet thickness h px (med, p90) | v med | Fire vs smoke gap | Silhouette frac |
 | --- | --- | --- | --- | --- | ---: | --- | ---: | ---: | ---: |
