@@ -2,6 +2,64 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.69.0] — 2027-01-01
+
+VDB budget, per-domain import seeding, import file loading, MP4 refusal,
+volume node evaluation and light list round. Workspace/CLI version `0.69.0`,
+web package `0.69.0-web.1`; `docs/releases/v0.69.0.md` is ready for a later
+`v0.69.0` tag on the docs batch commit (tag not created yet). The round
+follows the released `v0.68.0` (tag on `f430328`, release id `506201962`, 9
+assets, notes 5883 chars). Software-only measurements; no hardware GPU,
+display, Houdini, Safari, Firefox or phone check was made.
+
+- **Item 1 — triage and v0.68.0 tag.** Closed red, conflicting PR #121 with a
+  comment (comment `8273915727`) and deleted `release/v0.68.0`. PR #123
+  merged as `f430328a5b8d9f79522e81d347b787ae9ad74147`; tagged `v0.68.0` on
+  it; Release workflow run `53100180282` published release id `506201962`
+  with **9 assets** and notes **5883 chars** matching
+  `docs/releases/v0.68.0.md`. All bot comments answered.
+- **Item 2 — browser VDB source-memory budget.** **384 MiB
+  (402,653,184 bytes)** dense source budget refused before allocation with
+  grid names, voxels, compression and limit in the message. Hostile compact
+  two-grid fixture **318,865 bytes** -> peak Rust heap delta **865 bytes**;
+  four-grid Blosc fixture **44,600 bytes** -> peak **1,592 bytes**; wasm
+  linear memory growth **+0 bytes**. Measurements:
+  `docs/measurements/v0.69.0-item2.md`.
+- **Item 3 — per-domain import seeding.** `seed_domain` saved in
+  `VdbImportParams`/`MeshImportParams`; VDB seed of domain 1 gave density sum
+  **256.0** with Main unchanged; twin-domain wasm sums **[278.45, 38.06]** ->
+  mesh seed **[278.45, 38.40]** (2 triangles, 2000 samples, 64 cells);
+  save/reopen keeps `seed_domain=1`. Measurement:
+  `docs/measurements/v0.69.0-item3.md`.
+- **Item 4 — camera and MIDI import files in the browser.** File load,
+  validation, clear refusal and shown values; camera shot yaw **2.76233**,
+  pitch **1.03802**, zoom **2.39957**; MIDI fixture **77 bytes**, tempo
+  **120.0**, tracks `["Drums"]`, 4 notes, first velocity **0.7874**, route
+  **2.562205** at frame 36; runtime-only and reopen asks again. Measurement:
+  `docs/measurements/v0.69.0-item4.md`.
+- **Item 5 — MP4 in the web app.** Documented refusal: disabled **Export MP4
+  (needs desktop ffmpeg)** row with exact ffmpeg command and Desktop Render
+  queue guidance; `mp4Refusal()` returns `available: false` and `exportMp4()`
+  throws; no MP4 encoder or playback claim. Measurement:
+  `docs/measurements/v0.69.0-item5.md`.
+- **Item 6 — particle folder picker and volume node kinds.** Chromium check
+  drives the particle-range folder button through **5** `readwrite` OPFS
+  picker calls, reads three JSON files and manifest, second click
+  **resumed: 3**. Eight Volume nodes (`blur`, `remap`, `transform`, `blend`,
+  `volume_blur`, `volume_remap`, `volume_transform`, `volume_blend`) are
+  evaluated with desktop maths; `check-node-kinds` **204 ok**, Rust
+  `v069_web_volume_math` 2 passed, `blend_math` 4 passed; viewport does not
+  run the volume passes yet. Measurement:
+  `docs/measurements/v0.69.0-item6.md`.
+- **Item 7 — desktop light node kinds in the web list.** `volume_light`,
+  `point_light`, `spot_light`, `directional_light` pack into the four-light
+  shader; fixture **6 lights -> 4 packed, 1 skipped by limit, 1 ambient
+  skipped** with reason shown. Measurement:
+  `docs/measurements/v0.69.0-item7.md`.
+- **Item 8 — docs batch.** README, CHANGELOG, ROADMAP, PARITY, release notes
+  and measurements; version bump to `0.69.0`; 250 ms gate and thresholds
+  untouched. Measurement: `docs/measurements/v0.69.0-item8.md`.
+
 ## [0.68.0] — 2027-01-01
 
 Release housekeeping, sprite force proof and real folder-picker check. This

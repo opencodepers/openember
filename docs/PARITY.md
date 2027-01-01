@@ -87,18 +87,31 @@ real files to a temp folder and checks their bytes) and the evidence in
 | Animated GIF | Not available. | `encodeGif` + Export dialog **Animated GIF**: GIF89a, one shared 256-colour median-cut palette built from every frame, no dithering, infinite loop, frame delay `clamp(floor(100 / fps), 2, 100)` cs, stepping the simulation between frames. | GIF89a header, 256-colour global table, palette method (5-bit histogram bins, median cut on the widest channel, grey-ramp padding), no dithering, loop count 0. | Desktop also writes a JSON sidecar with frame checksums and uses the shared manifest/range/resume; web downloads the GIF alone at the chosen size and frame count, and the web GIF uses this encoder rather than Rust's `gif` crate for LZW bytes. |
 | EXR with all AOV passes (multi-layer) | Only the current AOV as a single RGBA layer. | `encodeExrLayers` + Export dialog **OpenEXR with all AOV passes**: one scanline, no-compression EXR with `<layer>.A/B/G/R` FLOAT channels sorted by channel name for the 11 web-drawable passes (`beauty`, `emission`, `density`, `temperature`, `velocity`, `motion-vector`, `depth`, `normal`, `shadow`, `scattering`, `fuel`). | Channel naming and grouping, A/B/G/R order, float32 pixel type, sorted channels, no compression, scanline offsets and dataWindow layout (`crates/openember-io/src/export/exr/layers.rs`). | Desktop's `pressure` and `six-point` AOVs have no web renderer pass, so they are not layers; desktop can export a whole frame range to a folder with manifest/resume, while web writes one frame at a time; web values are linearised from the rendered 8-bit sRGB pixels, like the existing single-frame EXR. |
 | Half-float single-frame EXR | Single-frame EXR was 32-bit float only (half-float existed only in the shared sequence exporter). | `encodeExrRgba(..., { bitDepth: 16 })` + **Float 32-bit / Half-float 16-bit** picker on OpenEXR frame: A/B/G/R HALF channels (pixel type 1), round-to-nearest-even `toHalf`, half the bytes of float32. | Single-part scanline EXR, channel order A/B/G/R, pixel type 1 for 16-bit, no compression, dataWindow/displayWindow, half conversion rounding ties to even (`exr/mod.rs` `encode_half` / `to_half`). | Still one frame of the current AOV only; no frame sequence, folder picker, resume or manifest from this control (use Frame sequence for those); values are linearised from 8-bit sRGB pixels, not scene-linear HDR; no zip-like layer options. |
-| Multi-frame particle range (JSON/CSV) | Current frame only as one JSON or CSV download. | Export dialog **Particle stream** range controls: first frame, last frame, frame step, base name, one file per frame (`<name>.<frame>.<ext>`) or one combined file, spawn frame per particle, format JSON/CSV, stream full/points, resume and folder/ZIP export. Writes a `<name>.manifest.json` from the shared Rust `ParticleManifest` type through the WASM bridge; resume keeps only files whose manifest settings, frame, byte size and FNV-1a 64 checksum still match. Real-file test in `web/scripts/check-export-formats.mjs` (frames 2,4,6 at step 2; JSON file bytes 73613+73609+73606; combined CSV 78245 bytes, 1440 rows) and desktop pin test `particle_manifest_and_resume_format_are_pinned` in `crates/openember-app/src/particle_export.rs`. | Frame list (`start..=end` by `step`, reversed range walked from the lower value, step 0 acts as 1), `rows_for_frame` row stream, `<name>.<frame>.<ext>` / `<name>.<ext>` naming, manifest fields and order, FNV-1a 64 file checksums, resume rule, JSON and CSV text (`crates/openember-io/src/export/particle.rs`, `crates/openember-graph/src/particle_stream.rs`). | Web places the controls in the Export dialog instead of the saved Export: Particles node, keeps `spawn_range` at the desktop default 0..60 (no control for it yet), and writes to a chosen folder or a ZIP download; v0.63.0 ZIP resume (`buildParticleRangeZip`/`particleZipResumePlan`/`readZip`, `exportParticlesRangeZip({ previousZip })`) puts the manifest first and reuses matching frames from a previous ZIP (real-file test deleted `spark.4.json`: 2 reused, 1 encoded, ZIP 221,981 bytes, manifest `resumed: 2`); v0.64.0 stores the last ZIP in IndexedDB (`web/src/particle-zip-store.js`), offers it after reload with its manifest fields and Use/Forget saved ZIP controls, and a reload probe reused all 3 frames (221,981-byte ZIP, manifest `resumed: 3`) while IndexedDB-unavailable still writes a fresh ZIP. v0.68.0 drives the folder picker path in a real Chromium check for GIF folder, GIF resume and multi-layer EXR folder exports through real OPFS directory handles (`docs/measurements/v0.68.0-item6.md`); the OS dialog itself and the particle range folder picker remain owner eye-checks. Desktop writes relative to `assets/exports` or its absolute node filename. |
+| Multi-frame particle range (JSON/CSV) | Current frame only as one JSON or CSV download. | Export dialog **Particle stream** range controls: first frame, last frame, frame step, base name, one file per frame (`<name>.<frame>.<ext>`) or one combined file, spawn frame per particle, format JSON/CSV, stream full/points, resume and folder/ZIP export. Writes a `<name>.manifest.json` from the shared Rust `ParticleManifest` type through the WASM bridge; resume keeps only files whose manifest settings, frame, byte size and FNV-1a 64 checksum still match. Real-file test in `web/scripts/check-export-formats.mjs` (frames 2,4,6 at step 2; JSON file bytes 73613+73609+73606; combined CSV 78245 bytes, 1440 rows) and desktop pin test `particle_manifest_and_resume_format_are_pinned` in `crates/openember-app/src/particle_export.rs`. | Frame list (`start..=end` by `step`, reversed range walked from the lower value, step 0 acts as 1), `rows_for_frame` row stream, `<name>.<frame>.<ext>` / `<name>.<ext>` naming, manifest fields and order, FNV-1a 64 file checksums, resume rule, JSON and CSV text (`crates/openember-io/src/export/particle.rs`, `crates/openember-graph/src/particle_stream.rs`). | Web places the controls in the Export dialog instead of the saved Export: Particles node, keeps `spawn_range` at the desktop default 0..60 (no control for it yet), and writes to a chosen folder or a ZIP download; v0.63.0 ZIP resume (`buildParticleRangeZip`/`particleZipResumePlan`/`readZip`, `exportParticlesRangeZip({ previousZip })`) puts the manifest first and reuses matching frames from a previous ZIP (real-file test deleted `spark.4.json`: 2 reused, 1 encoded, ZIP 221,981 bytes, manifest `resumed: 2`); v0.64.0 stores the last ZIP in IndexedDB (`web/src/particle-zip-store.js`), offers it after reload with its manifest fields and Use/Forget saved ZIP controls, and a reload probe reused all 3 frames (221,981-byte ZIP, manifest `resumed: 3`) while IndexedDB-unavailable still writes a fresh ZIP. v0.68.0 drives the folder picker path in a real Chromium check for GIF folder, GIF resume and multi-layer EXR folder exports through real OPFS directory handles (`docs/measurements/v0.68.0-item6.md`); v0.69.0 item 6 extends that check to the particle-range folder button (5 `readwrite` OPFS calls, resume 3, `docs/measurements/v0.69.0-item6.md`); the OS dialog itself remains an owner eye-check. Desktop writes relative to `assets/exports` or its absolute node filename. |
 
 Still different after v0.66.0 (honest open web export gaps):
 
-- MP4 through ffmpeg is desktop only; the web viewport clip records WebM or
-  MP4 with the browser `MediaRecorder` and has no ffmpeg fallback.
+- MP4 through ffmpeg is desktop only. v0.69.0 item 5 adds a documented
+  refusal in the web Export dialog: the **MP4 video (ffmpeg)** row has a
+  disabled button and says the page has no MP4 encoder, and gives the exact
+  route (Desktop → Render queue with ffmpeg, or Frame sequence → PNG →
+  sequence ZIP and `ffmpeg -framerate <fps from manifest.json> -start_number
+  <first frame> -i <name>_%04d.png -c:v libx264 -pix_fmt yuv420p out.mp4`).
+  `window.__openember.mp4Refusal()` reports `available: false` and
+  `exportMp4()` throws the same message. The viewport clip records WebM in
+  CI Chromium and writes MP4 only when the browser's MediaRecorder supports
+  `video/mp4`; its playback is not checked and it is not a frame-range
+  export (`docs/measurements/v0.69.0-item5.md`).
 - OpenVDB from the browser (closed in v0.66.0 item 4): the browser now selects
   density/temperature plus optional fuel and velocity grids and none/zip/blosc
   compression through the shared Rust `encode_vdb_with_fields_transform`
   encoder; one wasm-safe OpenVDB-rs UUID path is vendored so the browser does
-  not trap on the missing wasm32 system clock. Open limit: hostile 512³ VDB
-  sources still have no source-memory budget in the browser reader.
+  not trap on the missing wasm32 system clock. v0.69.0 item 2 adds a **384 MiB
+  (402,653,184 bytes)** dense source-memory budget checked before dense
+  allocation, refusing hostile 512³ headers with grid names, voxels,
+  compression, bytes and limit in the message (fixtures 318,865 and 44,600
+  bytes; peak heap deltas 865 and 1,592 bytes; wasm memory +0 bytes;
+  `docs/measurements/v0.69.0-item2.md`).
 - Particle range export is in the web Export dialog, not driven by the saved
   Export: Particles node, and its spawn range stays at the desktop default
   0..60. ZIP downloads resume from a previous ZIP (manifest first, matching
@@ -106,9 +119,11 @@ Still different after v0.66.0 (honest open web export gaps):
   `previousZip`, or the last ZIP kept in IndexedDB and offered after reload
   with its manifest and Use/Forget saved ZIP controls; IndexedDB unavailable
   falls back to a fresh download with a status note). The real native folder
-  picker path is driven for GIF and multi-layer EXR folder exports in a real
-  browser check (v0.68.0 item 6, real OPFS handles); the OS dialog itself and
-  a persisted-file picker for a ZIP from another machine remain open. The frame range, step, file naming, row
+  picker path is driven for GIF, multi-layer EXR and particle-range folder
+  exports in a real browser check (v0.68.0 item 6 and v0.69.0 item 6, real
+  OPFS handles; particle range uses 5 `readwrite` calls and resumes 3 files);
+  the OS dialog itself and a persisted-file picker for a ZIP from another
+  machine remain open. The frame range, step, file naming, row
   stream, manifest format and folder resume match the desktop node.
 - The browser writes a chosen folder/range with manifest and resume through
   the shared frame sequence exporter (PNG/half-float/float EXR), the particle
@@ -117,9 +132,9 @@ Still different after v0.66.0 (honest open web export gaps):
   selected range, step, naming, shared `<name>.manifest.json`, reusing only
   matching files whose manifest settings, byte size and checksum still match.
   The single-download GIF and layer EXR buttons remain. The folder picker
-  path is driven in a real browser check for GIF and layer EXR (v0.68.0 item
-  6, real OPFS directory handles); the OS native dialog itself and its look
-  still need an owner eye-check.
+  path is driven in a real browser check for GIF, layer EXR and particle
+  range (v0.68.0 item 6 and v0.69.0 item 6, real OPFS directory handles); the
+  OS native dialog itself and its look still need an owner eye-check.
 - The two extra desktop AOVs (`pressure`, `six-point`) are not drawable in the
   web renderer, so no web PNG, EXR or multi-layer EXR carries them.
 
@@ -131,6 +146,20 @@ owner eye-check. Items 3–5 of the round were already shipped in v0.66.0
 (item 4 #114, item 5 #115, item 3 #113/#117); no redo. Item 2 gained the force
 probe in #119. Release housekeeping (v0.66.0 tag, v0.61.0–v0.63.0 assets,
 branch cleanup) is in `docs/measurements/v0.68.0-item1.md`.
+
+v0.69.0 (1 January 2027): browser VDB source-memory budget (384 MiB before
+allocation); per-domain VDB/mesh import seeding with saved `seed_domain`
+(VDB seed density sum 256.0; twin-domain mesh seed [278.45, 38.40]);
+camera/MIDI import local file loading with validation, clear refusals and
+shown values (runtime-only, reopened projects ask again); MP4 documented
+refusal with exact ffmpeg guidance; the eight Volume node kinds evaluated in
+the web graph (the viewport still does not run the volume passes); all five
+desktop light node kinds in the web light list with Ambient listed with its
+skipped reason (6 lights -> 4 packed, 1 limit, 1 ambient skipped); and the
+particle-range folder picker driven in Chromium through **5** `readwrite`
+OPFS calls with resume 3. The `domain view picker` web check flaked again in
+this round and was rerun green without changing thresholds. Measurements:
+`docs/measurements/v0.69.0-item{1..8}.md`.
 
 ## Web node parity: evaluated kinds (v0.61.0)
 
@@ -245,18 +274,33 @@ Limits and kinds deliberately left out this round:
 - Import kinds (v0.66.0 item 5):
   - `mesh_import`, `vdb_import` and `import` evaluate saved playback state in
     the live web graph (selected sequence frame, file path and active flags).
-    They do **not** read local OBJ/VDB file bytes in the browser; file
-    contents, meshes, grids, viewport display and solver sources remain
-    desktop import work. See the table above and
-    `docs/measurements/v0.66.0-item5.md`.
-  - `camera_import` stays edit and save only: desktop reads a local camera JSON
-    file, and the loaded `position`, `target` and `field_of_view` are
-    `#[serde(skip)]` (not saved), so the browser has no saved transform to
-    evaluate without that file. Its Asset/Transform rows edit and save.
-  - `midi_import` stays edit and save only: desktop reads a local `.mid` or
-    JSON note file; `tempo`, `tracks` and `notes` are `#[serde(skip)]` (not
-    saved), so without the file the browser has no note timeline to evaluate.
-    Its path/tempo rows edit and save.
+    v0.69.0 item 3 adds browser **Import OBJ** and per-domain VDB/OBJ seeding:
+    the Export dialog reads the chosen file and seeds the owning domain's grid
+    (surface samples for OBJ, resampled VDB grid for VDB) selected by the
+    saved `seed_domain` (0 = first, 1 = second). Playback evaluation still
+    does not read sequence file bytes; full mesh flow/render remains desktop
+    work, and the web viewport does not draw imported meshes. See
+    `docs/measurements/v0.69.0-item3.md`.
+  - `camera_import` (closed for file loading in v0.69.0 item 4): the node panel
+    now loads a local camera JSON file in the browser, validates position,
+    target and field of view, shows the values and applies the pose; loaded
+    `position`, `target` and `field_of_view` stay runtime-only like desktop's
+    `#[serde(skip)]` fields, and reopening the project asks for the file
+    again. `docs/measurements/v0.69.0-item4.md`.
+  - `midi_import` (closed for file loading in v0.69.0 item 4): the node panel
+    now loads a local `.mid` or JSON note file in the browser, validates it,
+    shows tempo, track names, note count and first notes, and refuses bad
+    files with a clear message; `tempo`, `tracks` and `notes` stay
+    runtime-only and reopening asks for the file again.
+    `docs/measurements/v0.69.0-item4.md`.
+  - Volume processing kinds (v0.69.0 item 6): the eight `blur`, `remap`,
+    `transform`, `blend`, `volume_blur`, `volume_remap`, `volume_transform`
+    and `volume_blend` nodes now evaluate their desktop plan in the web graph
+    (`volumeNodeValue`, fixed-input fixtures in
+    `crates/openember-graph/tests/v069_web_volume_math.rs` and
+    `web/scripts/check-node-kinds.mjs`). The web viewport does not run the
+    volume processing shader passes yet; the panel says so and desktop applies
+    them. `docs/measurements/v0.69.0-item6.md`.
 - `render`, `simulation`, `emitter`, `particle_emitter`, `burst`, `shape`,
   `force`, `collider` and `cylinder_collider` are handled by the web app's own
   panels and solver path; they are not duplicated here.
