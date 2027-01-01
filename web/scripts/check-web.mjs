@@ -3308,6 +3308,7 @@ try {
     // Save the project and reopen it: both nodes keep seed_domain=1 and the
     // reopened selected VDB Import node still seeds the second domain.
     const savedProject = await grabDownload(domPage, () => domPage.click("#btn-save-project"));
+    await domPage.click('#modal-export .oe-modal-box [data-close="export"]');
     const savedJson = JSON.parse(savedProject.buf.toString("utf8"));
     const savedNodes = savedJson.document?.graph?.nodes || [];
     const savedVdb = savedNodes.find((n) => n.type === "vdb_import");
