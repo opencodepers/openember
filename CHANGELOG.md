@@ -30,7 +30,7 @@ check was made.
   its live fields as second operand while one-solver self-blend cases stay.
   Browser 32³ factor 0/0.5/1 means 39.04/38.95/38.97, hashes
   3194612087/3568735776/3879605756, `?worker=0` factor 0.5 equal; solve
-  19/31.3/15.7 ms, volume-chain 4.5/3.3/5.1 ms. PR #149;
+  15.5/9.8/10.5 ms, volume-chain 5.4/3.8/5.6 ms. PR #149;
   `docs/measurements/v0.72.0-item3.md`.
 - **Item 4 — velocity transform and web mesh rotation (desktop and web).**
   `sample_velocity` uses `look_volume_point`; web resamples packed and raw
