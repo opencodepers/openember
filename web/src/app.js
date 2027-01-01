@@ -4251,6 +4251,12 @@ async function adoptProject(project, { presetId = null, description = "", title 
   state.view = AOV_TABS[state.web.aov] ?? 0;
   paintViewTabs();
   try { state.engine.setDomainView(state.web.domainView); } catch (err) { state.web.domainView = 0; }
+  if (state.secondEngine) {
+    const count = typeof state.secondEngine.domainCount === "function" ? state.secondEngine.domainCount() : 0;
+    const view = Number(state.web.domainView) || 0;
+    const valid = view === 0 || view === 255 || (view >= 1 && view <= count);
+    try { state.secondEngine.setDomainView(valid ? view : 0); } catch (err) {}
+  }
   state.camera = cameraFromProject(project);
   state.presetId = presetId;
   state.selected = { kind: "node", id: simNode()?.id };
