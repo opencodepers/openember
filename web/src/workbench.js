@@ -269,6 +269,33 @@ import { ICONS } from "./icons.js";
     volField("Shadow density along the beam between the sample and the light, in metres", "1")
   ));
 
+  // v0.69.0 item 7: the Render Settings light list states the four-light limit,
+  // the packed count and the skipped reasons for all desktop light node kinds.
+  const volSwitch = el("div", "oe-row-toggle spectrum-Switch");
+  const volSwitchLabel = el("label", "spectrum-Switch-label", "Check Point · Point Light");
+  volSwitchLabel.htmlFor = "wb-vol-point";
+  const volSwitchControl = el("span", "spectrum-Switch-control");
+  const volSwitchInput = el("input", "spectrum-Switch-input");
+  volSwitchInput.id = "wb-vol-point"; volSwitchInput.type = "checkbox"; volSwitchInput.setAttribute("role", "switch"); volSwitchInput.checked = true;
+  volSwitchControl.appendChild(volSwitchInput);
+  volSwitchControl.appendChild(el("span", "spectrum-Switch-track"));
+  volSwitch.appendChild(volSwitchLabel); volSwitch.appendChild(volSwitchControl);
+  const volSwitchOff = el("div", "oe-row-toggle spectrum-Switch");
+  const volSwitchOffLabel = el("label", "spectrum-Switch-label", "Check Volume B · directional");
+  volSwitchOffLabel.htmlFor = "wb-vol-extra";
+  const volSwitchOffControl = el("span", "spectrum-Switch-control");
+  const volSwitchOffInput = el("input", "spectrum-Switch-input");
+  volSwitchOffInput.id = "wb-vol-extra"; volSwitchOffInput.type = "checkbox"; volSwitchOffInput.setAttribute("role", "switch"); volSwitchOffInput.checked = false; volSwitchOffInput.setAttribute("disabled", "");
+  volSwitchOffControl.appendChild(volSwitchOffInput);
+  volSwitchOffControl.appendChild(el("span", "spectrum-Switch-track"));
+  volSwitchOff.appendChild(volSwitchOffLabel); volSwitchOff.appendChild(volSwitchOffControl);
+  specs.push(card("Volume light list: limit and skipped reasons",
+    row("packed count", el("p", "oe-section-note spectrum-HelpText oe-volume-lights-limit", "4 of 5 lights packed; 1 skipped because the web shader packs at most four volume lights.")),
+    row("skipped reason", el("p", "oe-section-note spectrum-HelpText oe-volume-lights-skipped", "Not packed: Check Fill (ambient light is uniform fill, not a volumetric beam); Check Volume B (four-light limit reached).")),
+    row("on", volSwitch),
+    row("off and disabled", volSwitchOff)
+  ));
+
   // 0.61.0 density self-shadow controls: the same Spectrum 2 switch and
   // slider markup and shared styles that the Render panel uses.
   const ssSwitch = (id, label, checked, disabled) => {

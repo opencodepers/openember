@@ -15,6 +15,7 @@ import { makeZip, encodeExrRgba, encodeExrLayers, encodeGif, srgbChannelToLinear
 import { NODE_SCHEMAS, ADD_MENU_GROUPS, NODE_TYPE_LABELS } from "./node-schemas.js";
 import { modulatorNodeValue, importNodeValue, isEvaluatedNode, genericWrites, colourNodeValue, isColourNode } from "./node-math.js";
 import { hdrUrlFor, parseSkyHdr, parseSkyHdrStream } from "./sky-hdr.js";
+import { webLightNodes, webLightPlan, lightIsOn, LIGHT_TYPE_LABELS, WEB_VOLUME_LIGHT_LIMIT } from "./light-list.js";
 
 const NODE_W = 156;
 const NODE_H = 56;
@@ -1231,19 +1232,19 @@ function detailsForRender(node) {
     h += selectHtml(did, "Domain view", dopts, String(state.web.domainView), "Dynamic simulation domains: the blended composite, one domain alone, or the boxes.");
   }
   h += `</div>`;
-  const lightNodes = webVolumeLightNodes();
-  const lightPlan = webVolumeLights();
+  const lightNodes = webLightNodes(graph());
+  const lightPlan = webLightPlan(graph(), state.web.volumeLightsOff || {});
   const gl1 = state.renderer?.api === "webgl1";
-  h += `<div class="oe-section spectrum-Disclosure"><div class="oe-section-title spectrum-Disclosure-title">Volume lights</div>`;
-  h += `<p class="oe-section-note spectrum-HelpText">Render Settings volume-light list for the browser viewport. Only Volume Light graph nodes feed the web light list; desktop-only light node kinds are not read here yet. Up to four enabled lights are packed with four density shadow taps each${gl1 ? "; WebGL 1 has no volumetric light pass, so this list is saved but not drawn" : ""}.</p>`;
+  h += `<div class="oe-section spectrum-Disclosure" id="oe-volume-lights"><div class="oe-section-title spectrum-Disclosure-title">Volume lights</div>`;
+  h += `<p class="oe-section-note spectrum-HelpText">Render Settings volume-light list for the browser viewport. Volume Light, Point Light, Spot Light and Directional Light graph nodes feed the web light list; Ambient nodes are shown and skipped because they are uniform fill. Up to four enabled lights are packed (limit ${WEB_VOLUME_LIGHT_LIMIT}) with four density shadow taps each${gl1 ? "; WebGL 1 has no volumetric light pass, so this list is saved but not drawn" : ""}.</p>`;
   if (!lightNodes.length) {
-    h += `<p class="oe-section-note spectrum-HelpText oe-volume-lights-empty">No Volume Light nodes in this project. Add a Volume Light node and wire it to the Render node to light the smoke.</p>`;
+    h += `<p class="oe-section-note spectrum-HelpText oe-volume-lights-empty">No light nodes in this project. Add a Volume Light, Point Light, Spot Light, Directional Light or Ambient node to light the smoke.</p>`;
   } else {
     for (const n of lightNodes) {
       const off = state.web.volumeLightsOff?.[n.id] === true;
-      const on = n.enabled !== false && !off;
+      const on = lightIsOn(n) && !off;
       const lid = addBinding({
-        kind: "toggle", label: `Volume light ${n.name || n.id}`, rerender: false,
+        kind: "toggle", label: `${LIGHT_TYPE_LABELS[n.type] || "Light"} ${n.name || n.id}`, rerender: false,
         get: () => on,
         set: (v) => {
           state.web.volumeLightsOff = { ...(state.web.volumeLightsOff || {}), [n.id]: !v };
@@ -1254,14 +1255,18 @@ function detailsForRender(node) {
           renderDetails();
         },
       });
-      const label = `${esc(n.name || `Volume light ${n.id}`)} · ${esc(String(n.kind || "point"))}`;
+      const kindLabel = n.type === "volume_light" ? String(n.kind || "point") : (LIGHT_TYPE_LABELS[n.type] || n.type);
+      const label = `${esc(n.name || `${LIGHT_TYPE_LABELS[n.type] || "Light"} ${n.id}`)} · ${esc(kindLabel)}`;
       h += `<div class="oe-row-toggle spectrum-Switch"><label class="spectrum-Switch-label" for="${lid}">${label}</label><span class="spectrum-Switch-control"><input id="${lid}" class="spectrum-Switch-input" type="checkbox" role="switch" data-bind="${lid}"${on ? " checked" : ""}><span class="spectrum-Switch-track" aria-hidden="true"></span></span></div>`;
     }
-    const totalOn = lightNodes.filter((n) => n.enabled !== false && state.web.volumeLightsOff?.[n.id] !== true).length;
     if (lightPlan.skipped > 0) {
-      h += `<p class="oe-section-note spectrum-HelpText oe-volume-lights-limit">${lightPlan.length} of ${totalOn} lights packed; ${lightPlan.skipped} skipped because the web shader packs at most four volume lights.</p>`;
+      h += `<p class="oe-section-note spectrum-HelpText oe-volume-lights-limit">${lightPlan.packed.length} of ${lightPlan.totalOn} lights packed; ${lightPlan.skipped} skipped because the web shader packs at most four volume lights.</p>`;
     } else {
-      h += `<p class="oe-section-note spectrum-HelpText oe-volume-lights-limit">${lightPlan.length} volume light${lightPlan.length === 1 ? "" : "s"} packed of four slots.</p>`;
+      h += `<p class="oe-section-note spectrum-HelpText oe-volume-lights-limit">${lightPlan.packed.length} volume light${lightPlan.packed.length === 1 ? "" : "s"} packed of four slots.</p>`;
+    }
+    if (lightPlan.skippedReasons.length) {
+      const reasons = lightPlan.skippedReasons.map((r) => `${r.name || LIGHT_TYPE_LABELS[r.type] || r.type} (${r.message})`).join("; ");
+      h += `<p class="oe-section-note spectrum-HelpText oe-volume-lights-skipped">Not packed: ${esc(reasons)}.</p>`;
     }
   }
   h += `</div>`;
@@ -2051,35 +2056,10 @@ function lookFromRender() {
   }
   return look;
 }
-// VolumeLight nodes in the project graph, in the desktop scene order: up to
-// four enabled lights with positive intensity, packed for the WebGL shader.
-function webVolumeLightNodes() {
-  return (graph()?.nodes || []).filter((n) => n.type === "volume_light");
-}
+// Desktop light node kinds in the project graph (Volume Light, Point Light,
+// Spot Light, Directional Light, Ambient), packed for the WebGL shader.
 function webVolumeLights() {
-  const nodes = webVolumeLightNodes();
-  const off = state.web.volumeLightsOff || {};
-  const out = [];
-  let skipped = 0;
-  for (const n of nodes) {
-    if (n.enabled === false || off[n.id] === true) continue;
-    const intensity = num(n.intensity, 2.5);
-    if (!(intensity > 0)) continue;
-    if (out.length >= 4) { skipped++; continue; }
-    const color = arr3(n.color, [1.0, 0.72, 0.42]);
-    out.push({
-      directional: String(n.kind || "point") === "directional",
-      position: arr3(n.position, [0, 0.1, 0]),
-      direction: arr3(n.direction, [0.35, -1, 0.2]),
-      intensity,
-      color,
-      falloff: Math.max(1.0e-3, num(n.falloff, 2.0)),
-      angle: Math.max(0, Math.min(89, num(n.angle, 0))),
-      shadowDensity: Math.max(0, Math.min(4, num(n.shadow_density, 1.0))),
-    });
-  }
-  out.skipped = skipped;
-  return out;
+  return webLightPlan(graph(), state.web.volumeLightsOff || {}).packed;
 }
 function qualityFor() {
   const narrow = $("#canvas-wrap")?.clientWidth < 700 || window.innerWidth < 700;
@@ -5652,6 +5632,19 @@ const api = {
     return applyEdit(() => timelineSetInterpolation(path, f, kind), { rerender: true });
   },
   look: lookFromRender,
+  webLights: () => {
+    const plan = webLightPlan(graph(), state.web.volumeLightsOff || {});
+    return {
+      limit: plan.limit, totalOn: plan.totalOn, skipped: plan.skipped,
+      packedCount: plan.packed.length, packed: clone(plan.packed), skippedReasons: clone(plan.skippedReasons),
+      nodes: plan.lightNodes.map((n) => ({
+        id: n.id, type: n.type, name: n.name || "", kind: n.type === "volume_light" ? String(n.kind || "point") : (LIGHT_TYPE_LABELS[n.type] || n.type),
+        on: lightIsOn(n) && state.web.volumeLightsOff?.[n.id] !== true,
+        packed: plan.packed.some((p) => p.id === n.id),
+        reason: plan.skippedReasons.find((r) => r.id === n.id)?.message || "",
+      })),
+    };
+  },
   renderNow: async (opts = {}) => {
     state.busy = true;
     try {
