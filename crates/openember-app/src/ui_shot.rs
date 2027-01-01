@@ -186,12 +186,15 @@ fn parse_size(text: &str) -> Option<[u32; 2]> {
 /// Draws one frame and writes it to `options.path`.
 pub fn run(options: &Options) -> Result<(), String> {
     let gpu = openember_gpu::headless().map_err(|error| error.to_string())?;
+    let cpu_mode = openember_gpu::adapter_is_software(&gpu.adapter_info)
+        || std::env::var("OPENEMBER_CPU").is_ok_and(|value| value == "1");
     let parts = Parts {
         device: gpu.device,
         queue: gpu.queue,
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
         size: options.size,
         adapter_name: gpu.adapter_info.name,
+        cpu_mode,
         frame: options.frame,
     };
     let mut state = State::new_headless(parts, options.view).map_err(|error| error.to_string())?;

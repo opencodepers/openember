@@ -89,6 +89,7 @@ mod scene_view;
 mod second_solver;
 mod shape_nodes_panel;
 mod shortcuts;
+mod solver;
 mod sprite_map {
     pub use openember_cli::sprite_map::*;
 }

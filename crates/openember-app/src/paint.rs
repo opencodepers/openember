@@ -277,21 +277,40 @@ impl State {
                     // empty box view: upload it through the CPU snapshot path.
                     self.renderer
                         .set_volume(&self.device, &self.queue, self.grid, volume)?;
-                } else {
+                } else if let crate::solver::AppSolver::Gpu(solver) = &self.solver {
                     self.renderer.set_volume_gpu(
                         &self.device,
                         self.grid,
-                        self.solver.density_texture(),
-                        self.solver.temperature_texture(),
+                        solver.density_texture(),
+                        solver.temperature_texture(),
                     )?;
+                } else {
+                    // The CPU solver owns host fields: upload a snapshot each
+                    // frame through the same path the domain runtime uses.
+                    let volume = self
+                        .solver
+                        .read_volume()
+                        .map_err(|error| AppError::Simulation(error.to_string()))?;
+                    self.renderer
+                        .set_volume(&self.device, &self.queue, self.grid, &volume)?;
                 }
-                self.renderer
-                    .set_age_gpu(&self.device, self.solver.age_texture());
-                self.renderer
-                    .set_fuel_gpu(&self.device, self.solver.fuel_texture());
+                if let crate::solver::AppSolver::Gpu(solver) = &self.solver {
+                    self.renderer
+                        .set_age_gpu(&self.device, solver.age_texture());
+                    self.renderer
+                        .set_fuel_gpu(&self.device, solver.fuel_texture());
+                } else {
+                    self.renderer.clear_age_gpu(&self.device);
+                    let fuel = self
+                        .solver
+                        .read_fuel()
+                        .map_err(|error| AppError::Simulation(error.to_string()))?;
+                    self.renderer
+                        .set_fuel(&self.device, &self.queue, self.grid, &fuel)?;
+                }
                 // A Blend node folds its second volume into the beauty pass
                 // and the shadow pass at once.
-                if let Some(second) = &self.second {
+                if let Some(crate::solver::AppSolver::Gpu(second)) = &self.second {
                     self.renderer.set_second_volume_gpu(
                         self.grid,
                         second.density_texture(),
@@ -348,8 +367,12 @@ impl State {
                     &volume.velocity,
                     &pressure,
                 )?;
-                self.renderer
-                    .set_age_gpu(&self.device, self.solver.age_texture());
+                if let crate::solver::AppSolver::Gpu(solver) = &self.solver {
+                    self.renderer
+                        .set_age_gpu(&self.device, solver.age_texture());
+                } else {
+                    self.renderer.clear_age_gpu(&self.device);
+                }
                 let fuel = self
                     .solver
                     .read_fuel()
@@ -522,9 +545,9 @@ impl State {
             openember_core::FrameRecord::new(
                 self.ui.frame,
                 self.grid.size,
-                openember_core::Solver::threads(&self.solver),
+                self.solver.threads(),
                 self.adapter_name.clone(),
-                openember_core::Solver::last_substeps(&self.solver),
+                self.solver.last_substeps(),
             )
         });
         for pass in [

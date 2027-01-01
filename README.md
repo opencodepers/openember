@@ -204,8 +204,8 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > ffmpeg command, evaluation of the eight Volume nodes, all five desktop
 > light node kinds in the web light list (6 lights -> 4 packed, 1 limit, 1
 > ambient skipped) and a particle-range folder-picker Chromium check with
-> **5** `readwrite` OPFS calls (resume 3). Tag `v0.69.0` is not created yet;
-> notes are in `docs/releases/v0.69.0.md`. No hardware GPU, display,
+> **5** `readwrite` OPFS calls (resume 3). Tag `v0.69.0` is on the PR #133 merge commit; notes are in
+> `docs/releases/v0.69.0.md`. No hardware GPU, display,
 > Houdini, Safari, Firefox or phone check was made. Measurements:
 > `docs/measurements/v0.69.0-item*.md`.
 > Expect things to move. See [Roadmap](#roadmap).
@@ -743,6 +743,31 @@ open proof and housekeeping gaps:
   itself is still an owner eye-check.
 - Details: [docs/releases/v0.68.0.md](docs/releases/v0.68.0.md) and
   `docs/measurements/v0.68.0-item{1..6}.md`.
+
+## Curl/tear in binaries, desktop CPU fallback and browser domain fuel (0.69.0)
+
+Version 0.69.0 ships the curl/tear non-quench fix from PR #130 (`d31680470`)
+in release binaries, adds desktop CPU fallback without a GPU adapter and fixes
+browser multi-domain emitter fuel injection:
+
+- **Curl/tear fix.** Fresh-scene `flame_curl = 3.2`, `flame_tear = 6.0` and
+  the always-active reaction band are in the built binaries; old projects load
+  0/0 and the off path is bit-for-bit. The 12 viewed stills are under
+  `docs/measurements/v0.69.0-*` and measured in `docs/benchmarks/v0.69.0.json`
+  (same v0.68.0 method; quiet fire pixels -5.4%..+0.5% and luminance
+  -1.3%..+0.4% vs off; no timing run and no speed claim).
+- **Desktop CPU fallback.** `Gpu::new` retries with the software fallback
+  adapter, and a software adapter (or `OPENEMBER_CPU=1`) runs the CPU
+  reference solver with host-field snapshot uploads to the renderer. A clear
+  theme-token banner with the Octicon alert icon says the app is running on
+  the CPU; no adapter at all exits with a printed error.
+- **Browser multi-domain emitter fuel.** `DomainRuntime::step_with_injection`
+  takes scene-grid emitter fields and injects them into each domain at its
+  bounds; the web engine passes masked fields and unmasked fuel, and
+  `multi_domain_emitter_fuel_lands_in_the_emitter_domain` proves fuel lands in
+  the emitter's domain only.
+
+Release notes: [docs/releases/v0.69.0.md](docs/releases/v0.69.0.md).
 
 ## Curl and tear that shape fire without quenching it (0.68.0)
 

@@ -32,7 +32,7 @@ pub use commands::{
     help_text,
 };
 pub use cpu::CpuSolver;
-pub use domains::{DomainBlend, DomainConfig, DomainRuntime, DomainStepStats};
+pub use domains::{DomainBlend, DomainConfig, DomainInjection, DomainRuntime, DomainStepStats};
 pub use error::{IoError, SimError};
 pub use exporter::Exporter;
 pub use grid::Grid;

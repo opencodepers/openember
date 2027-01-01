@@ -22,7 +22,7 @@ pub(crate) struct ExtraGrid {
     /// The grid itself.
     pub grid: Grid,
     /// Its own solver on the same device.
-    pub solver: openember_gpu::GpuSolver,
+    pub solver: crate::solver::AppSolver,
     /// The main parameters with this grid's own step.
     pub params: SimParams,
     /// The mask chains sampled at this grid's own resolution.
@@ -89,9 +89,12 @@ impl State {
         }
         let mut extra = Vec::with_capacity(plan.extra.len());
         for (spec, grid) in plan.extra.iter().copied() {
-            let Ok(solver) =
-                openember_gpu::GpuSolver::new(self.device.clone(), self.queue.clone(), grid)
-            else {
+            let Ok(solver) = crate::solver::AppSolver::new(
+                self.device.clone(),
+                self.queue.clone(),
+                grid,
+                self.cpu_mode,
+            ) else {
                 // A grid the device cannot hold is skipped, not fatal.
                 continue;
             };

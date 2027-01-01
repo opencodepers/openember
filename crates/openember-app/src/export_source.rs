@@ -282,7 +282,7 @@ impl SceneSource {
             force_scale: self.force_scale,
             colliders: &self.colliders,
         };
-        graph_scene::step(&mut self.solver, grid, &scene, &sim, time, frame as f32)
+        graph_scene::step_gpu(&mut self.solver, grid, &scene, &sim, time, frame as f32)
             .map_err(ExportFailure::Frames)?;
         // Each extra grid runs its own step after the main grid, as the
         // viewport does.
@@ -297,7 +297,7 @@ impl SceneSource {
                 colliders: &extra.colliders,
             };
             let extra_time = frame as f32 * extra.params.dt;
-            graph_scene::step(
+            graph_scene::step_gpu(
                 &mut extra.solver,
                 extra.grid,
                 &scene,

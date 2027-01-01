@@ -1,6 +1,6 @@
 //! The solver side of the state: seeding, rebuilding and resizing.
 
-use openember_gpu::GpuSolver;
+use crate::solver::AppSolver;
 use openember_render::LookSettings;
 
 use crate::app::{AppError, State};
@@ -51,8 +51,13 @@ impl State {
         self.ui.render = self.ui.preset.render();
         self.ui.look = LookSettings::legacy();
         self.grid = self.ui.resolution.grid();
-        self.solver = GpuSolver::new(self.device.clone(), self.queue.clone(), self.grid)
-            .map_err(|err| AppError::Simulation(err.to_string()))?;
+        self.solver = AppSolver::new(
+            self.device.clone(),
+            self.queue.clone(),
+            self.grid,
+            self.cpu_mode,
+        )
+        .map_err(|err| AppError::Simulation(err.to_string()))?;
         self.reset_domains();
         // The grid list warns when the grids it plans would not fit the device.
         self.ui.gpu_budget = self.solver.buffer_limit();
@@ -141,8 +146,13 @@ impl State {
 
     pub(crate) fn resize_grid(&mut self) -> Result<(), AppError> {
         self.grid = self.ui.resolution.grid();
-        self.solver = GpuSolver::new(self.device.clone(), self.queue.clone(), self.grid)
-            .map_err(|err| AppError::Simulation(err.to_string()))?;
+        self.solver = AppSolver::new(
+            self.device.clone(),
+            self.queue.clone(),
+            self.grid,
+            self.cpu_mode,
+        )
+        .map_err(|err| AppError::Simulation(err.to_string()))?;
         // The grid list warns when the grids it plans would not fit the device.
         self.ui.gpu_budget = self.solver.buffer_limit();
         self.ui.bytes_per_cell = self.solver.bytes_per_cell();

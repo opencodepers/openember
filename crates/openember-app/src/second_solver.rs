@@ -7,7 +7,6 @@
 use std::path::Path;
 
 use openember_core::Grid;
-use openember_gpu::GpuSolver;
 use openember_graph::{
     CompiledForce, EmitterSource, Graph, MaskGrid, NodeId, NodeKind, Pin, PinKind, PinRef,
     force_scale, mask_fields,
@@ -107,8 +106,13 @@ impl State {
         let mesh_root = crate::mesh_root::root_for(self.document_path.as_deref());
         self.second_physics = physics_for(&self.document.graph, sim, Some(&mesh_root), self.grid);
         self.second = Some(
-            GpuSolver::new(self.device.clone(), self.queue.clone(), self.grid)
-                .map_err(|error| AppError::Simulation(error.to_string()))?,
+            crate::solver::AppSolver::new(
+                self.device.clone(),
+                self.queue.clone(),
+                self.grid,
+                self.cpu_mode,
+            )
+            .map_err(|error| AppError::Simulation(error.to_string()))?,
         );
         if emitters.is_empty() {
             return Ok(());

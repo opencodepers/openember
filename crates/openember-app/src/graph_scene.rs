@@ -10,6 +10,8 @@ use std::path::Path;
 
 use openember_core::{Grid, SimParams};
 use openember_gpu::{ColliderField, FieldSource, ForceSpec, GpuSolver, MaskField};
+
+use crate::solver::{AppSolver, CpuThread};
 use openember_graph::colliders::voxelise;
 use openember_graph::{
     ColliderParams, CompiledForce, EmitterSource, ForceKind, MaskGrid, Timeline,
@@ -147,6 +149,21 @@ fn spec(force: &CompiledForce, time: f32, scale: f32) -> ForceSpec {
 /// injects them, clears the colliders, and steps once with every force applied
 /// at each substep.
 pub(crate) fn step(
+    solver: &mut AppSolver,
+    grid: Grid,
+    scene: &GraphScene<'_>,
+    sim: &SimParams,
+    time: f32,
+    frame: f32,
+) -> Result<(), String> {
+    match solver {
+        AppSolver::Cpu(cpu) => step_cpu(cpu, grid, scene, sim, time, frame),
+        AppSolver::Gpu(solver) => step_gpu(solver, grid, scene, sim, time, frame),
+    }
+}
+
+/// One frame on the device solver.
+pub(crate) fn step_gpu(
     solver: &mut GpuSolver,
     grid: Grid,
     scene: &GraphScene<'_>,
@@ -214,9 +231,111 @@ pub(crate) fn step(
         .map_err(|error| error.to_string())
 }
 
+/// One frame on the CPU reference solver: sample the emitters, apply masks
+/// and colliders, inject into the host fields, then step with every force at
+/// each substep. Mirrors the browser engine and the GPU path.
+fn step_cpu(
+    cpu: &mut CpuThread,
+    grid: Grid,
+    scene: &GraphScene<'_>,
+    sim: &SimParams,
+    time: f32,
+    frame: f32,
+) -> Result<(), String> {
+    let fields = emitter_fields_over(
+        grid,
+        scene.emitters,
+        scene.timeline,
+        frame,
+        sim.substeps,
+        time,
+    );
+    let fuel_target = fields.density.clone();
+    let [nx, ny, nz] = grid.size;
+    if !fields.size.contains(&0) {
+        for z in 0..fields.size[2] {
+            for y in 0..fields.size[1] {
+                for x in 0..fields.size[0] {
+                    let cx = fields.min[0] + x;
+                    let cy = fields.min[1] + y;
+                    let cz = fields.min[2] + z;
+                    if cx >= nx || cy >= ny || cz >= nz {
+                        continue;
+                    }
+                    let source = x as usize
+                        + fields.size[0] as usize
+                            * (y as usize + fields.size[1] as usize * z as usize);
+                    let index = (cx + nx * (cy + ny * cz)) as usize;
+                    let w = fields.weight[source].clamp(0.0, 1.0);
+                    if w <= 0.0 {
+                        continue;
+                    }
+                    let mut density = fields.density[source];
+                    let mut temperature = fields.temperature[source];
+                    let mut velocity = fields.velocity[source];
+                    for mask in scene.masks {
+                        if mask.factor.len() != grid.cell_count() {
+                            continue;
+                        }
+                        let factor = mask.factor[index];
+                        if mask.channels & 1 != 0 {
+                            density *= factor;
+                        }
+                        if mask.channels & 2 != 0 {
+                            temperature *= factor;
+                        }
+                        for (axis, value) in velocity.iter_mut().enumerate() {
+                            if mask.channels & (4 << axis) != 0 {
+                                *value *= factor;
+                            }
+                        }
+                    }
+                    cpu.volume.density[index] += (density - cpu.volume.density[index]) * w;
+                    let fuel = cpu.solver.fuel_mut();
+                    fuel[index] += (fuel_target[source] - fuel[index]) * w;
+                    cpu.volume.temperature[index] +=
+                        (temperature - cpu.volume.temperature[index]) * w;
+                    for axis in 0..3 {
+                        cpu.volume.velocity[index][axis] +=
+                            (velocity[axis] - cpu.volume.velocity[index][axis]) * w;
+                    }
+                }
+            }
+        }
+    }
+    for solid in scene.colliders {
+        for (index, value) in solid.solid.iter().enumerate() {
+            if *value > 0.5 && index < cpu.volume.density.len() {
+                cpu.volume.density[index] = 0.0;
+                cpu.volume.temperature[index] = 0.0;
+                cpu.volume.velocity[index] = [0.0; 3];
+                cpu.solver.fuel_mut()[index] = 0.0;
+            }
+        }
+    }
+    let cell = grid.cell_size;
+    let size = [nx as usize, ny as usize, nz as usize];
+    let forces: Vec<CompiledForce> = solver_forces(scene.forces).cloned().collect();
+    let force_scale = scene.force_scale;
+    cpu.solver
+        .step_with_substep_hook(&mut cpu.volume, sim, |vol, dt| {
+            openember_graph::volume_forces::apply_volume_forces(
+                vol,
+                &forces,
+                force_scale,
+                time,
+                dt,
+                cell,
+                size,
+            );
+        })
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 /// Runs `frames` frames of a graph preset, with no readback.
 pub(crate) fn seed(
-    solver: &mut GpuSolver,
+    solver: &mut AppSolver,
     grid: Grid,
     scene: &GraphScene<'_>,
     sim: &SimParams,
