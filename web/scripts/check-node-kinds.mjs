@@ -3,7 +3,7 @@
 // Modulator: Constant, Oscillator, Combine and the generic Math and Time
 // shift modes. The Rust twin tests are
 // crates/openember-graph/tests/v061_web_node_math.rs and v062_web_node_math.rs.
-import { wave, oscillatorValue, constantModulatorValue, modulatorNodeValue, importNodeValue, meshImportFrameAt, meshImportFramePath, vdbImportFrameAt, vdbImportFramePath, vdbImportPathAt, vdbImportSequenceCount, isEvaluatedNode, genericWrites, applyGenericWrites, isIntegerTarget, colourRampSample, colourRampPacked, colourRampSourceCode, colourSelectorSample, colourAdjustApply, colourAdjustIsIdentity, colourChain, colourLook, colourNodeValue, flameRampColour, flameRampCoordinate } from "../src/node-math.js";
+import { wave, oscillatorValue, constantModulatorValue, modulatorNodeValue, importNodeValue, meshImportFrameAt, meshImportFramePath, vdbImportFrameAt, vdbImportFramePath, vdbImportPathAt, vdbImportSequenceCount, isEvaluatedNode, genericWrites, applyGenericWrites, isIntegerTarget, colourRampSample, colourRampPacked, colourRampSourceCode, colourSelectorSample, colourAdjustApply, colourAdjustIsIdentity, colourChain, colourLook, colourNodeValue, flameRampColour, flameRampCoordinate, parseCameraFile, parseMidiFile, cameraAim, cameraOrbitDirection, cameraShotPose, midiVelocityAt, midiRouteValue } from "../src/node-math.js";
 
 const near = (a, b) => Math.abs(a - b) < 1e-4;
 let failed = 0;
@@ -385,11 +385,75 @@ for (const [blend, weight, expected] of combineCases) {
   check("import evaluates mesh and VDB halves at frame 3", both && both.mesh.frame === 3 && both.mesh.path === "assets/meshes/anim/pulse_0003.obj" && both.volume.frame === 3 && both.volume.path === "shots/fireball_0003.vdb", JSON.stringify(both));
   check("import is evaluated", isEvaluatedNode(importNode));
 
+  // ---- v0.69.0 camera and MIDI file readers (desktop fixtures) ----------
   const camera = { id: 4, type: "camera_import", path: "cam.json", position: [2, 1, 2], target: [0, 0, 0], field_of_view: 45 };
   const midi = { id: 5, type: "midi_import", path: "notes.mid", tempo: 120 };
-  check("camera_import stays edit/save only", !isEvaluatedNode(camera) && importNodeValue(camera, 0, 60) === null);
-  check("midi_import stays edit/save only", !isEvaluatedNode(midi) && importNodeValue(midi, 0, 60) === null);
+  check("camera_import has no saved playback value; local file load is separate", !isEvaluatedNode(camera) && importNodeValue(camera, 0, 60) === null);
+  check("midi_import has no saved playback value; local file load is separate", !isEvaluatedNode(midi) && importNodeValue(midi, 0, 60) === null);
+
+  const shot = parseCameraFile('{"position":[1.0,2.0,3.0],"target":[0.0,0.5,0.0],"fov":35.0}', "shot.json");
+  check("camera JSON reads position, target and fov 35", near(shot.field_of_view, 35) && near(shot.position[2], 3) && near(shot.target[1], 0.5), JSON.stringify(shot));
+  check("camera JSON accepts field_of_view alias", near(parseCameraFile('{"position":[1,2,3],"target":[0,0,0],"field_of_view":50}', "a.json").field_of_view, 50));
+  check("camera JSON accepts fov_degrees alias", near(parseCameraFile('{"position":[1,2,3],"target":[0,0,0],"fov_degrees":60}', "a.json").field_of_view, 60));
+  let cameraErr = "";
+  try { parseCameraFile('{"position":[1,2,3],"target":[0,0,0],"fov":400}', "shot.json"); } catch (err) { cameraErr = String(err.message || err); }
+  check("camera JSON refuses fov 400 with file name and field of view", /shot\.json/.test(cameraErr) && /field of view/.test(cameraErr), cameraErr);
+  cameraErr = "";
+  try { parseCameraFile("not json", "broken.json"); } catch (err) { cameraErr = String(err.message || err); }
+  check("camera JSON refuses malformed text with file name", /broken\.json/.test(cameraErr) && /not valid JSON/.test(cameraErr), cameraErr);
+  cameraErr = "";
+  try { parseCameraFile('{"position":[1,2],"target":[0,0,0],"fov":45}', "short.json"); } catch (err) { cameraErr = String(err.message || err); }
+  check("camera JSON refuses a short position array", /short\.json/.test(cameraErr) && /position/.test(cameraErr), cameraErr);
+
+  // camera aim and orbit_direction round trip (Rust camera.rs fixtures).
+  for (const dir of [[0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0], [0.3, 0.5, -0.4]]) {
+    const [yaw, pitch] = cameraAim(dir);
+    const back = cameraOrbitDirection(yaw, pitch);
+    const len = Math.hypot(dir[0], dir[1], dir[2]);
+    const want = dir.map((v) => v / len);
+    check(`camera aim round trip ${dir.join(",")}`, Math.hypot(back[0] - want[0], back[1] - want[1], back[2] - want[2]) < 1e-4, `${back.map((v) => v.toFixed(4))} vs ${want.map((v) => v.toFixed(4))}`);
+  }
+  const pose = cameraShotPose(shot);
+  check("camera shot pose gives zoom 3.5 / |BASE_EYE| and fov 35", pose && near(pose.zoom, 3.5 / Math.hypot(0.85, 0.55, 1.05)) && near(pose.field_of_view, 35), pose ? `yaw ${pose.yaw.toFixed(5)} pitch ${pose.pitch.toFixed(5)} zoom ${pose.zoom.toFixed(5)}` : "null");
+
+  function midiVlq(value) {
+    const bytes = [value & 0x7f];
+    value >>= 7;
+    while (value > 0) { bytes.unshift((value & 0x7f) | 0x80); value >>= 7; }
+    return bytes;
+  }
+  function sampleMidi() {
+    const track = [0x00, 0xff, 0x03, 0x05, ...Array.from(new TextEncoder().encode("Drums")), 0x00, 0xff, 0x51, 0x03, 0x07, 0xa1, 0x20];
+    for (let beat = 0; beat < 4; beat++) {
+      track.push(...midiVlq(beat === 0 ? 0 : 420), 0x99, 0x24, 0x64, ...midiVlq(60), 0x89, 0x24, 0x00);
+    }
+    track.push(0x00, 0xff, 0x2f, 0x00);
+    const head = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, 1, 0x01, 0xe0];
+    const chunk = [0x4d, 0x54, 0x72, 0x6b, (track.length >>> 24) & 0xff, (track.length >>> 16) & 0xff, (track.length >>> 8) & 0xff, track.length & 0xff];
+    return new Uint8Array([...head, ...chunk, ...track]);
+  }
+  const midiLoaded = parseMidiFile(sampleMidi(), "drums.mid");
+  check("MIDI binary reads tempo 120, Drums track and 4 notes", near(midiLoaded.tempo, 120) && midiLoaded.tracks.length === 1 && midiLoaded.tracks[0] === "Drums" && midiLoaded.notes.length === 4, JSON.stringify({ tempo: midiLoaded.tempo, tracks: midiLoaded.tracks, notes: midiLoaded.notes.length }));
+  const n0 = midiLoaded.notes[0];
+  check("MIDI first note is channel 9 pitch 36 velocity 100/127 at 0 s", n0.channel === 9 && n0.note === 36 && near(n0.velocity, 100 / 127) && near(n0.time, 0) && near(n0.length, 0.0625), JSON.stringify(n0));
+  check("MIDI notes land at 0.5, 1.0 and 1.5 s", near(midiLoaded.notes[1].time, 0.5) && near(midiLoaded.notes[2].time, 1.0) && near(midiLoaded.notes[3].time, 1.5), midiLoaded.notes.map((n) => n.time).join(","));
+  check("MIDI velocity at frame 36 at 24 fps is 100/127 and frame 30 is 0", near(midiVelocityAt(midiLoaded, 9, 36, 24), 100 / 127) && midiVelocityAt(midiLoaded, 9, 30, 24) === 0, `${midiVelocityAt(midiLoaded, 9, 36, 24)} / ${midiVelocityAt(midiLoaded, 9, 30, 24)}`);
+  check("MIDI route value 0.2 + (100/127) * 3.0 = 2.562205", near(midiRouteValue(midiLoaded, { channel: 9, gain: 3.0, offset: 0.2 }, 36, 24), 0.2 + (100 / 127) * 3.0), String(midiRouteValue(midiLoaded, { channel: 9, gain: 3.0, offset: 0.2 }, 36, 24)));
+  const jsonMidi = parseMidiFile(new TextEncoder().encode(JSON.stringify([{ time: 1.5, channel: 9, note: 36, velocity: 0.8 }])), "notes.json");
+  check("MIDI JSON note list takes tempo 120 and default 0.12 s length", jsonMidi.tempo === 120 && jsonMidi.tracks.length === 0 && jsonMidi.notes.length === 1 && near(jsonMidi.notes[0].time, 1.5) && near(jsonMidi.notes[0].length, 0.12), JSON.stringify(jsonMidi));
+  let midiErr = "";
+  try { parseMidiFile(new Uint8Array([0, 1, 2]), "broken.mid"); } catch (err) { midiErr = String(err.message || err); }
+  check("MIDI binary refuses non-MThd bytes with file name", /MIDI broken\.mid/.test(midiErr) && /MThd/.test(midiErr), midiErr);
+  midiErr = "";
+  try { parseMidiFile(new Uint8Array([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, 1, 0xe7, 0x28]), "smpte.mid"); } catch (err) { midiErr = String(err.message || err); }
+  check("MIDI binary refuses SMPTE timing", /SMPTE timing is not read/.test(midiErr), midiErr);
+  midiErr = "";
+  try { parseMidiFile(new TextEncoder().encode("[{\"time\":-1,\"channel\":9,\"note\":36,\"velocity\":0.8}]"), "bad.json"); } catch (err) { midiErr = String(err.message || err); }
+  check("MIDI JSON note list refuses a note before zero seconds", /before zero seconds/.test(midiErr), midiErr);
+  midiErr = "";
+  try { parseMidiFile(new TextEncoder().encode("not json"), "bad.json"); } catch (err) { midiErr = String(err.message || err); }
+  check("MIDI JSON note list refuses malformed text", /note list bad\.json is not valid JSON/.test(midiErr), midiErr);
 }
 
 if (failed) { console.log(`node kinds check failed: ${failed}`); process.exit(1); }
-console.log("node kinds check passed: mod_constant, oscillator, generic math, combine, time shift, import playback, parameter wiring and colour graph kinds match the desktop fixtures");
+console.log("node kinds check passed: mod_constant, oscillator, generic math, combine, time shift, import playback, camera/MIDI file readers, parameter wiring and colour graph kinds match the desktop fixtures");
