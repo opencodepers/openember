@@ -457,6 +457,284 @@ export function importNodeValue(node, frame, fps = 60) {
   };
 }
 
+// ---- v0.69.0 camera and MIDI file loading -------------------------------
+// Camera and MIDI files are read in the page from the user's chosen file.
+// These mirror the desktop readers: read_camera in
+// crates/openember-app/src/import_files.rs and MidiFile in
+// crates/openember-graph/src/midi.rs. Loaded data is runtime state, not saved.
+
+const CAMERA_BASE_EYE = [0.85, 0.55, 1.05];
+const CAMERA_ZOOM_MIN = 0.35;
+const CAMERA_ZOOM_MAX = 2.8;
+const CAMERA_PITCH_LIMIT = 1.2;
+
+function unitVec3(v) {
+  const length = Math.hypot(v[0], v[1], v[2]);
+  return length > 0 ? [v[0] / length, v[1] / length, v[2] / length] : [0, 0, 0];
+}
+
+// Rust openember_graph::camera::aim: yaw and pitch that aim the orbit eye
+// along `direction`.
+export function cameraAim(direction) {
+  const base = unitVec3(CAMERA_BASE_EYE);
+  const d = unitVec3(direction);
+  const flat = Math.hypot(base[1], base[2]);
+  const phi = Math.atan2(base[2], base[1]);
+  const pitch = Math.acos(Math.max(-1, Math.min(1, d[1] / flat))) - phi;
+  const sp = Math.sin(pitch), cp = Math.cos(pitch);
+  const z = base[1] * sp + base[2] * cp;
+  const yaw = Math.atan2(z, base[0]) - Math.atan2(d[2], d[0]);
+  const wrap = (a) => { let w = a % (Math.PI * 2); if (w > Math.PI) w -= Math.PI * 2; if (w < -Math.PI) w += Math.PI * 2; return w; };
+  return [wrap(yaw), Math.max(-CAMERA_PITCH_LIMIT, Math.min(CAMERA_PITCH_LIMIT, pitch))];
+}
+
+// Rust openember_graph::camera::orbit_direction, used by the fixed-input
+// check to prove the aim round trip.
+export function cameraOrbitDirection(yaw, pitch) {
+  const base = unitVec3(CAMERA_BASE_EYE);
+  const sp = Math.sin(pitch), cp = Math.cos(pitch);
+  const sy = Math.sin(yaw), cy = Math.cos(yaw);
+  const x = base[0];
+  const y = base[1] * cp - base[2] * sp;
+  const z = base[1] * sp + base[2] * cp;
+  return [x * cy + z * sy, y, -x * sy + z * cy];
+}
+
+// The camera placement a loaded shot gives, or null when the direction is too
+// short (the desktop apply_camera returns without changing the camera).
+export function cameraShotPose(shot) {
+  if (!shot) return null;
+  const direction = [
+    shot.target[0] - shot.position[0],
+    shot.target[1] - shot.position[1],
+    shot.target[2] - shot.position[2],
+  ];
+  const length = Math.hypot(direction[0], direction[1], direction[2]);
+  if (!(length >= 1.0e-5)) return null;
+  const [yaw, pitch] = cameraAim(direction);
+  const base = Math.hypot(...CAMERA_BASE_EYE);
+  return {
+    yaw,
+    pitch,
+    zoom: Math.max(CAMERA_ZOOM_MIN, Math.min(CAMERA_ZOOM_MAX, length / base)),
+    field_of_view: shot.field_of_view,
+  };
+}
+
+// Desktop read_camera: position/target arrays of three numbers and a finite
+// field of view strictly between 1 and 170 degrees. `fov`, `field_of_view`
+// and `fov_degrees` are accepted (serde aliases on the desktop).
+export function parseCameraFile(text, name = "camera.json") {
+  let file;
+  try {
+    file = JSON.parse(String(text));
+  } catch (err) {
+    throw new Error(`camera ${name} is not valid JSON: ${err.message}`);
+  }
+  const bad = (reason) => new Error(`camera ${name} is not valid JSON: ${reason}`);
+  if (!file || typeof file !== "object" || Array.isArray(file)) throw bad("expected a JSON object");
+  const vec = (value, label) => {
+    if (!Array.isArray(value) || value.length !== 3) throw bad(`${label} must be an array of 3 numbers`);
+    return value.map((raw) => {
+      if (typeof raw !== "number" || !Number.isFinite(raw)) throw bad(`${label} must be an array of 3 numbers`);
+      if (!Number.isFinite(Math.fround(raw))) throw bad("number out of range");
+      return raw;
+    });
+  };
+  const position = vec(file.position, "position");
+  const target = vec(file.target, "target");
+  const key = ["fov", "field_of_view", "fov_degrees"].find((k) => Object.prototype.hasOwnProperty.call(file, k));
+  if (!key) throw bad("missing field `fov`");
+  if (typeof file[key] !== "number" || !Number.isFinite(file[key])) throw bad("fov must be a number");
+  if (!Number.isFinite(Math.fround(file[key]))) throw bad("number out of range");
+  const field_of_view = Number(file[key]);
+  if (!(field_of_view > 1.0 && field_of_view < 170.0)) {
+    throw new Error(`camera ${name} needs a field of view between 1 and 170 degrees, found ${field_of_view}`);
+  }
+  return { position, target, field_of_view };
+}
+
+function midiBe16(bytes, at) { return (bytes[at] << 8) | bytes[at + 1]; }
+function midiBe32(bytes, at) { return ((bytes[at] << 24) | (bytes[at + 1] << 16) | (bytes[at + 2] << 8) | bytes[at + 3]) >>> 0; }
+function midiVlq(bytes, cursor) {
+  let value = 0;
+  for (let i = 0; i < 4; i++) {
+    if (cursor.at >= bytes.length) return null;
+    const byte = bytes[cursor.at++];
+    value = (value << 7) | (byte & 0x7f);
+    if ((byte & 0x80) === 0) return value >>> 0;
+  }
+  return value >>> 0;
+}
+function midiTicksToSeconds(ticks, ticksPerBeat, tempo) {
+  const bpm = tempo > 0 ? tempo : 120.0;
+  return (ticks / ticksPerBeat) * (60.0 / bpm);
+}
+function midiReadTrack(bytes, ticksPerBeat, out) {
+  let at = 0;
+  let tick = 0;
+  let status = 0;
+  const held = [];
+  const cursor = { at: 0 };
+  while (at < bytes.length) {
+    cursor.at = at;
+    const delta = midiVlq(bytes, cursor);
+    if (delta === null) break;
+    at = cursor.at;
+    tick += delta;
+    if (at >= bytes.length) break;
+    const byte = bytes[at];
+    if (byte & 0x80) {
+      status = byte;
+      at += 1;
+    }
+    if (status >= 0xf0) {
+      if (status === 0xff) {
+        if (at >= bytes.length) break;
+        const kind = bytes[at];
+        at += 1;
+        cursor.at = at;
+        const length = midiVlq(bytes, cursor);
+        if (length === null) break;
+        at = cursor.at;
+        const stop = Math.min(at + length, bytes.length);
+        const data = bytes.subarray(at, stop);
+        if (kind === 0x51 && data.length >= 3 && out.tempo <= 0) {
+          const micros = (data[0] << 16) | (data[1] << 8) | data[2];
+          if (micros > 0) out.tempo = 60000000.0 / micros;
+        } else if (kind === 0x03) {
+          try {
+            const name = new TextDecoder("utf-8", { fatal: true }).decode(data).trim();
+            if (name) out.tracks.push(name);
+          } catch (err) { /* invalid UTF-8 track name is skipped, as on desktop */ }
+        } else if (kind === 0x2f) {
+          return;
+        }
+        at = stop;
+      } else {
+        cursor.at = at;
+        const length = midiVlq(bytes, cursor);
+        if (length === null) break;
+        at = Math.min(cursor.at + length, bytes.length);
+      }
+      continue;
+    }
+    const kind = status & 0xf0;
+    const channel = status & 0x0f;
+    const dataLen = kind === 0xc0 || kind === 0xd0 ? 1 : 2;
+    if (at + dataLen > bytes.length) break;
+    const first = bytes[at];
+    const second = dataLen > 1 ? bytes[at + 1] : 0;
+    at += dataLen;
+    if (kind === 0x90 && second > 0) {
+      held.push([channel, first, tick, second / 127.0]);
+    } else if (kind === 0x80 || kind === 0x90) {
+      const index = held.findIndex(([heldChannel, pitch]) => heldChannel === channel && pitch === first);
+      if (index >= 0) {
+        const [heldChannel, pitch, start, velocity] = held.splice(index, 1)[0];
+        const length = midiTicksToSeconds(tick, ticksPerBeat, out.tempo) - midiTicksToSeconds(start, ticksPerBeat, out.tempo);
+        out.notes.push({
+          time: midiTicksToSeconds(start, ticksPerBeat, out.tempo),
+          length: Math.max(0.05, length),
+          channel: heldChannel,
+          note: pitch,
+          velocity,
+        });
+      }
+    }
+  }
+  for (const [channel, pitch, start, velocity] of held) {
+    out.notes.push({
+      time: midiTicksToSeconds(start, ticksPerBeat, out.tempo),
+      length: 0.12,
+      channel,
+      note: pitch,
+      velocity,
+    });
+  }
+}
+
+// Desktop MidiFile::load/parse/parse_json: `.json` names are a note list,
+// anything else is a Standard MIDI File. The error names the file and reason.
+export function parseMidiFile(bytes, name = "notes.mid") {
+  const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const fail = (reason) => new Error(`MIDI ${name}: ${reason}`);
+  if (String(name).toLowerCase().endsWith(".json")) {
+    let raw;
+    try {
+      raw = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(data));
+    } catch (err) {
+      throw new Error(`note list ${name} is not valid JSON: ${err.message}`);
+    }
+    const bad = (reason) => new Error(`note list ${name} is not valid JSON: ${reason}`);
+    if (!Array.isArray(raw)) throw bad("expected a list of notes");
+    const notes = raw.map((note, index) => {
+      if (!note || typeof note !== "object" || Array.isArray(note)) throw bad(`note ${index} must be an object`);
+      if (typeof note.time !== "number" || !Number.isFinite(note.time)) throw bad(`note ${index} time must be a number`);
+      const length = note.length === undefined ? 0.12 : note.length;
+      if (typeof length !== "number" || !Number.isFinite(length)) throw bad(`note ${index} length must be a number`);
+      if (!Number.isInteger(note.channel) || note.channel < 0 || note.channel > 255) throw bad(`note ${index} channel must be an integer 0..255`);
+      if (!Number.isInteger(note.note) || note.note < 0 || note.note > 255) throw bad(`note ${index} note must be an integer 0..255`);
+      if (typeof note.velocity !== "number" || !Number.isFinite(note.velocity)) throw bad(`note ${index} velocity must be a number`);
+      return { time: note.time, length, channel: note.channel, note: note.note, velocity: note.velocity };
+    });
+    for (const note of notes) {
+      if (!Number.isFinite(note.time) || note.time < 0) {
+        throw new Error(`note list ${name} has a note before zero seconds`);
+      }
+    }
+    return { tempo: 120.0, tracks: [], notes };
+  }
+  if (data.length < 14 || data[0] !== 0x4d || data[1] !== 0x54 || data[2] !== 0x68 || data[3] !== 0x64) {
+    throw fail("not a Standard MIDI File (no MThd header)");
+  }
+  const headerLen = midiBe32(data, 4);
+  if (data.length < 8 + headerLen) throw fail("the header is cut short");
+  const trackCount = midiBe16(data, 10);
+  const division = midiBe16(data, 12);
+  if (division & 0x8000) throw fail("SMPTE timing is not read");
+  const ticksPerBeat = Math.max(division, 1);
+  const out = { tempo: 0.0, tracks: [], notes: [] };
+  let at = 8 + headerLen;
+  let tracksRead = 0;
+  while (at + 8 <= data.length && tracksRead < trackCount) {
+    const id = String.fromCharCode(data[at], data[at + 1], data[at + 2], data[at + 3]);
+    if (id !== "MTrk") {
+      const length = midiBe32(data, at + 4);
+      at += 8 + length;
+      continue;
+    }
+    const length = midiBe32(data, at + 4);
+    const start = at + 8;
+    const end = Math.min(start + length, data.length);
+    if (end <= start) throw fail("a track is cut short");
+    midiReadTrack(data.subarray(start, end), ticksPerBeat, out);
+    tracksRead += 1;
+    at = start + length;
+  }
+  if (!(out.tempo > 0)) out.tempo = 120.0;
+  out.notes.sort((left, right) => left.time - right.time || 0);
+  return out;
+}
+
+// Desktop MidiFile::velocity_at_frame: strongest sounding note on a channel at
+// frame, 0 between notes.
+export function midiVelocityAt(loaded, channel, frame, fps = 60) {
+  if (!loaded || !Array.isArray(loaded.notes)) return 0;
+  const rate = Math.max(1, Number(fps) || 60);
+  const seconds = Math.max(0, Number(frame) || 0) / rate;
+  return loaded.notes
+    .filter((note) => note.channel === channel)
+    .filter((note) => seconds + 1.0e-4 >= note.time && seconds < note.time + note.length)
+    .reduce((best, note) => Math.max(best, note.velocity), 0);
+}
+
+// Desktop MidiImportParams::value_at: offset + velocity * gain for a route.
+export function midiRouteValue(loaded, route, frame, fps = 60) {
+  if (!route) return 0;
+  return (Number(route.offset) || 0) + midiVelocityAt(loaded, Number(route.channel) || 0, frame, fps) * (Number(route.gain) || 0);
+}
+
 // Rust integer fields (u32/u64/usize). `write_param` sends every value as a
 // JSON float (f64), so serde rejects any write to one of these fields; the
 // runtime keeps the stored integer. Keep the web probe/display helper in step
