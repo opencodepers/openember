@@ -843,6 +843,36 @@ impl Engine {
         domains_active_for(&self.domain_configs, self.domain_view)
     }
 
+    /// Pressure field for the packed velocity alpha channel: the domain
+    /// composite or picked domain pressure when the domain runtime is active,
+    /// otherwise the single solver's last projection pressure. The Boxes view
+    /// packs zero.
+    fn packed_pressure(&self) -> Vec<f32> {
+        if !self.domains_active() {
+            return self.solver.pressure().to_vec();
+        }
+        let cells = self.grid.cell_count();
+        let configs = self
+            .runtime_domain_configs
+            .as_deref()
+            .unwrap_or(&self.domain_configs);
+        match self.domain_view {
+            0 => self
+                .domains
+                .composite_pressure(configs, self.grid, self.sim.turbulence_seed),
+            255 => vec![0.0; cells],
+            view => self
+                .domains
+                .composite_one_pressure(
+                    configs,
+                    view as usize - 1,
+                    self.grid,
+                    self.sim.turbulence_seed,
+                )
+                .unwrap_or_else(|| vec![0.0; cells]),
+        }
+    }
+
     /// Steps with the frame's configurations (runtime graph when modulation is
     /// active, otherwise the stored graph's configurations), injecting the
     /// frame's emitter fields into each domain at its bounds.
@@ -2230,14 +2260,20 @@ pub extern "C" fn oe_pack() -> i32 {
         let mut pressure_peak = 0.0f32;
         if let Some(engine) = shared.engine.as_ref() {
             let fuel = engine.solver.fuel();
-            let pressure = engine.solver.pressure();
             let domains = engine.domains_active();
+            let domain_pressure = if domains {
+                Some(engine.packed_pressure())
+            } else {
+                None
+            };
+            let pressure = engine.solver.pressure();
             for i in 0..cells {
                 fields[i * 4] = engine.volume.density[i];
                 fields[i * 4 + 1] = engine.volume.temperature[i];
                 // A domain composite carries density, temperature and velocity;
-                // the single-grid path also packs the solver's fuel and last
-                // projection pressure fields.
+                // the single-grid path also packs the solver's fuel. Pressure
+                // comes from the domain composite/picked domain, or the single
+                // solver's last projection.
                 fields[i * 4 + 2] = if domains {
                     0.0
                 } else {
@@ -2247,10 +2283,9 @@ pub extern "C" fn oe_pack() -> i32 {
                 velocity[i * 4] = v[0];
                 velocity[i * 4 + 1] = v[1];
                 velocity[i * 4 + 2] = v[2];
-                let p = if domains {
-                    0.0
-                } else {
-                    pressure.get(i).copied().unwrap_or(0.0)
+                let p = match &domain_pressure {
+                    Some(values) => values.get(i).copied().unwrap_or(0.0),
+                    None => pressure.get(i).copied().unwrap_or(0.0),
                 };
                 velocity[i * 4 + 3] = p;
                 pressure_peak = pressure_peak.max(p.abs());
@@ -3159,6 +3194,41 @@ mod tests {
         assert!(
             composite > main,
             "the composite adds Embers: {composite} vs {main}"
+        );
+        let peak = |values: &[f32]| values.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        engine.set_domain_view(0).expect("composite");
+        let composite_pressure = engine.packed_pressure();
+        engine.set_domain_view(1).expect("first domain");
+        let main_pressure = engine.packed_pressure();
+        engine.set_domain_view(2).expect("second domain");
+        let embers_pressure = engine.packed_pressure();
+        engine.set_domain_view(255).expect("boxes");
+        assert_eq!(
+            peak(&engine.packed_pressure()),
+            0.0,
+            "boxes pressure is zero"
+        );
+        assert!(
+            peak(&composite_pressure) > 0.0,
+            "composite pressure peak was {}",
+            peak(&composite_pressure)
+        );
+        assert!(
+            peak(&main_pressure) > 0.0,
+            "main pressure peak was {}",
+            peak(&main_pressure)
+        );
+        assert!(
+            peak(&embers_pressure) > 0.0,
+            "embers pressure peak was {}",
+            peak(&embers_pressure)
+        );
+        assert_ne!(main_pressure, embers_pressure);
+        println!(
+            "packed pressure peaks: composite {:.6} main {:.6} embers {:.6}",
+            peak(&composite_pressure),
+            peak(&main_pressure),
+            peak(&embers_pressure)
         );
         assert!(engine.set_domain_view(3).is_err(), "out of range");
         engine.set_domain_view(0).expect("composite");

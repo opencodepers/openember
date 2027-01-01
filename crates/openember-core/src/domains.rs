@@ -486,6 +486,76 @@ impl DomainRuntime {
         self.slots.get(index).map(|slot| slot.solver.fuel())
     }
 
+    /// The last projection pressure of one domain, or `None` when the index
+    /// is not built yet.
+    pub fn domain_pressure(&self, index: usize) -> Option<&[f32]> {
+        self.slots.get(index).map(|slot| slot.solver.pressure())
+    }
+
+    /// Composite of the domain pressure fields in list order on the composite
+    /// grid, using the same bounds and blend order as [`Self::composite`].
+    pub fn composite_pressure(
+        &self,
+        configs: &[DomainConfig],
+        composite_grid: Grid,
+        fallback_seed: u32,
+    ) -> Vec<f32> {
+        let cells = composite_grid.cell_count();
+        let mut out = vec![0.0; cells];
+        let mut first = true;
+        for (index, raw) in configs.iter().enumerate() {
+            if !raw.enabled {
+                continue;
+            }
+            let Some(slot) = self.slots.get(index) else {
+                continue;
+            };
+            let config = raw.clone().normalized(fallback_seed);
+            let blend = if first {
+                DomainBlend::Replace
+            } else {
+                config.blend
+            };
+            first = false;
+            blend_pressure(
+                &mut out,
+                composite_grid,
+                slot.solver.pressure(),
+                &slot.volume,
+                slot.grid,
+                &config,
+                blend,
+            );
+        }
+        out
+    }
+
+    /// Pressure of one picked domain on the composite grid, zero outside its
+    /// bounds. Used by the viewport picker to show a single domain in place.
+    pub fn composite_one_pressure(
+        &self,
+        configs: &[DomainConfig],
+        index: usize,
+        composite_grid: Grid,
+        fallback_seed: u32,
+    ) -> Option<Vec<f32>> {
+        let cells = composite_grid.cell_count();
+        let mut out = vec![0.0; cells];
+        let raw = configs.get(index)?;
+        let slot = self.slots.get(index)?;
+        let config = raw.clone().normalized(fallback_seed);
+        blend_pressure(
+            &mut out,
+            composite_grid,
+            slot.solver.pressure(),
+            &slot.volume,
+            slot.grid,
+            &config,
+            DomainBlend::Replace,
+        );
+        Some(out)
+    }
+
     /// Builds the composite of every enabled domain in list order into the
     /// composite grid, and returns it. Every domain is sampled directly into
     /// the composite in one pass, so no per-domain temporary grid is made.
@@ -787,6 +857,112 @@ fn blend_domain(
     }
 }
 
+/// Trilinear sample of one scalar field at normalised point `t` in the
+/// domain grid. Out-of-range coordinates clamp to the edge.
+fn sample_scalar_field(field: &[f32], size: [u32; 3], t: [f32; 3]) -> f32 {
+    let cells = size[0] as usize * size[1] as usize * size[2] as usize;
+    if field.len() < cells {
+        return 0.0;
+    }
+    let n = [
+        size[0].saturating_sub(1).max(1) as f32,
+        size[1].saturating_sub(1).max(1) as f32,
+        size[2].saturating_sub(1).max(1) as f32,
+    ];
+    let p = [t[0] * n[0], t[1] * n[1], t[2] * n[2]];
+    let base = [
+        (p[0] as usize).min(size[0].saturating_sub(1) as usize),
+        (p[1] as usize).min(size[1].saturating_sub(1) as usize),
+        (p[2] as usize).min(size[2].saturating_sub(1) as usize),
+    ];
+    let upper = [
+        (base[0] + 1).min(size[0].saturating_sub(1) as usize),
+        (base[1] + 1).min(size[1].saturating_sub(1) as usize),
+        (base[2] + 1).min(size[2].saturating_sub(1) as usize),
+    ];
+    let f = [
+        (p[0] - base[0] as f32).clamp(0.0, 1.0),
+        (p[1] - base[1] as f32).clamp(0.0, 1.0),
+        (p[2] - base[2] as f32).clamp(0.0, 1.0),
+    ];
+    let sx = size[0] as usize;
+    let sy = size[1] as usize;
+    let index = |x: usize, y: usize, z: usize| x + sx * (y + sy * z);
+    let i000 = index(base[0], base[1], base[2]);
+    let i100 = index(upper[0], base[1], base[2]);
+    let i010 = index(base[0], upper[1], base[2]);
+    let i110 = index(upper[0], upper[1], base[2]);
+    let i001 = index(base[0], base[1], upper[2]);
+    let i101 = index(upper[0], base[1], upper[2]);
+    let i011 = index(base[0], upper[1], upper[2]);
+    let i111 = index(upper[0], upper[1], upper[2]);
+    let c00 = field[i000] + (field[i100] - field[i000]) * f[0];
+    let c10 = field[i010] + (field[i110] - field[i010]) * f[0];
+    let c01 = field[i001] + (field[i101] - field[i001]) * f[0];
+    let c11 = field[i011] + (field[i111] - field[i011]) * f[0];
+    let c0 = c00 + (c10 - c00) * f[1];
+    let c1 = c01 + (c11 - c01) * f[1];
+    c0 + (c1 - c0) * f[2]
+}
+
+/// Blends one domain's pressure into the composite pressure buffer with the
+/// same bounds, blend order and Over alpha (domain density) as `blend_domain`.
+fn blend_pressure(
+    composite: &mut [f32],
+    composite_grid: Grid,
+    pressure: &[f32],
+    domain: &Volume,
+    domain_grid: Grid,
+    config: &DomainConfig,
+    blend: DomainBlend,
+) {
+    let size = composite_grid.size;
+    let dsize = domain_grid.size;
+    let cells = composite_grid.cell_count();
+    if composite.len() != cells || domain.density.len() != domain_grid.cell_count() {
+        return;
+    }
+    let extent = [
+        (config.bounds_max[0] - config.bounds_min[0]).max(1.0e-6),
+        (config.bounds_max[1] - config.bounds_min[1]).max(1.0e-6),
+        (config.bounds_max[2] - config.bounds_min[2]).max(1.0e-6),
+    ];
+    for z in 0..size[2] {
+        let wz = (z as f32 + 0.5) / size[2] as f32;
+        let tz = (wz - config.bounds_min[2]) / extent[2];
+        for y in 0..size[1] {
+            let wy = (y as f32 + 0.5) / size[1] as f32;
+            let ty = (wy - config.bounds_min[1]) / extent[1];
+            for x in 0..size[0] {
+                let wx = (x as f32 + 0.5) / size[0] as f32;
+                let tx = (wx - config.bounds_min[0]) / extent[0];
+                let cell =
+                    x as usize + size[0] as usize * (y as usize + size[1] as usize * z as usize);
+                if !(0.0..=1.0).contains(&tx)
+                    || !(0.0..=1.0).contains(&ty)
+                    || !(0.0..=1.0).contains(&tz)
+                {
+                    if blend == DomainBlend::Replace {
+                        composite[cell] = 0.0;
+                    }
+                    continue;
+                }
+                let p = sample_scalar_field(pressure, dsize, [tx, ty, tz]);
+                match blend {
+                    DomainBlend::Replace => composite[cell] = p,
+                    DomainBlend::Add => composite[cell] += p,
+                    DomainBlend::Max => composite[cell] = composite[cell].max(p),
+                    DomainBlend::Over => {
+                        let alpha = sample_scalar_field(&domain.density, dsize, [tx, ty, tz])
+                            .clamp(0.0, 1.0);
+                        composite[cell] = p * alpha + composite[cell] * (1.0 - alpha);
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Trilinear sample of density, temperature and velocity at normalised point
 /// `t` in the domain grid. Out-of-range coordinates clamp to the edge.
 fn sample_domain(domain: &Volume, size: [u32; 3], t: [f32; 3]) -> [f32; 5] {
@@ -1004,5 +1180,54 @@ mod tests {
         for blend in DomainBlend::ALL {
             assert_eq!(DomainBlend::parse(blend.key()), Some(blend));
         }
+    }
+
+    #[test]
+    fn pressure_composite_carries_each_domain_and_peaks() {
+        let base = SimParams::default();
+        let a = config("main", 12, 1);
+        let mut b = config("embers", 8, 2);
+        b.bounds_min = [0.25, 0.0, 0.25];
+        b.bounds_max = [0.75, 1.0, 0.75];
+        b.blend = DomainBlend::Add;
+        let configs = vec![a, b];
+        let mut runtime = DomainRuntime::new();
+        for _ in 0..6 {
+            runtime
+                .step(&configs, &base, grid(12))
+                .expect("domain step");
+        }
+        let peak = |values: &[f32]| values.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+        let first = runtime.domain_pressure(0).expect("main pressure");
+        let second = runtime.domain_pressure(1).expect("embers pressure");
+        assert!(peak(first) > 0.0, "main pressure peak was {}", peak(first));
+        assert!(
+            peak(second) > 0.0,
+            "embers pressure peak was {}",
+            peak(second)
+        );
+        let composite = runtime.composite_pressure(&configs, grid(12), base.turbulence_seed);
+        assert_eq!(composite.len(), grid(12).cell_count());
+        assert!(
+            peak(&composite) > 0.0,
+            "composite pressure peak was {}",
+            peak(&composite)
+        );
+        let only_main = runtime
+            .composite_one_pressure(&configs, 0, grid(12), base.turbulence_seed)
+            .expect("picked main pressure");
+        let only_embers = runtime
+            .composite_one_pressure(&configs, 1, grid(12), base.turbulence_seed)
+            .expect("picked embers pressure");
+        assert!(peak(&only_main) > 0.0);
+        assert!(peak(&only_embers) > 0.0);
+        assert_ne!(only_main, only_embers);
+        assert_ne!(composite, only_main, "the composite adds the second domain");
+        println!(
+            "pressure peaks: main {:.6} embers {:.6} composite {:.6}",
+            peak(first),
+            peak(second),
+            peak(&composite)
+        );
     }
 }

@@ -16,6 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { validateVdbHeader } from "../src/export-formats.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -203,10 +204,10 @@ try {
   ok("the viewport draws in an OffscreenCanvas render worker by default", st0.renderer && st0.renderer.mode === "worker" && st0.renderer.fallbackError === null && /OffscreenCanvas worker draw/.test(bootBanner || ""),
     `renderer ${st0.renderer?.mode}, banner "${String(bootBanner).slice(0, 180)}"`);
   numbers.renderWorker = { mode: st0.renderer?.mode || "", gpu: st0.gpu, api: st0.api };
-  ok("WASM is the repo's solver, not a mock", st0.build.wasmBytes > 1000000 && st0.build.coreVersion === "0.70.0",
+  ok("WASM is the repo's solver, not a mock", st0.build.wasmBytes > 1000000 && st0.build.coreVersion === "0.71.0",
     `${Math.round(st0.build.wasmBytes / 1024)} KB, openember-core ${st0.build.coreVersion}, sha256 ${String(st0.build.wasmSha256).slice(0, 16)}…, ${st0.build.version}+${st0.build.commit}`);
-  ok("WASM bridge version, web package and core versions match the v0.70.0 envelope",
-    st0.build.version === "0.70.0-web.1" && st0.build.coreVersion === "0.70.0" && st0.build.bridgeVersion === "openember-web 0.70.0" && buildInfo.version === st0.build.version && buildInfo.coreVersion === st0.build.coreVersion && Array.isArray(buildInfo.hdrs) && buildInfo.hdrs.includes("sky_dusk.hdr"),
+  ok("WASM bridge version, web package and core versions match the v0.71.0 envelope",
+    st0.build.version === "0.71.0-web.1" && st0.build.coreVersion === "0.71.0" && st0.build.bridgeVersion === "openember-web 0.71.0" && buildInfo.version === st0.build.version && buildInfo.coreVersion === st0.build.coreVersion && Array.isArray(buildInfo.hdrs) && buildInfo.hdrs.includes("sky_dusk.hdr"),
     `package ${st0.build.version}, core ${st0.build.coreVersion}, bridge "${st0.build.bridgeVersion}", hdrs ${JSON.stringify(buildInfo.hdrs)}`);
   ok("default scene is Campfire Night (18 nodes, 8 emitters, 17 wires)", st0.preset === "campfire-night" && st0.nodes === 18 && st0.links === 17 && st0.emitters === 8,
     `nodes=${st0.nodes} links=${st0.links} emitters=${st0.emitters}`);
@@ -706,7 +707,7 @@ try {
   const statusText = await page.locator("#status-body").innerText();
   const statusVisible = await page.locator("#modal-status").isVisible();
   await page.click('#modal-status .oe-modal-box [data-close="status"]');
-  ok("status dialog states what works, what is missing and what is untested", statusVisible && statusText.includes("What works here") && statusText.includes("Missing against the desktop app") && statusText.includes("Not tested yet") && statusText.includes("openember-core 0.70.0") && statusText.includes("Force-cost guard, last check run"),
+  ok("status dialog states what works, what is missing and what is untested", statusVisible && statusText.includes("What works here") && statusText.includes("Missing against the desktop app") && statusText.includes("Not tested yet") && statusText.includes("openember-core 0.71.0") && statusText.includes("Force-cost guard, last check run"),
     `${statusText.split("\n").length} lines`);
 
   // ---- OffscreenCanvas render worker: main-thread responsiveness and fallbacks
@@ -860,6 +861,19 @@ try {
     `buttons ${aovPanel.join(",")}; ${newAovNames.map((n) => `${n} mean ${newAov[n].mean} max ${newAov[n].max}`).join(", ")}; restored ${panelBeautyState.aov}`);
   ok("the five v0.61 AOVs and the v0.70 Pressure and Six Point passes draw distinct WebGL 2 images, none identical to Beauty", new Set([...newMeans, beautyProbe.mean.toFixed(1)]).size >= 7 && ["fuel", "normal", "motion-vector", "shadow", "scattering", "pressure", "six-point"].every((n) => Math.abs(newAov[n].mean - beautyProbe.mean) > 0.1) && ["fuel", "normal", "motion-vector", "shadow", "scattering"].every((n) => new Set(["fuel", "normal", "motion-vector", "shadow", "scattering"].map((m) => newAov[m].mean)).size >= 4),
     `means beauty ${beautyProbe.mean}, fuel ${newAov.fuel.mean}, normal ${newAov.normal.mean}, motion-vector ${newAov["motion-vector"].mean}, shadow ${newAov.shadow.mean}, scattering ${newAov.scattering.mean}, pressure ${newAov.pressure.mean}, six-point ${newAov["six-point"].mean}; brightness ${newAovNames.map((n) => `${n} ${newAov[n].bright}`).join(", ")}`);
+  // v0.71.0 item 5a: the multi-domain composite and picked domains pack the
+  // real pressure field into the Pressure AOV, and Boxes packs zero.
+  const multiDomainPressure = {};
+  for (const [name, view] of [["composite", "0"], ["main", "1"], ["embers", "2"], ["boxes", "255"]]) {
+    if (view !== "0") await viewProbe(view);
+    multiDomainPressure[name] = await setAov("pressure");
+  }
+  await viewProbe("0");
+  await setAov("beauty");
+  numbers.multiDomainPressure = Object.fromEntries(Object.entries(multiDomainPressure).map(([k, v]) => [k, { mean: v.mean, max: v.max, bright: v.brightPixels, hash: v.hash }]));
+  ok("multi-domain Pressure AOV packs the composite and picked domain pressure, and Boxes draws none",
+    multiDomainPressure.composite.brightPixels > 5 && multiDomainPressure.main.brightPixels > 5 && multiDomainPressure.embers.brightPixels > 5 && multiDomainPressure.boxes.brightPixels === 0 && multiDomainPressure.composite.mean !== multiDomainPressure.boxes.mean && multiDomainPressure.main.hash !== multiDomainPressure.embers.hash,
+    `pressure mean composite ${multiDomainPressure.composite.mean} (bright ${multiDomainPressure.composite.brightPixels}), Main ${multiDomainPressure.main.mean} (${multiDomainPressure.main.brightPixels}), Embers ${multiDomainPressure.embers.mean} (${multiDomainPressure.embers.brightPixels}), Boxes ${multiDomainPressure.boxes.mean} (${multiDomainPressure.boxes.brightPixels})`);
   if (WANT_SHOTS) {
     await page.click(`#details .oe-aov-btn[data-aov="normal"]`);
     await page.waitForTimeout(140);
@@ -922,7 +936,7 @@ try {
     `line before click: “${benchRuns.slice(0, 60)}”; after click: “${benchText.slice(0, 140)}”`);
   const hwReport = await page.evaluate(() => window.__openember.hardwareReport());
   const hwSha = String(hwReport.build?.wasmSha256 || "");
-  ok("hardware report carries build, WebGL adapter, grid, last benchmark and the desktop facts", hwReport.name === "openember-web-hardware-report" && hwReport.build.version === buildInfo.version && /^\d+\.\d+\.\d+-web\.\d+$/.test(hwReport.build.version) && hwReport.build.coreVersion === "0.70.0" && /^[0-9a-f]{64}$/.test(hwSha) && hwReport.build.wasmBytes > 1000000 && hwReport.renderer.api === "webgl2" && typeof hwReport.renderer.gpu === "string" && hwReport.renderer.gpu.length > 0 && hwReport.solver.mode === "worker" && hwReport.solver.threads === 1 && hwReport.grid.res === 32 && hwReport.benchmark && hwReport.benchmark.runs === 8 && hwReport.desktop.host === "ca68ikfvwm" && hwReport.desktop.gpuBytesPerCell.now === 88,
+  ok("hardware report carries build, WebGL adapter, grid, last benchmark and the desktop facts", hwReport.name === "openember-web-hardware-report" && hwReport.build.version === buildInfo.version && /^\d+\.\d+\.\d+-web\.\d+$/.test(hwReport.build.version) && hwReport.build.coreVersion === "0.71.0" && /^[0-9a-f]{64}$/.test(hwSha) && hwReport.build.wasmBytes > 1000000 && hwReport.renderer.api === "webgl2" && typeof hwReport.renderer.gpu === "string" && hwReport.renderer.gpu.length > 0 && hwReport.solver.mode === "worker" && hwReport.solver.threads === 1 && hwReport.grid.res === 32 && hwReport.benchmark && hwReport.benchmark.runs === 8 && hwReport.desktop.host === "ca68ikfvwm" && hwReport.desktop.gpuBytesPerCell.now === 88,
     `version ${hwReport.build.version} core ${hwReport.build.coreVersion}, wasm ${hwReport.build.wasmBytes} bytes sha256 ${hwSha.slice(0, 16)}…, adapter ${hwReport.renderer.gpu}, mode ${hwReport.solver.mode}, benchmark ${hwReport.benchmark?.median_ms_per_step} ms/step`);
   await page.click('#modal-status .oe-modal-box [data-close="status"]');
   numbers.solver = { factsHost: factsState.host, gpuBytesPerCell: factsState.gpuBytesPerCell.now, gpuBytesPerCellBefore: factsState.gpuBytesPerCell.before, gpu512DeviceBytes: factsState.gpuSolverMemory["512"].deviceBytes, gpu512DeviceGb: factsState.gpuSolverMemory["512"].deviceGb, gpu512HostGb: factsState.gpuSolverMemory["512"].hostGb, gpu512TotalGb: factsState.gpuSolverMemory["512"].totalGb, gpu768DeviceBytes: factsState.gpuSolverMemory["768"].deviceBytes, gpu768DeviceGb: factsState.gpuSolverMemory["768"].deviceGb, cpu128: factsState.cpu128, bench4x2: bench, bench8x3: benchBtnState, hardwareReport: { version: hwReport.build.version, coreVersion: hwReport.build.coreVersion, wasmBytes: hwReport.build.wasmBytes, wasmSha256: hwSha, renderer: hwReport.renderer } };
@@ -1026,6 +1040,124 @@ try {
     ok("a wired Volume Processing: Remap runs on the viewport field copy, changes the image, and returns when the node is off",
       vOn.chain.length === 1 && vOn.chain[0].type === "volume_remap" && vOff.chain.length === 0 && vAgain.chain.length === 1 && vChanged && Math.abs(vOn.probe.mean - vAgain.probe.mean) < 0.01 && vOn.probe.brightPixels > 5 && vOff.probe.brightPixels > 5,
       `chain ${JSON.stringify(vOn.chain.map((c) => c.type))} / off ${JSON.stringify(vOff.chain)}; mean on ${vOn.probe.mean} vs off ${vOff.probe.mean}, again ${vAgain.probe.mean}; bright ${vOn.probe.brightPixels}/${vOff.probe.brightPixels}`);
+
+    // v0.71.0 item 2: the same 64³ fixture with Blur + Volume Remap runs on
+    // the main thread with ?worker=0 (before) and in the solver worker by
+    // default (after). Both captures must be identical; the page timer gap
+    // shows the synchronous pass left the page thread.
+    section("Volume processing pass in the solver worker");
+    const workerVolumeProject = (name) => {
+      const p = volumeProject(name, true);
+      const g = p.document.graph;
+      const simNode = g.nodes.find((n) => n.type === "simulation");
+      const remapNode = g.nodes.find((n) => n.type === "volume_remap");
+      g.links = g.links.filter((l) => !(l.from?.node === simNode.id && l.to?.node === remapNode.id));
+      const blurId = Math.max(0, ...g.nodes.map((n) => Number(n.id) || 0)) + 1;
+      g.next_id = Math.max(Number(g.next_id) || 0, blurId + 1);
+      g.nodes.push({ id: blurId, name: "Volume Blur", canvas: [400, 300], type: "blur", on: true, radius: 2, passes: 2 });
+      g.links.push({ from: { node: simNode.id, pin: { kind: "simulation", direction: "output" } }, to: { node: blurId, pin: { kind: "simulation", direction: "input" } } });
+      g.links.push({ from: { node: blurId, pin: { kind: "volume", direction: "output" } }, to: { node: remapNode.id, pin: { kind: "volume", direction: "input" } } });
+      return p;
+    };
+    const runVolumeWorker = async (label, url, docName) => {
+      const vErrors = [];
+      const { context: vCtx, page: vp } = await boot(browser, url, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, vErrors);
+      try {
+        await pause(vp);
+        const file = writeTempProject(docName, workerVolumeProject(docName));
+        await vp.setInputFiles("#file-open", file);
+        await vp.waitForFunction((n) => { const s = window.__openember.status(); return !s.loading && s.preset === null && s.docName === n && s.frame <= 2; }, docName, { timeout: 30000 });
+        await pause(vp);
+        await vp.click("#btn-reset");
+        await vp.evaluate(() => window.__openember.stepFrames(6));
+        const run = await vp.evaluate(async () => {
+          let maxGap = 0, ticks = 0, last = performance.now();
+          const timer = setInterval(() => { const n = performance.now(); maxGap = Math.max(maxGap, n - last); last = n; ticks++; }, 2);
+          await new Promise((r) => setTimeout(r, 30));
+          last = performance.now();
+          const t0 = performance.now();
+          const probe = await window.__openember.renderNow();
+          const totalMs = performance.now() - t0;
+          await new Promise((r) => setTimeout(r, 30));
+          clearInterval(timer);
+          return {
+            probe: { mean: probe.mean, hash: probe.hash, bright: probe.brightPixels, frameMs: probe.frameMs },
+            totalMs: +totalMs.toFixed(2), maxGapMs: +maxGap.toFixed(2), ticks,
+            volume: window.__openember.volumeProcessing(),
+          };
+        });
+        const shot = await vp.locator("#viewport").screenshot();
+        if (WANT_SHOTS) fs.writeFileSync(path.join(CHECKS, `web-volume-worker-${label}.png`), shot);
+        const shotHash = createHash("sha256").update(shot).digest("hex");
+        const status = await vp.evaluate(() => { const s = window.__openember.status(); return { res: s.res, cells: s.cells, frame: s.frame, solver: s.solver.mode, renderer: s.renderer?.mode }; });
+        return { ...run, shotHash, shotBytes: shot.length, status, errors: vErrors };
+      } finally {
+        await vCtx.close();
+      }
+    };
+    const worker64 = base.replace("res=32", "res=64");
+    const before200 = await runVolumeWorker("before", `${worker64}&worker=0&autoplay=0`, "volume-worker-before");
+    const after200 = await runVolumeWorker("after", `${worker64}&autoplay=0`, "volume-worker-after");
+    numbers.volumeWorker = {
+      before: { status: before200.status, probe: before200.probe, maxGapMs: before200.maxGapMs, totalMs: before200.totalMs, shotHash: before200.shotHash, volume: before200.volume },
+      after: { status: after200.status, probe: after200.probe, maxGapMs: after200.maxGapMs, totalMs: after200.totalMs, shotHash: after200.shotHash, volume: after200.volume },
+    };
+    ok("the 64³ volume processing pass runs in the solver worker with the same rendered image as the main-thread pass",
+      before200.status.cells === 262144 && after200.status.cells === 262144 && before200.status.solver === "main" && after200.status.solver === "worker"
+      && before200.volume.last?.mode === "main" && after200.volume.last?.mode === "worker" && after200.volume.last?.chain === 2
+      && before200.probe.hash === after200.probe.hash && before200.probe.mean === after200.probe.mean
+      && before200.shotHash === after200.shotHash && after200.errors.length === 0 && before200.errors.length === 0,
+      `64³ cells ${before200.status.cells}; main pass ${before200.volume.last?.processMs} ms mode ${before200.volume.last?.mode}, worker pass ${after200.volume.last?.processMs} ms mode ${after200.volume.last?.mode}; probe hash ${before200.probe.hash}/${after200.probe.hash}, mean ${before200.probe.mean}/${after200.probe.mean}; shot sha256 ${before200.shotHash.slice(0, 16)}…/${after200.shotHash.slice(0, 16)}…`);
+    ok("moving the 64³ volume processing pass to the solver worker keeps the page thread responsive",
+      after200.maxGapMs < 60 && before200.maxGapMs > after200.maxGapMs && after200.volume.last?.processMs > 0,
+      `main-thread timer gap before ${before200.maxGapMs} ms, after ${after200.maxGapMs} ms; renderNow wall ${before200.totalMs} ms (main) vs ${after200.totalMs} ms (worker)`);
+  }
+
+  // v0.71.0 item 3: a wired Volume Processing: Remap with source Vorticity
+  // (desktop ModSource::Vorticity = pressure magnitude, vp_source code 6) reads
+  // the raw pressure in velocity alpha. Source range 0..1e-4 maps real
+  // pressure to target 1..2, so with live pressure the remapped image differs
+  // from off; the old zero source maps to multiplier 1 and would match the
+  // off image exactly. (More smoke can darken the campfire image, so the
+  // check asserts a mean/hash difference, not a direction.)
+  section("Volume Remap Vorticity (pressure) source in the viewport");
+  {
+    const pressureProject = (name, active) => {
+      const p = campProject();
+      p.document.name = name;
+      const g = p.document.graph;
+      const vsim = g.nodes.find((n) => n.type === "simulation");
+      const vrender = g.nodes.find((n) => n.type === "render");
+      g.links = g.links.filter((l) => !(l.from?.node === vsim.id && l.to?.node === vrender.id));
+      const vid = Math.max(0, ...g.nodes.map((n) => Number(n.id) || 0)) + 1;
+      g.next_id = Math.max(Number(g.next_id) || 0, vid + 1);
+      g.nodes.push({
+        id: vid, name: "Volume Remap Pressure", canvas: [500, 400], type: "volume_remap",
+        on: true, active, source: "vorticity", noise_seed: 1, noise_scale: 1.0, noise_position: [0, 0, 0],
+        noise_speed: 0.0, noise_octaves: 3, noise_lacunarity: 2.0, noise_gain: 0.5, constant_amplitude: 1.0,
+        target: "smoke", operator: "multiply", source_range: [0.0, 1.0e-4], target_range: [1.0, 2.0],
+        interpolation: "linear", remapping_curve: [0, 1 / 3, 2 / 3, 1], masking_source: "none", masking_range: [0, 1],
+      });
+      g.links.push({ from: { node: vsim.id, pin: { kind: "simulation", direction: "output" } }, to: { node: vid, pin: { kind: "simulation", direction: "input" } } });
+      g.links.push({ from: { node: vid, pin: { kind: "volume", direction: "output" } }, to: { node: vrender.id, pin: { kind: "volume", direction: "input" } } });
+      return p;
+    };
+    const probePressure = async (name, active) => {
+      await openTempProject(name, pressureProject(name, active));
+      await page.click("#btn-reset");
+      await page.evaluate(() => window.__openember.stepFrames(20));
+      const chain = await page.evaluate(() => window.__openember.volumeChain());
+      const probe = await page.evaluate(() => window.__openember.renderNow());
+      return { chain, probe };
+    };
+    const pOn = await probePressure("volume-pressure-on", true);
+    const pOff = await probePressure("volume-pressure-off", false);
+    const pAgain = await probePressure("volume-pressure-on-again", true);
+    const pChanged = Math.abs(pOn.probe.mean - pOff.probe.mean) > 0.05 && pOn.probe.hash !== pOff.probe.hash;
+    numbers.volumePressureRemap = { onChain: pOn.chain, offChain: pOff.chain, on: { mean: pOn.probe.mean, bright: pOn.probe.brightPixels, hash: pOn.probe.hash }, off: { mean: pOff.probe.mean, bright: pOff.probe.brightPixels, hash: pOff.probe.hash }, again: { mean: pAgain.probe.mean, bright: pAgain.probe.brightPixels, hash: pAgain.probe.hash } };
+    ok("a wired Volume Remap Vorticity (pressure) source changes the viewport image from live pressure and returns when off",
+      pOn.chain.length === 1 && pOn.chain[0].type === "volume_remap" && pOff.chain.length === 0 && pAgain.chain.length === 1 && pChanged && pOff.probe.hash !== pAgain.probe.hash && Math.abs(pOn.probe.mean - pAgain.probe.mean) < 0.01 && pOn.probe.brightPixels > 5 && pOff.probe.brightPixels > 5,
+      `chain ${JSON.stringify(pOn.chain.map((c) => c.type))} / off ${JSON.stringify(pOff.chain)}; mean on ${pOn.probe.mean} vs off ${pOff.probe.mean}, again ${pAgain.probe.mean}; hash on ${pOn.probe.hash} off ${pOff.probe.hash} again ${pAgain.probe.hash}; bright ${pOn.probe.brightPixels}/${pOff.probe.brightPixels}`);
   }
 
   // v0.69.0 item 7: desktop light node kinds (Point, Spot, Directional,

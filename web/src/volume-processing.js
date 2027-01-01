@@ -14,7 +14,8 @@
 // - Transform / Volume Transform: inverse move, scale and Z/Y/X rotation, then
 //   trilinear ClampToEdge sample, plus the Slice mask along X/Y/Z.
 // - Volume Remap: source code, range, curve interpolation, operator and mask
-//   range with the desktop codes; sources read the current processed fields.
+//   range with the desktop codes; sources read the current processed fields,
+//   including raw pressure from velocity alpha (WebGL 2 only).
 // - Volume Blend / Blend: cell arithmetic from render `blend.rs` for smoke
 //   and temperature. The second volume is the processed volume at the Blend
 //   step (the result of the upstream chain nodes), because the web page has
@@ -157,6 +158,18 @@ function velocityAt(payload, i) {
   return [finite(vel[o], 0), finite(vel[o + 1], 0), finite(vel[o + 2], 0)];
 }
 
+// Desktop vp_source code 6 (ModSource::Vorticity, the pressure magnitude) reads
+// abs(pressure_volume.r): the raw last projection pressure. The WebGL 2 packed payload carries that same raw
+// pressure in velocity alpha (the Pressure AOV divides by pressureScale, but
+// Volume Remap does not). WebGL 1 has no pressure channel, so it reads 0.
+function pressureAt(payload, i) {
+  const vel = payload?.velocity;
+  if (!(vel instanceof Float32Array)) return 0;
+  if (!(payload.fields instanceof Float32Array || payload.kind === "webgl2")) return 0;
+  const o = i * 4 + 3;
+  return o < vel.length ? Math.abs(finite(vel[o], 0)) : 0;
+}
+
 function starBlur(src, res, radius, passes) {
   const n = res * res * res;
   const out = new Float32Array(n);
@@ -275,7 +288,7 @@ function sourceValue(code, own, ctx) {
     case 2: case 4: return ctx.tmp;
     case 3: return ctx.fuel;
     case 5: return Math.hypot(ctx.vx, ctx.vy, ctx.vz);
-    case 6: return 0; // pressure is not exposed by the web packed fields
+    case 6: return ctx.pressure;
     case 7: return ctx.height;
     case 10: return ctx.sdf;
     case 11: return vpNoise(ctx.plan, ctx.p, ctx.time);
@@ -306,6 +319,7 @@ function applyVolumeRemap(fields, plan, time) {
     const v = velocityAt(payload, i);
     const ctx = {
       den: den[i], tmp: tmp[i], fuel: fuel[i], vx: v[0], vy: v[1], vz: v[2],
+      pressure: pressureAt(payload, i),
       height: clamp((py + 1) * 0.5, 0, 1), sdf: clamp(1 - Math.hypot(px, py, pz), 0, 1),
       p: [px, py, pz], plan, time,
     };
