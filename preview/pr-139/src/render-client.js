@@ -7,6 +7,45 @@
 // onto the visible 2D canvas. The main-thread VolumeRenderer fallback stays in
 // app.js for browsers without OffscreenCanvas (or `?offscreen=0`).
 
+// Draw the projected OBJ mesh overlay (app.js meshOverlayFor): line segments
+// first (wireframe), then shaded triangles, matching desktop mesh_gizmo.rs.
+function drawMeshOverlay(ctx, overlay) {
+  if (!ctx || !overlay) return;
+  const lines = overlay.lines;
+  const tris = overlay.tris;
+  // Build CSS colours from the node's mesh colour numbers (no colour literal
+  // lives here); alpha is set with globalAlpha so the same hex paint works.
+  const hex2 = (v) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, "0");
+  const paint = (a, i) => ({ fill: "#" + hex2(a[i + 2]) + hex2(a[i + 3]) + hex2(a[i + 4]), alpha: Math.max(0, Math.min(1, a[i + 5])) });
+  ctx.save();
+  if (lines && lines.length >= 12) {
+    ctx.lineWidth = 1;
+    for (let i = 0; i + 11 < lines.length; i += 12) {
+      const c = paint(lines, i);
+      ctx.globalAlpha = c.alpha;
+      ctx.strokeStyle = c.fill;
+      ctx.beginPath();
+      ctx.moveTo(lines[i], lines[i + 1]);
+      ctx.lineTo(lines[i + 6], lines[i + 7]);
+      ctx.stroke();
+    }
+  }
+  if (tris && tris.length >= 18) {
+    for (let i = 0; i + 17 < tris.length; i += 18) {
+      const c = paint(tris, i);
+      ctx.globalAlpha = c.alpha;
+      ctx.fillStyle = c.fill;
+      ctx.beginPath();
+      ctx.moveTo(tris[i], tris[i + 1]);
+      ctx.lineTo(tris[i + 6], tris[i + 7]);
+      ctx.lineTo(tris[i + 12], tris[i + 13]);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
 export class WorkerRenderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -94,11 +133,17 @@ export class WorkerRenderer {
     // Only the newest render may paint the visible canvas; an older reply
     // that lands after a Reset or a newer draw is closed instead of drawn.
     const seq = ++this._renderSeq;
-    const m = await this._call("render", opts);
+    // The imported-mesh overlay is drawn on the visible 2D canvas after the
+    // worker bitmap; do not send its vertex buffers to the render worker.
+    const { meshOverlay, ...workerLook } = opts.look || {};
+    const m = await this._call("render", { ...opts, look: workerLook });
     const w = this.canvas.width;
     const h = this.canvas.height;
     if (m.bitmap) {
-      if (seq === this._renderSeq) this.ctx.drawImage(m.bitmap, 0, 0, w, h);
+      if (seq === this._renderSeq) {
+        this.ctx.drawImage(m.bitmap, 0, 0, w, h);
+        drawMeshOverlay(this.ctx, meshOverlay);
+      }
       if (typeof m.bitmap.close === "function") m.bitmap.close();
     }
     if (m.lastPost) this.lastPost = m.lastPost;
