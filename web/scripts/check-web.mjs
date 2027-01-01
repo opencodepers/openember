@@ -860,6 +860,19 @@ try {
     `buttons ${aovPanel.join(",")}; ${newAovNames.map((n) => `${n} mean ${newAov[n].mean} max ${newAov[n].max}`).join(", ")}; restored ${panelBeautyState.aov}`);
   ok("the five v0.61 AOVs and the v0.70 Pressure and Six Point passes draw distinct WebGL 2 images, none identical to Beauty", new Set([...newMeans, beautyProbe.mean.toFixed(1)]).size >= 7 && ["fuel", "normal", "motion-vector", "shadow", "scattering", "pressure", "six-point"].every((n) => Math.abs(newAov[n].mean - beautyProbe.mean) > 0.1) && ["fuel", "normal", "motion-vector", "shadow", "scattering"].every((n) => new Set(["fuel", "normal", "motion-vector", "shadow", "scattering"].map((m) => newAov[m].mean)).size >= 4),
     `means beauty ${beautyProbe.mean}, fuel ${newAov.fuel.mean}, normal ${newAov.normal.mean}, motion-vector ${newAov["motion-vector"].mean}, shadow ${newAov.shadow.mean}, scattering ${newAov.scattering.mean}, pressure ${newAov.pressure.mean}, six-point ${newAov["six-point"].mean}; brightness ${newAovNames.map((n) => `${n} ${newAov[n].bright}`).join(", ")}`);
+  // v0.71.0 item 5a: the multi-domain composite and picked domains pack the
+  // real pressure field into the Pressure AOV, and Boxes packs zero.
+  const multiDomainPressure = {};
+  for (const [name, view] of [["composite", "0"], ["main", "1"], ["embers", "2"], ["boxes", "255"]]) {
+    if (view !== "0") await viewProbe(view);
+    multiDomainPressure[name] = await setAov("pressure");
+  }
+  await viewProbe("0");
+  await setAov("beauty");
+  numbers.multiDomainPressure = Object.fromEntries(Object.entries(multiDomainPressure).map(([k, v]) => [k, { mean: v.mean, max: v.max, bright: v.brightPixels, hash: v.hash }]));
+  ok("multi-domain Pressure AOV packs the composite and picked domain pressure, and Boxes draws none",
+    multiDomainPressure.composite.brightPixels > 5 && multiDomainPressure.main.brightPixels > 5 && multiDomainPressure.embers.brightPixels > 5 && multiDomainPressure.boxes.brightPixels === 0 && multiDomainPressure.composite.mean !== multiDomainPressure.boxes.mean && multiDomainPressure.main.hash !== multiDomainPressure.embers.hash,
+    `pressure mean composite ${multiDomainPressure.composite.mean} (bright ${multiDomainPressure.composite.brightPixels}), Main ${multiDomainPressure.main.mean} (${multiDomainPressure.main.brightPixels}), Embers ${multiDomainPressure.embers.mean} (${multiDomainPressure.embers.brightPixels}), Boxes ${multiDomainPressure.boxes.mean} (${multiDomainPressure.boxes.brightPixels})`);
   if (WANT_SHOTS) {
     await page.click(`#details .oe-aov-btn[data-aov="normal"]`);
     await page.waitForTimeout(140);
