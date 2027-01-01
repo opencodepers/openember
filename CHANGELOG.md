@@ -18,8 +18,10 @@ no hardware GPU, display, Houdini, Safari, Firefox or phone check was made.
   worker command copies the current packed/raw fields, runs the active chain
   off the page thread and transfers the result; `fieldPayload` awaits it in
   worker mode and keeps the synchronous path for `?worker=0`. The 64³ skip
-  stays (measured 64³ Blur+Remap pass 723.5 ms in Node V8; browser capture
-  figures in `docs/measurements/v0.71.0-item2.md`). PR #146.
+  stays (measured 64³ Blur+Remap pass 723.5 ms in Node V8, 707.3 ms main vs
+  724 ms worker in Chromium; before/after capture sha256 ce8fb12c285c58f2…
+  equal, probe hash 3207822757 and mean 42.53 both; main-thread gap 792.2 ms
+  -> 7.4 ms). PR #146; `docs/measurements/v0.71.0-item2.md`.
 - **Item 3 — live pressure grid in web Volume Remap.** `ModSource::Vorticity`
   (desktop `vp_source` code 6, pressure magnitude) reads raw pressure from
   packed velocity alpha; fixture density 0.5 -> 0.75; browser mean on 43.64 vs

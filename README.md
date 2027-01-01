@@ -225,8 +225,10 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > The v0.71.0 round publishes the verified `v0.70.0` release (tag on
 > `481decade`, release id 506440581, 9 assets, notes 10038 chars), moves the
 > active volume processing chain into the existing solver Web Worker (64³
-> Blur+Remap pass 723.5 ms on the Node VM; browser before/after 64³ capture
-> appears in the CI report), reads the live pressure grid in web Volume Remap
+> Blur+Remap pass 723.5 ms Node, 724 ms worker vs 707.3 ms main in Chromium;
+> before/after capture sha256 ce8fb12c285c58f2… equal, probe hash 3207822757
+> both, mean 42.53 both, main-thread gap 792.2 ms -> 7.4 ms), reads the live
+> pressure grid in web Volume Remap
 > (fixture density 0.5 -> 0.75; browser means on 43.64 vs off 44.38, again
 > 43.64), uses the processed volume as the Blend second operand (density
 > 0.196875 -> 0.18140625, temperature 0.342 -> 0.3024; Mix/Max self-blend

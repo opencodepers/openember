@@ -189,7 +189,9 @@ v0.71.0 (1 January 2027, after the tagged v0.70.0): the active volume
 processing chain now runs in the existing solver Web Worker (`volume-chain`
 command; synchronous main-thread path remains only for `?worker=0` or
 browsers without workers) and the 64³ skip stays because the measured 64³
-Blur+Remap pass is 723.5 ms in Node V8 on this VM
+Blur+Remap pass is 723.5 ms in Node V8 and 707.3 ms main vs 724 ms worker in
+Chromium; the two captures are identical (sha256 ce8fb12c…, probe hash
+3207822757, mean 42.53) and the page timer gap drops 792.2 ms -> 7.4 ms
 (`docs/measurements/v0.71.0-item2.md`); web Volume Remap reads the live
 pressure grid for `ModSource::Vorticity` (code 6) from packed velocity alpha
 (density fixture 0.5 -> 0.75; browser mean on 43.64 vs off 44.38; WebGL 1
