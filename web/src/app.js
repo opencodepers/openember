@@ -2342,14 +2342,15 @@ async function fieldPayload() {
     chain = volumeProcessingChain(evaluated);
     if (!chain.length) { state.volumePass = { mode: "none", chain: 0, cells: raw.cells, processMs: 0 }; return raw; }
     time = (state.frame || 0) / Math.max(1, nodeValueFps());
+    const maxCells = Number(state.volumeMaxCells) || VOLUME_CPU_MAX_CELLS;
     if (state.solver.enabled && state.solver.client) {
-      const r = await state.solver.client.call("volume-chain", { chain, time, raw: solverRaw() });
-      state.volumePass = { mode: "worker", chain: chain.length, cells: r.cells, processMs: +Number(r.processMs || 0).toFixed(2) };
+      const r = await state.solver.client.call("volume-chain", { chain, time, raw: solverRaw(), maxCells });
+      state.volumePass = { mode: "worker", chain: chain.length, cells: r.cells, processMs: +Number(r.processMs || 0).toFixed(2), applied: r.applied !== false, maxCells };
       return r.payload;
     }
     const t0 = performance.now();
-    const out = applyVolumeProcessingGraph(raw, evaluated, { time });
-    state.volumePass = { mode: "main", chain: chain.length, cells: raw.cells, processMs: +(performance.now() - t0).toFixed(2) };
+    const out = applyVolumeProcessingGraph(raw, evaluated, { time, maxCells });
+    state.volumePass = { mode: "main", chain: chain.length, cells: raw.cells, processMs: +(performance.now() - t0).toFixed(2), applied: out !== raw, maxCells };
     return out;
   } catch (err) {
     console.error("volume processing pass skipped:", err);
@@ -6174,7 +6175,8 @@ const api = {
   solverProject: () => JSON.parse(projectWithModulation()),
   colourValue: (id) => colourNodeValue(graph(), Number(id)),
   volumeChain: () => volumeProcessingChain(graph()).map((p) => ({ id: p.id, type: p.type, kind: p.kind })),
-  volumeProcessing: () => ({ maxCells: VOLUME_CPU_MAX_CELLS, chain: volumeProcessingChain(graph()).map((p) => ({ id: p.id, type: p.type, kind: p.kind })), last: state.volumePass || null, solverWorker: Boolean(state.solver.enabled) }),
+  volumeProcessing: () => ({ maxCells: Number(state.volumeMaxCells) || VOLUME_CPU_MAX_CELLS, defaultMaxCells: VOLUME_CPU_MAX_CELLS, chain: volumeProcessingChain(graph()).map((p) => ({ id: p.id, type: p.type, kind: p.kind })), last: state.volumePass || null, solverWorker: Boolean(state.solver.enabled) }),
+  setVolumeLimit: (cells) => { state.volumeMaxCells = cells === null || cells === undefined ? VOLUME_CPU_MAX_CELLS : Math.min(128 * 128 * 128, Math.max(1, Math.trunc(Number(cells) || 0))); return state.volumeMaxCells; },
   benchmarkSolver,
   hardwareReport,
   loadPreset,
