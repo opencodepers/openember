@@ -27,3 +27,7 @@
   gap: var(--oe-t2-density-section-gap);
   padding: var(--oe-t2-density-panel-pad);
 }
+
+/* The node panel info note used by the generic modulator workbench case.
+   Same rule as web/src/app.css .oe-info, from tokens only. */
+.oe-info { margin: 0; padding: var(--spectrum-spacing-100) var(--spectrum-spacing-100) var(--spectrum-spacing-50); font-size: var(--spectrum-font-size-75); line-height: var(--spectrum-line-height-font-size-75); color: var(--spectrum-neutral-subdued-content-color-default); }
