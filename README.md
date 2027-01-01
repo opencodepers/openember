@@ -223,6 +223,25 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > the v0.70.0 release has 9 assets and notes from `docs/releases/v0.70.0.md`.
 > No hardware GPU, display, Houdini, Safari, Firefox or phone check was made.
 > Measurements: `docs/measurements/v0.70.0-item*.md`.
+> The v0.71.0 round publishes the verified `v0.70.0` release (tag on
+> `481decade`, release id 506440581, 9 assets, notes 10038 chars), moves the
+> active volume processing chain into the existing solver Web Worker (64³
+> Blur+Remap pass 723.5 ms Node, 724 ms worker vs 707.3 ms main in Chromium;
+> before/after capture sha256 ce8fb12c285c58f2… equal, probe hash 3207822757
+> both, mean 42.53 both, main-thread gap 792.2 ms -> 7.4 ms), reads the live
+> pressure grid in web Volume Remap
+> (fixture density 0.5 -> 0.75; browser means on 43.64 vs off 44.38, again
+> 43.64), uses the processed volume as the Blend second operand (density
+> 0.196875 -> 0.18140625, temperature 0.342 -> 0.3024; Mix/Max self-blend
+> note), packs real multi-domain pressure desktop+web (core pressure peaks
+> Main 0.088070 / Embers 0.031771 / composite 0.111495; browser Pressure AOV
+> means Composite 16.17, Main 14.39, Embers 14.77, Boxes 10.71 with 0 bright
+> pixels) and evaluates generic Modulator Constant/Oscillator plus Source
+> remap in the browser (Constant 250 -> 100; remapped strength 4 -> 0.16).
+> Still open: volume pass skipped above 64³, no age channel, velocity not
+> transformed, WebGL 1 extra AOV fallback, Six Point web split, mesh bytes
+> runtime-only. No hardware GPU, display, Houdini, Safari, Firefox or phone
+> check was made. Measurements: `docs/measurements/v0.71.0-item*.md`.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window in the Adobe Spectrum 2 dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_spectrum2_dark_1600x1200.png)

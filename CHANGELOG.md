@@ -2,6 +2,56 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.71.0] — 2027-01-01
+
+Round on `main` after the tagged `v0.70.0` (tag on PR #141 merge commit
+`481decade75db29627d523f15f2c4d7036c87595`, release id `506440581`, 9 assets,
+notes 10038 chars). Workspace/CLI version `0.71.0`, web package
+`0.71.0-web.1`. The 250 ms gate was left untouched. Software-only measurements;
+no hardware GPU, display, Houdini, Safari, Firefox or phone check was made.
+
+- **Item 1 — triage, v0.70.0 release housekeeping.** No open issues or PRs; tag
+  `v0.70.0` verified with 9 assets and notes equal to
+  `docs/releases/v0.70.0.md` (10038 chars); README badge to v0.70.0 and version
+  files bumped together to 0.71.0. PR #147; `docs/measurements/v0.71.0-item1.md`.
+- **Item 2 — volume processing in the solver worker.** New `volume-chain`
+  worker command copies the current packed/raw fields, runs the active chain
+  off the page thread and transfers the result; `fieldPayload` awaits it in
+  worker mode and keeps the synchronous path for `?worker=0`. The 64³ skip
+  stays (measured 64³ Blur+Remap pass 723.5 ms in Node V8, 707.3 ms main vs
+  724 ms worker in Chromium; before/after capture sha256 ce8fb12c285c58f2…
+  equal, probe hash 3207822757 and mean 42.53 both; main-thread gap 792.2 ms
+  -> 7.4 ms). PR #146; `docs/measurements/v0.71.0-item2.md`.
+- **Item 3 — live pressure grid in web Volume Remap.** `ModSource::Vorticity`
+  (desktop `vp_source` code 6, pressure magnitude) reads raw pressure from
+  packed velocity alpha; fixture density 0.5 -> 0.75; browser mean on 43.64 vs
+  off 44.38, again 43.64; WebGL 1 stays 0. PR #142;
+  `docs/measurements/v0.71.0-item3.md`.
+- **Item 4 — Blend uses the processed volume.** `blend`/`volume_blend` second
+  operand is the processed field at the Blend step instead of the raw solver
+  snapshot: density 0.196875 -> 0.18140625, temperature 0.342 -> 0.3024; Mix
+  and Max self-blend return the first operand (0.225 / 0.36), documented in
+  the node note and workbench row. PR #143;
+  `docs/measurements/v0.71.0-item4.md`.
+- **Item 5a — real multi-domain pressure packing (desktop and web).** Shared
+  `DomainRuntime` pressure sampling/composite; web `oe_pack` packs composite
+  and picked-domain pressure with peak scale, Boxes zero; desktop data passes
+  use matching domain pressure. Core peaks Main 0.088070 / Embers 0.031771 /
+  composite 0.111495; packed peaks composite 0.118364 / Main 0.089823 /
+  Embers 0.029245 / Boxes 0.0; browser Pressure AOV means Composite 16.17
+  (bright 119), Main 14.39 (75), Embers 14.77 (82), Boxes 10.71 (0). PR #144;
+  `docs/measurements/v0.71.0-item5a.md`.
+- **Item 5b — generic Modulator Constant/Oscillator and Source remap in web.**
+  Generic Constant clamps to range (250 -> 100, 2.75 -> 2.75, -5 -> -2),
+  Oscillator clamps to range (sine 1 Hz depth 3 range -1..1 at frame 15 ->
+  1), Source remap 4 through 0..10 response 2 output 0..1 -> 0.16 with missing
+  source 0; desktop fixtures pinned in `v071_web_node_math.rs`. PR #145;
+  `docs/measurements/v0.71.0-item5b.md`.
+- **Item 6 — docs and proof batch.** README, CHANGELOG, ROADMAP, PARITY,
+  `docs/NODES.md`, `docs/releases/v0.71.0.md`, one measurement per item,
+  workbench generic-modulator note card and DESIGN_AUDIT entry.
+  `docs/measurements/v0.71.0-item6.md`.
+
 ## [0.70.0] — 2027-01-01
 
 Round on `main` after the released `v0.69.0` (tag on PR #133 merge commit

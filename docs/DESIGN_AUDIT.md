@@ -917,6 +917,30 @@ Safari, Firefox or phone check was made.
   buttons/panel; volume processing note; real-GPU look of Pressure/Six Point,
   volume-light shadow taps and mesh overlay against the volume; OS native
   dialog; hardware GPU, Houdini, Safari, Firefox and phone checks.
+## v0.71.0 item 5b: generic modulator note and workbench card (2027-01-01)
+
+- **New workbench case.** `Generic modulator evaluation note (0.71.0)` shows
+  the exact browser `genericNodeNote("modulator")` text in `<p class="oe-info">`
+  (all seven generic Modulator kinds and Source remap evaluated; missing source
+  reads 0; integer targets reject float writes) with the same `.oe-info` rule
+  as `web/src/app.css`, copied to `workbench.css` from tokens only. No colour,
+  font-size, spacing or radius literal was added; `workbench-shots.mjs`
+  captures this card per mode/density/size (`modulator-note`).
+- **Defects fixed in this turn.** CodeRabbit finding on PR #148: the first
+  draft used shorter text and `nodeValueLine` classes, so its screenshot could
+  not show the actual note wrapping and contrast; fixed by rendering the exact
+  app text and `.oe-info` styling above. The CI workbench artifact for commit
+  `f0c9db2` then showed the note clipped at the right edge in the flex row at
+  390 px and 1440 px, dark and light; fixed by placing the `<p class="oe-info">`
+  directly in the card column (block wrapping) instead of inside a flex `row`.
+  The artifact for `ee24b47` showed the long slash token
+  (`value/shape/rate/phase/period/frequency/attack/decay/sustain/release`) still
+  clipped at card width; fixed by adding `overflow-wrap: anywhere;
+  word-break: break-word` to `.oe-info` in both `web/src/app.css` (the real node
+  panel note) and `web/src/workbench.css`, from tokens only. Owner eye-check of
+  the new artifact is still required; this VM has no browser or display.
+  The Volume Processing note and its existing workbench row wording were
+  updated by item 4 (separate DESIGN_AUDIT entry).
 ## v0.71.0 item 4: Blend processed-volume breadcrumb and workbench row (2027-01-01)
 
 - **UI text change, no new control.** The Volume Processing node note in

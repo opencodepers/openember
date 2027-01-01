@@ -25,6 +25,7 @@ const v070Cases = [
   ["particle-spawn", "Particle spawn range controls (0.70.0)"],
   ["aov-pressure-six-point", "Pressure and Six Point AOV controls (0.70.0)"],
   ["volume-chain-note", "Volume processing viewport note (0.70.0)"],
+  ["modulator-note", "Generic modulator evaluation note (0.71.0)"],
 ];
 const sizes = [[1440, 900], [390, 844]];
 const modes = ["dark", "light"];
