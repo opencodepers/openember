@@ -3397,6 +3397,33 @@ try {
     ok("a Mesh import from the selected Mesh Import node seeds its owning second domain, not the first, and rejects bad domains and files",
       meshOut.out.info.seeded_domain === true && meshOut.out.info.domain === 1 && meshOut.out.info.domain_name === "Embers" && meshOut.out.info.triangles === 2 && meshOut.out.info.cells_seeded > 0 && meshOut.after[0].densitySum === meshOut.before[0].densitySum && meshOut.after[1].densitySum !== meshOut.before[1].densitySum && Math.abs(meshOut.after[1].densitySum - meshOut.out.info.density_sum) < 1e-3 && /seed domain 9 is out of range: the project has 2 domain/.test(meshOut.outOfRange) && /mesh import/.test(meshOut.badFile),
       `domain ${meshOut.out.info.domain} (${meshOut.out.info.domain_name}), triangles ${meshOut.out.info.triangles}, cells ${meshOut.out.info.cells_seeded}; density ${JSON.stringify(meshOut.before.map((d) => d.densitySum))} -> ${JSON.stringify(meshOut.after.map((d) => d.densitySum))}; bad domain "${meshOut.outOfRange}"; bad file "${meshOut.badFile}"`);
+    // Browser viewport OBJ mesh overlay (v0.70.0 item 4): the imported OBJ
+    // stays in memory and draws through the render worker with the node's
+    // Rendering rows; Show in viewport off removes it again.
+    const overlayOn = await domPage.evaluate(() => window.__openember.renderNow());
+    const meshOn = await domPage.evaluate(() => window.__openember.meshView());
+    await domPage.waitForTimeout(120);
+    const showViewportId = await domPage.evaluate(() => {
+      const lab = Array.from(document.querySelectorAll("#details label")).find((l) => l.textContent.trim() === "Show in viewport");
+      return lab ? lab.getAttribute("for") : "";
+    });
+    const setShowViewport = async (value) => domPage.evaluate(({ id, on }) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.checked = on;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    }, { id: showViewportId, on: value });
+    if (showViewportId) await setShowViewport(false);
+    await domPage.waitForTimeout(150);
+    const overlayOff = await domPage.evaluate(() => window.__openember.renderNow());
+    const meshOff = await domPage.evaluate(() => window.__openember.meshView());
+    if (showViewportId) await setShowViewport(true);
+    await domPage.waitForTimeout(150);
+    numbers.meshOverlay = { meshOn, meshOff, on: overlayOn, off: overlayOff };
+    ok("an imported OBJ draws in the web viewport through the render worker and Show in viewport off removes it",
+      Boolean(showViewportId) && meshOn.loaded.some((m) => m.triangles === 2) && meshOn.drawnTriangles > 0 && meshOn.drawnLines > 0 && meshOff.drawnTriangles === 0 && meshOff.drawnLines === 0 && (overlayOn.mean !== overlayOff.mean || overlayOn.warmPixels !== overlayOff.warmPixels),
+      `loaded ${JSON.stringify(meshOn.loaded.map((m) => ({ path: m.path, triangles: m.triangles })))}; on lines ${meshOn.drawnLines}, tris ${meshOn.drawnTriangles}, mean ${overlayOn.mean}, warm ${overlayOn.warmPixels}; off lines ${meshOff.drawnLines}, tris ${meshOff.drawnTriangles}, mean ${overlayOff.mean}, warm ${overlayOff.warmPixels}`);
     // Save the project and reopen it: both nodes keep seed_domain=1 and the
     // reopened selected VDB Import node still seeds the second domain.
     const savedProject = await grabDownload(domPage, () => domPage.click("#btn-save-project"));
@@ -3660,6 +3687,8 @@ try {
     await fPage.fill("#export-particle-start", "0");
     await fPage.fill("#export-particle-end", "2");
     await fPage.fill("#export-particle-step", "1");
+    await fPage.fill("#export-particle-spawn-start", "1");
+    await fPage.fill("#export-particle-spawn-end", "1");
     await fPage.fill("#export-particle-name", "spark");
     await fPage.click("#btn-export-particles-folder");
     const pFlash1 = await waitFlash("Saved .*particle file.*to the chosen folder|failed");
@@ -3678,10 +3707,31 @@ try {
     ok("the real particle-range folder button calls showDirectoryPicker and writes three particle JSON files plus one manifest",
       pCheck1,
       `${pDir1.names.join(", ")}; bytes ${pNames.map((n) => pDir1.files[n].bytes).join("+")}; manifest ${pManifest1 ? `${pManifest1.kind} ${pManifest1.start}..${pManifest1.end} files ${pManifest1.files.length}` : "missing"}; flash "${pFlash1}"`);
+    const pNode = await fPage.evaluate(() => {
+      const node = window.__openember.nodeList().find((n) => n.type === "export_particles");
+      return node ? window.__openember.node(node.id) : null;
+    });
+    const pNodeOk = Boolean(pNode) && pNode.filename === "spark" && pNode.format === "json" && pNode.stream_type === "full" && pNode.one_file_per_frame === true && pNode.spawn_per_frame === false && Array.isArray(pNode.frame_range) && pNode.frame_range.join(",") === "0,2" && pNode.frame_step === 1 && Array.isArray(pNode.spawn_range) && pNode.spawn_range.join(",") === "1,1";
+    numbers.folderPicker.particlesNode = pNode ? { id: pNode.id, filename: pNode.filename, format: pNode.format, stream_type: pNode.stream_type, frame_range: pNode.frame_range, frame_step: pNode.frame_step, spawn_range: pNode.spawn_range, one_file_per_frame: pNode.one_file_per_frame, spawn_per_frame: pNode.spawn_per_frame } : null;
+    ok("the particle export controls create and write back the saved Export: Particles node",
+      pNodeOk,
+      `node ${pNode ? JSON.stringify({ filename: pNode.filename, format: pNode.format, stream: pNode.stream_type, frame_range: pNode.frame_range, step: pNode.frame_step, spawn_range: pNode.spawn_range, one: pNode.one_file_per_frame, spawn: pNode.spawn_per_frame }) : "missing"}`);
 
     await closeExport();
     await resetToZero();
     await openExport();
+    const pSynced = await fPage.evaluate(() => ({
+      format: document.querySelector("#export-particle-format")?.value, stream: document.querySelector("#export-particle-stream")?.value,
+      one: document.querySelector("#export-particle-one-file")?.value, spawn: document.querySelector("#export-particle-spawn")?.value,
+      start: document.querySelector("#export-particle-start")?.value, end: document.querySelector("#export-particle-end")?.value,
+      step: document.querySelector("#export-particle-step")?.value, name: document.querySelector("#export-particle-name")?.value,
+      spawnStart: document.querySelector("#export-particle-spawn-start")?.value, spawnEnd: document.querySelector("#export-particle-spawn-end")?.value,
+    }));
+    const pSyncedOk = pSynced.format === "json" && pSynced.stream === "full" && pSynced.one === "1" && pSynced.spawn === "0" && pSynced.start === "0" && pSynced.end === "2" && pSynced.step === "1" && pSynced.name === "spark" && pSynced.spawnStart === "1" && pSynced.spawnEnd === "1";
+    numbers.folderPicker.particlesSynced = pSynced;
+    ok("reopening the Export dialog initializes every particle control from the saved Export: Particles node",
+      pSyncedOk,
+      JSON.stringify(pSynced));
     await fPage.click("#btn-export-particles-folder");
     const pFlash2 = await waitFlash("resumed after .* kept file|failed");
     const pDir2 = await readPickerDir(5);

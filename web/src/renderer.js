@@ -83,6 +83,38 @@ void main() {
   gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
 }`;
 
+// Imported OBJ mesh overlay (desktop mesh_gizmo.rs parity). Vertices arrive
+// already projected to viewport pixels by app.js `meshOverlayFor`, each with
+// RGBA colour; this draws the lines and shaded triangles over the volume.
+const MESH_VS_GL2 = `#version 300 es
+precision highp float;
+layout(location=0) in vec2 aPos;
+layout(location=1) in vec4 aColor;
+uniform vec2 uSize;
+out vec4 vColor;
+void main() {
+  vColor = aColor;
+  vec2 ndc = vec2(aPos.x / max(uSize.x, 1.0) * 2.0 - 1.0, 1.0 - aPos.y / max(uSize.y, 1.0) * 2.0);
+  gl_Position = vec4(ndc, 0.0, 1.0);
+}`;
+const MESH_FS_GL2 = `#version 300 es
+precision highp float;
+in vec4 vColor;
+out vec4 outColor;
+void main() { outColor = vColor; }`;
+const MESH_VS_GL1 = `attribute vec2 aPos;
+attribute vec4 aColor;
+uniform vec2 uSize;
+varying vec4 vColor;
+void main() {
+  vColor = aColor;
+  vec2 ndc = vec2(aPos.x / max(uSize.x, 1.0) * 2.0 - 1.0, 1.0 - aPos.y / max(uSize.y, 1.0) * 2.0);
+  gl_Position = vec4(ndc, 0.0, 1.0);
+}`;
+const MESH_FS_GL1 = `precision mediump float;
+varying vec4 vColor;
+void main() { gl_FragColor = vColor; }`;
+
 const COMMON_GL2 = `#version 300 es
 precision highp float;
 precision highp sampler3D;
@@ -1252,6 +1284,7 @@ export class VolumeRenderer {
       gl.vertexAttribDivisor(2, 1);
       gl.bindVertexArray(null);
       gl.bindVertexArray(this.vao);
+      this._setupMeshOverlay();
       this._setupPost();
       this.fields3d = null;
       this.vel3d = null;
@@ -1264,6 +1297,7 @@ export class VolumeRenderer {
       this.precision = hp && hp.precision > 0 ? "precision highp float;" : "precision mediump float;";
       this.gl1Steps = 44;
       this._buildGL1Program();
+      this._setupMeshOverlay();
       this.buffer = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
@@ -1294,6 +1328,64 @@ export class VolumeRenderer {
       this.uniforms[info.name.replace(/\[0\]$/, "")] = loc;
     }
     this.aPos = gl.getAttribLocation(this.program, "aPos");
+  }
+
+  _setupMeshOverlay() {
+    const gl = this.gl;
+    this.meshProgram = buildProgram(gl, this.isGL2 ? MESH_VS_GL2 : MESH_VS_GL1, this.isGL2 ? MESH_FS_GL2 : MESH_FS_GL1);
+    this.meshPos = gl.getAttribLocation(this.meshProgram, "aPos");
+    this.meshColor = gl.getAttribLocation(this.meshProgram, "aColor");
+    this.meshSize = gl.getUniformLocation(this.meshProgram, "uSize");
+    this.meshBuffer = gl.createBuffer();
+    if (this.isGL2) {
+      this.meshVao = gl.createVertexArray();
+      gl.bindVertexArray(this.meshVao);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.meshBuffer);
+      gl.enableVertexAttribArray(this.meshPos);
+      gl.vertexAttribPointer(this.meshPos, 2, gl.FLOAT, false, 24, 0);
+      gl.enableVertexAttribArray(this.meshColor);
+      gl.vertexAttribPointer(this.meshColor, 4, gl.FLOAT, false, 24, 8);
+      gl.bindVertexArray(null);
+    }
+  }
+
+  _drawMeshOverlay(overlay) {
+    if (!overlay || !this.meshProgram) return;
+    const tris = overlay.tris;
+    const lines = overlay.lines;
+    const hasTris = tris && tris.length >= 18;
+    const hasLines = lines && lines.length >= 12;
+    if (!hasTris && !hasLines) return;
+    const gl = this.gl;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.useProgram(this.meshProgram);
+    gl.uniform2f(this.meshSize, this.canvas.width, this.canvas.height);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    const draw = (data, mode) => {
+      if (!data || !data.length) return;
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.meshBuffer);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+      if (this.isGL2) {
+        gl.bindVertexArray(this.meshVao);
+      } else {
+        gl.enableVertexAttribArray(this.meshPos);
+        gl.enableVertexAttribArray(this.meshColor);
+        gl.vertexAttribPointer(this.meshPos, 2, gl.FLOAT, false, 24, 0);
+        gl.vertexAttribPointer(this.meshColor, 4, gl.FLOAT, false, 24, 8);
+      }
+      gl.drawArrays(mode, 0, Math.floor(data.length / 6));
+      if (this.isGL2) gl.bindVertexArray(null);
+    };
+    draw(lines, gl.LINES);
+    draw(tris, gl.TRIANGLES);
+    gl.disable(gl.BLEND);
+    if (!this.isGL2) {
+      gl.disableVertexAttribArray(this.meshPos);
+      gl.disableVertexAttribArray(this.meshColor);
+    }
+    gl.useProgram(this.program);
   }
 
   _setupPost() {
@@ -1985,6 +2077,7 @@ export class VolumeRenderer {
       gl.vertexAttribPointer(this.aPos, 2, gl.FLOAT, false, 0, 0);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
+    this._drawMeshOverlay(look.meshOverlay);
   }
 }
 

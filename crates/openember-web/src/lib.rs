@@ -1445,13 +1445,29 @@ pub extern "C" fn oe_particles_export(frame: u32, format: u32, full: u32) -> i32
 
 /// Particle stream export with the spawn-frame option, used by the web
 /// multi-frame range exporter. Parameters are the same as
-/// [`oe_particles_export`] plus `spawn_per_frame`.
+/// [`oe_particles_export`] plus `spawn_per_frame`; the spawn range stays at the
+/// desktop default 0..=60.
 #[unsafe(no_mangle)]
 pub extern "C" fn oe_particles_export_spawn(
     frame: u32,
     format: u32,
     full: u32,
     spawn_per_frame: u32,
+) -> i32 {
+    oe_particles_export_range(frame, format, full, spawn_per_frame, 0, 60)
+}
+
+/// Particle stream export with the Export: Particles node spawn range, used by
+/// the web range, folder and ZIP exporters. Rows match the desktop
+/// `rows_for_frame` (`spawn_range` filters Burst spawn frames the same way).
+#[unsafe(no_mangle)]
+pub extern "C" fn oe_particles_export_range(
+    frame: u32,
+    format: u32,
+    full: u32,
+    spawn_per_frame: u32,
+    spawn_low: u32,
+    spawn_high: u32,
 ) -> i32 {
     SHARED.with(|shared| {
         let mut shared = shared.borrow_mut();
@@ -1465,6 +1481,7 @@ pub extern "C" fn oe_particles_export_spawn(
                 ParticleStreamType::Points
             },
             spawn_per_frame: spawn_per_frame != 0,
+            spawn_range: [spawn_low, spawn_high],
             ..ExportParticlesParams::default()
         };
         let rows = rows_for_frame(&engine.project.document.graph, &params, frame);
@@ -3800,5 +3817,58 @@ mod tests {
             left, 0.0,
             "the left domain receives no emitter fuel: {left}"
         );
+    }
+
+    #[test]
+    fn particle_export_spawn_range_matches_the_desktop_rows_for_frame() {
+        use openember_graph::{BurstParams, Document, Graph, NodeKind, Project, SimulationParams};
+        let mut graph = Graph::default();
+        graph
+            .add_node(NodeKind::Simulation(SimulationParams::default()))
+            .expect("simulation");
+        graph
+            .add_node(NodeKind::Burst(BurstParams {
+                count: 4,
+                burst_time: 0.1,
+                duration: 0.0,
+                lifespan: 5.0,
+                velocity: 0.0,
+                ..BurstParams::default()
+            }))
+            .expect("burst");
+        let project = Project::new(Document::new("particle-range", graph));
+        let json = serde_json::to_string(&project).expect("project json");
+        put_input(&json);
+        assert_eq!(
+            oe_load_project(json.len() as u32, 8),
+            0,
+            "{}",
+            message_text()
+        );
+        // The burst spawns on frame 6 (0.1 s * 60 fps). Desktop rows_for_frame
+        // drops it when spawn_range excludes 6 and keeps it when it includes 6.
+        let desktop = |low: u32, high: u32| {
+            let params = ExportParticlesParams {
+                spawn_per_frame: true,
+                spawn_range: [low, high],
+                stream_type: ParticleStreamType::Full,
+                ..ExportParticlesParams::default()
+            };
+            json_for(
+                &rows_for_frame(&project.document.graph, &params, 6),
+                params.stream_type,
+            )
+        };
+        let excluded_desktop = desktop(0, 5);
+        let included_desktop = desktop(6, 6);
+        assert_eq!(excluded_desktop, "[]");
+        assert!(included_desktop.contains("\"spawn_frame\":6"));
+        assert_eq!(oe_particles_export_range(6, 0, 1, 1, 0, 5), 0);
+        assert_eq!(output_text(), excluded_desktop);
+        assert_eq!(oe_particles_export_range(6, 0, 1, 1, 6, 6), 0);
+        assert_eq!(output_text(), included_desktop);
+        // The old entry point keeps the desktop default spawn range 0..=60.
+        assert_eq!(oe_particles_export_spawn(6, 0, 1, 1), 0);
+        assert_eq!(output_text(), included_desktop);
     }
 }
