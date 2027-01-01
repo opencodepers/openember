@@ -639,7 +639,38 @@ console.log("node kinds check passed: mod_constant, oscillator, generic math, co
   const vbWires = { nodes: [sim, { id: 8, type: "emitter" }, vblend, render], links: [flow(1, 7, "volume"), flow(1, 7, "simulation"), flow(7, 4, "volume")] };
   const vbPlan = volumeNodeValue(vblend, vbWires);
   const vbOut = applyVolumeProcessingChain(makePayload([0.4, 0.8, 0.2]), [vbPlan], {});
-  check("volume_blend multiply factor .25 mixes current .4 with original .4 -> .34 and .8 -> .76", vbPlan && vbPlan.on === true && near(vbOut.fields[0], 0.34, 1e-4) && near(vbOut.fields[1], 0.76, 1e-4), `${vbOut.fields[0]}, ${vbOut.fields[1]}`);
+  check("volume_blend multiply factor .25 mixes current .4 with processed .4 -> .34 and .8 -> .76", vbPlan && vbPlan.on === true && near(vbOut.fields[0], 0.34, 1e-4) && near(vbOut.fields[1], 0.76, 1e-4), `${vbOut.fields[0]}, ${vbOut.fields[1]}`);
+
+  // v0.71.0 item 4: an upstream Volume Remap scales density .5 -> .225 and
+  // temperature .8 -> .36 (multiplier .45). The Blend then multiplies .25
+  // toward the processed volume instead of the raw solver snapshot:
+  //   old (raw second):      den .225 + (.225*.5  - .225)*.25 = .196875
+  //                           tmp .36  + (.36*.8   - .36)*.25  = .342
+  //   new (processed second): den .225 + (.225*.225 - .225)*.25 = .18140625
+  //                           tmp .36  + (.36*.36   - .36)*.25  = .3024
+  const upstreamScale = { id: 14, type: "volume_remap", on: true, active: true, source: "smoke", target: "all", operator: "multiply", source_range: [0, 2], target_range: [0.1, 1.5], interpolation: "linear", remapping_curve: [0, 1 / 3, 2 / 3, 1], masking_source: "none", masking_range: [0, 1] };
+  const downstreamBlend = { id: 15, type: "volume_blend", on: true, mode: "multiply", factor: 0.25, blend_smoke: true, blend_temperature: true, blend_age: true };
+  const blendWires = { nodes: [sim, { id: 16, type: "emitter" }, upstreamScale, downstreamBlend, render], links: [flow(1, 15, "volume"), flow(1, 15, "simulation"), flow(15, 4, "volume")] };
+  const blendPlans = [volumeNodeValue(upstreamScale), volumeNodeValue(downstreamBlend, blendWires)];
+  const blendPayload = makePayload([0.5, 0.8, 0.2]);
+  const blendOut = applyVolumeProcessingChain(blendPayload, blendPlans, {});
+  const blendBeforeDen = volumeBlendCell("multiply", 0.225, 0.5, 0.25);
+  const blendBeforeTmp = volumeBlendCell("multiply", 0.36, 0.8, 0.25);
+  check("v0.71.0 blend uses processed volume: density .196875 -> .18140625, temperature .342 -> .3024", blendPlans[0].on === true && blendPlans[1].on === true && near(blendOut.fields[0], 0.18140625, 1e-4) && near(blendOut.fields[1], 0.3024, 1e-4) && near(blendBeforeDen, 0.196875, 1e-4) && near(blendBeforeTmp, 0.342, 1e-4), `before den ${blendBeforeDen.toFixed(6)} tmp ${blendBeforeTmp.toFixed(6)}; after den ${blendOut.fields[0].toFixed(8)} tmp ${blendOut.fields[1].toFixed(4)}`);
+  check("v0.71.0 blend uses processed volume: fuel stays the processed .09 and input payload is unchanged", near(blendOut.fields[2], 0.09, 1e-4) && near(blendPayload.fields[0], 0.5) && near(blendPayload.fields[1], 0.8), `${blendOut.fields[2]}, ${blendPayload.fields[0]}, ${blendPayload.fields[1]}`);
+
+  // Default mix and max blend the processed volume with itself (the second
+  // operand is the processed volume at the Blend step), so they keep the
+  // upstream result; multiply and add still change it.
+  const blendModeOut = (mode, factor, id) => {
+    const node = { ...downstreamBlend, id, mode, factor };
+    const wires = { nodes: [sim, { id: 17, type: "emitter" }, upstreamScale, node, render], links: [flow(1, id, "volume"), flow(1, id, "simulation"), flow(id, 4, "volume")] };
+    return applyVolumeProcessingChain(makePayload([0.5, 0.8, 0.2]), [volumeNodeValue(upstreamScale), volumeNodeValue(node, wires)], {});
+  };
+  const mixOut = blendModeOut("mix", 0.5, 18);
+  const maxOut = blendModeOut("max", 1.0, 19);
+  check("v0.71.0 blend mix after upstream keeps the processed result .225 / .36 (self-blend)", near(mixOut.fields[0], 0.225, 1e-4) && near(mixOut.fields[1], 0.36, 1e-4), `${mixOut.fields[0]}, ${mixOut.fields[1]}`);
+  check("v0.71.0 blend max after upstream keeps the processed result .225 / .36 (self-blend)", near(maxOut.fields[0], 0.225, 1e-4) && near(maxOut.fields[1], 0.36, 1e-4), `${maxOut.fields[0]}, ${maxOut.fields[1]}`);
 
   const vblur = { id: 9, type: "volume_blur", on: true, post_process: "sharpen", sharpen: [0.5, 0, 0, 0, 0], styles: [1, 1, 1, 1], motion_blur_intensity: 0.5, dilate: [0, 0, 0, 0, 0], dilate_softness: 0 };
   const grad = makePayload([0, 0, 0]);

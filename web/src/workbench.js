@@ -589,7 +589,7 @@ import { ICONS } from "./icons.js";
     row("missing source", nodeValueLine("wb-modulator-missing", "Missing source reads 0; integer targets reject float writes as on the desktop; the saved project is unchanged."))
   ));
   specs.push(card("Volume processing viewport note (0.70.0)",
-    row("applied", nodeValueLine("wb-volume-chain-value", "Volume processing applied to viewport fields up to 64³: Blur, Remap, Transform -> Slice, Volume Remap, Volume Blend (second operand is the original solver volume), Volume Blur; solver fields unchanged.")),
+    row("applied", nodeValueLine("wb-volume-chain-value", "Volume processing applied to viewport fields up to 64³: Blur, Remap, Transform -> Slice, Volume Remap, Volume Blend (second operand is the processed volume at the Blend step; Mix/Max return the first operand unchanged with one solver volume), Volume Blur; solver fields unchanged.")),
     row("plan only", nodeValueLine("wb-volume-chain-large", "Volume processing plan only above 64³: grid 96³ exceeds the 64³ viewport chain limit; solver fields unchanged.")),
     row("disabled", el("p", "oe-section-note spectrum-HelpText", "Volume chain off: no processing node is wired into Render; the viewport draws the solver fields directly."))
   ));
