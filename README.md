@@ -193,6 +193,21 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > picker path with real Chromium OPFS directory handles. No hardware GPU,
 > display, Houdini, Safari, Firefox or phone check was made. Measurements:
 > `docs/measurements/v0.68.0-item*.md`.
+> The v0.69.0 round adds a **384 MiB (402,653,184 bytes)** browser VDB
+> source-memory budget refused before allocation (hostile small fixtures
+> 318,865 and 44,600 bytes; peak heap deltas 865 and 1,592 bytes; wasm
+> memory +0 bytes), per-domain VDB and OBJ import seeding with saved
+> `seed_domain` (VDB seed density sum 256.0; twin-domain mesh seed
+> [278.45, 38.40]), camera/MIDI import file loading in the browser
+> (camera yaw 2.76233, pitch 1.03802, zoom 2.39957; 77-byte MIDI fixture
+> tempo 120, 4 notes), an honest MP4 documented refusal with the exact
+> ffmpeg command, evaluation of the eight Volume nodes, all five desktop
+> light node kinds in the web light list (6 lights -> 4 packed, 1 limit, 1
+> ambient skipped) and a particle-range folder-picker Chromium check with
+> **5** `readwrite` OPFS calls (resume 3). Tag `v0.69.0` is not created yet;
+> notes are in `docs/releases/v0.69.0.md`. No hardware GPU, display,
+> Houdini, Safari, Firefox or phone check was made. Measurements:
+> `docs/measurements/v0.69.0-item*.md`.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window in the Adobe Spectrum 2 dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_spectrum2_dark_1600x1200.png)
@@ -348,7 +363,8 @@ The **Status** button in the app states what works, what is missing against
 the desktop app and what is not tested yet. Missing here: the wgpu GPU solver
 (128³–768³), the rest of the v0.37.0 desktop render features (volumetric
 light, density self-shadow, motion blur), a per-node key list in the web
-curve editor, OBJ mesh import, MP4 through ffmpeg, particle sprite sheets,
+curve editor, OBJ mesh import as a solver source, MP4 through ffmpeg (the
+web app refuses it with exact guidance), particle sprite sheets,
 render farm, MCP server and keymap editor. All 50 remaining node kinds can be
 added, edited and saved in the browser; the browser solver compiles only
 Shape Transform, Blend, Modifier and Noise, Volume Mask and the particle
