@@ -39,8 +39,8 @@ pub use vdb::{
     write_vdb_with_fields_transform, write_vdb_with_options, write_vdb_with_options_transform,
 };
 pub use vdb_read::{
-    VdbGridInfo, VdbLevelSet, VdbVolume, decode_vdb, decode_vdb_with_transform, read_vdb,
-    read_vdb_with_transform,
+    SOURCE_MEMORY_BUDGET_BYTES, SOURCE_MEMORY_BUDGET_MIB, VdbGridInfo, VdbLevelSet, VdbVolume,
+    decode_vdb, decode_vdb_with_transform, read_vdb, read_vdb_with_transform,
 };
 
 /// A failure while writing or reading a file.
@@ -146,6 +146,12 @@ pub enum ExportError {
     #[error("unsupported OpenVDB grid: {message}")]
     VdbUnsupported {
         /// What is not supported.
+        message: String,
+    },
+    /// The dense source memory of an OpenVDB file exceeds the reader budget.
+    #[error("VDB source budget exceeded: {message}")]
+    VdbSourceBudget {
+        /// Measured header figures and the limit.
         message: String,
     },
 }

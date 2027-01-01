@@ -69,6 +69,29 @@ function vdbImportTransform(bytes, unitScale = 1, upAxis = "y") {
   call(ex.oe_import_vdb(bytes.length, unitScale, upAxis === "z" ? 1 : 0), "vdb import");
   return JSON.parse(output());
 }
+// Turns a real compact VDB export into a hostile 512^3 header fixture by
+// rewriting each file_bbox_max vec3i metadata value to 511. The tree stays
+// small, so this is a small valid OpenVDB file claiming 512^3 cells per grid.
+function forgeHostileVdbBbox(bytes, max = [511, 511, 511]) {
+  const out = bytes instanceof Uint8Array ? new Uint8Array(bytes) : new Uint8Array(bytes);
+  const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
+  const needle = new TextEncoder().encode("file_bbox_max");
+  let patched = 0;
+  for (let i = 0; i + needle.length <= out.length; i++) {
+    let match = true;
+    for (let k = 0; k < needle.length; k++) if (out[i + k] !== needle[k]) { match = false; break; }
+    if (!match) continue;
+    let p = i + needle.length;
+    const typeLen = view.getUint32(p, true); p += 4;
+    const type = String.fromCharCode(...out.slice(p, p + typeLen)); p += typeLen;
+    const size = view.getUint32(p, true); p += 4;
+    if (type !== "vec3i" || size !== 12) continue;
+    for (let axis = 0; axis < 3; axis++) view.setInt32(p + axis * 4, max[axis], true);
+    patched++;
+    i = p + 11;
+  }
+  return { bytes: out, patched };
+}
 function ok(name, pass, detail = "") {
   if (!pass) failed++;
   console.log(`${pass ? "ok  " : "FAIL"} ${name}${detail ? "  [" + detail + "]" : ""}`);
@@ -680,6 +703,30 @@ print("zipfile ok", len(want))
   }
   ok("web VDB import rejects zero, negative, non-finite and overflowing unit scales",
     rejections.length === 5 && rejections.every((r) => r === "ok"), rejections.join(" "));
+  // Hostile 512^3 header fixture: a small real VDB whose metadata claims
+  // 512 cells per axis. The budget must refuse it with the measured figures
+  // and limit before the dense arrays (1 GiB for this two-grid file) allocate.
+  const hostile = forgeHostileVdbBbox(vdbPlain);
+  const memBefore = particleEngine.ex.memory.buffer.byteLength;
+  let hostileMessage = "";
+  try {
+    vdbImportTransform(hostile.bytes, 1, "y");
+  } catch (error) {
+    hostileMessage = String(error.message || error);
+  }
+  const memAfter = particleEngine.ex.memory.buffer.byteLength;
+  const hostileOk = hostile.patched === 2
+    && /VDB source budget exceeded/.test(hostileMessage)
+    && /header declares 2 grid\(s\)/.test(hostileMessage)
+    && /512x512x512/.test(hostileMessage)
+    && /134217728/.test(hostileMessage)
+    && /536870912/.test(hostileMessage)
+    && /402653184/.test(hostileMessage)
+    && /384 MiB/.test(hostileMessage)
+    && memAfter - memBefore < 2 * 1024 * 1024;
+  ok("web VDB import refuses a hostile 512^3 header fixture before the dense allocation and states the budget",
+    hostileOk,
+    `${hostile.bytes.length}-byte fixture, ${hostile.patched} bbox patches, wasm memory ${memBefore} -> ${memAfter} (+${memAfter - memBefore} bytes), message "${hostileMessage.slice(0, 240)}"`);
 
   console.log(`\n${failed === 0 ? "export formats: all checks passed" : `${failed} check(s) failed`}`);
   console.log(`zip ${zip.length} bytes, exr ${exr.length} bytes, exr-half ${half.length} bytes, exr-layers ${layersBytes.length} bytes, gif ${gif.length} bytes`);
