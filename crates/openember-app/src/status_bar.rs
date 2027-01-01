@@ -39,7 +39,7 @@ pub fn bar(ui: &mut Ui, facts: &StatusFacts) -> egui::Rect {
 /// A clear banner at the top of the window when the CPU reference solver
 /// runs because no suitable GPU adapter was found. Uses theme tokens so it
 /// follows light and dark mode, and an Octicon alert glyph.
-pub fn cpu_notice(ui: &mut Ui) -> egui::Rect {
+pub fn cpu_notice(ui: &mut Ui, message: &str) -> egui::Rect {
     egui::Panel::top("openember_cpu_notice")
         .frame(
             egui::Frame::new()
@@ -52,11 +52,9 @@ pub fn cpu_notice(ui: &mut Ui) -> egui::Rect {
                 icons::icon(ui, "alert", 14.0, theme::text());
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new(
-                        "Running on the CPU: no compatible GPU adapter was found. Simulation uses the CPU reference solver and rendering uses the software adapter.",
-                    )
-                    .size(theme::FONT_SMALL)
-                    .color(theme::text()),
+                    RichText::new(message)
+                        .size(theme::FONT_SMALL)
+                        .color(theme::text()),
                 );
             });
         })

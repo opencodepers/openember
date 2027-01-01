@@ -2300,6 +2300,7 @@ impl State {
         let gpu = Gpu::new(Arc::clone(&window))?;
         let forced_cpu = std::env::var("OPENEMBER_CPU").is_ok_and(|value| value == "1");
         let cpu_mode = gpu.software || forced_cpu;
+        let cpu_notice = cpu_notice_for(gpu.software, forced_cpu);
         let parts = Parts {
             device: gpu.device.clone(),
             queue: gpu.queue.clone(),
@@ -2307,6 +2308,7 @@ impl State {
             size: [gpu.config.width, gpu.config.height],
             adapter_name: gpu.adapter_info.name.clone(),
             cpu_mode,
+            cpu_notice,
             frame: None,
         };
         let mut app = Self::assemble(parts)?;
@@ -2388,6 +2390,7 @@ impl State {
             size: parts.size,
             adapter_name: parts.adapter_name,
             cpu_mode: parts.cpu_mode,
+            cpu_notice: parts.cpu_notice,
             egui_ctx,
             egui_winit: None,
             egui_renderer,
@@ -2823,4 +2826,22 @@ fn window_size(text: &str) -> Option<(f64, f64)> {
     let height: f64 = height.trim().parse().ok()?;
     (width.is_finite() && height.is_finite() && width >= MIN_WIDTH && height >= MIN_HEIGHT)
         .then_some((width, height))
+}
+
+/// The sentence the CPU notice banner shows for the reason CPU mode started.
+pub(crate) fn cpu_notice_for(software_adapter: bool, forced: bool) -> Option<String> {
+    if !software_adapter && !forced {
+        return None;
+    }
+    if forced && !software_adapter {
+        Some(
+            "Running on the CPU: CPU simulation is forced (OPENEMBER_CPU=1). The GPU adapter is still used to draw the window."
+                .to_string(),
+        )
+    } else {
+        Some(
+            "Running on the CPU: no compatible GPU adapter was found. Simulation uses the CPU reference solver and rendering uses the software adapter."
+                .to_string(),
+        )
+    }
 }
