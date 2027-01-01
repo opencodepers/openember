@@ -269,12 +269,14 @@ vec3 flameRampColour(float coordinate) {
 
 // Flame colour for one sample: the wired evaluated ramp when present, with the
 // desktop colour_map source semantics and blackbody fallback otherwise.
-vec3 flameColour(float temperature, float density, vec3 p, vec3 vel) {
+vec3 flameColour(float temperature, float density, vec3 p, vec3 vel, float age) {
   if (uFlameRampOn < 0.5) return flameSpectrum(temperature);
   float source = floor(uFlameRampSource + 0.5);
   if (source < 0.5) return flameRampColour(300.0 + temperature * 620.0);
   float value = density;
-  if ((source > 1.5 && source < 2.5) || source > 3.5) {
+  if (source > 3.5) {
+    value = age / 4.0;
+  } else if (source > 1.5 && source < 2.5) {
     value = (p.y + HALF_BOX) / max(WORLD, 1.0e-4);
   } else if (source > 2.5 && source < 3.5) {
     value = length(vel) * 0.25;
@@ -524,7 +526,7 @@ void main() {
           // is dark and occludes the sky, the hot core stays bright.
           float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
           float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
-          vec3 fire = flameColour(temp, dens, p, texture(uVel, uv).xyz) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
+          vec3 fire = flameColour(temp, dens, p, texture(uVel, uv).xyz, f.a) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
           // Blue chemiluminescence at the base: fresh fuel, cooler gas.
           float blueBand = exp(-pow((temp - 1.2) / 0.6, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
           fire += vec3(0.10, 0.36, 1.0) * (blueBand * 1.6 * heatGate);
@@ -603,7 +605,7 @@ void main() {
           float heatGate = smoothstep(0.12, 0.50, tnorm) * smoothstep(0.0004, 0.012, dens);
           float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
           float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
-          vec3 fire = flameColour(temp, dens, p, texture(uVel, uv).xyz) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
+          vec3 fire = flameColour(temp, dens, p, texture(uVel, uv).xyz, f.a) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
           float blueBand = exp(-pow((temp - 1.2) / 0.6, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
           fire += vec3(0.10, 0.36, 1.0) * (blueBand * 1.6 * heatGate);
           float hotCore = smoothstep(1.35, 2.35, temp);
@@ -831,7 +833,7 @@ void main() {
           float heatGate = smoothstep(0.12, 0.50, tnormE) * smoothstep(0.0004, 0.012, dens);
           float coolingE = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
           float sootE = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * coolingE * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
-          vec3 fire = flameColour(temp, dens, p, texture(uVel, uv).xyz) * (heatGate * (1.0 - 0.45 * sootE) * (0.55 + 0.45 * reaction));
+          vec3 fire = flameColour(temp, dens, p, texture(uVel, uv).xyz, f.a) * (heatGate * (1.0 - 0.45 * sootE) * (0.55 + 0.45 * reaction));
           float blueBand = exp(-pow((temp - 1.2) / 0.6, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
           fire += vec3(0.10, 0.36, 1.0) * (blueBand * 1.6 * heatGate);
           fire *= 1.0 - 0.45 * sootE;
@@ -1133,12 +1135,14 @@ vec3 flameRampColour(float coordinate) {
 
 // Flame colour for one sample: the wired evaluated ramp when present, with the
 // desktop colour_map source semantics and blackbody fallback otherwise.
-vec3 flameColour(float temperature, float density, vec3 p, vec3 vel) {
+vec3 flameColour(float temperature, float density, vec3 p, vec3 vel, float age) {
   if (uFlameRampOn < 0.5) return flameSpectrum(temperature);
   float source = floor(uFlameRampSource + 0.5);
   if (source < 0.5) return flameRampColour(300.0 + temperature * 620.0);
   float value = density;
-  if ((source > 1.5 && source < 2.5) || source > 3.5) {
+  if (source > 3.5) {
+    value = age / 4.0;
+  } else if (source > 1.5 && source < 2.5) {
     value = (p.y + HALF_BOX) / max(WORLD, 1.0e-4);
   } else if (source > 2.5 && source < 3.5) {
     value = length(vel) * 0.25;
@@ -1199,7 +1203,7 @@ void main() {
         float heatGate = smoothstep(0.12, 0.50, tnorm) * smoothstep(0.0004, 0.012, dens);
         float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
         float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0), 0.0, 1.0);
-        vec3 fire = flameColour(temp, dens, p, (atlasSample(uVel, uv).rgb * 2.0 - 1.0) * 16.0) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
+        vec3 fire = flameColour(temp, dens, p, (atlasSample(uVel, uv).rgb * 2.0 - 1.0) * 16.0, atlasSample(uFields, uv).a * 4.0) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
         float blueBand = exp(-pow((temp - 1.2) / 0.6, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
         fire += vec3(0.10, 0.36, 1.0) * (blueBand * 1.6 * heatGate);
         float hotCore = smoothstep(1.35, 2.35, temp);
@@ -1879,13 +1883,14 @@ export class VolumeRenderer {
         this._storeShadowDensity((i) => packedFields[i * 4], res);
         return;
       }
-      const { density, temperature, velocity, fuel } = fields;
+      const { density, temperature, velocity, fuel, age } = fields;
       const packed = this.packed;
+      const ageField = age instanceof Float32Array ? age : null;
       for (let i = 0; i < n; i++) {
         packed[i * 4] = density[i];
         packed[i * 4 + 1] = temperature[i];
         packed[i * 4 + 2] = fuel[i];
-        packed[i * 4 + 3] = 0;
+        packed[i * 4 + 3] = ageField ? ageField[i] : 0;
       }
       gl.bindTexture(gl.TEXTURE_3D, this.fields3d);
       gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, res, res, res, gl.RGBA, gl.FLOAT, packed);
@@ -1899,12 +1904,12 @@ export class VolumeRenderer {
       gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, res, res, res, gl.RGBA, gl.FLOAT, packed);
       this._storeShadowDensity((i) => density[i], res);
     } else {
-      const { density, temperature, velocity, fuel } = fields;
-      this._uploadGL1(density, temperature, fuel, velocity, res);
+      const { density, temperature, velocity, fuel, age } = fields;
+      this._uploadGL1(density, temperature, fuel, velocity, res, age);
     }
   }
 
-  _uploadGL1(density, temperature, fuel, velocity, res) {
+  _uploadGL1(density, temperature, fuel, velocity, res, age) {
     const gl = this.gl;
     const { cols, atlas } = this;
     const A = this.packA;
@@ -1920,7 +1925,7 @@ export class VolumeRenderer {
       A[o] = Math.round(Math.max(0, Math.min(1, density[i] / 4)) * 255);
       A[o + 1] = Math.round(Math.max(0, Math.min(1, temperature[i] / 8)) * 255);
       A[o + 2] = Math.round(Math.max(0, Math.min(1, fuel[i] / 4)) * 255);
-      A[o + 3] = 255;
+      A[o + 3] = Math.round(Math.max(0, Math.min(1, (age instanceof Float32Array ? age[i] : 0) / 4)) * 255);
       B[o] = Math.round((Math.max(-1, Math.min(1, velocity[i * 3] / 16)) * 0.5 + 0.5) * 255);
       B[o + 1] = Math.round((Math.max(-1, Math.min(1, velocity[i * 3 + 1] / 16)) * 0.5 + 0.5) * 255);
       B[o + 2] = Math.round((Math.max(-1, Math.min(1, velocity[i * 3 + 2] / 16)) * 0.5 + 0.5) * 255);

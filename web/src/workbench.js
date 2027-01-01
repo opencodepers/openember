@@ -605,6 +605,9 @@ import { ICONS } from "./icons.js";
   specs.push(card("Generic modulator evaluation note (0.71.0)",
     wbInfoNote
   ));
+  specs.push(card("Smoke age channel note (0.72.0)",
+    row("applied", nodeValueLine("wb-age-channel-value", "Smoke age is evaluated in the Rust CPU solver like density and temperature: it advects with the flow, grows by the substep time where there is smoke, resets at the emitter, and travels through the volume chain (Blur, Transform/Slice, target all Remap, Blend age, Volume Blur). The flame colour ramp Smoke age field reads the live age divided by 4."))
+  ));
   specs.push(card("Volume processing viewport note (0.70.0)",
     row("applied", nodeValueLine("wb-volume-chain-value", "Volume processing applied to viewport fields up to 64³: Blur, Remap, Transform -> Slice, Volume Remap, Volume Blend (second operand is the processed volume at the Blend step; Mix/Max return the first operand unchanged with one solver volume), Volume Blur; solver fields unchanged.")),
     row("plan only", nodeValueLine("wb-volume-chain-large", "Volume processing plan only above 64³: grid 96³ exceeds the 64³ viewport chain limit; solver fields unchanged.")),
