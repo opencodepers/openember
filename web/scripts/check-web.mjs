@@ -3389,15 +3389,16 @@ try {
     await iCtx.close();
   }
 
-  // ------------------------------------------------- Native folder picker (0.68.0 item 6)
-  section("Native folder picker: GIF and multi-layer EXR folder exports");
+  // ------------------------------------------------- Native folder picker (0.68.0 item 6, 0.69.0 item 6)
+  section("Native folder picker: GIF, multi-layer EXR and particle-range folder exports");
   {
     const fErrors = [];
     // Keep the real Chromium showDirectoryPicker presence check, then point
     // the picker at a fresh Origin Private File System folder per export: the
-    // first two calls share the GIF folder (second click resumes from it) and
-    // the third call gets a separate multi-layer EXR folder. OPFS handles are
-    // real FileSystemDirectoryHandle objects with real
+    // first two calls share the GIF folder (second click resumes from it), the
+    // third call gets the multi-layer EXR folder, and calls four and five
+    // share the particle-range folder (second click resumes from it). OPFS
+    // handles are real FileSystemDirectoryHandle objects with real
     // getFileHandle/createWritable/entries, so the app's own write, manifest,
     // checksum and resume code runs against a real browser filesystem.
     const initPicker = () => {
@@ -3408,7 +3409,9 @@ try {
         window.__pickerCalls += 1;
         window.__pickerModes.push(options && options.mode ? options.mode : "");
         const root = await navigator.storage.getDirectory();
-        const name = window.__pickerCalls <= 2 ? "openember-picker-check-gif" : "openember-picker-check-exr";
+        const name = window.__pickerCalls <= 2 ? "openember-picker-check-gif"
+          : window.__pickerCalls === 3 ? "openember-picker-check-exr"
+          : "openember-picker-check-particles";
         return root.getDirectoryHandle(name, { create: true });
       };
     };
@@ -3428,7 +3431,9 @@ try {
     };
     const readPickerDir = (index) => fPage.evaluate(async (n) => {
       const root = await navigator.storage.getDirectory();
-      const name = n <= 2 ? "openember-picker-check-gif" : "openember-picker-check-exr";
+      const name = n <= 2 ? "openember-picker-check-gif"
+        : n === 3 ? "openember-picker-check-exr"
+        : "openember-picker-check-particles";
       const dir = await root.getDirectoryHandle(name, { create: true });
       const files = {};
       for await (const [name, handle] of dir.entries()) {
@@ -3500,13 +3505,61 @@ try {
     const exrManifest = manifestOf(exrDir).manifest;
     const exrFilesOk = Boolean(exrManifest) && Array.isArray(exrManifest.files) && exrManifest.files.length === 3 && exrManifest.files.every((entry) => exrNames.includes(entry.path) && exrDir.files[entry.path] && exrDir.files[entry.path].bytes === entry.bytes && entry.bytes > 0 && /^[0-9a-f]{16}$/.test(entry.checksum) && entry.layers >= 1 && exrDir.files[entry.path].headHex.startsWith("762f3101"));
     const exrCheck = Boolean(exrManifest) && exrManifest.kind === "exr-layers" && exrManifest.format === "exr" && exrManifest.joined === false && exrManifest.width === 320 && exrManifest.height === 180 && exrManifest.start === 0 && exrManifest.end === 2 && exrManifest.step === 1 && exrManifest.fps === 0 && exrManifest.resumed === 0 && exrManifest.files.map((f) => f.frame).join(",") === "0,1,2" && exrFilesOk && exrDir.names.length === 4 && /multi-layer EXR frame\(s\) to the chosen folder/.test(exrFlash) && !/failed/i.test(exrFlash);
-    const pickerCalls = await fPage.evaluate(() => ({ calls: window.__pickerCalls, modes: window.__pickerModes, native: window.__nativePickerAvailable }));
-    numbers.folderPicker.layers = { flash: exrFlash, names: exrDir.names, manifest: exrManifest, fileBytes: exrNames.map((n) => exrDir.files[n].bytes), heads: exrNames.map((n) => exrDir.files[n].headHex), pickerCalls };
+    numbers.folderPicker.layers = { flash: exrFlash, names: exrDir.names, manifest: exrManifest, fileBytes: exrNames.map((n) => exrDir.files[n].bytes), heads: exrNames.map((n) => exrDir.files[n].headHex) };
     ok("the real layer EXR folder button calls showDirectoryPicker and writes three multi-layer EXRs with one manifest",
       exrCheck,
       `${exrDir.names.join(", ")}; bytes ${exrNames.map((n) => exrDir.files[n].bytes).join("+")}; manifest ${exrManifest ? `${exrManifest.kind} ${exrManifest.start}..${exrManifest.end} files ${exrManifest.files.length}` : "missing"}; flash "${exrFlash}"`);
+    // Particle range folder export: real button, real OPFS handles, resume on
+    // the second click and file + manifest readback.
+    await closeExport();
+    await fPage.selectOption("#preset-select", "particle-sparks");
+    await fPage.waitForFunction(() => (() => { const s = window.__openember.status(); return !s.loading && s.preset === "particle-sparks"; })(), null, { timeout: 30000 });
+    await resetToZero();
+    await openExport();
+    await fPage.selectOption("#export-particle-format", "json");
+    await fPage.selectOption("#export-particle-stream", "full");
+    await fPage.selectOption("#export-particle-one-file", "1");
+    await fPage.selectOption("#export-particle-spawn", "0");
+    await fPage.selectOption("#export-particle-resume", "1");
+    await fPage.fill("#export-particle-start", "0");
+    await fPage.fill("#export-particle-end", "2");
+    await fPage.fill("#export-particle-step", "1");
+    await fPage.fill("#export-particle-name", "spark");
+    await fPage.click("#btn-export-particles-folder");
+    const pFlash1 = await waitFlash("Saved .*particle file.*to the chosen folder|failed");
+    const pDir1 = await readPickerDir(4);
+    const pManifest1 = manifestOf(pDir1).manifest;
+    const pNames = pDir1.names.filter((n) => n.endsWith(".json") && !n.endsWith(".manifest.json"));
+    const particleRowsOk = (entry) => {
+      try {
+        const rows = JSON.parse(pDir1.files[entry.path].text);
+        return Array.isArray(rows) && rows.length > 0 && rows.every((r) => r && r.frame === entry.frame && Number.isInteger(r.index) && Number.isInteger(r.spawn_frame) && Array.isArray(r.position) && r.position.length === 3 && r.position.every(Number.isFinite) && Array.isArray(r.velocity) && r.velocity.length === 3 && r.velocity.every(Number.isFinite) && Number.isFinite(r.size) && Number.isFinite(r.life));
+      } catch { return false; }
+    };
+    const pFilesOk = Boolean(pManifest1) && Array.isArray(pManifest1.files) && pManifest1.files.length === 3 && pManifest1.files.every((entry, i) => entry.path === `spark.${i}.json` && entry.frame === i && pNames.includes(entry.path) && pDir1.files[entry.path] && pDir1.files[entry.path].bytes === entry.bytes && entry.bytes > 0 && /^[0-9a-f]{16}$/.test(entry.checksum) && particleRowsOk(entry));
+    const pCheck1 = Boolean(pManifest1) && pManifest1.kind === "particles" && pManifest1.format === "json" && pManifest1.stream === "full" && pManifest1.name === "spark" && pManifest1.start === 0 && pManifest1.end === 2 && pManifest1.step === 1 && pManifest1.one_file_per_frame === true && pManifest1.spawn_per_frame === false && pManifest1.resumed === 0 && pManifest1.frames.join(",") === "0,1,2" && pManifest1.file_count === 3 && pFilesOk && pDir1.names.length === 4 && pDir1.names.includes("spark.manifest.json") && /particle file/.test(pFlash1) && !/failed/i.test(pFlash1);
+    numbers.folderPicker.particles = { flash: pFlash1, names: pDir1.names, manifest: pManifest1, fileBytes: pNames.map((n) => pDir1.files[n].bytes) };
+    ok("the real particle-range folder button calls showDirectoryPicker and writes three particle JSON files plus one manifest",
+      pCheck1,
+      `${pDir1.names.join(", ")}; bytes ${pNames.map((n) => pDir1.files[n].bytes).join("+")}; manifest ${pManifest1 ? `${pManifest1.kind} ${pManifest1.start}..${pManifest1.end} files ${pManifest1.files.length}` : "missing"}; flash "${pFlash1}"`);
+
+    await closeExport();
+    await resetToZero();
+    await openExport();
+    await fPage.click("#btn-export-particles-folder");
+    const pFlash2 = await waitFlash("resumed after .* kept file|failed");
+    const pDir2 = await readPickerDir(5);
+    const pManifest2 = manifestOf(pDir2).manifest;
+    const pCheck2 = Boolean(pManifest2) && pManifest2.kind === "particles" && pManifest2.resumed === 3 && pManifest2.files.length === 3 && pManifest2.files.every((entry, i) => pManifest2.files[i].checksum === pManifest1.files[i].checksum) && /resumed after 3 kept file/.test(pFlash2) && !/failed/i.test(pFlash2);
+    numbers.folderPicker.particlesResume = { flash: pFlash2, names: pDir2.names, resumed: pManifest2 ? pManifest2.resumed : null, manifest: pManifest2 };
+    ok("a second particle-range folder click through the picker resumes from the kept manifest and files",
+      pCheck2,
+      `${pDir2.names.join(", ")}; resumed ${pManifest2 ? pManifest2.resumed : "?"}; flash "${pFlash2}"`);
+
+    const pickerCalls = await fPage.evaluate(() => ({ calls: window.__pickerCalls, modes: window.__pickerModes, native: window.__nativePickerAvailable }));
+    numbers.folderPicker.layers.pickerCalls = pickerCalls;
     ok("the folder buttons use the native picker API path with readwrite mode, and showDirectoryPicker exists in this Chromium",
-      pickerCalls.native === true && pickerCalls.calls === 3 && pickerCalls.modes.length === 3 && pickerCalls.modes.every((m) => m === "readwrite"),
+      pickerCalls.native === true && pickerCalls.calls === 5 && pickerCalls.modes.length === 5 && pickerCalls.modes.every((m) => m === "readwrite"),
       `native showDirectoryPicker ${pickerCalls.native}; picker calls ${pickerCalls.calls}; modes ${JSON.stringify(pickerCalls.modes)}`);
     ok("native folder picker page has no console errors", fErrors.length === 0, fErrors.join(" | ").slice(0, 220));
     await fCtx.close();
