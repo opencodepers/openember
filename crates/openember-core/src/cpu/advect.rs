@@ -238,11 +238,23 @@ pub(crate) fn advect_age(
                             ]
                         };
                         let v1 = sample_vector(velocity, d, p);
-                        let p2 = stage([p[0] - 0.5 * rk4_k * v1[0], p[1] - 0.5 * rk4_k * v1[1], p[2] - 0.5 * rk4_k * v1[2]]);
+                        let p2 = stage([
+                            p[0] - 0.5 * rk4_k * v1[0],
+                            p[1] - 0.5 * rk4_k * v1[1],
+                            p[2] - 0.5 * rk4_k * v1[2],
+                        ]);
                         let v2 = sample_vector(velocity, d, p2);
-                        let p3 = stage([p[0] - 0.5 * rk4_k * v2[0], p[1] - 0.5 * rk4_k * v2[1], p[2] - 0.5 * rk4_k * v2[2]]);
+                        let p3 = stage([
+                            p[0] - 0.5 * rk4_k * v2[0],
+                            p[1] - 0.5 * rk4_k * v2[1],
+                            p[2] - 0.5 * rk4_k * v2[2],
+                        ]);
                         let v3 = sample_vector(velocity, d, p3);
-                        let p4 = stage([p[0] - rk4_k * v3[0], p[1] - rk4_k * v3[1], p[2] - rk4_k * v3[2]]);
+                        let p4 = stage([
+                            p[0] - rk4_k * v3[0],
+                            p[1] - rk4_k * v3[1],
+                            p[2] - rk4_k * v3[2],
+                        ]);
                         let v4 = sample_vector(velocity, d, p4);
                         back = stage([
                             p[0] - rk4_k / 6.0 * (v1[0] + 2.0 * v2[0] + 2.0 * v3[0] + v4[0]),

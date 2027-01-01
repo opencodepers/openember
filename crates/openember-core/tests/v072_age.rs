@@ -50,7 +50,10 @@ fn smoke_age_grows_above_the_emitter_and_resets_at_it() {
     }
     let first_emitter = solver.age()[emitter];
     let first_above = solver.age()[above];
-    assert!(first_above > 0.2, "age above emitter should grow, got {first_above}");
+    assert!(
+        first_above > 0.2,
+        "age above emitter should grow, got {first_above}"
+    );
     assert!(
         first_emitter < first_above * 0.5,
         "emitter cell {first_emitter} should be younger than plume above {first_above}"
