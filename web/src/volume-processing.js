@@ -15,10 +15,11 @@
 //   trilinear ClampToEdge sample, plus the Slice mask along X/Y/Z.
 // - Volume Remap: source code, range, curve interpolation, operator and mask
 //   range with the desktop codes; sources read the current processed fields.
-// - Volume Blend: cell arithmetic from render `blend.rs` for smoke and
-//   temperature. Limit: the second volume is the unprocessed solver volume,
-//   because the web page has one solver output (desktop blends a second
-//   solver). The age field does not exist in the web packed fields.
+// - Volume Blend / Blend: cell arithmetic from render `blend.rs` for smoke
+//   and temperature. The second volume is the processed volume at the Blend
+//   step (the result of the upstream chain nodes), because the web page has
+//   one solver output (desktop blends a second solver). The age field does not
+//   exist in the web packed fields.
 // - Volume Blur: motion blur, sharpen and dilate follow the desktop shader
 //   shape (back/self/ahead along velocity or ±X), with the fuel channel done
 //   along X as the shader does. Limit: the shader's sample-time post process is
@@ -318,16 +319,16 @@ function applyVolumeRemap(fields, plan, time) {
   fields.den = od; fields.tmp = ot; fields.fuel = of;
 }
 
-function applyBlend(fields, plan, original) {
-  const { res, den, tmp, fuel } = fields;
+function applyBlend(fields, plan, processed) {
+  const { den, tmp, fuel } = fields;
   const mode = plan.mode || "mix", factor = finite(plan.factor, 0.5);
   const smoke = plan.smoke !== false, temp = plan.temperature !== false;
   if (!smoke && !temp) return;
   const od = smoke ? new Float32Array(den.length) : den;
   const ot = temp ? new Float32Array(tmp.length) : tmp;
   for (let i = 0; i < den.length; i++) {
-    if (smoke) od[i] = Math.max(0, volumeBlendCell(mode, den[i], original.den[i], factor));
-    if (temp) ot[i] = Math.max(0, volumeBlendCell(mode, tmp[i], original.tmp[i], factor));
+    if (smoke) od[i] = Math.max(0, volumeBlendCell(mode, den[i], processed.den[i], factor));
+    if (temp) ot[i] = Math.max(0, volumeBlendCell(mode, tmp[i], processed.tmp[i], factor));
   }
   fields.den = od; fields.tmp = ot;
   // Fuel has no age/blend channel on desktop; keep it unchanged.
@@ -406,7 +407,6 @@ export function applyVolumeProcessingChain(payload, chain, opts = {}) {
   if (!payload || !Array.isArray(chain) || chain.length === 0) return payload;
   const fields = payloadFields(payload);
   if (!fields) return payload;
-  const original = { den: fields.den.slice(), tmp: fields.tmp.slice(), fuel: fields.fuel.slice() };
   const time = finite(opts.time, 0);
   for (const plan of chain) {
     if (!plan || !plan.on) continue;
@@ -437,9 +437,13 @@ export function applyVolumeProcessingChain(payload, chain, opts = {}) {
         applyVolumeBlur(fields, plan);
         break;
       case "blend":
-      case "volume_blend":
-        applyBlend(fields, plan, original);
+      case "volume_blend": {
+        // The second operand is the processed volume at this point in the
+        // chain (upstream nodes applied), not the unprocessed solver snapshot.
+        const processed = { den: fields.den, tmp: fields.tmp, fuel: fields.fuel };
+        applyBlend(fields, plan, processed);
         break;
+      }
       default:
         break;
     }
