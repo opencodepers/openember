@@ -244,6 +244,23 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > transformed, WebGL 1 extra AOV fallback, Six Point web split, mesh bytes
 > runtime-only. No hardware GPU, display, Houdini, Safari, Firefox or phone
 > check was made. Measurements: `docs/measurements/v0.71.0-item*.md`.
+> The v0.72.0 round verifies the `v0.71.0` release (tag `8e763453`, release id
+> 506614951, 9 assets) and bumps the version files to 0.72.0 / 0.72.0-web.1;
+> measures the 72³ and 96³ volume processing pass in the solver worker
+> (reference 64³ hash 3207822757 mean 42.53; 72³ pass 722.1 ms, renderNow
+> 1.96 s; 96³ pass 1,646.8 ms, renderNow 3.90 s) and keeps the default 64³
+> skip because the cost does not support lifting it; adds a second live solver
+> so web Blend mixes two Simulation nodes (32³ factor 0/0.5/1 means
+> 39.04/38.95/38.97, hashes 3194612087/3568735776/3879605756; `?worker=0`
+> factor 0.5 equals worker); applies the Velocity Transform on desktop and web
+> (sampled vx along Z 3,2,1,0) and adds web/desktop mesh rotation (overlay hash
+> 1867030259 -> 148023623, mean 49.44 -> 48.86); carries a smoke age channel
+> through the solver and volume chain (10/20 frames ageMax 0.1279 -> 0.2827 s;
+> target-all Remap scales ageMax to 0.5654 and densitySum 140.69 -> 281.37);
+> docs batch. Still open: volume pass skipped above 64³ by default, WebGL 1
+> extra AOV fallback, Six Point web split, mesh bytes runtime-only, hardware
+> GPU/display/Houdini/Safari/Firefox/phone checks. No hardware check was made
+> this round. Measurements: `docs/measurements/v0.72.0-item*.md`.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window in the Adobe Spectrum 2 dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_spectrum2_dark_1600x1200.png)

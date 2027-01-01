@@ -713,7 +713,7 @@ console.log("node kinds check passed: mod_constant, oscillator, generic math, co
   const ageBlend = { id: 21, type: "volume_blend", on: true, mode: "add", factor: 0.4, blend_smoke: true, blend_temperature: true, blend_age: true };
   const ageWires = { nodes: [sim, { id: 22, type: "emitter" }, ageBlend, render], links: [flow(1, 21, "volume"), flow(1, 21, "simulation"), flow(21, 4, "volume")] };
   const ageBlendOut = applyVolumeProcessingChain(agePack, [volumeNodeValue(ageBlend, ageWires)], {});
-  check("volume_blend add factor .4 raises smoke age .75 -> 1.0 (clamped) while smoke stays .5 -> .7", near(ageBlendOut.fields[3], 1.0, 1e-4) && near(ageBlendOut.fields[0], 0.7, 1e-4), `${ageBlendOut.fields[3]}, ${ageBlendOut.fields[0]}`);
+  check("volume_blend add factor .4 raises smoke age .75 -> 1.05 (desktop bound 120) while smoke stays .5 -> .7", near(ageBlendOut.fields[3], 1.05, 1e-4) && near(ageBlendOut.fields[0], 0.7, 1e-4), `${ageBlendOut.fields[3]}, ${ageBlendOut.fields[0]}`);
   const ageSlice = { id: 23, type: "volume_transform", on: true, slice_on: true, slice_axis: "x", slice_offset: 0.5, slice_width: 0.5, slice_ramp: 0.5, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] };
   const ageSliceOut = applyVolumeProcessingChain(agePack, [volumeNodeValue(ageSlice)], {});
   check("volume_transform slice mask keeps smoke age inside the mask and zero outside", near(ageSliceOut.fields[(3 + res * res * 0) * 4 + 3], 0.6495190262794495, 1e-5) && ageSliceOut.fields[(0 + res * res * 0) * 4 + 3] === 0, `${ageSliceOut.fields[(3 + res * res * 0) * 4 + 3]}, ${ageSliceOut.fields[0 * 4 + 3]}`);

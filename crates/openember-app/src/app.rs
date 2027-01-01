@@ -86,6 +86,9 @@ pub(crate) struct State {
     /// The composited or picked domain pressure for data passes, when the
     /// domain runtime runs.
     pub(crate) domain_pressure: Option<Vec<f32>>,
+    /// The composited or picked domain smoke age the viewport draws, when the
+    /// domain runtime runs.
+    pub(crate) domain_age: Option<Vec<f32>>,
     /// Forces, masks and colliders wired to the second Simulation node.
     pub(crate) second_physics: Option<crate::second_solver::SecondPhysics>,
     pub(crate) grid: Grid,

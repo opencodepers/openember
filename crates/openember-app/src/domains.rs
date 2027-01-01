@@ -54,6 +54,7 @@ impl State {
         if !self.domains_active(&configs) {
             self.domain_volume = None;
             self.domain_pressure = None;
+            self.domain_age = None;
             return Ok(());
         }
         let seed = self.ui.sim.turbulence_seed;
@@ -76,8 +77,18 @@ impl State {
                 .unwrap_or_else(|| vec![0.0; self.grid.cell_count()]),
             DomainView::Boxes => vec![0.0; self.grid.cell_count()],
         };
+        let cells = self.grid.cell_count();
+        let age = match self.ui.domain_view {
+            DomainView::Composite => self.domains.composite_age(&configs, self.grid, seed),
+            DomainView::Single(index) => self
+                .domains
+                .composite_one_age(&configs, index, self.grid, seed)
+                .unwrap_or_else(|| vec![0.0; cells]),
+            DomainView::Boxes => vec![0.0; cells],
+        };
         self.domain_volume = Some(volume);
         self.domain_pressure = Some(pressure);
+        self.domain_age = Some(age);
         Ok(())
     }
 
@@ -87,6 +98,7 @@ impl State {
         self.domains = DomainRuntime::new();
         self.domain_volume = None;
         self.domain_pressure = None;
+        self.domain_age = None;
     }
 
     /// The boxes of the domains the viewport draws in the Boxes view, mapped

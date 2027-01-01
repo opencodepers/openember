@@ -2,6 +2,55 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.72.0] — 2027-01-01
+
+Round on `main` after the released `v0.71.0` (tag on `8e763453`, release id
+506614951, 9 assets, notes from `docs/releases/v0.71.0.md`, verified in this
+round). Workspace/CLI version `0.72.0`, web package `0.72.0-web.1`. The 250 ms
+gate and the resize redraw fix were left untouched. Software-only
+measurements; no hardware GPU, display, Houdini, Safari, Firefox or phone
+check was made.
+
+- **Item 1 — triage and verified v0.71.0 release.** No open issues or PRs at
+  triage; tag `v0.71.0` created on `8e763453` with green main CI, Release run
+  `53158152129` success, release id `506614951` (9 assets; body equals
+  `docs/releases/v0.71.0.md`, 6,846 chars); README badge/status and version
+  files bumped together to 0.72.0. PR #152;
+  `docs/measurements/v0.72.0-item1.md`.
+- **Item 2 — 72³/96³ volume pass measured in the solver worker.** Test-only
+  `setVolumeLimit`/`maxCells` plumbing; default limit unchanged. Chromium
+  check: 64³ reference hash 3207822757, mean 42.53, pass 508.4 ms; 72³ at
+  default limit applied false (7.1 ms, renderNow 537.9 ms); lifted 72³ pass
+  722.1 ms, renderNow 1,963.7 ms, timer gap 10.5 ms, hash 2871137007; lifted
+  96³ pass 1,646.8 ms, renderNow 3,898.7 ms, gap 22 ms, hash 1521844360. The
+  64³ skip stays: 96³ pass is 3.2x the 64³ pass and a frame 3.9 s on the
+  software-GL runner. PR #153; `docs/measurements/v0.72.0-item2.md`.
+- **Item 3 — second live solver output for web Blend.** Second Simulation node
+  runs a second wasm engine in the worker and main-thread fallback; Blend uses
+  its live fields as second operand while one-solver self-blend cases stay.
+  Browser 32³ factor 0/0.5/1 means 39.04/38.95/38.97, hashes
+  3194612087/3568735776/3879605756, `?worker=0` factor 0.5 equal; solve
+  15.5/9.8/10.5 ms, volume-chain 5.4/3.8/5.6 ms. PR #149;
+  `docs/measurements/v0.72.0-item3.md`.
+- **Item 4 — velocity transform and web mesh rotation (desktop and web).**
+  `sample_velocity` uses `look_volume_point`; web resamples packed and raw
+  velocity while keeping raw pressure alpha (fixture `vx` along Z 3,2,1,0).
+  `MeshShape.rotation` added across graph, mesh sampler, gizmo, panels, web
+  schema/overlay and WASM mesh import; mesh solids rotate collider geometry.
+  Browser mask overlay: inspector sets [30,0,35], mean 49.44 -> 48.86, hash
+  1867030259 -> 148023623; rotated import stores [30,0,35]. PR #150;
+  `docs/measurements/v0.72.0-item4.md`.
+- **Item 5 — smoke age channel through solver and volume chain.** CPU/WASM
+  solver age field (seconds), packed fourth channel / WebGL 1 age/4, ageSum
+  and ageMax stats, volume chain age remap/blend/slice/blur, desktop CPU age
+  upload and smoke-age ramp source 4. Browser 10/20 frames ageSum
+  34.906 -> 124.919, ageMax 0.1279 -> 0.2827 s; target-all Remap ageMax
+  0.5654, densitySum 140.69 -> 281.37, ageSum 249.838. PR #151;
+  `docs/measurements/v0.72.0-item5.md`.
+- **Item 6 — docs batch for v0.72.0.** README, ROADMAP, PARITY, CHANGELOG,
+  measurement files and `docs/releases/v0.72.0.md` draft; no v0.72.0 tag or
+  release was created in this round.
+
 ## [0.71.0] — 2027-01-01
 
 Round on `main` after the tagged `v0.70.0` (tag on PR #141 merge commit

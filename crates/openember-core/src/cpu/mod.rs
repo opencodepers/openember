@@ -403,18 +403,6 @@ impl CpuSolver {
         let k = dt / cell;
 
         let started = now();
-        advect::advect_age(
-            &dims,
-            &vol.velocity,
-            &vol.density,
-            &self.age,
-            &mut self.scratch.age,
-            k,
-            dt,
-            p.rk4,
-            &self.pool,
-        );
-        std::mem::swap(&mut self.age, &mut self.scratch.age);
         advect::advect(
             &dims,
             &vol.velocity,
@@ -431,6 +419,20 @@ impl CpuSolver {
             p.rk4,
             &self.pool,
         );
+        // Age uses the fresh density to know where smoke arrived, and the old
+        // velocity as the backtrace field (the GPU dispatch order).
+        advect::advect_age(
+            &dims,
+            &vol.velocity,
+            &self.scratch.density,
+            &self.age,
+            &mut self.scratch.age,
+            k,
+            dt,
+            p.rk4,
+            &self.pool,
+        );
+        std::mem::swap(&mut self.age, &mut self.scratch.age);
         std::mem::swap(&mut vol.velocity, &mut self.scratch.velocity);
         std::mem::swap(&mut vol.density, &mut self.scratch.density);
         std::mem::swap(&mut vol.temperature, &mut self.scratch.temperature);

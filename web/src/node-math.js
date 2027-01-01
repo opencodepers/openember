@@ -388,10 +388,10 @@ export function volumeSliceSample(node, u) {
 
 // render blend.rs blended(): the same arithmetic the desktop blend shader and
 // test use for one cell.
-export function volumeBlendCell(mode, a, b, factor) {
+export function volumeBlendCell(mode, a, b, factor, addBound = 1) {
   const x = Number(a), y = Number(b), f = clamp(finiteOr(factor, 0.5), 0, 1);
   switch (String(mode || "mix")) {
-    case "add": return Math.min(1, x + y * f);
+    case "add": return Math.min(addBound, x + y * f);
     case "max": return x + (Math.max(x, y) - x) * f;
     case "multiply": return x + (x * y - x) * f;
     case "mix":

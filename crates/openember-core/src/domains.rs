@@ -639,6 +639,71 @@ impl DomainRuntime {
         Some(self.composite.clone())
     }
 
+    /// Composite of the domain smoke age fields in list order on the composite
+    /// grid, using the same bounds, blend order and Over alpha as
+    /// [`Self::composite`].
+    pub fn composite_age(
+        &self,
+        configs: &[DomainConfig],
+        composite_grid: Grid,
+        fallback_seed: u32,
+    ) -> Vec<f32> {
+        let cells = composite_grid.cell_count();
+        let mut out = vec![0.0; cells];
+        let mut first = true;
+        for (index, raw) in configs.iter().enumerate() {
+            if !raw.enabled {
+                continue;
+            }
+            let Some(slot) = self.slots.get(index) else {
+                continue;
+            };
+            let config = raw.clone().normalized(fallback_seed);
+            let blend = if first {
+                DomainBlend::Replace
+            } else {
+                config.blend
+            };
+            first = false;
+            blend_age(
+                &mut out,
+                composite_grid,
+                slot.solver.age(),
+                &slot.volume,
+                slot.grid,
+                &config,
+                blend,
+            );
+        }
+        out
+    }
+
+    /// Smoke age of one picked domain on the composite grid, zero outside its
+    /// bounds. Used by the viewport picker to show a single domain in place.
+    pub fn composite_one_age(
+        &self,
+        configs: &[DomainConfig],
+        index: usize,
+        composite_grid: Grid,
+        fallback_seed: u32,
+    ) -> Option<Vec<f32>> {
+        let cells = composite_grid.cell_count();
+        let mut out = vec![0.0; cells];
+        let raw = configs.get(index)?;
+        let slot = self.slots.get(index)?;
+        let config = raw.clone().normalized(fallback_seed);
+        blend_age(
+            &mut out,
+            composite_grid,
+            slot.solver.age(),
+            &slot.volume,
+            slot.grid,
+            &config,
+            DomainBlend::Replace,
+        );
+        Some(out)
+    }
+
     /// Drops every solver and buffer, so the next step starts from ignition.
     pub fn reset(&mut self) {
         self.slots.clear();
@@ -956,6 +1021,64 @@ fn blend_pressure(
                         let alpha = sample_scalar_field(&domain.density, dsize, [tx, ty, tz])
                             .clamp(0.0, 1.0);
                         composite[cell] = p * alpha + composite[cell] * (1.0 - alpha);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Blends one domain's smoke age into the composite age buffer with the same
+/// bounds, blend order and Over alpha (domain density) as `blend_domain`.
+fn blend_age(
+    composite: &mut [f32],
+    composite_grid: Grid,
+    age: &[f32],
+    domain: &Volume,
+    domain_grid: Grid,
+    config: &DomainConfig,
+    blend: DomainBlend,
+) {
+    let size = composite_grid.size;
+    let dsize = domain_grid.size;
+    let cells = composite_grid.cell_count();
+    if composite.len() != cells || age.len() != domain_grid.cell_count() {
+        return;
+    }
+    let extent = [
+        (config.bounds_max[0] - config.bounds_min[0]).max(1.0e-6),
+        (config.bounds_max[1] - config.bounds_min[1]).max(1.0e-6),
+        (config.bounds_max[2] - config.bounds_min[2]).max(1.0e-6),
+    ];
+    for z in 0..size[2] {
+        let wz = (z as f32 + 0.5) / size[2] as f32;
+        let tz = (wz - config.bounds_min[2]) / extent[2];
+        for y in 0..size[1] {
+            let wy = (y as f32 + 0.5) / size[1] as f32;
+            let ty = (wy - config.bounds_min[1]) / extent[1];
+            for x in 0..size[0] {
+                let wx = (x as f32 + 0.5) / size[0] as f32;
+                let tx = (wx - config.bounds_min[0]) / extent[0];
+                let cell =
+                    x as usize + size[0] as usize * (y as usize + size[1] as usize * z as usize);
+                if !(0.0..=1.0).contains(&tx)
+                    || !(0.0..=1.0).contains(&ty)
+                    || !(0.0..=1.0).contains(&tz)
+                {
+                    if blend == DomainBlend::Replace {
+                        composite[cell] = 0.0;
+                    }
+                    continue;
+                }
+                let a = sample_scalar_field(age, dsize, [tx, ty, tz]);
+                match blend {
+                    DomainBlend::Replace => composite[cell] = a,
+                    DomainBlend::Add => composite[cell] += a,
+                    DomainBlend::Max => composite[cell] = composite[cell].max(a),
+                    DomainBlend::Over => {
+                        let alpha = sample_scalar_field(&domain.density, dsize, [tx, ty, tz])
+                            .clamp(0.0, 1.0);
+                        composite[cell] = a * alpha + composite[cell] * (1.0 - alpha);
                     }
                 }
             }
