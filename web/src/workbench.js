@@ -584,6 +584,10 @@ import { ICONS } from "./icons.js";
     )),
     row("WebGL 1 note", el("p", "oe-section-note spectrum-HelpText", "WebGL 1 falls back to Render: Pressure and Six Point need WebGL 2 (13 passes in desktop order)."))
   ));
+  specs.push(card("Generic modulator evaluation note (0.71.0)",
+    row("evaluated", nodeValueLine("wb-modulator-note", "The browser evaluates the generic Modulator Constant, Oscillator, Cycle, Math, Time shift, Combine and ADSR kinds with the desktop formulas; Source remap applies before the range clamp; the evaluated value reaches the live solver Output target each step.")),
+    row("missing source", nodeValueLine("wb-modulator-missing", "Missing source reads 0; integer targets reject float writes as on the desktop; the saved project is unchanged."))
+  ));
   specs.push(card("Volume processing viewport note (0.70.0)",
     row("applied", nodeValueLine("wb-volume-chain-value", "Volume processing applied to viewport fields up to 64³: Blur, Remap, Transform -> Slice, Volume Remap, Volume Blend (second operand is the original solver volume), Volume Blur; solver fields unchanged.")),
     row("plan only", nodeValueLine("wb-volume-chain-large", "Volume processing plan only above 64³: grid 96³ exceeds the 64³ viewport chain limit; solver fields unchanged.")),

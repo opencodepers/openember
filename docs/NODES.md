@@ -76,3 +76,20 @@ viewport column says what the node adds on top of that base plume.
   `assets/meshes/funnel.obj`, `assets/meshes/chalice.obj`,
   `assets/exports/plume_vdb/plume_0040.vdb`, `assets/cameras/shot.json` and
   `assets/midi/pulse.mid`.
+
+## Browser evaluation notes (0.71.0)
+
+- `volume_remap`: the `Vorticity` source (desktop `ModSource::Vorticity`,
+  `vp_source` code 6) reads the live last-projection pressure magnitude from
+  the WebGL 2 packed velocity alpha channel; raw WebGL 1 reads 0.
+- `volume_blend` / `blend`: the second operand is the processed volume at the
+  Blend step; with one web solver volume the `Mix` and `Max` modes self-blend
+  and keep the first operand, while `Add` and `Multiply` act on the processed
+  field.
+- `modulator` generic node: `Constant`, `Oscillator`, `Cycle`, `Math`,
+  `Time shift`, `Combine` and `ADSR` are evaluated in the browser with the
+  desktop formulas, including Source remap before the range clamp; the
+  active volume processing chain runs in the solver Web Worker (main-thread
+  fallback only for `?worker=0`) and is skipped above 64³.
+- `render` Pressure AOV: multi-domain composite and picked-domain pressure
+  are packed from each domain solver; the Boxes view packs zero pressure.

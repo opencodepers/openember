@@ -917,3 +917,16 @@ Safari, Firefox or phone check was made.
   buttons/panel; volume processing note; real-GPU look of Pressure/Six Point,
   volume-light shadow taps and mesh overlay against the volume; OS native
   dialog; hardware GPU, Houdini, Safari, Firefox and phone checks.
+## v0.71.0 item 5b: generic modulator note and workbench card (2027-01-01)
+
+- **New workbench case.** `Generic modulator evaluation note (0.71.0)` shows
+  the updated browser note text (all seven generic Modulator kinds and Source
+  remap evaluated; missing source reads 0; integer targets reject float
+  writes) using `nodeValueLine` and existing S2 HelpText classes. No token,
+  colour, font-size, spacing or radius literal was added; `workbench-shots.mjs`
+  captures this card per mode/density/size (`modulator-note`).
+- **Defects fixed in this turn.** No visual defect was observed by eye on this
+  VM (no Playwright Chromium or display here); owner eye-check is the note
+  wrapping and contrast in dark and light at 390 px and 1440 px. The
+  Volume Processing note and its existing workbench row wording were updated
+  by item 4 (separate DESIGN_AUDIT entry).

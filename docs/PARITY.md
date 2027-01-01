@@ -143,9 +143,12 @@ Still different after v0.66.0 (honest open web export gaps):
   pressure into velocity alpha; Six Point probes six density points; both sit
   after Fuel in desktop pass order (13 passes) and reach the picker, PNG,
   flipbook, EXR and multi-layer EXR (`pressure.A/B/G/R`, `six-point.A/B/G/R`).
-  Limits: multi-domain composites pack zero pressure; web Six Point uses the
-  six-probe RGB split with web albedo/light direction; WebGL 1 falls back to
-  Render for extra AOVs. `docs/measurements/v0.70.0-item5.md`.
+  Limits: web Six Point uses the six-probe RGB split with web albedo/light
+  direction; WebGL 1 falls back to Render for extra AOVs. v0.71.0 item 5a
+  closes the multi-domain zero pressure limit: `oe_pack` packs the composite
+  or picked-domain pressure with its peak scale, desktop data passes use the
+  matching domain pressure, and Boxes packs zero (`docs/measurements/v0.71.0-item5a.md`).
+  `docs/measurements/v0.70.0-item5.md`.
 
 v0.68.0 (1 January 2027, after the already tagged v0.67.0): the browser check
 now drives the folder picker path for GIF folder, GIF resume and multi-layer
@@ -177,8 +180,38 @@ no age channel; Volume Blur runs once per field cell; Volume Remap pressure
 source returns 0 and velocity is not transformed; multi-domain pressure packs
 zero; WebGL 1 falls back to Render for extra AOVs; mesh bytes are runtime-only;
 Six Point uses the web six-probe split. No hardware GPU, display, Houdini,
-Safari, Firefox or phone check was made. No v0.70.0 tag was created in this
-round. Measurements: `docs/measurements/v0.70.0-item{1..8}.md`.
+Safari, Firefox or phone check was made. Tag `v0.70.0` is on the PR #141 merge
+commit `481decade` (release id 506440581, 9 assets, notes 10038 chars); see
+`docs/measurements/v0.71.0-item1.md`. Measurements:
+`docs/measurements/v0.70.0-item{1..8}.md`.
+
+v0.71.0 (1 January 2027, after the tagged v0.70.0): the active volume
+processing chain now runs in the existing solver Web Worker (`volume-chain`
+command; synchronous main-thread path remains only for `?worker=0` or
+browsers without workers) and the 64³ skip stays because the measured 64³
+Blur+Remap pass is 723.5 ms in Node V8 on this VM
+(`docs/measurements/v0.71.0-item2.md`); web Volume Remap reads the live
+pressure grid for `ModSource::Vorticity` (code 6) from packed velocity alpha
+(density fixture 0.5 -> 0.75; browser mean on 43.64 vs off 44.38; WebGL 1
+stays 0; `docs/measurements/v0.71.0-item3.md`); Blend and Volume Blend use
+the processed volume at the Blend step as the second operand (density
+0.196875 -> 0.18140625, temperature 0.342 -> 0.3024; with one web solver
+volume Mix and Max self-blend return the first operand unchanged, stated in
+the node note and workbench row; `docs/measurements/v0.71.0-item4.md`);
+multi-domain pressure is packed for the composite and picked domains on web
+and used by desktop data passes (core peaks Main 0.088070 / Embers 0.031771 /
+composite 0.111495; packed composite 0.118364 / Main 0.089823 / Embers
+0.029245 / Boxes 0; browser Pressure AOV means Composite 16.17, Main 14.39,
+Embers 14.77, Boxes 10.71 with 0 bright pixels; `docs/measurements/v0.71.0-item5a.md`);
+and the generic Modulator Constant/Oscillator kinds and Source remap are
+evaluated in the browser with desktop-pinned fixtures (Constant 250 -> 100,
+2.75 -> 2.75, -5 -> -2; remapped strength 4 -> 0.16, missing source 0;
+`docs/measurements/v0.71.0-item5b.md`). Remaining web limits: volume chain
+skipped above 64³, no age channel, Volume Blur per field cell, velocity is not
+transformed, WebGL 1 extra AOV fallback, Six Point uses the web six-probe
+split, mesh bytes runtime-only, generic Modulator MIDI import file bytes stay
+runtime-only. No hardware GPU, display, Houdini, Safari, Firefox or phone
+check was made. Measurements: `docs/measurements/v0.71.0-item{1..6}.md`.
 
 v0.69.0 (1 January 2027): browser VDB source-memory budget (384 MiB before
 allocation); per-domain VDB/mesh import seeding with saved `seed_domain`
@@ -339,12 +372,14 @@ Limits and kinds deliberately left out this round:
     active wired chain to a copy of the packed/raw viewport fields before
     upload up to 64³ (solver payload untouched): Blur, Remap, Transform/Slice,
     Volume Remap/Blend/Blur; runtime generic modulator writes are applied to a
-    cloned graph first and the saved graph stays unchanged. Limits: the pass is
-    synchronous on the page thread (about 1.0 s at 64³ in the review probe) and
-    skipped above 64³ with the plan shown only; Blend/Volume Blend use the
-    original solver volume as second operand; no age channel; Volume Blur is
-    per field cell with simplified style reach; Volume Remap pressure source
-    returns 0; velocity is not transformed.
+    cloned graph first and the saved graph stays unchanged. v0.71.0 item 2
+    moves the pass into the existing solver Web Worker (main-thread fallback
+    only for `?worker=0`; `docs/measurements/v0.71.0-item2.md`); item 3 reads
+    live pressure for Volume Remap; item 4 uses the processed volume as the
+    Blend second operand. Limits: skipped above 64³ with the plan shown only;
+    no age channel; Volume Blur is per field cell with simplified style reach;
+    velocity is not transformed; with one web solver volume Blend Mix/Max
+    self-blend keep the first operand.
     `docs/measurements/v0.70.0-item7.md`.
 - `render`, `simulation`, `emitter`, `particle_emitter`, `burst`, `shape`,
   `force`, `collider` and `cylinder_collider` are handled by the web app's own
