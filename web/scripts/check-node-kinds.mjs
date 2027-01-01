@@ -4,6 +4,7 @@
 // shift modes. The Rust twin tests are
 // crates/openember-graph/tests/v061_web_node_math.rs and v062_web_node_math.rs.
 import { wave, oscillatorValue, constantModulatorValue, modulatorNodeValue, importNodeValue, meshImportFrameAt, meshImportFramePath, vdbImportFrameAt, vdbImportFramePath, vdbImportPathAt, vdbImportSequenceCount, isEvaluatedNode, genericWrites, applyGenericWrites, isIntegerTarget, colourRampSample, colourRampPacked, colourRampSourceCode, colourSelectorSample, colourAdjustApply, colourAdjustIsIdentity, colourChain, colourLook, colourNodeValue, flameRampColour, flameRampCoordinate, volumeNodeValue, volumeRemapSample, volumeCurveSample, volumeRemapTransform, volumeSliceSample, volumeBlendCell, isVolumeNode } from "../src/node-math.js";
+import { webLightPlan, webLightNodes, lightIsOn, spotLightDirection, directionalLightDirection, WEB_VOLUME_LIGHT_LIMIT } from "../src/light-list.js";
 
 const near = (a, b) => Math.abs(a - b) < 1e-4;
 let failed = 0;
@@ -460,3 +461,35 @@ for (const [blend, weight, expected] of combineCases) {
 
 if (failed) { console.log(`node kinds check failed: ${failed}`); process.exit(1); }
 console.log("node kinds check passed: mod_constant, oscillator, generic math, combine, time shift, import playback, volume processing plans, parameter wiring and colour graph kinds match the desktop fixtures");
+
+// ---- v0.69.0 item 7: desktop light node kinds in the web volumetric list ----
+{
+  const graph = (nodes) => ({ nodes, links: [] });
+  const volume = { id: 1, type: "volume_light", name: "Key volume", enabled: true, kind: "point", position: [0, 0.2, 0], color: [1, 0.5, 0.25], intensity: 3.0, falloff: 2.5, angle: 15, shadow_density: 0.75 };
+  const point = { id: 2, type: "point_light", name: "Lamp", color: [1, 0.78, 0.52], intensity: 1.2, radius: 0.55, falloff: 2.0, position: [0.45, -0.30, 0.35] };
+  const spot = { id: 3, type: "spot_light", name: "Cone", active: true, color: [1, 0.82, 0.58], intensity: 2.0, position: [0.9, 0.9, 0.9], direction_mode: 0, target: [0, 0, 0], cone_angle: 28, azimuth: -45, elevation: 45 };
+  const dir = { id: 4, type: "directional_light", name: "Sun", color: [1, 0.96, 0.9], intensity: 1.05, azimuth: -52, elevation: 55 };
+  const ambient = { id: 5, type: "ambient", name: "Fill", color: [0.66, 0.7, 0.78], intensity: 0.14 };
+  const extra = { id: 6, type: "volume_light", name: "Extra", enabled: true, kind: "directional", position: [0, 0, 0], direction: [0, -1, 0], intensity: 1.5, color: [0.5, 0.6, 0.9], falloff: 2, angle: 0, shadow_density: 1 };
+  check("all five desktop light node types are listed", webLightNodes(graph([volume, point, spot, dir, ambient])).length === 5 && WEB_VOLUME_LIGHT_LIMIT === 4, String(webLightNodes(graph([volume, point, spot, dir, ambient])).length));
+  const dirVec = directionalLightDirection(dir);
+  check("directional_light direction matches Rust azimuth -52 elevation 55", near(dirVec[0], -0.4519844) && near(dirVec[1], 0.81915204) && near(dirVec[2], 0.35312892), JSON.stringify(dirVec));
+  const spotVec = spotLightDirection(spot);
+  check("spot_light target direction matches Rust", near(spotVec[0], -0.57735027) && near(spotVec[1], -0.57735027) && near(spotVec[2], -0.57735027), JSON.stringify(spotVec));
+  const spotAngles = spotLightDirection({ ...spot, direction_mode: 1, azimuth: -45, elevation: 45 });
+  check("spot_light angle direction matches Rust azimuth -45 elevation 45", near(spotAngles[0], -0.5) && near(spotAngles[1], 0.70710678) && near(spotAngles[2], 0.5), JSON.stringify(spotAngles));
+  const plan = webLightPlan(graph([volume, point, spot, dir, ambient, extra]), {});
+  check("four desktop lights pack and the fifth is skipped by the four-light limit", plan.packed.length === 4 && plan.skipped === 1 && plan.totalOn === 5 && plan.packed[3].id === 4, `${plan.packed.length} packed, ${plan.skipped} skipped`);
+  const [p0, p1, p2, p3] = plan.packed;
+  check("volume_light packs with desktop point fields", p0.id === 1 && p0.directional === false && near(p0.falloff, 2.5) && near(p0.angle, 15) && near(p0.shadowDensity, 0.75), JSON.stringify(p0));
+  check("point_light packs at desktop position/colour/intensity with radius reach 0.55", p1.id === 2 && p1.directional === false && near(p1.position[0], 0.45) && near(p1.position[1], -0.3) && near(p1.position[2], 0.35) && near(p1.intensity, 1.2) && near(p1.color[0], 1) && near(p1.falloff, 0.55), JSON.stringify(p1));
+  check("spot_light packs as point cone at desktop position with dist direction and 28 deg angle", p2.id === 3 && p2.directional === false && near(p2.direction[0], -0.57735027) && near(p2.angle, 28) && near(p2.falloff, 1.5588457), JSON.stringify(p2));
+  check("directional_light packs as directional beam with desktop direction", p3.id === 4 && p3.directional === true && near(p3.direction[0], -0.4519844) && near(p3.direction[1], 0.81915204) && near(p3.direction[2], 0.35312892) && near(p3.intensity, 1.05), JSON.stringify(p3));
+  check("ambient is listed with the uniform-fill skipped reason and the fifth light with the limit reason", plan.skippedReasons.length === 2 && plan.skippedReasons[0].type === "ambient" && plan.skippedReasons[0].reason === "ambient" && /uniform fill/.test(plan.skippedReasons[0].message) && plan.skippedReasons[1].id === 6 && plan.skippedReasons[1].reason === "limit", JSON.stringify(plan.skippedReasons));
+  const offPlan = webLightPlan(graph([volume, point, spot, dir, ambient, extra]), { 1: true });
+  check("a Render Settings off switch removes a light and lets the skipped light pack", offPlan.packed.length === 4 && offPlan.packed[0].id === 2 && offPlan.packed[3].id === 6 && offPlan.skipped === 0 && offPlan.skippedReasons.length === 1 && offPlan.skippedReasons[0].type === "ambient", JSON.stringify(offPlan.packed.map((p) => p.id)));
+  check("switched-off, inactive and zero-intensity lights do not pack", !lightIsOn({ ...spot, active: false }) && !lightIsOn({ ...volume, enabled: false }) && !lightIsOn({ ...point, intensity: 0 }) && !lightIsOn({ ...dir, intensity: -1 }) && lightIsOn(spot));
+}
+
+if (failed) { console.log(`node kinds check failed: ${failed}`); process.exit(1); }
+console.log("node kinds check passed: mod_constant, oscillator, generic math, combine, time shift, import playback, volume processing plans, parameter wiring, colour graph kinds and desktop light node mapping match the desktop fixtures");
