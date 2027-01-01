@@ -113,6 +113,33 @@ for (const [blend, weight, expected] of combineCases) {
   const adsrA = { id: 6, type: "modulator", ...baseMod("adsr", { attack: 20, decay: 30, sustain: 0.4, release: 40 }) };
   check("generic modulator adsr attack frame 10 -> 0.5", near(modulatorNodeValue(adsrA, 10, 60, { nodes: [adsrA], links: [] }), 0.5));
 }
+// ---- v0.71.0 item 5b: generic Constant, Oscillator clamp and Source remap
+// Shared with crates/openember-graph/tests/v071_web_node_math.rs.
+{
+  const genericConst = { id: 1, type: "modulator", ...baseMod("constant", { value: 250, range_min: -100, range_max: 100 }) };
+  check("generic modulator constant 250 clamps to 100", near(modulatorNodeValue(genericConst, 0, 60, { nodes: [genericConst], links: [] }), 100), String(modulatorNodeValue(genericConst, 0, 60, { nodes: [genericConst], links: [] })));
+  check("generic modulator constant is evaluated", isEvaluatedNode(genericConst));
+  const genericConst42 = { id: 1, type: "modulator", ...baseMod("constant", { value: 2.75, range_min: -100, range_max: 100 }) };
+  check("generic modulator constant 2.75 at frame 42 stays 2.75", near(modulatorNodeValue(genericConst42, 42, 60, { nodes: [genericConst42], links: [] }), 2.75));
+  const genericConstClamp = { id: 1, type: "modulator", ...baseMod("constant", { value: -5, range_min: -2, range_max: 3 }) };
+  check("generic modulator constant -5 clamps to -2", near(modulatorNodeValue(genericConstClamp, 0, 60, { nodes: [genericConstClamp], links: [] }), -2));
+  const genericOsc = { id: 1, type: "modulator", ...baseMod("oscillator", { shape: "sine", rate: 1.0, phase: 0, value: 3.0, range_min: -1, range_max: 1 }) };
+  check("generic modulator oscillator frame 15 depth 3 clamps to 1", near(modulatorNodeValue(genericOsc, 15, 60, { nodes: [genericOsc], links: [] }), 1), String(modulatorNodeValue(genericOsc, 15, 60, { nodes: [genericOsc], links: [] })));
+  check("generic modulator oscillator range clamp is evaluated", isEvaluatedNode(genericOsc));
+  // Source remap: force strength 4, input 0..10, response 2, output 0..1 -> .16.
+  const force = { id: 9, type: "force", name: "Force", strength: 4.0 };
+  const remap = { id: 2, type: "mod_constant", kind: "constant", value: 0, input_min: 0, input_max: 10, output_min: 0, output_max: 1, response: 2, range_min: -100, range_max: 100, source: { node: 9, param: "strength" } };
+  const remapGraph = { nodes: [force, remap], links: [] };
+  check("mod_constant source remap strength 4 -> 0.16", near(modulatorNodeValue(remap, 0, 60, remapGraph), 0.16), String(modulatorNodeValue(remap, 0, 60, remapGraph)));
+  const genericRemap = { id: 3, type: "modulator", ...baseMod("constant", { value: 0, input_min: 0, input_max: 10, output_min: 0, output_max: 1, response: 2, source: { node: 9, param: "strength" } }) };
+  check("generic modulator constant source remap strength 4 -> 0.16", near(modulatorNodeValue(genericRemap, 0, 60, { nodes: [force, genericRemap], links: [] }), 0.16));
+  const missing = { id: 4, type: "mod_constant", kind: "constant", value: 7, input_min: 0, input_max: 10, output_min: 0, output_max: 1, response: 2, range_min: -100, range_max: 100, source: { node: 99, param: "strength" } };
+  check("mod_constant missing source node reads 0 before remap", near(modulatorNodeValue(missing, 0, 60, { nodes: [missing], links: [] }), 0));
+  const writeTarget = { id: 8, type: "force", name: "Force", strength: 1.0 };
+  const remapWrite = { ...remap, id: 5, target_param: { node: 8, param: "strength" } };
+  const rw = genericWrites({ nodes: [writeTarget, remapWrite, force], links: [] }, 0, 60).find((w) => w.node === 8 && w.param === "strength");
+  check("source remap value reaches generic Output target 0.16", rw && near(rw.value, 0.16), rw ? String(rw.value) : "missing");
+}
 // ---- v0.62.0 item 3: modulator parameter wiring -------------------------
 // Worked example shared with crates/openember-graph/tests/v062_modulator_wiring.rs.
 {

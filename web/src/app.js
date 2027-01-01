@@ -242,13 +242,13 @@ function genericNodeNote(type) {
     return "The browser reads the chosen local camera JSON or MIDI file in this page, validates it with the desktop rules, shows the imported values here, and names a bad file's problem. Loaded data is not saved; choose the file again after reopening the project. The desktop app reads the path relative to the project folder.";
   }
   if (type === "mod_constant" || type === "oscillator") {
-    return "The browser evaluates this node with the same maths and parameter names as the desktop: Modulator: Constant gives its clamped value, and Oscillator gives offset + wave(shape, seconds * rate + phase) * amplitude at the project timeline frame rate. The Output rows set a target node and parameter with desktop parameter names; the evaluated write is applied to a runtime copy of the graph for the solver on every step (for example emitter Fuel and Force strength), without changing the saved project, and is exposed through window.__openember.modulatorWrites.";
+    return "The browser evaluates this node with the same maths and parameter names as the desktop: Modulator: Constant applies the Source remap when a target parameter is chosen, then the range clamp; Oscillator gives offset + wave(shape, seconds * rate + phase) * amplitude at the project timeline frame rate. The Output rows set a target node and parameter with desktop parameter names; the evaluated write is applied to a runtime copy of the graph for the solver on every step (for example emitter Fuel and Force strength), without changing the saved project, and is exposed through window.__openember.modulatorWrites.";
   }
   if (type === "mod_combine") {
     return "The browser evaluates this node with the same maths and parameter names as the desktop: its sorted wired Modulator inputs are blended with mix, add, multiply or max and the node's Weight. The Output rows set a target node and parameter with desktop parameter names; the evaluated write is applied to a runtime copy of the graph for the solver on every step, without changing the saved project.";
   }
   if (type === "modulator") {
-    return "The browser evaluates this node with the same maths and parameter names as the desktop for Math, Cycle, Time shift, Combine and ADSR. Math, Combine and Time shift read sorted wired Modulator inputs (fallback value when an input is missing); Cycle and ADSR read their period/frequency/attack/decay/sustain/release rows. The evaluated value shows here for those modes; the Constant and Oscillator choices in this generic node are edited and saved but not evaluated here (use the separate Modulator: Constant or Oscillator node to see those values). The Rust live solver applies the generic Output target to its runtime graph copy each step, and integer fields reject the float write as on the desktop.";
+    return "The browser evaluates this node with the same maths and parameter names as the desktop for all seven kinds: Constant, Oscillator, Cycle, Math, Time shift, Combine and ADSR. Math, Combine and Time shift read sorted wired Modulator inputs (fallback value when an input is missing); Constant, Oscillator, Cycle and ADSR use their saved value/shape/rate/phase/period/frequency/attack/decay/sustain/release rows, then the range clamp. When a Source remap target is chosen, the browser reads that numeric parameter and applies the desktop input range, response curve, output range and clamp; a missing source node reads 0 before the remap. The Rust live solver applies the generic Output target to its runtime graph copy each step, and integer fields reject the float write as on the desktop.";
   }
   if (type === "mod_cycle" || type === "mod_adsr") {
     return "The browser evaluates this node with the same maths and parameter names as the desktop: Cycle gives the up/down ramp from the period or frequency and depth, and ADSR gives the attack/decay/sustain/release envelope in frames. The evaluated value shows here and is applied through the Output target (desktop ParamTarget naming) to the Rust live solver's runtime graph copy each step; the saved project is unchanged.";
@@ -1580,9 +1580,9 @@ function detailsForGeneric(node) {
     h += `<p class="oe-section-note spectrum-HelpText oe-node-value" id="oe-node-value">Evaluated value at frame ${frame} (${nodeValueFps()} fps): ${esc(formatNodeValue(value))}</p>`;
     const sec = schema.sections.find((x) => x.title === "Source remap");
     if (sec) {
-      // Source remap is listed for parameter parity with the desktop schema,
-      // but the browser does not wire a source parameter into a node value.
-      h += `<p class="oe-section-note spectrum-HelpText">Source remap rows edit and save with the project. The browser evaluates the value without a source input; the desktop app applies the remap.</p>`;
+      // Source remap is applied by modulatorValue() with the desktop maths;
+      // a missing source node reads 0 before the remap.
+      h += `<p class="oe-section-note spectrum-HelpText">Source remap is applied in the browser: the chosen source parameter is read and mapped through Input range, Response curve, Output range and Clamp min/max, as on desktop. A missing source node reads 0 before the remap.</p>`;
     }
   }
   for (const sec of schema.sections || []) {

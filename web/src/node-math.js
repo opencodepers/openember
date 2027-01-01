@@ -3,8 +3,10 @@
 // The formulas are direct ports of crates/openember-graph/src/params/
 // modulator.rs and osculator.rs so the browser gives the same values as the
 // desktop app for the same node parameters. Evaluated kinds: Modulator:
-// Constant (mod_constant), Oscillator (oscillator), Modulator: Combine
-// (mod_combine) and the generic Modulator with kind math or time_shift.
+// Constant (mod_constant), Oscillator (oscillator), Combine (mod_combine),
+// Cycle (mod_cycle), ADSR (mod_adsr) and the generic Modulator with kind
+// constant, oscillator, cycle, math, time_shift, combine or adsr, including
+// the desktop Source remap and range clamp when a source target is set.
 
 export const WAVE_SHAPES = ["sine", "triangle", "saw", "square", "noise", "constant"];
 export const MATH_OPS = ["add", "subtract", "multiply", "divide", "min", "max", "power"];
@@ -278,13 +280,12 @@ export function modulatorNodeValue(node, frame, fps, graph = null) {
   if (!node) return null;
   const seconds = Number(frame) / Math.max(1.0e-3, Number(fps) || 60);
   if (node.type === "oscillator") return oscillatorValue(node, seconds);
-  if (node.type === "mod_constant") return constantModulatorValue(node);
-  if (node.type === "mod_combine" || node.type === "mod_cycle" || node.type === "mod_adsr") {
+  if (node.type === "mod_constant" || node.type === "mod_combine" || node.type === "mod_cycle" || node.type === "mod_adsr") {
     return modulatorValue(graph, node, frame, fps);
   }
   if (node.type === "modulator") {
     const kind = String(node.kind || "oscillator");
-    if (kind === "oscillator" || kind === "cycle" || kind === "math" || kind === "time_shift" || kind === "combine" || kind === "adsr") {
+    if (kind === "constant" || kind === "oscillator" || kind === "cycle" || kind === "math" || kind === "time_shift" || kind === "combine" || kind === "adsr") {
       return modulatorValue(graph, node, frame, fps);
     }
   }
@@ -492,7 +493,7 @@ export function isEvaluatedNode(node) {
   if (node.type === "oscillator" || node.type === "mod_constant" || node.type === "mod_combine" || node.type === "mod_cycle" || node.type === "mod_adsr") return true;
   if (node.type === "modulator") {
     const kind = String(node.kind || "oscillator");
-    return kind === "oscillator" || kind === "cycle" || kind === "math" || kind === "time_shift" || kind === "combine" || kind === "adsr";
+    return kind === "constant" || kind === "oscillator" || kind === "cycle" || kind === "math" || kind === "time_shift" || kind === "combine" || kind === "adsr";
   }
   if (node.type === "import" || node.type === "mesh_import" || node.type === "vdb_import") return true;
   if (isVolumeNode(node.type)) return true;
