@@ -16,6 +16,7 @@ import { NODE_SCHEMAS, ADD_MENU_GROUPS, NODE_TYPE_LABELS } from "./node-schemas.
 import { modulatorNodeValue, volumeNodeValue, isVolumeNode, importNodeValue, isEvaluatedNode, genericWrites, colourNodeValue, isColourNode, parseCameraFile, parseMidiFile, cameraShotPose } from "./node-math.js";
 import { hdrUrlFor, parseSkyHdr, parseSkyHdrStream } from "./sky-hdr.js";
 import { webLightNodes, webLightPlan, lightIsOn, LIGHT_TYPE_LABELS, WEB_VOLUME_LIGHT_LIMIT } from "./light-list.js";
+import { PARTICLE_EXPORT_DEFAULTS, particleControlsFromNode, particleNodePatchFromControls } from "./particle-export.js";
 
 const NODE_W = 156;
 const NODE_H = 56;
@@ -433,6 +434,7 @@ function graph() { return state.project?.document?.graph || null; }
 function nodeById(id) { return graph()?.nodes.find((n) => n.id === id) || null; }
 function simNode() { return graph()?.nodes.find((n) => n.type === "simulation") || null; }
 function renderNode() { return graph()?.nodes.find((n) => n.type === "render") || null; }
+function exportParticlesNode() { return graph()?.nodes.find((n) => n.type === "export_particles") || null; }
 function cameraNode() { return (graph()?.nodes || []).find((n) => n.type === "camera" && n.enabled !== false) || null; }
 function emitterNodes() { return (graph()?.nodes || []).filter((n) => n.type === "emitter" || n.type === "particle_emitter" || n.type === "burst"); }
 function nodeMeta(type) { return NODE_META[type] || { label: String(type || "node").replace(/_/g, " "), accepts: [], out: null }; }
@@ -4095,6 +4097,7 @@ function setFlash(text, kind = "warn") {
 function openModal(name) {
   $$(".oe-modal").forEach((m) => { m.hidden = m.id !== `modal-${name}`; });
   if (name === "status") renderStatus();
+  if (name === "export") syncParticleExportDialog();
 }
 function closeModals() { $$(".oe-modal").forEach((m) => { m.hidden = true; }); }
 
@@ -5166,16 +5169,85 @@ async function importMeshFile(file, options = {}) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   return importMeshBytes(bytes, captured);
 }
+// Export: Particles node <-> Export dialog controls (v0.70.0 item 3). The
+// dialog opens with the saved node values, writes every control back to the
+// node, and creates the node on first edit when the project has none yet.
+function syncParticleExportDialog() {
+  const controls = particleControlsFromNode(exportParticlesNode());
+  const set = (id, value) => { const el = $(id); if (el) el.value = String(value); };
+  set("#export-particle-format", controls.format);
+  set("#export-particle-stream", controls.stream);
+  set("#export-particle-one-file", controls.oneFilePerFrame ? "1" : "0");
+  set("#export-particle-spawn", controls.spawnPerFrame ? "1" : "0");
+  set("#export-particle-start", controls.start);
+  set("#export-particle-end", controls.end);
+  set("#export-particle-step", controls.step);
+  set("#export-particle-name", controls.filename);
+  set("#export-particle-spawn-start", controls.spawnStart);
+  set("#export-particle-spawn-end", controls.spawnEnd);
+}
+function particleControlsFromDom() {
+  const dom = (id) => $(id)?.value;
+  return {
+    filename: dom("#export-particle-name"),
+    format: String(dom("#export-particle-format") ?? "json") === "csv" ? "csv" : "json",
+    stream: String(dom("#export-particle-stream") ?? "full") === "points" ? "points" : "full",
+    oneFilePerFrame: String(dom("#export-particle-one-file") ?? "1") !== "0",
+    spawnPerFrame: String(dom("#export-particle-spawn") ?? "0") === "1",
+    start: dom("#export-particle-start"),
+    end: dom("#export-particle-end"),
+    step: dom("#export-particle-step"),
+    spawnStart: dom("#export-particle-spawn-start"),
+    spawnEnd: dom("#export-particle-spawn-end"),
+  };
+}
+function writeParticleExportNodeFromControls() {
+  const g = graph();
+  if (!g) return false;
+  const controls = particleControlsFromDom();
+  const node = exportParticlesNode();
+  if (node) {
+    const patch = particleNodePatchFromControls(controls, node);
+    const keys = Object.keys(patch);
+    if (keys.every((key) => JSON.stringify(node[key]) === JSON.stringify(patch[key]))) return true;
+    return applyEdit(() => { Object.assign(node, patch); }, {
+      rerender: state.selected?.kind === "node" && state.selected.id === node.id,
+      coalesce: "ctl:export_particles",
+    });
+  }
+  const schema = NODE_SCHEMAS.export_particles;
+  if (!schema) return false;
+  const merged = { ...PARTICLE_EXPORT_DEFAULTS, ...(schema.defaults || {}) };
+  const patch = particleNodePatchFromControls(controls, merged);
+  const baseline = particleNodePatchFromControls(particleControlsFromNode(null), merged);
+  // Accepting the defaults on a project without the node must not change the
+  // graph (existing projects stay untouched until a control really changes).
+  if (JSON.stringify(patch) === JSON.stringify(baseline)) return true;
+  return applyEdit(() => {
+    const maxId = g.nodes.reduce((m, n) => Math.max(m, Number(n.id) || 0), 0);
+    g.next_id = Math.max(Number(g.next_id) || 0, maxId + 1);
+    let maxY = -Infinity;
+    for (const n of g.nodes) if (Array.isArray(n.canvas) && Number.isFinite(Number(n.canvas[1]))) maxY = Math.max(maxY, Number(n.canvas[1]));
+    const count = g.nodes.filter((n) => n.type === "export_particles").length;
+    g.nodes.push({
+      ...clone(schema.defaults || {}), ...patch,
+      id: g.next_id++, type: "export_particles",
+      name: `${schema.label || "Export: Particles"} ${count + 1}`,
+      canvas: [300, Number.isFinite(maxY) ? maxY + 94 : 0],
+    });
+  }, { structural: true });
+}
 function exportParticles(format = "json", stream = "full") {
-  const text = state.engine.particlesExport(state.frame, format === "csv" ? "csv" : "json", stream !== "points");
-  const isCsv = format === "csv";
+  const spec = particleSpecFromRequest({ format, stream, start: state.frame, end: state.frame, step: 1, one_file_per_frame: true });
+  const text = particleTextForFrame(spec, state.frame);
+  const isCsv = spec.format === "csv";
   const blob = new Blob([text], { type: isCsv ? "text/csv" : "application/json" });
   downloadBlob(blob, `${docName()}-particles-f${String(state.frame).padStart(4, "0")}.${isCsv ? "csv" : "json"}`);
-  return { blob, text };
+  return { blob, text, spec };
 }
 // Multi-frame particle stream export: the desktop Export: Particles range,
-// step, naming and shared <name>.manifest.json format. The manifest JSON is
-// built by the Rust shared type through the WASM bridge.
+// step, naming, spawn range and shared <name>.manifest.json format. The
+// manifest JSON is built by the Rust shared type through the WASM bridge.
 function particleSpecFromRequest(request = {}) {
   const dom = (id) => $(id)?.value;
   const format = String(request.format ?? dom("#export-particle-format") ?? "json") === "csv" ? "csv" : "json";
@@ -5198,17 +5270,22 @@ function particleSpecFromRequest(request = {}) {
   const end = bound(request.end ?? dom("#export-particle-end") ?? start, "end", 0);
   const stepValue = bound(request.step ?? dom("#export-particle-step") ?? 1, "step", 0);
   const step = Math.max(1, stepValue);
+  const rangeReq = Array.isArray(request.spawn_range) ? request.spawn_range : null;
+  const spawnLow = bound(rangeReq ? rangeReq[0] : (request.spawnStart ?? request.spawn_start ?? dom("#export-particle-spawn-start") ?? 0), "spawn start", 0);
+  const spawnHigh = bound(rangeReq ? rangeReq[1] : (request.spawnEnd ?? request.spawn_end ?? dom("#export-particle-spawn-end") ?? 60), "spawn end", 0);
   const rawName = String(request.name ?? dom("#export-particle-name") ?? "particles").trim();
   const name = rawName.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^[.-]+/, "") || "particles";
   return {
     name, format, stream, start, end, step,
     one_file_per_frame: one,
     spawn_per_frame: spawn,
+    spawn_range: [spawnLow, spawnHigh],
     source_identity: String(request.source_identity ?? request.identity ?? sequenceIdentity()),
   };
 }
 function particleTextForFrame(spec, frame) {
-  return state.engine.particlesExport(frame, spec.format, spec.stream === "full", spec.spawn_per_frame);
+  const spawn = Array.isArray(spec.spawn_range) ? spec.spawn_range : [0, 60];
+  return state.engine.particlesExport(frame, spec.format, spec.stream === "full", spec.spawn_per_frame, spawn[0], spawn[1]);
 }
 function particleBytesForExpected(spec, want) {
   if (spec.one_file_per_frame) return particleTextForFrame(spec, want.frame);
@@ -6866,10 +6943,14 @@ function bindEvents() {
     } catch (err) { setFlash("Mesh import failed: " + shortError(err.message), "error"); }
     finally { if (btn) btn.disabled = false; e.target.value = ""; }
   });
+  for (const id of ["#export-particle-format", "#export-particle-stream", "#export-particle-one-file", "#export-particle-spawn", "#export-particle-start", "#export-particle-end", "#export-particle-step", "#export-particle-name", "#export-particle-spawn-start", "#export-particle-spawn-end"]) {
+    $(id)?.addEventListener("change", () => { writeParticleExportNodeFromControls(); });
+  }
   $("#btn-export-particles").addEventListener("click", async () => {
     const btn = $("#btn-export-particles");
     const format = String($("#export-particle-format").value) === "csv" ? "csv" : "json";
     const stream = String($("#export-particle-stream").value) === "points" ? "points" : "full";
+    writeParticleExportNodeFromControls();
     btn.disabled = true; setFlash("Sampling particles…", "warn");
     try {
       const out = exportParticles(format, stream);
@@ -6879,6 +6960,7 @@ function bindEvents() {
   });
   $("#btn-export-particles-zip").addEventListener("click", async () => {
     const btn = $("#btn-export-particles-zip");
+    writeParticleExportNodeFromControls();
     btn.disabled = true; setFlash("Sampling the particle range…", "warn");
     try {
       const out = await exportParticlesRangeZip();
@@ -6905,6 +6987,7 @@ function bindEvents() {
   });
   $("#btn-export-particles-folder").addEventListener("click", async () => {
     const btn = $("#btn-export-particles-folder");
+    writeParticleExportNodeFromControls();
     btn.disabled = true; setFlash("Writing the particle range to the chosen folder…", "warn");
     try {
       const out = await exportParticlesRangeFolder();

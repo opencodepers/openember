@@ -120,9 +120,11 @@ export async function loadEngine(url) {
     },
 
     /** Particle stream at `frame`: JSON when format is 0 or "json", CSV when 1 or "csv". */
-    particlesExport(frame, format = "json", full = true, spawnPerFrame = false) {
+    particlesExport(frame, format = "json", full = true, spawnPerFrame = false, spawnLow = 0, spawnHigh = 60) {
       const fmt = format === "csv" || format === 1 ? 1 : 0;
-      if (ex.oe_particles_export_spawn) {
+      if (ex.oe_particles_export_range) {
+        call(ex.oe_particles_export_range(Number(frame) >>> 0, fmt, full ? 1 : 0, spawnPerFrame ? 1 : 0, Number(spawnLow) >>> 0, Number(spawnHigh) >>> 0));
+      } else if (ex.oe_particles_export_spawn) {
         call(ex.oe_particles_export_spawn(Number(frame) >>> 0, fmt, full ? 1 : 0, spawnPerFrame ? 1 : 0));
       } else {
         call(ex.oe_particles_export(Number(frame) >>> 0, fmt, full ? 1 : 0));

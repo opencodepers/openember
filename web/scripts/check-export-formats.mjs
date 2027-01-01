@@ -8,6 +8,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { crc32, makeZip, readZip, encodeExrRgba, encodeExrLayers, encodeGif, toHalf, srgbChannelToLinear, validateVdbHeader, fnv1a64Hex, particleFrameList, particleFileName, particleManifestPath, particleExpectedFiles, particleManifestCompatible, particleResumePlan, buildParticleRangeZip, particleZipResumePlan, combineParticleFrames, rangeManifestPath, rangeFrameFileName, rangeExpectedFiles, rangeResumePlan, rangeManifest } from "../src/export-formats.js";
+import { PARTICLE_EXPORT_DEFAULTS, particleControlsFromNode, particleNodePatchFromControls, splitParticleFilename, sanitizeParticleName } from "../src/particle-export.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "..", "..");
@@ -54,7 +55,12 @@ function particleFrameText(frame, spec) {
   put("");
   const fmt = spec.format === "csv" ? 1 : 0;
   const full = spec.stream === "full" ? 1 : 0;
-  call(ex.oe_particles_export_spawn(frame >>> 0, fmt, full, spec.spawn_per_frame ? 1 : 0), `particle export frame ${frame}`);
+  const range = Array.isArray(spec.spawn_range) ? spec.spawn_range : [0, 60];
+  if (typeof ex.oe_particles_export_range === "function") {
+    call(ex.oe_particles_export_range(frame >>> 0, fmt, full, spec.spawn_per_frame ? 1 : 0, range[0] >>> 0, range[1] >>> 0), `particle export frame ${frame}`);
+  } else {
+    call(ex.oe_particles_export_spawn(frame >>> 0, fmt, full, spec.spawn_per_frame ? 1 : 0), `particle export frame ${frame}`);
+  }
   return output();
 }
 function vdbExportTransform(unitScale = 1, upAxis = "y") {
@@ -435,6 +441,20 @@ print("zipfile ok", len(want))
     bigGif ? `${bigGif.length} bytes in ${bigMs} ms` : bigErr);
 
   // -------------------------------------------- particle range + manifest/resume
+  {
+    const node = { active: false, filename: "assets/exports/spark", format: "csv", spawn_range: [2, 4], frame_step: 2, frame_range: [4, 9], one_file_per_frame: false, spawn_per_frame: true, stream_type: "points" };
+    const controls = particleControlsFromNode(node);
+    const defs = particleControlsFromNode(null);
+    const patch = particleNodePatchFromControls({ filename: "plume", format: "json", stream: "full", oneFilePerFrame: true, spawnPerFrame: false, start: 1, end: 5, step: 1, spawnStart: 0, spawnEnd: 3 }, { ...node, filename: "assets/exports/spark" });
+    const parts = splitParticleFilename(node.filename);
+    ok("Export: Particles node initializes the web dialog controls and writes back every field",
+      controls.filename === "spark" && controls.directory === "assets/exports" && controls.format === "csv" && controls.stream === "points" && controls.oneFilePerFrame === false && controls.spawnPerFrame === true && controls.start === 4 && controls.end === 9 && controls.step === 2 && controls.spawnStart === 2 && controls.spawnEnd === 4
+        && defs.filename === "particles" && defs.start === 0 && defs.end === 10 && defs.spawnStart === 0 && defs.spawnEnd === 60
+        && patch.filename === "assets/exports/plume" && patch.active === false && patch.format === "json" && patch.stream_type === "full" && patch.one_file_per_frame === true && patch.spawn_per_frame === false && patch.frame_range.join(",") === "1,5" && patch.frame_step === 1 && patch.spawn_range.join(",") === "0,3"
+        && parts.directory === "assets/exports" && parts.base === "spark" && sanitizeParticleName("a b/c") === "a-b-c"
+        && Object.keys(PARTICLE_EXPORT_DEFAULTS).length === 9,
+      `controls ${JSON.stringify(controls)} patch ${JSON.stringify(patch)}`);
+  }
   await loadParticleEngine();
   {
     const baseSpec = {

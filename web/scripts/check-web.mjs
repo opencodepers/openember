@@ -3643,6 +3643,8 @@ try {
     await fPage.fill("#export-particle-start", "0");
     await fPage.fill("#export-particle-end", "2");
     await fPage.fill("#export-particle-step", "1");
+    await fPage.fill("#export-particle-spawn-start", "1");
+    await fPage.fill("#export-particle-spawn-end", "1");
     await fPage.fill("#export-particle-name", "spark");
     await fPage.click("#btn-export-particles-folder");
     const pFlash1 = await waitFlash("Saved .*particle file.*to the chosen folder|failed");
@@ -3661,10 +3663,31 @@ try {
     ok("the real particle-range folder button calls showDirectoryPicker and writes three particle JSON files plus one manifest",
       pCheck1,
       `${pDir1.names.join(", ")}; bytes ${pNames.map((n) => pDir1.files[n].bytes).join("+")}; manifest ${pManifest1 ? `${pManifest1.kind} ${pManifest1.start}..${pManifest1.end} files ${pManifest1.files.length}` : "missing"}; flash "${pFlash1}"`);
+    const pNode = await fPage.evaluate(() => {
+      const node = window.__openember.nodeList().find((n) => n.type === "export_particles");
+      return node ? window.__openember.node(node.id) : null;
+    });
+    const pNodeOk = Boolean(pNode) && pNode.filename === "spark" && pNode.format === "json" && pNode.stream_type === "full" && pNode.one_file_per_frame === true && pNode.spawn_per_frame === false && Array.isArray(pNode.frame_range) && pNode.frame_range.join(",") === "0,2" && pNode.frame_step === 1 && Array.isArray(pNode.spawn_range) && pNode.spawn_range.join(",") === "1,1";
+    numbers.folderPicker.particlesNode = pNode ? { id: pNode.id, filename: pNode.filename, format: pNode.format, stream_type: pNode.stream_type, frame_range: pNode.frame_range, frame_step: pNode.frame_step, spawn_range: pNode.spawn_range, one_file_per_frame: pNode.one_file_per_frame, spawn_per_frame: pNode.spawn_per_frame } : null;
+    ok("the particle export controls create and write back the saved Export: Particles node",
+      pNodeOk,
+      `node ${pNode ? JSON.stringify({ filename: pNode.filename, format: pNode.format, stream: pNode.stream_type, frame_range: pNode.frame_range, step: pNode.frame_step, spawn_range: pNode.spawn_range, one: pNode.one_file_per_frame, spawn: pNode.spawn_per_frame }) : "missing"}`);
 
     await closeExport();
     await resetToZero();
     await openExport();
+    const pSynced = await fPage.evaluate(() => ({
+      format: document.querySelector("#export-particle-format")?.value, stream: document.querySelector("#export-particle-stream")?.value,
+      one: document.querySelector("#export-particle-one-file")?.value, spawn: document.querySelector("#export-particle-spawn")?.value,
+      start: document.querySelector("#export-particle-start")?.value, end: document.querySelector("#export-particle-end")?.value,
+      step: document.querySelector("#export-particle-step")?.value, name: document.querySelector("#export-particle-name")?.value,
+      spawnStart: document.querySelector("#export-particle-spawn-start")?.value, spawnEnd: document.querySelector("#export-particle-spawn-end")?.value,
+    }));
+    const pSyncedOk = pSynced.format === "json" && pSynced.stream === "full" && pSynced.one === "1" && pSynced.spawn === "0" && pSynced.start === "0" && pSynced.end === "2" && pSynced.step === "1" && pSynced.name === "spark" && pSynced.spawnStart === "1" && pSynced.spawnEnd === "1";
+    numbers.folderPicker.particlesSynced = pSynced;
+    ok("reopening the Export dialog initializes every particle control from the saved Export: Particles node",
+      pSyncedOk,
+      JSON.stringify(pSynced));
     await fPage.click("#btn-export-particles-folder");
     const pFlash2 = await waitFlash("resumed after .* kept file|failed");
     const pDir2 = await readPickerDir(5);
