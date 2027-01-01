@@ -873,6 +873,18 @@ check panel wrapping and switch states in dark/light by eye, and the visual
 look of Point/Spot/Directional beams on a real GPU. No hardware GPU, display,
 Safari, Firefox or phone check was made.
 
+## v0.70.0 item 1: CPU notice banner workbench case (2027-01-01)
+
+- **New workbench case.** The Messages column of `--view workbench` now shows
+  a `CPU notice banner` specimen built from the same theme tokens as
+  `status_bar::cpu_notice` (`theme::notice()`, `theme::line()`,
+  `theme::FONT_SMALL`, alert Octicon). It shows the forced-CPU sentence so the
+  banner is reviewed in dark/light, comfortable/compact with the rest of the
+  workbench.
+- **Defects fixed in this turn.** No visual defect was observed by eye: this
+  VM did not run the desktop workbench capture. The specimen reuses the
+  banner's exact tokens and icon size. Owner eye-check: banner text contrast
+  and wrapping in dark and light at 1440x900, plus the `alert` glyph alignment.
 ## v0.70.0 docs batch: web parity controls and workbench cases (item 8, 2027-01-01)
 
 - **New workbench cases.** `Imported mesh viewport (0.70.0)` (default OBJ file

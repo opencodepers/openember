@@ -123,6 +123,15 @@ impl AppSolver {
         }
     }
 
+    /// Device name a frame profile shows: the render adapter for the GPU
+    /// solver, a fixed CPU label when the CPU reference solver steps.
+    pub fn profile_device(&self, render_adapter: &str) -> String {
+        match self {
+            Self::Gpu(_) => render_adapter.to_owned(),
+            Self::Cpu(_) => "CPU reference solver".to_owned(),
+        }
+    }
+
     /// Peak cell velocity on the last step.
     pub fn last_peak_velocity(&self) -> f32 {
         match self {
@@ -240,6 +249,10 @@ impl AppSolver {
                 };
                 let r = (radius / cell).max(1.0);
                 let r2 = r * r;
+                let holes = sim.burner_holes.clamp(1, 12);
+                let cols = (holes as f32).sqrt().ceil() as u32;
+                let rows = holes.div_ceil(cols);
+                let spacing = sim.burner_spacing / cell;
                 let mut added = vec![0.0f32; grid.cell_count()];
                 let mut heights = vec![0.0f32; grid.cell_count()];
                 for z in 0..nz {
@@ -250,13 +263,30 @@ impl AppSolver {
                             if d < depth_base || d >= depth_base + 3.0 {
                                 continue;
                             }
-                            let du = coords[u_axis] - center_u;
-                            let dv = coords[2] - center_v;
-                            let dist = du * du + dv * dv;
-                            if dist >= r2 {
+                            let u_coord = coords[u_axis];
+                            let v_coord = coords[2];
+                            let mut falloff = 0.0f32;
+                            for h in 0..holes {
+                                let (du, dv) = if holes == 3 {
+                                    let angle = h as f32 * 2.094_395_1;
+                                    (angle.cos() * spacing * 0.5, angle.sin() * spacing * 0.5)
+                                } else {
+                                    (
+                                        (h % cols) as f32 - (cols - 1) as f32 * 0.5,
+                                        (h / cols) as f32 - (rows - 1) as f32 * 0.5,
+                                    )
+                                };
+                                let dx = u_coord - (center_u + du * spacing);
+                                let dv = v_coord - (center_v + dv * spacing);
+                                let dist = dx * dx + dv * dv;
+                                if dist < r2 {
+                                    falloff = 1.0 - dist / r2;
+                                    break;
+                                }
+                            }
+                            if falloff <= 0.0 {
                                 continue;
                             }
-                            let falloff = 1.0 - dist / r2;
                             let hash = (x.wrapping_mul(73856093)
                                 ^ y.wrapping_mul(19349663)
                                 ^ z.wrapping_mul(83492791))
@@ -295,5 +325,73 @@ impl AppSolver {
                 Ok(())
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cpu_solver(grid: Grid) -> AppSolver {
+        let cells = grid.cell_count();
+        AppSolver::Cpu(CpuThread {
+            solver: CpuSolver::new(grid).expect("cpu solver"),
+            volume: Volume {
+                density: vec![0.0; cells],
+                temperature: vec![0.0; cells],
+                velocity: vec![[0.0; 3]; cells],
+            },
+            grid,
+        })
+    }
+
+    fn injected_density(sim: &SimParams) -> Vec<f32> {
+        let grid = Grid {
+            size: [16, 16, 16],
+            cell_size: 0.05,
+        };
+        let mut solver = cpu_solver(grid);
+        solver.inject_source(sim, 0.2, 1.4, 0.22, [8.0, 4.0, 8.0, 0.0]);
+        match solver {
+            AppSolver::Cpu(cpu) => cpu.volume.density,
+            AppSolver::Gpu(_) => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn cpu_burner_injection_follows_burner_holes_and_spacing() {
+        let single = SimParams {
+            burner_holes: 1,
+            burner_spacing: 0.25,
+            ..SimParams::default()
+        };
+        let spaced = SimParams {
+            burner_holes: 3,
+            burner_spacing: 0.5,
+            ..SimParams::default()
+        };
+        let tight = SimParams {
+            burner_holes: 3,
+            burner_spacing: 0.1,
+            ..SimParams::default()
+        };
+        let one = injected_density(&single);
+        let three = injected_density(&spaced);
+        let close = injected_density(&tight);
+        let sum = |values: &[f32]| values.iter().sum::<f32>();
+        assert!(sum(&one) > 0.0);
+        assert_ne!(sum(&one), sum(&three));
+        assert_ne!(sum(&three), sum(&close));
+        assert_ne!(one, three);
+    }
+
+    #[test]
+    fn cpu_profile_device_label_is_not_the_render_adapter() {
+        let grid = Grid {
+            size: [8, 8, 8],
+            cell_size: 0.1,
+        };
+        let solver = cpu_solver(grid);
+        assert_eq!(solver.profile_device("llvmpipe"), "CPU reference solver");
     }
 }

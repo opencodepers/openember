@@ -344,6 +344,24 @@ fn messages(ui: &mut Ui) {
         ("Particles", "1 204 553"),
     ];
     controls::status_bar(ui, &cells);
+    heading(ui, "CPU notice banner");
+    egui::Frame::new()
+        .fill(theme::notice())
+        .stroke(egui::Stroke::new(1.0, theme::line()))
+        .inner_margin(egui::Margin::symmetric(8, 4))
+        .show(ui, |ui| {
+            ui.horizontal_centered(|ui| {
+                openember_ui::icons::icon(ui, "alert", 14.0, theme::text());
+                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(
+                        "Running on the CPU: CPU simulation is forced (OPENEMBER_CPU=1).",
+                    )
+                    .size(theme::FONT_SMALL)
+                    .color(theme::text()),
+                );
+            });
+        });
 }
 
 fn toolbars(ui: &mut Ui) {

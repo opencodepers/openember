@@ -231,7 +231,7 @@ impl State {
             self.ui.frame,
             self.grid.size,
             self.solver.threads(),
-            self.adapter_name.clone(),
+            self.solver.profile_device(&self.adapter_name),
             self.solver.last_substeps(),
         );
         let times = self.solver.profile_times();
