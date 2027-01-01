@@ -223,9 +223,6 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > the v0.70.0 release has 9 assets and notes from `docs/releases/v0.70.0.md`.
 > No hardware GPU, display, Houdini, Safari, Firefox or phone check was made.
 > Measurements: `docs/measurements/v0.70.0-item*.md`.
-> recorded limit). No v0.70.0 tag was created in this round. No hardware GPU,
-> display, Houdini, Safari, Firefox or phone check was made. Measurements:
-> `docs/measurements/v0.70.0-item*.md`.
 > The v0.71.0 round publishes the verified `v0.70.0` release (tag on
 > `481decade`, release id 506440581, 9 assets, notes 10038 chars), moves the
 > active volume processing chain into the existing solver Web Worker (64³
