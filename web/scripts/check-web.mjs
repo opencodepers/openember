@@ -1113,6 +1113,53 @@ try {
       `main-thread timer gap before ${before200.maxGapMs} ms, after ${after200.maxGapMs} ms; renderNow wall ${before200.totalMs} ms (main) vs ${after200.totalMs} ms (worker)`);
   }
 
+  // v0.71.0 item 3: a wired Volume Processing: Remap with source Vorticity
+  // (desktop ModSource::Vorticity = pressure magnitude, vp_source code 6) reads
+  // the raw pressure in velocity alpha. Source range 0..1e-4 maps real
+  // pressure to target 1..2, so with live pressure the remapped image differs
+  // from off; the old zero source maps to multiplier 1 and would match the
+  // off image exactly. (More smoke can darken the campfire image, so the
+  // check asserts a mean/hash difference, not a direction.)
+  section("Volume Remap Vorticity (pressure) source in the viewport");
+  {
+    const pressureProject = (name, active) => {
+      const p = campProject();
+      p.document.name = name;
+      const g = p.document.graph;
+      const vsim = g.nodes.find((n) => n.type === "simulation");
+      const vrender = g.nodes.find((n) => n.type === "render");
+      g.links = g.links.filter((l) => !(l.from?.node === vsim.id && l.to?.node === vrender.id));
+      const vid = Math.max(0, ...g.nodes.map((n) => Number(n.id) || 0)) + 1;
+      g.next_id = Math.max(Number(g.next_id) || 0, vid + 1);
+      g.nodes.push({
+        id: vid, name: "Volume Remap Pressure", canvas: [500, 400], type: "volume_remap",
+        on: true, active, source: "vorticity", noise_seed: 1, noise_scale: 1.0, noise_position: [0, 0, 0],
+        noise_speed: 0.0, noise_octaves: 3, noise_lacunarity: 2.0, noise_gain: 0.5, constant_amplitude: 1.0,
+        target: "smoke", operator: "multiply", source_range: [0.0, 1.0e-4], target_range: [1.0, 2.0],
+        interpolation: "linear", remapping_curve: [0, 1 / 3, 2 / 3, 1], masking_source: "none", masking_range: [0, 1],
+      });
+      g.links.push({ from: { node: vsim.id, pin: { kind: "simulation", direction: "output" } }, to: { node: vid, pin: { kind: "simulation", direction: "input" } } });
+      g.links.push({ from: { node: vid, pin: { kind: "volume", direction: "output" } }, to: { node: vrender.id, pin: { kind: "volume", direction: "input" } } });
+      return p;
+    };
+    const probePressure = async (name, active) => {
+      await openTempProject(name, pressureProject(name, active));
+      await page.click("#btn-reset");
+      await page.evaluate(() => window.__openember.stepFrames(20));
+      const chain = await page.evaluate(() => window.__openember.volumeChain());
+      const probe = await page.evaluate(() => window.__openember.renderNow());
+      return { chain, probe };
+    };
+    const pOn = await probePressure("volume-pressure-on", true);
+    const pOff = await probePressure("volume-pressure-off", false);
+    const pAgain = await probePressure("volume-pressure-on-again", true);
+    const pChanged = Math.abs(pOn.probe.mean - pOff.probe.mean) > 0.05 && pOn.probe.hash !== pOff.probe.hash;
+    numbers.volumePressureRemap = { onChain: pOn.chain, offChain: pOff.chain, on: { mean: pOn.probe.mean, bright: pOn.probe.brightPixels, hash: pOn.probe.hash }, off: { mean: pOff.probe.mean, bright: pOff.probe.brightPixels, hash: pOff.probe.hash }, again: { mean: pAgain.probe.mean, bright: pAgain.probe.brightPixels, hash: pAgain.probe.hash } };
+    ok("a wired Volume Remap Vorticity (pressure) source changes the viewport image from live pressure and returns when off",
+      pOn.chain.length === 1 && pOn.chain[0].type === "volume_remap" && pOff.chain.length === 0 && pAgain.chain.length === 1 && pChanged && pOff.probe.hash !== pAgain.probe.hash && Math.abs(pOn.probe.mean - pAgain.probe.mean) < 0.01 && pOn.probe.brightPixels > 5 && pOff.probe.brightPixels > 5,
+      `chain ${JSON.stringify(pOn.chain.map((c) => c.type))} / off ${JSON.stringify(pOff.chain)}; mean on ${pOn.probe.mean} vs off ${pOff.probe.mean}, again ${pAgain.probe.mean}; hash on ${pOn.probe.hash} off ${pOff.probe.hash} again ${pAgain.probe.hash}; bright ${pOn.probe.brightPixels}/${pOff.probe.brightPixels}`);
+  }
+
   // v0.69.0 item 7: desktop light node kinds (Point, Spot, Directional,
   // Ambient and Volume Light) in the web volumetric list.
   section("Desktop light node kinds in the web volumetric list");

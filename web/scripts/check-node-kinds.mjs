@@ -651,6 +651,25 @@ console.log("node kinds check passed: mod_constant, oscillator, generic math, co
   const vtOut = applyVolumeProcessingChain(makePayload([0.5, 1, 0.2]), [volumeNodeValue(vt)], {});
   const sliceCell = (x) => vtOut.fields[(x + res * (0 + res * 0)) * 4];
   check("volume_transform slice mask crops X cells 0-1 to zero and ramps cells 2-3", sliceCell(0) === 0 && sliceCell(1) === 0 && near(sliceCell(2), 0.125, 1e-4) && near(sliceCell(3), 0.375, 1e-4), `${sliceCell(0)},${sliceCell(1)},${sliceCell(2)},${sliceCell(3)}`);
+
+  // v0.71.0 item 3: the Volume Remap Vorticity source is the desktop pressure
+  // magnitude (ModSource::Vorticity, vp_source code 6 = abs(pressure_volume.r)),
+  // read from raw pressure in velocity alpha. With
+  // pressure .25, source range 0..0.5 maps to normalized .5, curve .5 and
+  // target range .5..2.5 gives multiplier 1.5, so density .5 -> .75. The old
+  // zero pressure returned multiplier .5 -> density .25.
+  const pressureRemap = { id: 11, type: "volume_remap", on: true, active: true, source: "vorticity", source_range: [0, 0.5], target_range: [0.5, 2.5], interpolation: "linear", remapping_curve: [0, 1 / 3, 2 / 3, 1], operator: "multiply", masking_source: "none", masking_range: [0, 1], target: "smoke" };
+  const pressurePayload = makePayload([0.5, 1, 0.2]);
+  pressurePayload.pressureScale = 0.25;
+  for (let i = 0; i < cells; i++) pressurePayload.velocity[i * 4 + 3] = (i % 2 === 0 ? 0.25 : -0.25);
+  const pressureRawDensity = pressurePayload.fields[0];
+  const pressureOut = applyVolumeProcessingChain(pressurePayload, [volumeNodeValue(pressureRemap)], {});
+  const pressureDensityAt = (x, y, z) => pressureOut.fields[(x + res * (y + res * z)) * 4];
+  check("volume_remap Vorticity (pressure) source reads raw velocity-alpha pressure: density .5 -> .75 and temp stays 1", near(pressureDensityAt(0, 0, 0), 0.75, 1e-4) && near(pressureDensityAt(1, 0, 0), 0.75, 1e-4) && near(pressureOut.fields[1], 1, 1e-4), `${pressureDensityAt(0, 0, 0)}, ${pressureOut.fields[1]}`);
+  check("volume_remap pressure pass leaves its input unchanged and keeps packed velocity", pressurePayload.fields[0] === pressureRawDensity && near(pressureRawDensity, 0.5, 1e-6) && pressureOut.velocity === pressurePayload.velocity && near(pressureOut.velocity[3], 0.25, 1e-6), `${pressurePayload.fields[0]}, ${pressureOut.velocity[3]}`);
+  const rawPressurePayload = { kind: "webgl1", res, cells, density: new Float32Array(cells).fill(0.5), temperature: new Float32Array(cells).fill(1), fuel: new Float32Array(cells).fill(0.2), velocity: new Float32Array(cells * 3) };
+  const rawPressureOut = applyVolumeProcessingChain(rawPressurePayload, [volumeNodeValue(pressureRemap)], {});
+  check("volume_remap Vorticity (pressure) source is 0 on the raw WebGL 1 path: density .5 -> .25", near(rawPressureOut.density[0], 0.25, 1e-4), String(rawPressureOut.density[0]));
 }
 
 if (failed) { console.log(`node kinds check failed: ${failed}`); process.exit(1); }
