@@ -712,9 +712,9 @@ flame controls and replaces the carried-over look review with real stills:
   off gives bright flames (campfire edge mean 172.67 / 245.85). Tuning tear
   down against EmberGen 288³ stays open.
 - **Timing.** 256³ CPU step medians with seeded fuel and active combustion,
-  curl/tear off / on at defaults: 1 thread 1997.179 / 2492.399 ms, 2 threads
-  1505.619 / 1712.845 ms, 4 threads 834.518 / 1154.647 ms. Shared-VM ranges
-  overlap; no speedup is claimed. Details:
+  curl/tear off / on at defaults: 1 thread 2711.465 / 2914.360 ms, 2 threads
+  2583.526 / 2449.720 ms, 4 threads 1038.059 / 1384.583 ms. Shared-VM ranges
+  overlap and the 2-thread sign flip is noise; no speedup is claimed. Details:
   [docs/releases/v0.67.0.md](docs/releases/v0.67.0.md).
 
 ## Flame look: curling sheets, bending column, smoke/fire split (0.60.0)

@@ -13,7 +13,7 @@
   "gpu": "llvmpipe (LLVM 17.0.6, 256 bits)",
   "driver": "llvmpipe Mesa 24.0.5-1ubuntu1 (LLVM 17.0.6) | Vulkan | Cpu",
   "hardware_gpu": false,
-  "note": "No hardware GPU. All GPU work ran on llvmpipe software Vulkan (extracted Ubuntu 24.04 libvulkan1 1.3.275 + mesa-vulkan-drivers 24.0.5). CPU and GPU timings are on a shared 4-vCPU cloud VM. The v0.67.0 timing fixture seeds fuel to match density and asserts active combustion; values regenerated after review.",
+  "note": "No hardware GPU. All GPU work ran on llvmpipe software Vulkan (extracted Ubuntu 24.04 libvulkan1 1.3.275 + mesa-vulkan-drivers 24.0.5). CPU and GPU timings are on a shared 4-vCPU cloud VM. The v0.67.0 timing fixture seeds fuel to match density, asserts fuel and ignition temperature before every measured step, and sorts a copy of combustion samples for the median; values are from the final seeded run. The shared VM was noisy: at 2 threads the on median is lower than off while the combustion pass rises by 542 ms, so ranges overlap and no speedup or slowdown is claimed.",
   "cases": [
     {
       "id": "sheet_256_threads_1_off",
@@ -21,19 +21,19 @@
       "status": "measured",
       "metric": "ms/step",
       "unit": "ms",
-      "value": 1997.179,
-      "minimum": 1820.245,
-      "median": 1997.179,
-      "maximum": 2427.113,
+      "value": 2711.465,
+      "minimum": 2234.123,
+      "median": 2711.465,
+      "maximum": 3105.404,
       "runs": [
-        2225.366,
-        1861.948,
-        1997.179,
-        1820.245,
-        2427.113
+        3105.404,
+        2711.465,
+        2920.553,
+        2234.123,
+        2371.992
       ],
       "machine": "pfwjag8orq",
-      "detail": "256\u00b3 CPU solver, 1 worker threads, 5 ABBA interleaved rounds, fixed 1 substep, seeded dense field with matching seed fuel (combustion active and asserted); curl=0 tear=0; combustion pass 97.638 ms median; baseline"
+      "detail": "256\u00b3 CPU solver, 1 worker threads, 5 ABBA interleaved rounds, fixed 1 substep, seeded dense field with matching seed fuel (fuel and ignition temperature preconditions asserted before every measured step); curl=0 tear=0; combustion pass 70.154 ms median; baseline"
     },
     {
       "id": "sheet_256_threads_1_on",
@@ -41,19 +41,19 @@
       "status": "measured",
       "metric": "ms/step",
       "unit": "ms",
-      "value": 2492.399,
-      "minimum": 2192.542,
-      "median": 2492.399,
-      "maximum": 2762.649,
+      "value": 2914.36,
+      "minimum": 2496.699,
+      "median": 2914.36,
+      "maximum": 3262.232,
       "runs": [
-        2375.619,
-        2723.806,
-        2492.399,
-        2192.542,
-        2762.649
+        2992.572,
+        2914.36,
+        2496.699,
+        3262.232,
+        2864.775
       ],
       "machine": "pfwjag8orq",
-      "detail": "256\u00b3 CPU solver, 1 worker threads, 5 ABBA interleaved rounds, fixed 1 substep, seeded dense field with matching seed fuel (combustion active and asserted); curl=3.2 tear=6.0 defaults; combustion pass 438.220 ms median; +24.8% median increase"
+      "detail": "256\u00b3 CPU solver, 1 worker threads, 5 ABBA interleaved rounds, fixed 1 substep, seeded dense field with matching seed fuel (fuel and ignition temperature preconditions asserted before every measured step); curl=3.2 tear=6.0 defaults; combustion pass 575.527 ms median; +7.5% median change (shared-VM noise; ranges overlap)"
     },
     {
       "id": "sheet_256_threads_2_off",
@@ -61,19 +61,19 @@
       "status": "measured",
       "metric": "ms/step",
       "unit": "ms",
-      "value": 1505.619,
-      "minimum": 1280.324,
-      "median": 1505.619,
-      "maximum": 1952.46,
+      "value": 2583.526,
+      "minimum": 1420.545,
+      "median": 2583.526,
+      "maximum": 2839.285,
       "runs": [
-        1952.46,
-        1280.324,
-        1429.046,
-        1516.38,
-        1505.619
+        2839.285,
+        2695.463,
+        2583.526,
+        1428.702,
+        1420.545
       ],
       "machine": "pfwjag8orq",
-      "detail": "256\u00b3 CPU solver, 2 worker threads, 5 ABBA interleaved rounds, fixed 1 substep, seeded dense field with matching seed fuel (combustion active and asserted); curl=0 tear=0; combustion pass 56.878 ms median; baseline"
+      "detail": "256\u00b3 CPU solver, 2 worker threads, 5 ABBA interleaved rounds, fixed 1 substep, seeded dense field with matching seed fuel (fuel and ignition temperature preconditions asserted before every measured step); curl=0 tear=0; combustion pass 90.920 ms median; baseline"
     },
     {
       "id": "sheet_256_threads_2_on",
@@ -81,19 +81,19 @@
       "status": "measured",
       "metric": "ms/step",
       "unit": "ms",
-      "value": 1712.845,
-      "minimum": 1554.124,
-      "median": 1712.845,
-      "maximum": 2059.178,
+      "value": 2449.72,
+      "minimum": 2078.606,
+      "median": 2449.72,
+      "maximum": 3024.52,
       "runs": [
-        2059.178,
-        1554.124,
-        1865.632,
-        1712.845,
-        1624.331
+        3024.52,
+        2264.96,
+        2879.997,
+        2078.606,
+        2449.72
       ],
       "machine": "pfwjag8orq",
-      "detail": "256\u00b3 CPU solver, 2 worker threads, 5 ABBA interleaved rounds, fixed 1 substep, seeded dense field with matching seed fuel (combustion active and asserted); curl=3.2 tear=6.0 defaults; combustion pass 378.400 ms median; +13.8% median increase"
+      "detail": "256\u00b3 CPU solver, 2 worker threads, 5 ABBA interleaved rounds, fixed 1 substep, seeded dense field with matching seed fuel (fuel and ignition temperature preconditions asserted before every measured step); curl=3.2 tear=6.0 defaults; combustion pass 633.389 ms median; -5.2% median change (shared-VM noise; ranges overlap)"
     },
     {
       "id": "sheet_256_threads_4_off",
@@ -101,19 +101,19 @@
       "status": "measured",
       "metric": "ms/step",
       "unit": "ms",
-      "value": 834.518,
-      "minimum": 665.487,
-      "median": 834.518,
-      "maximum": 1205.013,
+      "value": 1038.059,
+      "minimum": 859.67,
+      "median": 1038.059,
+      "maximum": 1193.478,
       "runs": [
-        1205.013,
-        885.688,
-        665.487,
-        734.9,
-        834.518
+        1193.478,
+        1038.059,
+        859.67,
+        947.29,
+        1073.202
       ],
       "machine": "pfwjag8orq",
-      "detail": "256\u00b3 CPU solver, 4 worker threads, 5 ABBA interleaved rounds, fixed 1 substep, seeded dense field with matching seed fuel (combustion active and asserted); curl=0 tear=0; combustion pass 46.617 ms median; baseline"
+      "detail": "256\u00b3 CPU solver, 4 worker threads, 5 ABBA interleaved rounds, fixed 1 substep, seeded dense field with matching seed fuel (fuel and ignition temperature preconditions asserted before every measured step); curl=0 tear=0; combustion pass 64.961 ms median; baseline"
     },
     {
       "id": "sheet_256_threads_4_on",
@@ -121,19 +121,19 @@
       "status": "measured",
       "metric": "ms/step",
       "unit": "ms",
-      "value": 1154.647,
-      "minimum": 1039.773,
-      "median": 1154.647,
-      "maximum": 1286.083,
+      "value": 1384.583,
+      "minimum": 1110.481,
+      "median": 1384.583,
+      "maximum": 1539.176,
       "runs": [
-        1286.083,
-        1154.647,
-        1039.773,
-        1040.773,
-        1241.171
+        1384.583,
+        1110.481,
+        1539.176,
+        1483.201,
+        1183.105
       ],
       "machine": "pfwjag8orq",
-      "detail": "256\u00b3 CPU solver, 4 worker threads, 5 ABBA interleaved rounds, fixed 1 substep, seeded dense field with matching seed fuel (combustion active and asserted); curl=3.2 tear=6.0 defaults; combustion pass 372.311 ms median; +38.4% median increase"
+      "detail": "256\u00b3 CPU solver, 4 worker threads, 5 ABBA interleaved rounds, fixed 1 substep, seeded dense field with matching seed fuel (fuel and ignition temperature preconditions asserted before every measured step); curl=3.2 tear=6.0 defaults; combustion pass 460.223 ms median; +33.4% median change (shared-VM noise; ranges overlap)"
     },
     {
       "id": "gpu_sheet_parity",

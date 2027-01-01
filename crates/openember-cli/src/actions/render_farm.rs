@@ -1921,6 +1921,9 @@ impl CpuRunner {
             self.sim.substeps,
             time,
         );
+        // CPU fallback mirrors the GPU inject pass: fuel takes the unmasked
+        // emitter density target before masks are applied.
+        let fuel_target = fields.density.clone();
         apply_masks(&mut fields, self.grid, &self.masks);
         let [nx, ny, nz] = self.grid.size;
         if !fields.size.contains(&0) {
@@ -1940,6 +1943,10 @@ impl CpuRunner {
                         let w = fields.weight[source].clamp(0.0, 1.0);
                         self.volume.density[index] +=
                             (fields.density[source] - self.volume.density[index]) * w;
+                        {
+                            let fuel = self.solver.fuel_mut();
+                            fuel[index] += (fuel_target[source] - fuel[index]) * w;
+                        }
                         self.volume.temperature[index] +=
                             (fields.temperature[source] - self.volume.temperature[index]) * w;
                         for axis in 0..3 {

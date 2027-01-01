@@ -86,6 +86,16 @@ fn measure_sheet_cost_at_256() {
             };
             for slot in order {
                 let (solver, volume, p) = &mut solvers[slot];
+                let burning = volume
+                    .temperature
+                    .iter()
+                    .zip(solver.fuel())
+                    .any(|(&t, &f)| f > 0.0 && t >= p.ignition_temperature);
+                assert!(
+                    burning,
+                    "precondition: fuel and ignition temperature must be present for the {threads}-thread sheet={} step",
+                    if slot == 1 { "on" } else { "off" }
+                );
                 let start = Instant::now();
                 solver.step(volume, p).expect("step");
                 let ms = start.elapsed().as_secs_f64() * 1000.0;
@@ -103,11 +113,6 @@ fn measure_sheet_cost_at_256() {
             let mut sorted_combust = combust[slot].clone();
             sorted_combust.sort_by(|a, b| a.partial_cmp(b).unwrap());
             let combust_median = sorted_combust[mid];
-            assert!(
-                combust_median > 0.0,
-                "combustion must be active for the {threads}-thread sheet={} run",
-                if *on { "on" } else { "off" }
-            );
             let runs_json: Vec<String> = times[slot].iter().map(|v| format!("{v:.3}")).collect();
             println!(
                 "SHEET_TIMING threads={threads} sheet={} step_ms={:.3} min={:.3} max={:.3} combust_ms={:.3} runs=[{}]",
