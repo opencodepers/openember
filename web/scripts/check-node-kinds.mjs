@@ -632,6 +632,19 @@ console.log("node kinds check passed: mod_constant, oscillator, generic math, co
   check("v0.71.0 blend uses processed volume: density .196875 -> .18140625, temperature .342 -> .3024", blendPlans[0].on === true && blendPlans[1].on === true && near(blendOut.fields[0], 0.18140625, 1e-4) && near(blendOut.fields[1], 0.3024, 1e-4) && near(blendBeforeDen, 0.196875, 1e-4) && near(blendBeforeTmp, 0.342, 1e-4), `before den ${blendBeforeDen.toFixed(6)} tmp ${blendBeforeTmp.toFixed(6)}; after den ${blendOut.fields[0].toFixed(8)} tmp ${blendOut.fields[1].toFixed(4)}`);
   check("v0.71.0 blend uses processed volume: fuel stays the processed .09 and input payload is unchanged", near(blendOut.fields[2], 0.09, 1e-4) && near(blendPayload.fields[0], 0.5) && near(blendPayload.fields[1], 0.8), `${blendOut.fields[2]}, ${blendPayload.fields[0]}, ${blendPayload.fields[1]}`);
 
+  // Default mix and max blend the processed volume with itself (the second
+  // operand is the processed volume at the Blend step), so they keep the
+  // upstream result; multiply and add still change it.
+  const blendModeOut = (mode, factor, id) => {
+    const node = { ...downstreamBlend, id, mode, factor };
+    const wires = { nodes: [sim, { id: 17, type: "emitter" }, upstreamScale, node, render], links: [flow(1, id, "volume"), flow(1, id, "simulation"), flow(id, 4, "volume")] };
+    return applyVolumeProcessingChain(makePayload([0.5, 0.8, 0.2]), [volumeNodeValue(upstreamScale), volumeNodeValue(node, wires)], {});
+  };
+  const mixOut = blendModeOut("mix", 0.5, 18);
+  const maxOut = blendModeOut("max", 1.0, 19);
+  check("v0.71.0 blend mix after upstream keeps the processed result .225 / .36 (self-blend)", near(mixOut.fields[0], 0.225, 1e-4) && near(mixOut.fields[1], 0.36, 1e-4), `${mixOut.fields[0]}, ${mixOut.fields[1]}`);
+  check("v0.71.0 blend max after upstream keeps the processed result .225 / .36 (self-blend)", near(maxOut.fields[0], 0.225, 1e-4) && near(maxOut.fields[1], 0.36, 1e-4), `${maxOut.fields[0]}, ${maxOut.fields[1]}`);
+
   const vblur = { id: 9, type: "volume_blur", on: true, post_process: "sharpen", sharpen: [0.5, 0, 0, 0, 0], styles: [1, 1, 1, 1], motion_blur_intensity: 0.5, dilate: [0, 0, 0, 0, 0], dilate_softness: 0 };
   const grad = makePayload([0, 0, 0]);
   for (let i = 0; i < cells; i++) grad.fields[i * 4] = (i % res) * 0.25;
