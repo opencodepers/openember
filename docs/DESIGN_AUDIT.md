@@ -953,6 +953,21 @@ Safari, Firefox or phone check was made.
   by eye on this VM (no Playwright Chromium or display here); owner eye-check
   is wrapping and contrast of that row in dark and light at 390 px and 1440 px.
 
+## v0.72.0 item 5: smoke age channel note and workbench case (2027-01-01)
+
+- **UI text change, no new control.** The web Volume Processing node note in
+  `web/src/app.js` no longer says the web fields have no age channel; it says
+  the web fields carry smoke age (Blend age switch and target-all remap).
+  `web/src/workbench.js` adds the card `Smoke age channel note (0.72.0)` with
+  the new note text using the existing `nodeValueLine` pattern; no token,
+  colour, font-size, spacing or layout change was made.
+- **Workbench coverage.** `web/scripts/workbench-shots.mjs` captures the new
+  card as `age-channel-note` for dark/light, comfortable/compact, 1440/390.
+- **Defects fixed in this turn.** No visual defect was observed by eye on this
+  VM (no Chromium or display); owner eye-check is wrapping and contrast of the
+  new card and the updated Volume Processing note in dark and light at 390 px
+  and 1440 px. CI `workbench-shots` produces the fresh screenshots.
+
 ## v0.72.0 item 4: mesh rotation rows and workbench case (2027-01-01)
 
 - **New node rows and workbench case.** The Shape mesh panel, Import panel and

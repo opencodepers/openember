@@ -313,6 +313,7 @@ export async function loadEngine(url) {
         temperature: new Float32Array(buffer, ex.oe_temperature_ptr(), cells),
         velocity: new Float32Array(buffer, ex.oe_velocity_ptr(), cells * 3),
         fuel: new Float32Array(buffer, ex.oe_fuel_ptr(), cells),
+        age: typeof ex.oe_age_ptr === "function" ? new Float32Array(buffer, ex.oe_age_ptr(), cells) : new Float32Array(cells),
       };
     },
   };

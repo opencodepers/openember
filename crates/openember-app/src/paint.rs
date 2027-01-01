@@ -300,7 +300,12 @@ impl State {
                     self.renderer
                         .set_fuel_gpu(&self.device, solver.fuel_texture());
                 } else {
-                    self.renderer.clear_age_gpu(&self.device);
+                    let age = self
+                        .solver
+                        .read_age()
+                        .map_err(|error| AppError::Simulation(error.to_string()))?;
+                    self.renderer
+                        .set_age(&self.device, &self.queue, self.grid, &age)?;
                     let fuel = self
                         .solver
                         .read_fuel()
@@ -381,7 +386,12 @@ impl State {
                     self.renderer
                         .set_age_gpu(&self.device, solver.age_texture());
                 } else {
-                    self.renderer.clear_age_gpu(&self.device);
+                    let age = self
+                        .solver
+                        .read_age()
+                        .map_err(|error| AppError::Simulation(error.to_string()))?;
+                    self.renderer
+                        .set_age(&self.device, &self.queue, self.grid, &age)?;
                 }
                 let fuel = self
                     .solver

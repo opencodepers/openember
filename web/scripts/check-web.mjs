@@ -1041,6 +1041,45 @@ try {
       vOn.chain.length === 1 && vOn.chain[0].type === "volume_remap" && vOff.chain.length === 0 && vAgain.chain.length === 1 && vChanged && Math.abs(vOn.probe.mean - vAgain.probe.mean) < 0.01 && vOn.probe.brightPixels > 5 && vOff.probe.brightPixels > 5,
       `chain ${JSON.stringify(vOn.chain.map((c) => c.type))} / off ${JSON.stringify(vOff.chain)}; mean on ${vOn.probe.mean} vs off ${vOff.probe.mean}, again ${vAgain.probe.mean}; bright ${vOn.probe.brightPixels}/${vOff.probe.brightPixels}`);
 
+    // v0.72.0 item 5: the solver carries a smoke age channel in seconds,
+    // read through fields() stats like density and temperature (ageSum and
+    // ageMax). A Volume Remap with target all and multiplier 2 scales age
+    // with density and temperature through the volume chain.
+    section("Smoke age channel through the solver and volume chain");
+    const ageProject = (name, active) => {
+      const p = volumeProject(name, false);
+      const g = p.document.graph;
+      const node = g.nodes.find((n) => n.type === "volume_remap");
+      Object.assign(node, {
+        active, source: "constant", constant_amplitude: 1.0, target: "all", operator: "multiply",
+        source_range: [0, 1], target_range: [1, 2], interpolation: "linear",
+        remapping_curve: [0, 1 / 3, 2 / 3, 1], masking_source: "none", masking_range: [0, 1],
+      });
+      return p;
+    };
+    const probeAge = async (name, frames, active) => {
+      await openTempProject(name, ageProject(name, active));
+      await page.click("#btn-reset");
+      await page.evaluate((n) => window.__openember.stepFrames(n), frames);
+      const chain = await page.evaluate(() => window.__openember.volumeChain());
+      const probe = await page.evaluate(() => window.__openember.renderNow());
+      const volume = await page.evaluate(() => window.__openember.volumeProcessing());
+      // The solver fields() stats are the raw state; the processed payload
+      // stats are recorded on the last volume pass when a chain ran.
+      const stats = active ? volume.last?.stats : await page.evaluate(() => window.__openember.fields());
+      return { stats, chain, probe: { mean: probe.mean, hash: probe.hash, bright: probe.brightPixels } };
+    };
+    const age10 = await probeAge("age-10", 10, false);
+    const age20 = await probeAge("age-20", 20, false);
+    const age20Remap = await probeAge("age-20-remap", 20, true);
+    numbers.smokeAge = { age10: age10.stats, age20: age20.stats, age20Remap: { stats: age20Remap.stats, chain: age20Remap.chain, probe: age20Remap.probe } };
+    ok("the solver exposes smoke age in seconds like density and temperature and it grows with frame time",
+      age10.stats.ageMax > 0 && age10.stats.ageSum > 0 && age20.stats.ageMax > age10.stats.ageMax && age20.stats.ageSum >= age10.stats.ageSum,
+      `10 frames ageSum ${age10.stats.ageSum}, ageMax ${age10.stats.ageMax}; 20 frames ageSum ${age20.stats.ageSum}, ageMax ${age20.stats.ageMax}`);
+    ok("a target-all Volume Remap scales smoke age and density through the volume chain",
+      age20Remap.chain.length === 1 && age20Remap.chain[0].type === "volume_remap" && Boolean(age20Remap.stats) && age20Remap.stats.ageMax > age20.stats.ageMax * 1.5 && age20Remap.stats.densitySum > age20.stats.densitySum * 1.5,
+      `ageMax ${age20.stats.ageMax} -> ${age20Remap.stats?.ageMax}, densitySum ${age20.stats.densitySum} -> ${age20Remap.stats?.densitySum}, probe mean ${age20.probe.mean} -> ${age20Remap.probe.mean}`);
+
     // v0.71.0 item 2: the same 64³ fixture with Blur + Volume Remap runs on
     // the main thread with ?worker=0 (before) and in the solver worker by
     // default (after). Both captures must be identical; the page timer gap

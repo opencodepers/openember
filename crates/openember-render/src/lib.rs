@@ -224,6 +224,8 @@ pub struct VolumeRenderer {
     temperature: wgpu::Texture,
     fuel: wgpu::Texture,
     fuel_size: [u32; 3],
+    age: wgpu::Texture,
+    age_size: [u32; 3],
     particle_pipeline: wgpu::RenderPipeline,
     particle_view: wgpu::TextureView,
     _particle_texture: wgpu::Texture,
@@ -706,6 +708,7 @@ impl VolumeRenderer {
         });
         let particle_view = dummy_particle.create_view(&wgpu::TextureViewDescriptor::default());
         let fuel = field_texture(device, "fuel", [1, 1, 1]);
+        let age = field_texture(device, "age", [1, 1, 1]);
         let volume_bind_group = make_volume_bind_group(
             device,
             &volume_layout,
@@ -851,6 +854,8 @@ impl VolumeRenderer {
             temperature,
             fuel,
             fuel_size: [1, 1, 1],
+            age,
+            age_size: [1, 1, 1],
             particle_pipeline,
             particle_view,
             _particle_texture: dummy_particle,
@@ -1042,6 +1047,33 @@ impl VolumeRenderer {
         self.aux.set_fuel(None);
         self.volume_bind_group_dirty = true;
         self.refresh_bind_group(device);
+    }
+
+    /// Uploads a smoke age field in seconds for the CPU solver snapshot path.
+    /// The grid size must match the volume set for this frame.
+    pub fn set_age(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        grid: Grid,
+        age: &[f32],
+    ) -> Result<(), RenderError> {
+        let cells = grid.cell_count();
+        if age.len() != cells {
+            return Err(RenderError::DimensionMismatch {
+                expected: cells,
+                found: age.len(),
+            });
+        }
+        if grid.size != self.age_size {
+            self.age = field_texture(device, "age", grid.size);
+            self.age_size = grid.size;
+        }
+        upload_field(queue, &self.age, age, grid.size);
+        self.aux.set_age(Some(&self.age));
+        self.volume_bind_group_dirty = true;
+        self.refresh_bind_group(device);
+        Ok(())
     }
 
     /// Points the beauty pass at a live smoke age texture. The caller keeps

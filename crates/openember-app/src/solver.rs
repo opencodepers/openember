@@ -172,6 +172,15 @@ impl AppSolver {
         }
     }
 
+    /// Reads the smoke age field in seconds. The CPU solver owns it on the
+    /// host; the GPU solver keeps it in its own texture.
+    pub fn read_age(&self) -> Result<Vec<f32>, openember_gpu::GpuError> {
+        match self {
+            Self::Gpu(_) => Ok(Vec::new()),
+            Self::Cpu(cpu) => Ok(cpu.solver.age().to_vec()),
+        }
+    }
+
     /// Pressure field on the host.
     pub fn pressure(&self) -> Result<Vec<f32>, openember_gpu::GpuError> {
         match self {
@@ -302,7 +311,7 @@ impl AppSolver {
                     }
                 }
                 let lift = if side { 0.02 } else { 0.3 } * (heat / 1.5).clamp(0.3, 3.0);
-                let fuel = cpu.solver.fuel_mut();
+                let (fuel, age) = cpu.solver.fuel_age_mut();
                 for i in 0..added.len() {
                     if added[i] <= 0.0 && heights[i] <= 0.0 {
                         continue;
@@ -311,6 +320,7 @@ impl AppSolver {
                     cpu.volume.temperature[i] = cpu.volume.temperature[i].max(heights[i]);
                     cpu.volume.velocity[i][1] += lift * (added[i] / 2.8).clamp(0.0, 1.0);
                     fuel[i] = (fuel[i] + added[i] * 0.5).min(4.0);
+                    age[i] = 0.0;
                 }
             }
         }

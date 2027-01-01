@@ -16,11 +16,11 @@
 // - Volume Remap: source code, range, curve interpolation, operator and mask
 //   range with the desktop codes; sources read the current processed fields,
 //   including raw pressure from velocity alpha (WebGL 2 only).
-// - Volume Blend / Blend: cell arithmetic from render `blend.rs` for smoke
-//   and temperature. The second volume is the processed volume at the Blend
-//   step (the result of the upstream chain nodes), because the web page has
-//   one solver output (desktop blends a second solver). The age field does not
-//   exist in the web packed fields.
+// - Volume Blend / Blend: cell arithmetic from render `blend.rs` for smoke,
+//   temperature and smoke age. The second volume is the processed volume at
+//   the Blend step (the result of the upstream chain nodes), because the web
+//   page has one solver output (desktop blends a second solver). Smoke age
+//   travels with the density/temperature/fuel copy through the chain.
 // - Volume Blur: motion blur, sharpen and dilate follow the desktop shader
 //   shape (back/self/ahead along velocity or ±X), with the fuel channel done
 //   along X as the shader does. Limit: the shader's sample-time post process is
@@ -84,15 +84,16 @@ function payloadFields(payload, maxCells = VOLUME_CPU_MAX_CELLS) {
   // Check the CPU limit before copying or allocating any channel arrays.
   if (cells > maxCells) return null;
   if (payload.fields instanceof Float32Array) {
-    const den = new Float32Array(cells), tmp = new Float32Array(cells), fuel = new Float32Array(cells);
+    const den = new Float32Array(cells), tmp = new Float32Array(cells), fuel = new Float32Array(cells), age = new Float32Array(cells);
     const src = payload.fields;
     if (src.length < cells * 4) return null;
     for (let i = 0; i < cells; i++) {
       den[i] = finite(src[i * 4], 0);
       tmp[i] = finite(src[i * 4 + 1], 0);
       fuel[i] = finite(src[i * 4 + 2], 0);
+      age[i] = Math.max(0, finite(src[i * 4 + 3], 0));
     }
-    return { packed: true, res, cells, den, tmp, fuel, payload };
+    return { packed: true, res, cells, den, tmp, fuel, age, payload };
   }
   if (payload.density instanceof Float32Array && payload.temperature instanceof Float32Array && payload.fuel instanceof Float32Array) {
     return {
@@ -100,6 +101,7 @@ function payloadFields(payload, maxCells = VOLUME_CPU_MAX_CELLS) {
       den: Float32Array.from(payload.density),
       tmp: Float32Array.from(payload.temperature),
       fuel: Float32Array.from(payload.fuel),
+      age: payload.age instanceof Float32Array && payload.age.length >= cells ? Float32Array.from(payload.age.subarray(0, cells)) : new Float32Array(cells),
       payload,
     };
   }
@@ -107,19 +109,20 @@ function payloadFields(payload, maxCells = VOLUME_CPU_MAX_CELLS) {
 }
 
 function repack(fields) {
-  const { payload, res, cells, den, tmp, fuel } = fields;
+  const { payload, res, cells, den, tmp, fuel, age } = fields;
   if (fields.packed) {
     const out = new Float32Array(cells * 4);
     for (let i = 0; i < cells; i++) {
       out[i * 4] = den[i];
       out[i * 4 + 1] = tmp[i];
       out[i * 4 + 2] = fuel[i];
+      out[i * 4 + 3] = age[i];
     }
     return { ...payload, kind: payload.kind || "webgl2", res, cells, fields: out, velocity: fields.velocity || payload.velocity };
   }
   return {
     ...payload, res, cells,
-    density: den, temperature: tmp, fuel,
+    density: den, temperature: tmp, fuel, age,
     velocity: fields.velocity || payload.velocity,
   };
 }
@@ -227,8 +230,8 @@ function sampleCellStride(arr, res, cx, cy, cz, stride, channel) {
 }
 
 function transformFields(fields, plan) {
-  const { res, den, tmp, fuel, payload } = fields;
-  const od = new Float32Array(den.length), ot = new Float32Array(tmp.length), of = new Float32Array(fuel.length);
+  const { res, den, tmp, fuel, age, payload } = fields;
+  const od = new Float32Array(den.length), ot = new Float32Array(tmp.length), of = new Float32Array(fuel.length), oa = new Float32Array(age.length);
   const xform = plan.xform_on !== false;
   const sliceOn = Boolean(plan.slice_on);
   const axis = clamp(Math.trunc(finite(plan.slice_axis, 0)), 0, 2);
@@ -250,15 +253,16 @@ function transformFields(fields, plan) {
     let d = sampleCell(den, res, cx, cy, cz);
     let t = sampleCell(tmp, res, cx, cy, cz);
     let f = sampleCell(fuel, res, cx, cy, cz);
+    let a = Math.max(0, sampleCell(age, res, cx, cy, cz));
     if (sliceOn) {
       const p = [px, py, pz];
       const u = (p[axis] + 1) * 0.5;
       const k = volumeSliceSample({
         slice_on: true, slice_offset: plan.slice_offset, slice_width: plan.slice_width, slice_ramp: plan.slice_ramp,
       }, u);
-      d *= k; t *= k; f *= k;
+      d *= k; t *= k; f *= k; a *= k;
     }
-    od[i] = d; ot[i] = t; of[i] = f;
+    od[i] = d; ot[i] = t; of[i] = f; oa[i] = a;
     if (ov) {
       for (let c = 0; c < 3; c++) ov[i * velStride + c] = sampleCellStride(vel, res, cx, cy, cz, velStride, c);
       // The packed velocity alpha is raw pressure; like desktop sample_pressure
@@ -266,7 +270,7 @@ function transformFields(fields, plan) {
       if (packedVel) ov[i * velStride + 3] = vel[i * velStride + 3];
     }
   }
-  fields.den = od; fields.tmp = ot; fields.fuel = of;
+  fields.den = od; fields.tmp = ot; fields.fuel = of; fields.age = oa;
   if (ov) {
     fields.velocity = ov;
     fields.payload = { ...payload, velocity: ov };
@@ -332,7 +336,7 @@ const INTERP_NAMES = ["linear", "smooth", "constant"];
 const OP_NAMES = ["replace", "add_sub", "min", "max", "multiply"];
 
 function applyVolumeRemap(fields, plan, time) {
-  const { res, den, tmp, fuel, payload } = fields;
+  const { res, den, tmp, fuel, age, payload } = fields;
   const p = {
     source_range: plan.source_range, target_range: plan.target_range,
     masking_range: plan.masking_range, remapping_curve: plan.curve,
@@ -343,7 +347,7 @@ function applyVolumeRemap(fields, plan, time) {
   const target = Math.trunc(finite(plan.target, 1));
   const src = Math.trunc(finite(plan.source, 0));
   const masking = Math.trunc(finite(plan.masking, 0));
-  const od = new Float32Array(den.length), ot = new Float32Array(tmp.length), of = new Float32Array(fuel.length);
+  const od = new Float32Array(den.length), ot = new Float32Array(tmp.length), of = new Float32Array(fuel.length), oa = new Float32Array(age.length);
   for (let z = 0; z < res; z++) for (let y = 0; y < res; y++) for (let x = 0; x < res; x++) {
     const i = cellAt(x, y, z, res);
     const px = ((x + 0.5) / res) * 2 - 1, py = ((y + 0.5) / res) * 2 - 1, pz = ((z + 0.5) / res) * 2 - 1;
@@ -360,28 +364,30 @@ function applyVolumeRemap(fields, plan, time) {
     if (all || target === 1) od[i] = map(den[i]); else od[i] = den[i];
     if (all || target === 2 || target === 4) ot[i] = map(tmp[i]); else ot[i] = tmp[i];
     if (all || target === 3) of[i] = map(fuel[i]); else of[i] = fuel[i];
+    if (all) oa[i] = Math.max(0, map(age[i])); else oa[i] = age[i];
   }
-  fields.den = od; fields.tmp = ot; fields.fuel = of;
+  fields.den = od; fields.tmp = ot; fields.fuel = of; fields.age = oa;
 }
 
 function applyBlend(fields, plan, processed) {
-  const { den, tmp, fuel } = fields;
+  const { den, tmp, fuel, age } = fields;
   const mode = plan.mode || "mix", factor = finite(plan.factor, 0.5);
-  const smoke = plan.smoke !== false, temp = plan.temperature !== false;
-  if (!smoke && !temp) return;
+  const smoke = plan.smoke !== false, temp = plan.temperature !== false, ageOn = plan.age !== false;
+  if (!smoke && !temp && !ageOn) return;
   const od = smoke ? new Float32Array(den.length) : den;
   const ot = temp ? new Float32Array(tmp.length) : tmp;
+  const oa = ageOn ? new Float32Array(age.length) : age;
   for (let i = 0; i < den.length; i++) {
     if (smoke) od[i] = Math.max(0, volumeBlendCell(mode, den[i], processed.den[i], factor));
     if (temp) ot[i] = Math.max(0, volumeBlendCell(mode, tmp[i], processed.tmp[i], factor));
+    if (ageOn) oa[i] = Math.max(0, volumeBlendCell(mode, age[i], processed.age[i], factor));
   }
-  fields.den = od; fields.tmp = ot;
-  // Fuel has no age/blend channel on desktop; keep it unchanged.
+  fields.den = od; fields.tmp = ot; fields.age = oa;
   void fuel;
 }
 
 function applyVolumeBlur(fields, plan) {
-  const { res, den, tmp, fuel, payload } = fields;
+  const { res, den, tmp, fuel, age, payload } = fields;
   const mode = Math.trunc(finite(plan.mode, 0));
   if (mode === 0) return;
   const styles = Array.isArray(plan.styles) ? plan.styles : [0, 0, 0, 0];
@@ -389,7 +395,7 @@ function applyVolumeBlur(fields, plan) {
   const sharpen = Array.isArray(plan.sharpen) ? plan.sharpen : [0, 0, 0, 0, 0];
   const dilate = Array.isArray(plan.dilate) ? plan.dilate : [0, 0, 0, 0, 0];
   const softness = clamp(finite(plan.dilate_softness, 0), 0, 1);
-  const od = new Float32Array(den.length), ot = new Float32Array(tmp.length), of = new Float32Array(fuel.length);
+  const od = new Float32Array(den.length), ot = new Float32Array(tmp.length), of = new Float32Array(fuel.length), oa = new Float32Array(age.length);
   if (mode === 1) {
     const sDen = Math.trunc(finite(styles[0], 0)), sTmp = Math.trunc(finite(styles[1], 0)), sFuel = Math.trunc(finite(styles[2], 0));
     for (let z = 0; z < res; z++) for (let y = 0; y < res; y++) for (let x = 0; x < res; x++) {
@@ -402,7 +408,7 @@ function applyVolumeBlur(fields, plan) {
         const ahead = sampleCell(arr, res, x + ox, y + oy, z + oz);
         return style === 1 ? 0.5 * (back + ahead) : 0.25 * back + 0.5 * arr[i] + 0.25 * ahead;
       };
-      od[i] = motionSample(den, sDen); ot[i] = motionSample(tmp, sTmp);
+      od[i] = motionSample(den, sDen); ot[i] = motionSample(tmp, sTmp); oa[i] = Math.max(0, motionSample(age, sDen));
       if (sFuel <= 0) of[i] = fuel[i];
       else {
         const reach = Math.max(1, motion * sFuel);
@@ -420,9 +426,11 @@ function applyVolumeBlur(fields, plan) {
       const ringTmp = 0.5 * (sampleCell(tmp, res, x - 1, y, z) + sampleCell(tmp, res, x + 1, y, z));
       const reach = Math.max(1, motion * Math.max(1, Math.trunc(finite(styles[2], 1))));
       const fRing = 0.5 * (sampleCell(fuel, res, x - reach, y, z) + sampleCell(fuel, res, x + reach, y, z));
+      const ringAge = 0.5 * (sampleCell(age, res, x - 1, y, z) + sampleCell(age, res, x + 1, y, z));
       od[i] = Math.max(den[i] + gDen * (den[i] - ringDen), 0);
       ot[i] = Math.max(tmp[i] + gTmp * (tmp[i] - ringTmp), 0);
       of[i] = Math.max(fuel[i] + gFuel * (fuel[i] - fRing), 0);
+      oa[i] = Math.max(age[i] + gDen * (age[i] - ringAge), 0);
     }
   } else if (mode === 3) {
     const rDen = Math.max(0, finite(dilate[0], 0) + finite(dilate[4], 0));
@@ -440,9 +448,10 @@ function applyVolumeBlur(fields, plan) {
       od[i] = grow(den, x, y, z, i, rDen, false);
       ot[i] = grow(tmp, x, y, z, i, rTmp, false);
       of[i] = grow(fuel, x, y, z, i, rFuel, true);
+      oa[i] = Math.max(0, grow(age, x, y, z, i, rDen, false));
     }
   }
-  fields.den = od; fields.tmp = ot; fields.fuel = of;
+  fields.den = od; fields.tmp = ot; fields.fuel = of; fields.age = oa;
 }
 
 // Applies one ordered chain to a payload copy. Pure: returns a new payload and
@@ -461,6 +470,7 @@ export function applyVolumeProcessingChain(payload, chain, opts = {}) {
       case "blur":
         fields.den = starBlur(fields.den, fields.res, plan.radius, plan.passes);
         fields.tmp = starBlur(fields.tmp, fields.res, plan.radius, plan.passes);
+        fields.age = starBlur(fields.age, fields.res, plan.radius, plan.passes).map((v) => Math.max(0, v));
         break;
       case "remap": {
         const out = new Float32Array(fields.den.length);
@@ -486,7 +496,7 @@ export function applyVolumeProcessingChain(payload, chain, opts = {}) {
       case "volume_blend": {
         // The second operand is the processed volume at this point in the
         // chain (upstream nodes applied), not the unprocessed solver snapshot.
-        const processed = { den: fields.den, tmp: fields.tmp, fuel: fields.fuel };
+        const processed = { den: fields.den, tmp: fields.tmp, fuel: fields.fuel, age: fields.age };
         applyBlend(fields, plan, processed);
         break;
       }
