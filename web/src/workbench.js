@@ -521,6 +521,13 @@ import { ICONS } from "./icons.js";
     row("error", wbImportErr)
   ));
 
+  // 0.69.0 volume node kinds: evaluated plan readouts in on, off and long states.
+  specs.push(card("Volume node evaluated plans",
+    row("default on", nodeValueLine("wb-volume-value", 'Evaluated value at frame 12 (60 fps): {"on":true,"kind":"blur","radius":2,"passes":2}')),
+    row("off", nodeValueLine("wb-volume-value-off", 'Evaluated value at frame 12 (60 fps): {"on":false,"kind":"blur","radius":0,"passes":0}')),
+    row("long plan", nodeValueLine("wb-volume-value-long", 'Evaluated value at frame 12 (60 fps): {"on":true,"kind":"volume_remap","source":"smoke","source_range":[0,2],"target_range":[0.1,1.5],"interpolation":"smooth","remapping_curve":[0,0.2,0.8,1],"operator":"add_sub","masking_source":"height","masking_range":[0.1,0.9]}'))
+  ));
+
   specs.push(card("Colour graph evaluated value",
     row("gradient map", nodeValueLine("wb-colour-value", 'Evaluated colour graph value: {"kind":"gradient_map","strength":0.5,"invert":true}')),
     row("long ramp output", nodeValueLine("wb-colour-value-long", 'Evaluated colour graph value: {"kind":"colour_ramp","source":2,"packed":[[0,0.02,0.02,0.03],[333.3333,0.34,0.33,0.32],[666.6667,0.66,0.64,0.61],[1000,0.98,0.95,0.9]],"ordered":[{"at":0,"color":[0.02,0.02,0.03]},{"at":1,"color":[0.98,0.95,0.9]}]}')),

@@ -95,11 +95,12 @@ pub struct SimulationParams {
     #[serde(default = "default_sheet_thickness")]
     pub sheet_thickness: f32,
     /// Curl strength of the thin-sheet flame solver, in inverse seconds, 0 to
-    /// 8. Zero keeps the old combustion path.
+    /// 8. Zero keeps the old combustion path. 3.2 is the fresh-scene default.
     #[serde(default)]
     pub flame_curl: f32,
     /// Tear threshold of the thin-sheet flame solver, in inverse seconds, 0 to
-    /// 50. Zero turns tearing off.
+    /// 50. Zero turns tearing off. 6.0 is the fresh-scene default; tear shapes
+    /// the sheet and never quenches it.
     #[serde(default)]
     pub flame_tear: f32,
     /// Fast single-level pressure projection path.
@@ -125,7 +126,12 @@ fn zero_u32() -> u32 {
 impl Default for SimulationParams {
     fn default() -> Self {
         let base = SimParams::default();
-        Self::from_sim_params(&base, 128)
+        let mut params = Self::from_sim_params(&base, 128);
+        // 0.68.0 fresh-scene default: a quiet sheet curl and tear that stirs
+        // the flame without quenching it (measured in docs/LOOK-REVIEW.md).
+        params.flame_curl = 3.2;
+        params.flame_tear = 6.0;
+        params
     }
 }
 

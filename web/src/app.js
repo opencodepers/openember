@@ -13,7 +13,7 @@ import { WorkerRenderer } from "./render-client.js";
 import { createSolverClient } from "./solver-client.js";
 import { makeZip, encodeExrRgba, encodeExrLayers, encodeGif, srgbChannelToLinear, validateVdbHeader, fnv1a64Hex, particleFrameList, particleExpectedFiles, particleManifestPath, particleResumePlan, combineParticleFrames, rangeManifestPath, rangeFrameFileName, rangeExpectedFiles, rangeResumePlan, rangeManifest } from "./export-formats.js";
 import { NODE_SCHEMAS, ADD_MENU_GROUPS, NODE_TYPE_LABELS } from "./node-schemas.js";
-import { modulatorNodeValue, importNodeValue, isEvaluatedNode, genericWrites, colourNodeValue, isColourNode, parseCameraFile, parseMidiFile, cameraShotPose } from "./node-math.js";
+import { modulatorNodeValue, volumeNodeValue, isVolumeNode, importNodeValue, isEvaluatedNode, genericWrites, colourNodeValue, isColourNode, parseCameraFile, parseMidiFile, cameraShotPose } from "./node-math.js";
 import { hdrUrlFor, parseSkyHdr, parseSkyHdrStream } from "./sky-hdr.js";
 import { webLightNodes, webLightPlan, lightIsOn, LIGHT_TYPE_LABELS, WEB_VOLUME_LIGHT_LIMIT } from "./light-list.js";
 
@@ -241,10 +241,18 @@ function genericNodeNote(type) {
     return "The browser evaluates this node with the same maths and parameter names as the desktop: its sorted wired Modulator inputs are blended with mix, add, multiply or max and the node's Weight. The Output rows set a target node and parameter with desktop parameter names; the evaluated write is applied to a runtime copy of the graph for the solver on every step, without changing the saved project.";
   }
   if (type === "modulator") {
-    return "The browser panel shows values for the Math, Time shift and Combine modes (the same maths and parameter names as the desktop, reading sorted wired Modulator inputs; fallback value when an input is missing). The Rust live solver applies a node's generic Output target to its runtime graph copy each step for every supported modulator node; integer fields reject the float write, as on the desktop.";
+    return "The browser evaluates this node with the same maths and parameter names as the desktop for Math, Cycle, Time shift, Combine and ADSR. Math, Combine and Time shift read sorted wired Modulator inputs (fallback value when an input is missing); Cycle and ADSR read their period/frequency/attack/decay/sustain/release rows. The evaluated value shows here for those modes; the Constant and Oscillator choices in this generic node are edited and saved but not evaluated here (use the separate Modulator: Constant or Oscillator node to see those values). The Rust live solver applies the generic Output target to its runtime graph copy each step, and integer fields reject the float write as on the desktop.";
+  }
+  if (type === "mod_cycle" || type === "mod_adsr") {
+    return "The browser evaluates this node with the same maths and parameter names as the desktop: Cycle gives the up/down ramp from the period or frequency and depth, and ADSR gives the attack/decay/sustain/release envelope in frames. The evaluated value shows here and is applied through the Output target (desktop ParamTarget naming) to the Rust live solver's runtime graph copy each step; the saved project is unchanged.";
   }
   if (type.startsWith("mod_")) {
     return "The browser panel does not show this modulator kind's value yet, but its generic Output target still reaches the Rust live solver through the runtime graph copy each step; parameters edit and save in the project.";
+  }
+  if (isVolumeNode(type)) {
+    return type.startsWith("volume_")
+      ? "The browser evaluates this Volume Processing node with the desktop maths and parameter names and shows the resulting plan here and through window.__openember.nodeValue (post process mode and styles, remap operator/range/curve, transform and slice, or blend settings). The web viewport does not run the Volume Processing shader pass yet; the desktop app applies it to the rendered volume."
+      : "The browser evaluates this volume node with the desktop maths and parameter names and shows the resulting plan here and through window.__openember.nodeValue (blur radius/passes, remap levels/curve/clamp, transform radians and safe scale, or blend settings with wire readiness). The web viewport does not run volume blur, remap, transform or blend passes yet; the desktop app applies them to the rendered volume.";
   }
   if (type === "colour_ramp" || type === "gradient_map" || type === "colour_adjust" || type === "colour" || type === "colour_selector") {
     return "The browser evaluates this colour node with the desktop maths and parameter names (ramp sampling/packing, selector, gradient map, hue/saturation/brightness/contrast adjust, flat colour) and shows the value here and through window.__openember.colourValue. When the node is wired into the Render Colour input, the evaluated colour look drives the viewport (background, smoke shade colour, and the flame colour ramp); without a wired colour node the viewport keeps the plain Render look and the gas-temperature blackbody flame.";
@@ -620,8 +628,8 @@ function detailsForSim(node) {
   h += rangeRow(node, "pressure_tolerance", "Pressure tolerance", 0, 1, 0.005, "Largest pressure residual that stops the fast projection (CPU and GPU) and the CPU multi-cycle solve, in grid divergence units; 0 never stops early. On the GPU fast path the residual is read back after each sweep.");
   h += rangeRow(node, "reaction_sheet", "Reaction sheet", 0, 32, 0.1, "Thin reaction-sheet burn boost around ignition + 0.75; 0 keeps the old flame front.");
   h += rangeRow(node, "sheet_thickness", "Sheet thickness (T)", 0.02, 2, 0.01, "Temperature width of the reaction sheet band, in simulation temperature units.");
-  h += rangeRow(node, "flame_curl", "Curl strength (1/s)", 0, 8, 0.1, "Thin-sheet flame curl strength in inverse seconds; boosts the reaction band where flow vorticity curls and adds a baroclinic swirl. The desktop GPU solver and the CPU reference apply the same terms; without a usable GPU adapter the headless CPU solver and the browser CPU reference solver apply them. 0 keeps the old path.");
-  h += rangeRow(node, "flame_tear", "Tear threshold (1/s)", 0, 50, 0.5, "Local shear strain in inverse seconds above which the flame sheet quenches and tears. 0 turns tearing off.");
+  h += rangeRow(node, "flame_curl", "Curl strength (1/s)", 0, 8, 0.1, "Thin-sheet flame curl strength in inverse seconds; adds a bounded burn boost where flow vorticity curls and a baroclinic swirl that stirs the flame. It shapes the fire and does not quench it. The desktop GPU solver and the CPU reference apply the same terms; without a usable GPU adapter the headless CPU solver and the browser CPU reference solver apply them. 0 keeps the old path.");
+  h += rangeRow(node, "flame_tear", "Tear threshold (1/s)", 0, 50, 0.5, "Local shear strain in inverse seconds above which the flame sheet tears: a bounded sideways push across shear layers and a bounded sheet burn modulation shape wisps without quenching the fire. 0 turns tearing off.");
   h += `</div>`;
   return h;
 }
@@ -1777,6 +1785,7 @@ function applyEdit(mutator, opts = {}) {
   else if (opts.rerender) renderDetails();
   updateChrome();
   refreshColourSummary();
+  refreshNodeSummary();
   return true;
 }
 function refreshColourSummary() {
@@ -1785,6 +1794,16 @@ function refreshColourSummary() {
   const node = state.selected?.kind === "node" ? nodeById(state.selected.id) : null;
   if (!node || !isColourNode(node)) return;
   el.textContent = `Evaluated colour graph value: ${JSON.stringify(colourNodeValue(graph(), node))}`;
+}
+function refreshNodeSummary() {
+  const node = state.selected?.kind === "node" ? nodeById(state.selected.id) : null;
+  if (!node || !isVolumeNode(node.type)) return;
+  const value = nodeMathValue(node);
+  if (value === null) return;
+  const el = document.getElementById("oe-node-value");
+  if (el) el.textContent = `Evaluated value at frame ${state.frame || 0} (${nodeValueFps()} fps): ${formatNodeValue(value)}`;
+  const card = document.querySelector(`#graph .g-node[data-node="${node.id}"] .g-type`);
+  if (card) card.textContent = nodeSubtitle(node, nodeMeta(node.type)).slice(0, 23);
 }
 function undo() {
   if (!state.undo.length) return;
@@ -2465,6 +2484,8 @@ function nodeValueFps() {
 function nodeMathValue(node) {
   const m = modulatorNodeValue(node, state.frame || 0, nodeValueFps(), graph());
   if (m !== null) return m;
+  const v = volumeNodeValue(node, graph());
+  if (v !== null) return v;
   return importNodeValue(node, state.frame || 0, nodeValueFps());
 }
 function importNodeValueText(value) {
@@ -2485,6 +2506,8 @@ function importNodeValueText(value) {
 function formatNodeValue(value) {
   if (value === null || value === undefined) return "–";
   if (typeof value === "number") return value.toFixed(4);
+  if (value && typeof value === "object" && ["mesh", "vdb", "import"].includes(value.kind)) return importNodeValueText(value);
+  if (value && typeof value === "object") return JSON.stringify(value);
   return importNodeValueText(value);
 }
 function nodeSubtitle(node, meta) {
@@ -2507,6 +2530,7 @@ function nodeSubtitle(node, meta) {
     if (value && value.kind === "mesh") return `mesh import · frame ${value.frame}${value.animated ? "" : " (static)"}`;
     if (value && value.kind === "vdb") return `VDB import · ${value.sequence ? `frame ${value.frame}` : "single file"}`;
     if (value && value.kind === "import") return `import · mesh frame ${value.mesh?.frame ?? 0}, VDB frame ${value.volume?.frame ?? 0}`;
+    if (value && typeof value === "object" && value.kind) return `${String(node.type || "node").replace(/_/g, " ")} · ${value.on === false ? "off" : "on"}`;
     return `${String(node.type || "node").replace(/_/g, " ")} · –`;
   }
   const schema = NODE_SCHEMAS[node.type];

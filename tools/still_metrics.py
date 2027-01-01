@@ -137,7 +137,53 @@ def measure(path):
         return lengths[len(lengths) // 2], lengths[min(len(lengths) - 1, int(len(lengths) * 0.9))]
     fire_h_median, fire_h_p90 = runs("h")
     fire_v_median, fire_v_p90 = runs("v")
+    # 0.68.0 silhouette shape measures of the fire mask: plume height (top to
+    # bottom fire row), tilt (mean x of the top quarter minus mean x of the
+    # bottom quarter, pixels) and edge roughness (horizontal fire runs per
+    # fire pixel and mask perimeter per fire pixel).
+    fire_points = [(p % w, p // w) for p in range(w * h) if fire_mask[p]]
+    if fire_points:
+        ys = [y for _, y in fire_points]
+        top_y, bottom_y = min(ys), max(ys)
+        plume_height = bottom_y - top_y + 1
+
+        def band_mean_x(y0, y1):
+            xs = [x for x, y in fire_points if y0 <= y <= y1]
+            return sum(xs) / len(xs) if xs else 0.0
+
+        quarter = max(1, plume_height // 4)
+        tilt = band_mean_x(top_y, top_y + quarter - 1) - band_mean_x(
+            bottom_y - quarter + 1, bottom_y
+        )
+        row_runs = 0
+        rows = {}
+        for x, y in fire_points:
+            rows.setdefault(y, []).append(x)
+        for xs in rows.values():
+            xs.sort()
+            row_runs += 1
+            for a, b in zip(xs, xs[1:]):
+                if b > a + 1:
+                    row_runs += 1
+        mask = set(fire_points)
+        perimeter = sum(
+            1
+            for x, y in fire_points
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))
+            if (x + dx, y + dy) not in mask
+        )
+        roughness = row_runs / len(fire_points)
+        per_area = perimeter / len(fire_points)
+    else:
+        plume_height = 0
+        tilt = 0.0
+        roughness = 0.0
+        per_area = 0.0
     out = {
+        "fire_plume_height_px": plume_height,
+        "fire_tilt_px": round(tilt, 2),
+        "fire_edge_roughness_runs_per_px": round(roughness, 4),
+        "fire_perimeter_per_area": round(per_area, 4),
         "path": path,
         "smoke_band_rows": top_limit,
         "smoke_px_top": smoke_px,

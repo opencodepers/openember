@@ -35,6 +35,10 @@ pub(crate) fn base_sim() -> SimulationParams {
         burner_holes: 1,
         burner_spacing: 0.18,
         ignition_temperature: 0.0,
+        // Library smoke presets keep the neutral old path; the fire presets
+        // set the 0.68.0 quiet sheet curl and tear explicitly.
+        flame_curl: 0.0,
+        flame_tear: 0.0,
         ..SimulationParams::default()
     }
 }
