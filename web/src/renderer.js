@@ -91,6 +91,8 @@ const float HALF_BOX = ${HALF.toFixed(3)};
 const float WORLD = ${WORLD.toFixed(3)};
 uniform sampler3D uFields;
 uniform sampler3D uVel;
+// 0.70.0 pressure AOV divisor: peak absolute pressure packed in uVel.w.
+uniform float uPressureScale;
 // 0.62.0 half-resolution density shadow volume: a transmittance volume baked
 // from the solver density on a half-resolution grid, sampled only by densitySelfShadow.
 uniform sampler3D uShadowFields;
@@ -695,6 +697,76 @@ void main() {
       }
       float value = dataShadow / max(optical, 1.0e-4);
       acc = mix(bg, vec3(value), clamp(optical, 0.0, 1.0));
+    } else if (uMode == 12) {
+      // Pressure AOV: the last projection's pressure field through coverage,
+      // grey with warm positive and cool negative tint (desktop pass mode 4).
+      float optical = 0.0;
+      float dataPressure = 0.0;
+      for (int i = 0; i < 160; i++) {
+        if (i >= uSteps) break;
+        float t = tS + (float(i) + jitter) * dt;
+        vec3 p = ro + rd * t;
+        vec3 uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
+        vec4 f = texture(uFields, uv);
+        float dens = max(f.r, 0.0);
+        if (dens > 0.0004) {
+          float temp = max(f.g, 0.0);
+          float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
+          float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
+          float segment = exp(-dens * (1.0 + soot * 0.9) * uAbsorb * 0.35 * dt);
+          float weight = T * (1.0 - segment);
+          optical += weight;
+          dataPressure += weight * texture(uVel, uv).w;
+          T *= segment;
+          if (T < 0.012) break;
+        }
+      }
+      float pressure = dataPressure / max(optical, 1.0e-4);
+      float scale = max(uPressureScale, 1.0e-4);
+      float value = clamp(abs(pressure) / scale, 0.0, 1.0);
+      float tint = 1.0 - smoothstep(0.0, 0.35, value);
+      vec3 warm = vec3(0.95, 0.32, 0.18);
+      vec3 cool = vec3(0.22, 0.45, 0.95);
+      vec3 side = pressure >= 0.0 ? warm : cool;
+      vec3 pressureColour = mix(vec3(value), side, 0.55 * tint);
+      acc = mix(bg, pressureColour, clamp(optical, 0.0, 1.0));
+    } else if (uMode == 13) {
+      // Six Point AOV: six density samples around each point give three
+      // opposite pairs on R, G and B (desktop raymarch.wgsl mode 9).
+      float trans = 1.0;
+      vec3 scattered = vec3(0.0);
+      float extent = WORLD * 1.7320508;
+      float reach = extent * 0.06;
+      vec3 lightDir = normalize(uLightDir);
+      float phase = 0.55 + 0.45 * max(dot(rd, lightDir), 0.0);
+      vec3 albedo = mix(vec3(0.82, 0.83, 0.86), uShadeColour, clamp(uShadeOn, 0.0, 1.0));
+      for (int i = 0; i < 160; i++) {
+        if (i >= uSteps) break;
+        float t = tS + (float(i) + jitter) * dt;
+        vec3 p = ro + rd * t;
+        vec3 uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
+        vec4 f = texture(uFields, uv);
+        float dens = max(f.r, 0.0);
+        if (dens > 0.0004) {
+          float temp = max(f.g, 0.0);
+          float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
+          float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
+          float segment = exp(-dens * (1.0 + soot * 0.9) * uAbsorb * 0.35 * dt);
+          float alpha = 1.0 - segment;
+          float top = exp(-max(texture(uFields, clamp((p + vec3(0.0, reach, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r, 0.0) * 8.0);
+          float bottom = exp(-max(texture(uFields, clamp((p - vec3(0.0, reach, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r, 0.0) * 8.0);
+          float left = exp(-max(texture(uFields, clamp((p - vec3(reach, 0.0, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r, 0.0) * 8.0);
+          float right = exp(-max(texture(uFields, clamp((p + vec3(reach, 0.0, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r, 0.0) * 8.0);
+          float back = exp(-max(texture(uFields, clamp((p - vec3(0.0, 0.0, reach)) / WORLD + 0.5, 0.001, 0.999)).r, 0.0) * 8.0);
+          float front = exp(-max(texture(uFields, clamp((p + vec3(0.0, 0.0, reach)) / WORLD + 0.5, 0.001, 0.999)).r, 0.0) * 8.0);
+          vec3 six = vec3(top - 0.5 * bottom, left - 0.5 * right, back - 0.5 * front);
+          vec3 lit = max(six, vec3(0.0)) * 2.0;
+          scattered += trans * alpha * albedo * lit * phase;
+          trans *= segment;
+          if (trans < 0.012) break;
+        }
+      }
+      acc = bg * trans + scattered;
     } else if (uMode == 11) {
       // Velocity/depth pass for motion blur (WebGL 2 only): coverage-weighted
       // screen-space velocity per frame (UV units), normalized depth and
@@ -1211,6 +1283,7 @@ export class VolumeRenderer {
     this.res = 0;
     this.cells = 0;
     this.floatFormat = null;
+    this.pressureScale = 1.0e-4;
     this.textureNote = "";
     this._setup();
   }
@@ -1666,6 +1739,7 @@ export class VolumeRenderer {
    */
   upload(fields) {
     const { res, cells } = fields;
+    if (Number.isFinite(Number(fields.pressureScale))) this.pressureScale = Math.max(Number(fields.pressureScale), 1.0e-4);
     if (res !== this.res) {
       this.res = res;
       this.cells = cells;
@@ -1900,6 +1974,7 @@ export class VolumeRenderer {
       }
     }
     if (this.isGL2 && u.uFrameSeconds) gl.uniform1f(u.uFrameSeconds, Math.max(1.0e-4, Number(look.frameSeconds ?? 1 / 60)));
+    if (this.isGL2 && u.uPressureScale) gl.uniform1f(u.uPressureScale, Math.max(Number(this.pressureScale) || 1.0e-4, 1.0e-4));
     gl.uniform3fv(u.uLightDir, light);
     gl.uniform3fv(u.uBgTop, look.bgTop ?? [0.1, 0.13, 0.17]);
     gl.uniform3fv(u.uBgBottom, look.bgBottom ?? [0.03, 0.04, 0.055]);

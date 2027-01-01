@@ -62,7 +62,7 @@ function snapshot(steps, solveMs, withFields, raw) {
       for (const a of Object.values(out.raw)) if (a instanceof Float32Array) transfer.push(a.buffer);
     } else {
       const p = engine.packed();
-      out.packed = { res: p.res, cells: p.cells, fields: p.fields.slice(), velocity: p.velocity.slice() };
+      out.packed = { res: p.res, cells: p.cells, fields: p.fields.slice(), velocity: p.velocity.slice(), pressureScale: p.pressureScale ?? 1.0e-4 };
       transfer.push(out.packed.fields.buffer, out.packed.velocity.buffer);
     }
   }

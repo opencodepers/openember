@@ -831,8 +831,8 @@ try {
   const depthProbe = await setAov("depth");
   const beautyProbe = await setAov("beauty");
   const aovState = await page.evaluate(() => window.__openember.status());
-  const AOV_NAMES = ["Beauty", "Emission", "Density", "Temperature", "Velocity", "Motion Vector", "Depth", "Normal", "Shadow", "Scattering", "Fuel"];
-  ok("AOV passes: the picker lists all ten desktop passes plus Fuel in desktop order, and Emission and Depth draw different images from Beauty", aovLabels.length === 11 && aovLabels.every((l, i) => l.trim() === AOV_NAMES[i]) && emissionProbe.brightPixels > 0 && depthProbe.brightPixels > 0 && emissionProbe.mean !== depthProbe.mean && beautyProbe.mean !== emissionProbe.mean && aovState.aov === "beauty" && aovState.view === 0,
+  const AOV_NAMES = ["Beauty", "Emission", "Density", "Temperature", "Velocity", "Motion Vector", "Depth", "Normal", "Shadow", "Scattering", "Fuel", "Pressure", "Six Point"];
+  ok("AOV passes: the picker lists all thirteen desktop passes in desktop order, and Emission and Depth draw different images from Beauty", aovLabels.length === 13 && aovLabels.every((l, i) => l.trim() === AOV_NAMES[i]) && emissionProbe.brightPixels > 0 && depthProbe.brightPixels > 0 && emissionProbe.mean !== depthProbe.mean && beautyProbe.mean !== emissionProbe.mean && aovState.aov === "beauty" && aovState.view === 0,
     `passes ${aovLabels.join(", ")}; mean emission ${emissionProbe.mean}, depth ${depthProbe.mean}, beauty ${beautyProbe.mean}; bright ${emissionProbe.brightPixels}/${depthProbe.brightPixels}`);
   // AOV panel on the Render node: one button per pass, active state, hint and the select stay in step.
   const renderNodeId = await page.evaluate(() => window.__openember.nodeList().find((n) => n.type === "render")?.id);
@@ -840,7 +840,8 @@ try {
   await page.waitForTimeout(140);
   const aovPanel = await page.evaluate(() => Array.from(document.querySelectorAll("#details .oe-aov-btn")).map((b) => b.dataset.aov));
   const newAov = {};
-  for (const name of ["fuel", "normal", "motion-vector", "shadow", "scattering"]) {
+  const newAovNames = ["fuel", "normal", "motion-vector", "shadow", "scattering", "pressure", "six-point"];
+  for (const name of newAovNames) {
     await page.click(`#details .oe-aov-btn[data-aov="${name}"]`);
     await page.waitForTimeout(110);
     const pr = await page.evaluate(() => window.__openember.renderNow());
@@ -854,11 +855,11 @@ try {
   await page.click(`#details .oe-aov-btn[data-aov="beauty"]`);
   await page.waitForTimeout(110);
   const panelBeautyState = await page.evaluate(() => window.__openember.status());
-  const newMeans = ["fuel", "normal", "motion-vector", "shadow", "scattering"].map((n) => newAov[n].mean.toFixed(1));
-  ok("the AOV panel switches, marks and describes every pass, including Fuel, Normal, Motion Vector, Shadow and Scattering", aovPanel.length === 11 && aovPanel.join(",") === "beauty,emission,density,temperature,velocity,motion-vector,depth,normal,shadow,scattering,fuel" && ["fuel", "normal", "motion-vector", "shadow", "scattering"].every((n) => newAov[n].aov === n && newAov[n].view === 0 && newAov[n].pressed === "true" && newAov[n].active && newAov[n].select === n && newAov[n].hint.length > 20 && newAov[n].max > 0 && newAov[n].mean > 0) && panelBeautyState.aov === "beauty" && panelBeautyState.view === 0,
-    `buttons ${aovPanel.join(",")}; ${["fuel", "normal", "motion-vector", "shadow", "scattering"].map((n) => `${n} mean ${newAov[n].mean} max ${newAov[n].max}`).join(", ")}; restored ${panelBeautyState.aov}`);
-  ok("the five new AOVs draw distinct WebGL 2 images, none identical to Beauty", new Set([...newMeans, beautyProbe.mean.toFixed(1)]).size >= 5 && ["fuel", "normal", "motion-vector", "shadow", "scattering"].every((n) => Math.abs(newAov[n].mean - beautyProbe.mean) > 0.1) && ["fuel", "normal", "motion-vector", "shadow", "scattering"].every((n) => new Set(["fuel", "normal", "motion-vector", "shadow", "scattering"].map((m) => newAov[m].mean)).size >= 4),
-    `means beauty ${beautyProbe.mean}, fuel ${newAov.fuel.mean}, normal ${newAov.normal.mean}, motion-vector ${newAov["motion-vector"].mean}, shadow ${newAov.shadow.mean}, scattering ${newAov.scattering.mean}; brightness ${["fuel", "normal", "motion-vector", "shadow", "scattering"].map((n) => `${n} ${newAov[n].bright}`).join(", ")}`);
+  const newMeans = newAovNames.map((n) => newAov[n].mean.toFixed(1));
+  ok("the AOV panel switches, marks and describes every pass, including Fuel, Normal, Motion Vector, Shadow, Scattering, Pressure and Six Point", aovPanel.length === 13 && aovPanel.join(",") === "beauty,emission,density,temperature,velocity,motion-vector,depth,normal,shadow,scattering,fuel,pressure,six-point" && newAovNames.every((n) => newAov[n].aov === n && newAov[n].view === 0 && newAov[n].pressed === "true" && newAov[n].active && newAov[n].select === n && newAov[n].hint.length > 20 && newAov[n].max > 0 && newAov[n].mean > 0) && panelBeautyState.aov === "beauty" && panelBeautyState.view === 0,
+    `buttons ${aovPanel.join(",")}; ${newAovNames.map((n) => `${n} mean ${newAov[n].mean} max ${newAov[n].max}`).join(", ")}; restored ${panelBeautyState.aov}`);
+  ok("the five v0.61 AOVs and the v0.70 Pressure and Six Point passes draw distinct WebGL 2 images, none identical to Beauty", new Set([...newMeans, beautyProbe.mean.toFixed(1)]).size >= 7 && ["fuel", "normal", "motion-vector", "shadow", "scattering", "pressure", "six-point"].every((n) => Math.abs(newAov[n].mean - beautyProbe.mean) > 0.1) && ["fuel", "normal", "motion-vector", "shadow", "scattering"].every((n) => new Set(["fuel", "normal", "motion-vector", "shadow", "scattering"].map((m) => newAov[m].mean)).size >= 4),
+    `means beauty ${beautyProbe.mean}, fuel ${newAov.fuel.mean}, normal ${newAov.normal.mean}, motion-vector ${newAov["motion-vector"].mean}, shadow ${newAov.shadow.mean}, scattering ${newAov.scattering.mean}, pressure ${newAov.pressure.mean}, six-point ${newAov["six-point"].mean}; brightness ${newAovNames.map((n) => `${n} ${newAov[n].bright}`).join(", ")}`);
   if (WANT_SHOTS) {
     await page.click(`#details .oe-aov-btn[data-aov="normal"]`);
     await page.waitForTimeout(140);
