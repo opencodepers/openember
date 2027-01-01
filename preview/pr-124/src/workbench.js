@@ -463,12 +463,12 @@ import { ICONS } from "./icons.js";
   specs.push(card("MP4 export refusal",
     row("default",
       wbRange(
-        el("p", "oe-export-foot", "Not available in this browser: the page has no MP4 encoder. Use Desktop -> Render queue with ffmpeg installed, or download the PNG sequence as a ZIP and run ffmpeg -framerate 24 -i <name>_%04d.png -c:v libx264 -pix_fmt yuv420p out.mp4."),
+        el("p", "oe-export-foot", "Not available in this browser: the page has no MP4 encoder. Use Desktop -> Render queue with ffmpeg installed, or in Frame sequence (PNG or EXR) choose PNG, download the sequence ZIP, and run ffmpeg -framerate <fps from manifest.json> -start_number <first frame> -i <name>_%04d.png -c:v libx264 -pix_fmt yuv420p out.mp4."),
         button("Export MP4 (needs desktop ffmpeg)", "spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn", { disabled: "" })
       )),
     row("error state",
       wbRange(
-        el("div", "oe-flash spectrum-InLineAlert", "MP4 frame-range export is not available in the browser: the page has no ffmpeg or MP4 encoder. Use Desktop -> Render queue with ffmpeg, or download the PNG sequence ZIP and run ffmpeg.")
+        el("div", "oe-flash spectrum-InLineAlert", "MP4 frame-range export is not available in the browser: the page has no ffmpeg or MP4 encoder. Use Desktop -> Render queue with ffmpeg, or in Frame sequence (PNG or EXR) choose PNG, download the sequence ZIP and run ffmpeg.")
       ))
   ));
 
