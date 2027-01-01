@@ -113,6 +113,33 @@ for (const [blend, weight, expected] of combineCases) {
   const adsrA = { id: 6, type: "modulator", ...baseMod("adsr", { attack: 20, decay: 30, sustain: 0.4, release: 40 }) };
   check("generic modulator adsr attack frame 10 -> 0.5", near(modulatorNodeValue(adsrA, 10, 60, { nodes: [adsrA], links: [] }), 0.5));
 }
+// ---- v0.71.0 item 5b: generic Constant, Oscillator clamp and Source remap
+// Shared with crates/openember-graph/tests/v071_web_node_math.rs.
+{
+  const genericConst = { id: 1, type: "modulator", ...baseMod("constant", { value: 250, range_min: -100, range_max: 100 }) };
+  check("generic modulator constant 250 clamps to 100", near(modulatorNodeValue(genericConst, 0, 60, { nodes: [genericConst], links: [] }), 100), String(modulatorNodeValue(genericConst, 0, 60, { nodes: [genericConst], links: [] })));
+  check("generic modulator constant is evaluated", isEvaluatedNode(genericConst));
+  const genericConst42 = { id: 1, type: "modulator", ...baseMod("constant", { value: 2.75, range_min: -100, range_max: 100 }) };
+  check("generic modulator constant 2.75 at frame 42 stays 2.75", near(modulatorNodeValue(genericConst42, 42, 60, { nodes: [genericConst42], links: [] }), 2.75));
+  const genericConstClamp = { id: 1, type: "modulator", ...baseMod("constant", { value: -5, range_min: -2, range_max: 3 }) };
+  check("generic modulator constant -5 clamps to -2", near(modulatorNodeValue(genericConstClamp, 0, 60, { nodes: [genericConstClamp], links: [] }), -2));
+  const genericOsc = { id: 1, type: "modulator", ...baseMod("oscillator", { shape: "sine", rate: 1.0, phase: 0, value: 3.0, range_min: -1, range_max: 1 }) };
+  check("generic modulator oscillator frame 15 depth 3 clamps to 1", near(modulatorNodeValue(genericOsc, 15, 60, { nodes: [genericOsc], links: [] }), 1), String(modulatorNodeValue(genericOsc, 15, 60, { nodes: [genericOsc], links: [] })));
+  check("generic modulator oscillator range clamp is evaluated", isEvaluatedNode(genericOsc));
+  // Source remap: force strength 4, input 0..10, response 2, output 0..1 -> .16.
+  const force = { id: 9, type: "force", name: "Force", strength: 4.0 };
+  const remap = { id: 2, type: "mod_constant", kind: "constant", value: 0, input_min: 0, input_max: 10, output_min: 0, output_max: 1, response: 2, range_min: -100, range_max: 100, source: { node: 9, param: "strength" } };
+  const remapGraph = { nodes: [force, remap], links: [] };
+  check("mod_constant source remap strength 4 -> 0.16", near(modulatorNodeValue(remap, 0, 60, remapGraph), 0.16), String(modulatorNodeValue(remap, 0, 60, remapGraph)));
+  const genericRemap = { id: 3, type: "modulator", ...baseMod("constant", { value: 0, input_min: 0, input_max: 10, output_min: 0, output_max: 1, response: 2, source: { node: 9, param: "strength" } }) };
+  check("generic modulator constant source remap strength 4 -> 0.16", near(modulatorNodeValue(genericRemap, 0, 60, { nodes: [force, genericRemap], links: [] }), 0.16));
+  const missing = { id: 4, type: "mod_constant", kind: "constant", value: 7, input_min: 0, input_max: 10, output_min: 0, output_max: 1, response: 2, range_min: -100, range_max: 100, source: { node: 99, param: "strength" } };
+  check("mod_constant missing source node reads 0 before remap", near(modulatorNodeValue(missing, 0, 60, { nodes: [missing], links: [] }), 0));
+  const writeTarget = { id: 8, type: "force", name: "Force", strength: 1.0 };
+  const remapWrite = { ...remap, id: 5, target_param: { node: 8, param: "strength" } };
+  const rw = genericWrites({ nodes: [writeTarget, remapWrite, force], links: [] }, 0, 60).find((w) => w.node === 8 && w.param === "strength");
+  check("source remap value reaches generic Output target 0.16", rw && near(rw.value, 0.16), rw ? String(rw.value) : "missing");
+}
 // ---- v0.62.0 item 3: modulator parameter wiring -------------------------
 // Worked example shared with crates/openember-graph/tests/v062_modulator_wiring.rs.
 {
@@ -624,6 +651,25 @@ console.log("node kinds check passed: mod_constant, oscillator, generic math, co
   const vtOut = applyVolumeProcessingChain(makePayload([0.5, 1, 0.2]), [volumeNodeValue(vt)], {});
   const sliceCell = (x) => vtOut.fields[(x + res * (0 + res * 0)) * 4];
   check("volume_transform slice mask crops X cells 0-1 to zero and ramps cells 2-3", sliceCell(0) === 0 && sliceCell(1) === 0 && near(sliceCell(2), 0.125, 1e-4) && near(sliceCell(3), 0.375, 1e-4), `${sliceCell(0)},${sliceCell(1)},${sliceCell(2)},${sliceCell(3)}`);
+
+  // v0.71.0 item 3: the Volume Remap Vorticity source is the desktop pressure
+  // magnitude (ModSource::Vorticity, vp_source code 6 = abs(pressure_volume.r)),
+  // read from raw pressure in velocity alpha. With
+  // pressure .25, source range 0..0.5 maps to normalized .5, curve .5 and
+  // target range .5..2.5 gives multiplier 1.5, so density .5 -> .75. The old
+  // zero pressure returned multiplier .5 -> density .25.
+  const pressureRemap = { id: 11, type: "volume_remap", on: true, active: true, source: "vorticity", source_range: [0, 0.5], target_range: [0.5, 2.5], interpolation: "linear", remapping_curve: [0, 1 / 3, 2 / 3, 1], operator: "multiply", masking_source: "none", masking_range: [0, 1], target: "smoke" };
+  const pressurePayload = makePayload([0.5, 1, 0.2]);
+  pressurePayload.pressureScale = 0.25;
+  for (let i = 0; i < cells; i++) pressurePayload.velocity[i * 4 + 3] = (i % 2 === 0 ? 0.25 : -0.25);
+  const pressureRawDensity = pressurePayload.fields[0];
+  const pressureOut = applyVolumeProcessingChain(pressurePayload, [volumeNodeValue(pressureRemap)], {});
+  const pressureDensityAt = (x, y, z) => pressureOut.fields[(x + res * (y + res * z)) * 4];
+  check("volume_remap Vorticity (pressure) source reads raw velocity-alpha pressure: density .5 -> .75 and temp stays 1", near(pressureDensityAt(0, 0, 0), 0.75, 1e-4) && near(pressureDensityAt(1, 0, 0), 0.75, 1e-4) && near(pressureOut.fields[1], 1, 1e-4), `${pressureDensityAt(0, 0, 0)}, ${pressureOut.fields[1]}`);
+  check("volume_remap pressure pass leaves its input unchanged and keeps packed velocity", pressurePayload.fields[0] === pressureRawDensity && near(pressureRawDensity, 0.5, 1e-6) && pressureOut.velocity === pressurePayload.velocity && near(pressureOut.velocity[3], 0.25, 1e-6), `${pressurePayload.fields[0]}, ${pressureOut.velocity[3]}`);
+  const rawPressurePayload = { kind: "webgl1", res, cells, density: new Float32Array(cells).fill(0.5), temperature: new Float32Array(cells).fill(1), fuel: new Float32Array(cells).fill(0.2), velocity: new Float32Array(cells * 3) };
+  const rawPressureOut = applyVolumeProcessingChain(rawPressurePayload, [volumeNodeValue(pressureRemap)], {});
+  check("volume_remap Vorticity (pressure) source is 0 on the raw WebGL 1 path: density .5 -> .25", near(rawPressureOut.density[0], 0.25, 1e-4), String(rawPressureOut.density[0]));
 }
 
 if (failed) { console.log(`node kinds check failed: ${failed}`); process.exit(1); }

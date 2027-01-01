@@ -346,19 +346,29 @@ impl State {
                 }
             } else {
                 // A data pass needs the velocity and the pressure, which the
-                // density and temperature textures do not carry: read the
-                // fields back once. The pressure is the solver's own field, so
-                // the pass shows the projection, not a divergence proxy.
-                let volume = self
-                    .solver
-                    .read_volume()
-                    .map_err(|error| AppError::Simulation(error.to_string()))?;
+                // density and temperature textures do not carry. When the
+                // domain runtime runs, use its composited/picked volume and
+                // pressure so the pass matches the domain view; otherwise read
+                // the single solver's fields back once.
+                let (volume, pressure) = if let Some(volume) = self.domain_volume.as_ref() {
+                    let pressure = self
+                        .domain_pressure
+                        .clone()
+                        .unwrap_or_else(|| vec![0.0; self.grid.cell_count()]);
+                    (volume.clone(), pressure)
+                } else {
+                    let volume = self
+                        .solver
+                        .read_volume()
+                        .map_err(|error| AppError::Simulation(error.to_string()))?;
+                    let pressure = self
+                        .solver
+                        .pressure()
+                        .map_err(|error| AppError::Simulation(error.to_string()))?;
+                    (volume, pressure)
+                };
                 self.renderer
                     .set_volume(&self.device, &self.queue, self.grid, &volume)?;
-                let pressure = self
-                    .solver
-                    .pressure()
-                    .map_err(|error| AppError::Simulation(error.to_string()))?;
                 let scale = openember_render::pressure_scale(&pressure);
                 self.renderer.set_aux(
                     &self.device,
