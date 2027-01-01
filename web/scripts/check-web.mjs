@@ -1030,10 +1030,11 @@ try {
 
   // v0.71.0 item 3: a wired Volume Processing: Remap with source Vorticity
   // (desktop ModSource::Vorticity = pressure magnitude, vp_source code 6) reads
-  // the raw pressure in velocity alpha. Source range 0..1e-4 maps any
-  // real pressure to target 1..2, so with live pressure the image brightens
-  // relative to off; the old zero source maps to multiplier 1 and would match
-  // the off image exactly.
+  // the raw pressure in velocity alpha. Source range 0..1e-4 maps real
+  // pressure to target 1..2, so with live pressure the remapped image differs
+  // from off; the old zero source maps to multiplier 1 and would match the
+  // off image exactly. (More smoke can darken the campfire image, so the
+  // check asserts a mean/hash difference, not a direction.)
   section("Volume Remap Vorticity (pressure) source in the viewport");
   {
     const pressureProject = (name, active) => {
@@ -1067,11 +1068,10 @@ try {
     const pOn = await probePressure("volume-pressure-on", true);
     const pOff = await probePressure("volume-pressure-off", false);
     const pAgain = await probePressure("volume-pressure-on-again", true);
-    const pChanged = Math.abs(pOn.probe.mean - pOff.probe.mean) > 0.05 || pOn.probe.hash !== pOff.probe.hash;
-    const pBrighter = pOn.probe.mean > pOff.probe.mean;
+    const pChanged = Math.abs(pOn.probe.mean - pOff.probe.mean) > 0.05 && pOn.probe.hash !== pOff.probe.hash;
     numbers.volumePressureRemap = { onChain: pOn.chain, offChain: pOff.chain, on: { mean: pOn.probe.mean, bright: pOn.probe.brightPixels, hash: pOn.probe.hash }, off: { mean: pOff.probe.mean, bright: pOff.probe.brightPixels, hash: pOff.probe.hash }, again: { mean: pAgain.probe.mean, bright: pAgain.probe.brightPixels, hash: pAgain.probe.hash } };
     ok("a wired Volume Remap Vorticity (pressure) source changes the viewport image from live pressure and returns when off",
-      pOn.chain.length === 1 && pOn.chain[0].type === "volume_remap" && pOff.chain.length === 0 && pAgain.chain.length === 1 && pChanged && pBrighter && pOn.probe.hash !== pOff.probe.hash && pOff.probe.hash !== pAgain.probe.hash && Math.abs(pOn.probe.mean - pAgain.probe.mean) < 0.01 && pOn.probe.brightPixels > 5 && pOff.probe.brightPixels > 5,
+      pOn.chain.length === 1 && pOn.chain[0].type === "volume_remap" && pOff.chain.length === 0 && pAgain.chain.length === 1 && pChanged && pOff.probe.hash !== pAgain.probe.hash && Math.abs(pOn.probe.mean - pAgain.probe.mean) < 0.01 && pOn.probe.brightPixels > 5 && pOff.probe.brightPixels > 5,
       `chain ${JSON.stringify(pOn.chain.map((c) => c.type))} / off ${JSON.stringify(pOff.chain)}; mean on ${pOn.probe.mean} vs off ${pOff.probe.mean}, again ${pAgain.probe.mean}; hash on ${pOn.probe.hash} off ${pOff.probe.hash} again ${pAgain.probe.hash}; bright ${pOn.probe.brightPixels}/${pOff.probe.brightPixels}`);
   }
 
