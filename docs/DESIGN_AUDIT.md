@@ -917,3 +917,14 @@ Safari, Firefox or phone check was made.
   buttons/panel; volume processing note; real-GPU look of Pressure/Six Point,
   volume-light shadow taps and mesh overlay against the volume; OS native
   dialog; hardware GPU, Houdini, Safari, Firefox and phone checks.
+## v0.71.0 item 4: Blend processed-volume breadcrumb and workbench row (2027-01-01)
+
+- **UI text change, no new control.** The Volume Processing node note in
+  `web/src/app.js` and the existing `Volume processing viewport note (0.70.0)`
+  workbench row in `web/src/workbench.js` now say Blend uses the processed
+  volume at the Blend step as its second operand and that Mix/Max return the
+  first operand unchanged with one web solver volume. No token, colour,
+  font-size, spacing or layout change was made; the existing workbench card
+  and its per-card captures still cover the row. No visual defect was observed
+  by eye on this VM (no Playwright Chromium or display here); owner eye-check
+  is wrapping and contrast of that row in dark and light at 390 px and 1440 px.

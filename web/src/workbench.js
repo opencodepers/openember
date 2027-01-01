@@ -585,7 +585,7 @@ import { ICONS } from "./icons.js";
     row("WebGL 1 note", el("p", "oe-section-note spectrum-HelpText", "WebGL 1 falls back to Render: Pressure and Six Point need WebGL 2 (13 passes in desktop order)."))
   ));
   specs.push(card("Volume processing viewport note (0.70.0)",
-    row("applied", nodeValueLine("wb-volume-chain-value", "Volume processing applied to viewport fields up to 64³: Blur, Remap, Transform -> Slice, Volume Remap, Volume Blend (second operand is the original solver volume), Volume Blur; solver fields unchanged.")),
+    row("applied", nodeValueLine("wb-volume-chain-value", "Volume processing applied to viewport fields up to 64³: Blur, Remap, Transform -> Slice, Volume Remap, Volume Blend (second operand is the processed volume at the Blend step; Mix/Max return the first operand unchanged with one solver volume), Volume Blur; solver fields unchanged.")),
     row("plan only", nodeValueLine("wb-volume-chain-large", "Volume processing plan only above 64³: grid 96³ exceeds the 64³ viewport chain limit; solver fields unchanged.")),
     row("disabled", el("p", "oe-section-note spectrum-HelpText", "Volume chain off: no processing node is wired into Render; the viewport draws the solver fields directly."))
   ));
