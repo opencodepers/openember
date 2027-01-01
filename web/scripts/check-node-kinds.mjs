@@ -577,7 +577,21 @@ console.log("node kinds check passed: mod_constant, oscillator, generic math, co
   check("volume pass copies fields and never mutates the solver payload", raw.fields !== remapped.fields && raw.fields.every((v, i) => v === before[i]) && raw.fields[0] === 0.5);
   const again = applyVolumeProcessingChain(raw, [volumeNodeValue(remap)], { time: 0 });
   check("volume pass is deterministic for fixed inputs", again.fields.every((v, i) => v === remapped.fields[i]));
-  check("empty chain and oversized grid return the same payload", applyVolumeProcessingChain(raw, [], {}) === raw && applyVolumeProcessingChain({ res: 65, cells: 65 ** 3, fields: new Float32Array(4), velocity: new Float32Array(4) }, [volumeNodeValue(remap)], {}) !== null && VOLUME_CPU_MAX_CELLS === 64 ** 3);
+  const oversized = { res: 65, cells: 65 ** 3, fields: new Float32Array(65 ** 3 * 4), velocity: new Float32Array(65 ** 3 * 4) };
+  check("empty chain and oversized grid return the same payload", applyVolumeProcessingChain(raw, [], {}) === raw && applyVolumeProcessingChain(oversized, [volumeNodeValue(remap)], {}) === oversized && VOLUME_CPU_MAX_CELLS === 64 ** 3);
+  const hotBlend = { id: 11, type: "volume_blend", on: true, mode: "mix", factor: 0, blend_smoke: true, blend_temperature: true, blend_age: true };
+  const hotWires = { nodes: [sim, { id: 12, type: "emitter" }, hotBlend, render], links: [flow(1, 11, "volume"), flow(1, 11, "simulation"), flow(11, 4, "volume")] };
+  const hotOut = applyVolumeProcessingChain(makePayload([0.5, 5, 0.2]), [volumeNodeValue(hotBlend, hotWires)], {});
+  check("blend factor 0 preserves values above 4", near(hotOut.fields[1], 5, 1e-6), String(hotOut.fields[1]));
+  const dBlur = { id: 13, type: "volume_blur", on: true, post_process: "dilate", sharpen: [0, 0, 0, 0, 0], styles: [1, 1, 1, 1], motion_blur_intensity: 1, dilate: [0.0001, 0, 0, 0, 0], dilate_softness: 0 };
+  const dPlan = volumeNodeValue(dBlur);
+  const dInput = makePayload([0, 0, 0]);
+  dInput.fields[(2 + res * (0 + res * 0)) * 4] = 1;
+  dInput.fields[(2 + res * (0 + res * 0)) * 4 + 2] = 1;
+  const dOut = applyVolumeProcessingChain(dInput, [dPlan], {});
+  const dZero = { ...dPlan, dilate: [0, 1, 0, 0, 0] };
+  const zOut = applyVolumeProcessingChain(dInput, [dZero], {});
+  check("dilate keeps zero density reach and uses the max neighbour for fuel", dPlan && dPlan.on === true && zOut.fields[(1 + res * (0 + res * 0)) * 4] === 0 && dOut.fields[(1 + res * (0 + res * 0)) * 4 + 2] === 1, `${zOut.fields[(1 + res * (0 + res * 0)) * 4]}, ${dOut.fields[(1 + res * (0 + res * 0)) * 4 + 2]}`);
 
   const tr = { id: 5, type: "transform", position: [0.5, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] };
   const impulse = makePayload([0, 0, 0]);
