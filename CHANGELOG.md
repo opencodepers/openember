@@ -7,8 +7,8 @@ All notable changes to OpenEmber go here. The project uses semantic versioning.
 Release housekeeping, sprite force proof and real folder-picker check. This
 round follows the already released `v0.67.0` (PR #118); `v0.67.0` was not
 moved or re-tagged. The workspace/CLI version is `0.68.0` and the web package
-is `0.68.0-web.1`; the `v0.68.0` tag is created in the next round after green
-CI. Software-only measurements; no hardware GPU, display, Houdini, Safari,
+is `0.68.0-web.1`; the `v0.68.0` tag was created after green CI on the commit
+carrying these notes. Software-only measurements; no hardware GPU, display, Houdini, Safari,
 Firefox or phone check was made.
 
 - **Item 1 — triage and release housekeeping.** No open issues or pull

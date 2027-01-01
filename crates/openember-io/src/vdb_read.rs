@@ -16,6 +16,13 @@
 //! A second level-set grid beside a density grid is decoded into
 //! [`VdbLevelSet`]. Other grids are listed in [`VdbVolume::other_grids`] and
 //! not decoded.
+//!
+//! Before any grid tree is loaded, the OpenVDB header and grid metadata are
+//! scanned for the grid dimensions, voxel count, grid list and compression.
+//! Files whose dense source grids would exceed the source-memory budget
+//! ([`SOURCE_MEMORY_BUDGET_BYTES`], 384 MiB) are refused with a message naming
+//! the measured figures and the limit, so a hostile 512^3 file cannot trigger
+//! a large allocation first.
 
 use std::io::Cursor;
 use std::path::Path;
@@ -31,6 +38,14 @@ use crate::{ExportError, VdbTransform, VdbUpAxis};
 const MAX_AXIS: i64 = 512;
 /// Largest number of cells this reader will materialize.
 const MAX_CELLS: i64 = 512 * 512 * 512;
+/// Largest dense source memory this reader will materialize across all decoded
+/// grids (density, temperature, fuel, velocity and level-set), in bytes:
+/// 384 MiB. A 300^3 density+temperature file needs 216,000,000 bytes and is
+/// accepted; a 512^3 density grid alone needs 536,870,912 bytes and is refused
+/// before its tree or dense arrays are allocated.
+pub const SOURCE_MEMORY_BUDGET_BYTES: u64 = 384 * 1024 * 1024;
+/// The same source-memory budget in MiB (384).
+pub const SOURCE_MEMORY_BUDGET_MIB: u64 = SOURCE_MEMORY_BUDGET_BYTES / (1024 * 1024);
 
 /// Metadata of one decoded grid.
 #[derive(Clone, Debug, PartialEq)]
@@ -124,6 +139,12 @@ pub fn decode_vdb_with_transform(
     transform
         .validate()
         .map_err(|message| ExportError::VdbUnsupported { message })?;
+    // Refuse an over-budget file from its header and grid metadata before the
+    // OpenVDB tree reader allocates anything for it. A malformed header falls
+    // through so the shared reader reports its own decode error below.
+    if let Some(scan) = scan_vdb_source(bytes) {
+        enforce_source_budget(&scan)?;
+    }
     let (_, grids) = OpenVDB_rs::io::read_stream(Cursor::new(bytes)).map_err(|error| {
         ExportError::VdbDecode {
             message: error.to_string(),
@@ -133,6 +154,9 @@ pub fn decode_vdb_with_transform(
 }
 
 fn decode_grids(grids: &[AnyGrid], transform: VdbTransform) -> Result<VdbVolume, ExportError> {
+    // Second gate, after tree decode but before the dense source arrays are
+    // allocated: catches files whose metadata carried no saved bounding box.
+    enforce_source_budget(&scan_grids_source(grids))?;
     let mut density: Option<DecodedScalar> = None;
     let mut level_set: Option<DecodedScalar> = None;
     let mut temperature: Option<(Vec<f32>, VdbGridInfo, Grid)> = None;
@@ -283,6 +307,380 @@ fn decode_grids(grids: &[AnyGrid], transform: VdbTransform) -> Result<VdbVolume,
         level_set,
         other_grids,
     })
+}
+
+const VDB_MAGIC_BYTES: [u8; 8] = [0x20, 0x42, 0x44, 0x56, 0, 0, 0, 0];
+
+/// Dense source bytes and header figures for one grid that the reader would
+/// materialize.
+#[derive(Clone, Debug)]
+struct SourceGridUse {
+    name: String,
+    dims: [u64; 3],
+    voxels: u64,
+    bytes: u64,
+    compression: String,
+}
+
+/// Header-level source use of a VDB file before any tree is loaded.
+#[derive(Clone, Debug, Default)]
+struct SourceScan {
+    /// Grid count declared by the file header (a stream file without grid
+    /// offsets can only have its first grid header inspected before decode).
+    declared_grids: usize,
+    grids: Vec<SourceGridUse>,
+    bytes: u64,
+}
+
+/// Refuses a source scan over the dense source-memory budget with the measured
+/// header dimensions, voxel count, grid list and compression figures.
+fn enforce_source_budget(scan: &SourceScan) -> Result<(), ExportError> {
+    if scan.bytes <= SOURCE_MEMORY_BUDGET_BYTES {
+        return Ok(());
+    }
+    let details = scan
+        .grids
+        .iter()
+        .map(|grid| {
+            format!(
+                "{} {}x{}x{} ({} voxels, {}, {} bytes)",
+                grid.name,
+                grid.dims[0],
+                grid.dims[1],
+                grid.dims[2],
+                grid.voxels,
+                grid.compression,
+                grid.bytes
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("; ");
+    let names = scan
+        .grids
+        .iter()
+        .map(|grid| grid.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut compressions: Vec<&str> = scan
+        .grids
+        .iter()
+        .map(|grid| grid.compression.as_str())
+        .collect();
+    compressions.sort_unstable();
+    compressions.dedup();
+    let total_voxels: u64 = scan.grids.iter().map(|grid| grid.voxels).sum();
+    Err(ExportError::VdbSourceBudget {
+        message: format!(
+            "header declares {} grid(s); measured dense grids {} ({names}), {} source voxels in total, compression {}, dense source memory {} bytes; the limit is {} bytes ({} MiB). Per grid: {}. Reduce the VDB resolution or export fewer grids.",
+            scan.declared_grids,
+            scan.grids.len(),
+            total_voxels,
+            compressions.join(" / "),
+            scan.bytes,
+            SOURCE_MEMORY_BUDGET_BYTES,
+            SOURCE_MEMORY_BUDGET_MIB,
+            details
+        ),
+    })
+}
+
+/// Reads the OpenVDB header, grid descriptors and grid metadata without
+/// loading any tree. Returns `None` for an unsupported or malformed layout so
+/// the shared reader reports its own error; a valid header yields the dense
+/// source figures for every grid that the reader would decode.
+fn scan_vdb_source(bytes: &[u8]) -> Option<SourceScan> {
+    let mut c = HeadCursor { bytes, pos: 0 };
+    if c.take(8)? != VDB_MAGIC_BYTES {
+        return None;
+    }
+    let version = c.u32()?;
+    if !(220..=225).contains(&version) {
+        return None;
+    }
+    let _major = c.u32()?;
+    let _minor = c.u32()?;
+    let has_offsets = c.u8()? != 0;
+    let header_compression = if version < 222 {
+        if c.u8()? != 0 {
+            "zip".to_string()
+        } else {
+            "none".to_string()
+        }
+    } else {
+        String::new()
+    };
+    c.take(36)?; // UUID
+    skip_head_meta_map(&mut c)?;
+    let count = c.i32()?;
+    if !(0..=4096).contains(&count) {
+        return None;
+    }
+    let mut scan = SourceScan {
+        declared_grids: count as usize,
+        ..SourceScan::default()
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..count {
+        let unique_name = c.string()?;
+        let grid_type = c.string()?;
+        let _instance_parent = c.string()?;
+        let grid_pos = c.i64()?;
+        let _block_pos = c.i64()?;
+        let end_pos = c.i64()?;
+        let head_pos = if has_offsets {
+            if grid_pos < 0
+                || end_pos < grid_pos
+                || end_pos as usize > bytes.len()
+                || grid_pos as usize >= bytes.len()
+            {
+                return None;
+            }
+            grid_pos as usize
+        } else {
+            c.pos
+        };
+        let mut head = HeadCursor {
+            bytes,
+            pos: head_pos,
+        };
+        let compression = if version >= 222 {
+            compression_label(head.u32()?)
+        } else {
+            header_compression.clone()
+        };
+        let meta = read_head_meta(&mut head)?;
+        let name = unique_name.split('\x1e').next().unwrap_or("").to_string();
+        let bytes_per_voxel = match name.as_str() {
+            "density" | "temperature" | "fuel" if grid_type == "Tree_float_5_4_3" => Some(4u64),
+            "velocity" if grid_type == "Tree_vec3s_5_4_3" => Some(12u64),
+            _ if grid_type == "Tree_float_5_4_3" && meta.class.as_deref() == Some("level set") => {
+                Some(4u64)
+            }
+            _ => None,
+        };
+        if let Some(bytes_per_voxel) = bytes_per_voxel {
+            let key = if matches!(
+                name.as_str(),
+                "density" | "temperature" | "fuel" | "velocity"
+            ) {
+                name.clone()
+            } else {
+                format!("level-set:{name}")
+            };
+            if !seen.contains(&key)
+                && let (Some(min), Some(max)) = (meta.bbox_min, meta.bbox_max)
+                && min.iter().zip(max).all(|(low, high)| low <= &high)
+            {
+                let dims = [
+                    (i64::from(max[0]) - i64::from(min[0]) + 1) as u64,
+                    (i64::from(max[1]) - i64::from(min[1]) + 1) as u64,
+                    (i64::from(max[2]) - i64::from(min[2]) + 1) as u64,
+                ];
+                let voxels = u128::from(dims[0]) * u128::from(dims[1]) * u128::from(dims[2]);
+                let bytes = voxels.saturating_mul(u128::from(bytes_per_voxel));
+                let voxels = u64::try_from(voxels).unwrap_or(u64::MAX);
+                let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
+                seen.insert(key);
+                scan.bytes = scan.bytes.saturating_add(bytes);
+                scan.grids.push(SourceGridUse {
+                    name,
+                    dims,
+                    voxels,
+                    bytes,
+                    compression: compression.clone(),
+                });
+            }
+        }
+        if has_offsets {
+            c.pos = end_pos as usize;
+        } else {
+            break;
+        }
+    }
+    Some(scan)
+}
+
+/// Second budget gate from decoded grids (tree bounds are known, so a file
+/// without saved bounding-box metadata is still checked before its dense
+/// source arrays are allocated).
+fn scan_grids_source(grids: &[AnyGrid]) -> SourceScan {
+    let mut scan = SourceScan {
+        declared_grids: grids.len(),
+        ..SourceScan::default()
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    for grid in grids {
+        let name = grid.name().to_string();
+        let class = grid.grid_class();
+        let bytes_per_voxel = match name.as_str() {
+            "density" | "temperature" | "fuel" if matches!(grid, AnyGrid::Float(_)) => Some(4u64),
+            "velocity" if matches!(grid, AnyGrid::Vec3S(_)) => Some(12u64),
+            _ if matches!(grid, AnyGrid::Float(_))
+                && class == OpenVDB_rs::grid::GridClass::LevelSet =>
+            {
+                Some(4u64)
+            }
+            _ => None,
+        };
+        let Some(bytes_per_voxel) = bytes_per_voxel else {
+            continue;
+        };
+        let key = if matches!(
+            name.as_str(),
+            "density" | "temperature" | "fuel" | "velocity"
+        ) {
+            name.clone()
+        } else {
+            format!("level-set:{name}")
+        };
+        if seen.contains(&key) {
+            continue;
+        }
+        let bbox = grid_bounds(grid);
+        let (min, max) = (bbox.min.0, bbox.max.0);
+        let dims = [
+            (i64::from(max[0]) - i64::from(min[0]) + 1).max(0) as u64,
+            (i64::from(max[1]) - i64::from(min[1]) + 1).max(0) as u64,
+            (i64::from(max[2]) - i64::from(min[2]) + 1).max(0) as u64,
+        ];
+        let voxels = u128::from(dims[0]) * u128::from(dims[1]) * u128::from(dims[2]);
+        let bytes = voxels.saturating_mul(u128::from(bytes_per_voxel));
+        let voxels = u64::try_from(voxels).unwrap_or(u64::MAX);
+        let bytes = u64::try_from(bytes).unwrap_or(u64::MAX);
+        let compression = grid
+            .metadata()
+            .get("file_compression")
+            .and_then(MetaValue::as_str)
+            .unwrap_or("not stated")
+            .to_string();
+        seen.insert(key);
+        scan.bytes = scan.bytes.saturating_add(bytes);
+        scan.grids.push(SourceGridUse {
+            name,
+            dims,
+            voxels,
+            bytes,
+            compression,
+        });
+    }
+    scan
+}
+
+#[derive(Default)]
+struct HeadMeta {
+    bbox_min: Option<[i32; 3]>,
+    bbox_max: Option<[i32; 3]>,
+    class: Option<String>,
+}
+
+struct HeadCursor<'a> {
+    bytes: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> HeadCursor<'a> {
+    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        let end = self.pos.checked_add(n)?;
+        if end > self.bytes.len() {
+            return None;
+        }
+        let slice = &self.bytes[self.pos..end];
+        self.pos = end;
+        Some(slice)
+    }
+
+    fn u8(&mut self) -> Option<u8> {
+        self.take(1).map(|b| b[0])
+    }
+
+    fn u32(&mut self) -> Option<u32> {
+        self.take(4)
+            .map(|b| u32::from_le_bytes(b.try_into().expect("4 bytes")))
+    }
+
+    fn i32(&mut self) -> Option<i32> {
+        self.take(4)
+            .map(|b| i32::from_le_bytes(b.try_into().expect("4 bytes")))
+    }
+
+    fn i64(&mut self) -> Option<i64> {
+        self.take(8)
+            .map(|b| i64::from_le_bytes(b.try_into().expect("8 bytes")))
+    }
+
+    fn string(&mut self) -> Option<String> {
+        let len = self.u32()? as usize;
+        if len > 1 << 20 {
+            return None;
+        }
+        let bytes = self.take(len)?;
+        Some(String::from_utf8_lossy(bytes).into_owned())
+    }
+}
+
+fn skip_head_meta_map(c: &mut HeadCursor<'_>) -> Option<()> {
+    let count = c.u32()?;
+    if count > 100_000 {
+        return None;
+    }
+    for _ in 0..count {
+        c.string()?;
+        c.string()?;
+        let size = c.u32()? as usize;
+        c.take(size)?;
+    }
+    Some(())
+}
+
+fn read_head_meta(c: &mut HeadCursor<'_>) -> Option<HeadMeta> {
+    let count = c.u32()?;
+    if count > 100_000 {
+        return None;
+    }
+    let mut meta = HeadMeta::default();
+    for _ in 0..count {
+        let name = c.string()?;
+        let type_name = c.string()?;
+        let size = c.u32()? as usize;
+        let data = c.take(size)?;
+        match (name.as_str(), type_name.as_str(), size) {
+            ("file_bbox_min", "vec3i", 12) | ("file_bbox_max", "vec3i", 12) => {
+                let value = [
+                    i32::from_le_bytes(data[0..4].try_into().ok()?),
+                    i32::from_le_bytes(data[4..8].try_into().ok()?),
+                    i32::from_le_bytes(data[8..12].try_into().ok()?),
+                ];
+                if name == "file_bbox_min" {
+                    meta.bbox_min = Some(value);
+                } else {
+                    meta.bbox_max = Some(value);
+                }
+            }
+            ("class", "string", _) => {
+                meta.class = Some(String::from_utf8_lossy(data).into_owned());
+            }
+            _ => {}
+        }
+    }
+    Some(meta)
+}
+
+fn compression_label(bits: u32) -> String {
+    let mut parts = Vec::new();
+    if bits & 0x1 != 0 {
+        parts.push("zip");
+    }
+    if bits & 0x4 != 0 {
+        parts.push("blosc");
+    }
+    if bits & 0x2 != 0 {
+        parts.push("active values");
+    }
+    if parts.is_empty() {
+        "none".to_string()
+    } else {
+        parts.join(" + ")
+    }
 }
 
 /// Reverses a Z-up write: file axes `(x, z, y)` become world axes `(x, y, z)`.

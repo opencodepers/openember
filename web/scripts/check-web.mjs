@@ -562,6 +562,21 @@ try {
       ok("Viewport clip records a real video file", false, "no download: " + String(err.message).split("\n")[0].slice(0, 140));
     }
   }
+
+  // MP4 frame-range export: honest refusal with exact ffmpeg guidance.
+  const mp4Note = await page.locator("#export-mp4-note").textContent();
+  const mp4BtnDisabled = await page.locator("#btn-export-mp4").isDisabled();
+  const mp4BtnTitle = await page.locator("#btn-export-mp4").getAttribute("title");
+  const mp4Api = await page.evaluate(() => {
+    const refusal = window.__openember.mp4Refusal();
+    let thrown = "";
+    try { window.__openember.exportMp4(); } catch (err) { thrown = String(err.message || err); }
+    return { refusal, thrown };
+  });
+  numbers.mp4Refusal = { disabled: mp4BtnDisabled, title: mp4BtnTitle, note: mp4Note, refusal: mp4Api.refusal, thrown: mp4Api.thrown };
+  ok("MP4 frame-range export is refused in the browser with exact ffmpeg guidance and no fake MP4",
+    mp4BtnDisabled && /ffmpeg/i.test(mp4BtnTitle || "") && /no MP4 encoder/.test(mp4Note) && /Desktop/.test(mp4Note) && /Render queue/.test(mp4Note) && /Frame sequence \(PNG or EXR\)/.test(mp4Note) && /ffmpeg -framerate <fps from manifest\.json> -start_number <first frame> -i <name>_%04d\.png -c:v libx264 -pix_fmt yuv420p out\.mp4/.test(mp4Note) && mp4Api.refusal.available === false && /not available in the browser/.test(mp4Api.refusal.message) && /ffmpeg -framerate <fps from manifest\.json>/.test(mp4Api.thrown),
+    `button disabled ${mp4BtnDisabled}; refusal "${mp4Api.refusal.message.slice(0, 180)}"`);
   await page.click('#modal-export .oe-modal-box [data-close="export"]');
 
   // ---- graph: add an emitter, delete it, undo, redo; drag a node, fit the view
@@ -3242,6 +3257,39 @@ try {
       return out;
     });
     ok("browser VDB import rejects zero, negative and non-finite unit scales", badVdb.length === 4 && badVdb.every((r) => r === "ok"), badVdb.join(" "));
+    // Hostile 512^3 header fixture in the real browser path: export a small
+    // real VDB, rewrite its file_bbox_max metadata to 511, and check the import
+    // refuses with the budget figures without changing the live volume.
+    const hostileVdb = await vPage.evaluate(async () => {
+      const bytes = (await window.__openember.exportVdb({ unitScale: 1, upAxis: "y" })).bytes;
+      const out = new Uint8Array(bytes);
+      const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
+      const needle = new TextEncoder().encode("file_bbox_max");
+      let patched = 0;
+      for (let i = 0; i + needle.length <= out.length; i++) {
+        let match = true;
+        for (let k = 0; k < needle.length; k++) if (out[i + k] !== needle[k]) { match = false; break; }
+        if (!match) continue;
+        let p = i + needle.length;
+        const typeLen = view.getUint32(p, true); p += 4;
+        const type = String.fromCharCode(...out.slice(p, p + typeLen)); p += typeLen;
+        const size = view.getUint32(p, true); p += 4;
+        if (type !== "vec3i" || size !== 12) continue;
+        for (let axis = 0; axis < 3; axis++) view.setInt32(p + axis * 4, 511, true);
+        patched++;
+        i = p + 11;
+      }
+      const before = window.__openember.status();
+      let message = "";
+      try { await window.__openember.importVdbBytes(out, { unitScale: 1, upAxis: "y" }); }
+      catch (err) { message = String(err.message || err); }
+      const after = window.__openember.status();
+      return { bytes: out.length, patched, message, before: before.web?.vdbUnitScale, after: after.web?.vdbUnitScale };
+    });
+    numbers.vdbBudget = hostileVdb;
+    ok("browser VDB import refuses a hostile 512^3 header fixture with the budget figures and limit",
+      hostileVdb.patched === 2 && /VDB source budget exceeded/.test(hostileVdb.message) && /header declares 2 grid\(s\)/.test(hostileVdb.message) && /512x512x512/.test(hostileVdb.message) && /134217728/.test(hostileVdb.message) && /536870912/.test(hostileVdb.message) && /402653184/.test(hostileVdb.message) && /384 MiB/.test(hostileVdb.message) && hostileVdb.before === hostileVdb.after,
+      `${hostileVdb.bytes}-byte fixture, ${hostileVdb.patched} bbox patches, message "${hostileVdb.message.slice(0, 220)}"`);
     ok("VDB import page has no console errors", vErrors.length === 0, vErrors.join(" | ").slice(0, 220));
     await vCtx.close();
   }

@@ -795,6 +795,27 @@ before/after screenshots remain unverified (no display/Vulkan on this VM).
   value line wrapping for volume nodes and the particle range flash message
   in dark and light by eye.
 
+## v0.69.0 web MP4 refusal (item 5, 2026-12-31)
+
+- **New control.** The web Export dialog adds an **MP4 video (ffmpeg)** row
+  with a disabled **Export MP4 (needs desktop ffmpeg)** button and one help
+  paragraph that names the missing encoder, says to use Desktop -> Render
+  queue or the PNG sequence ZIP, and gives the exact ffmpeg command. The
+  footer and Status dialog wording now say the viewport clip writes WebM, or
+  MP4 only when this browser supports it, and its playback is not checked.
+  `window.__openember.mp4Refusal()` reports `{ available: false, message }`
+  and `window.__openember.exportMp4()` throws that refusal, so no code path
+  produces an MP4 it cannot play.
+- **Primitives and tokens.** Uses the existing Spectrum 2 secondary Button,
+  `oe-export-controls`/`oe-export-foot` classes and tokens only. No colour,
+  spacing or font literal is added.
+- **Workbench and evidence.** New workbench card **MP4 export refusal** with
+  default (disabled button and guidance) and error/flash states. The 1440x900
+  captures were not regenerated on this VM; CI workbench-shots uploads them.
+  The owner should check the disabled button contrast and the long guidance
+  paragraph wrapping in dark and light by eye. Details and suggested
+  PARITY/ROADMAP wording: `docs/measurements/v0.69.0-item5.md`.
+
 ## v0.69.0 camera and MIDI import file loading (item 4, 2027-01-01)
 
 - **New controls.** The Camera Import and MIDI Import node panels now include a

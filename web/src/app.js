@@ -5227,6 +5227,7 @@ async function exportFlipbook(stride) {
     updateChrome();
   }
 }
+const MP4_EXPORT_REFUSAL = "MP4 frame-range export is not available in the browser: the page has no ffmpeg or MP4 encoder. Use Desktop -> Render queue with ffmpeg, or in Frame sequence (PNG or EXR) choose PNG, download the sequence ZIP and run: ffmpeg -framerate <fps from manifest.json> -start_number <first frame> -i <name>_%04d.png -c:v libx264 -pix_fmt yuv420p out.mp4";
 function clipMime() {
   if (typeof MediaRecorder === "undefined" || !HTMLCanvasElement.prototype.captureStream) return null;
   const options = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm", "video/mp4"];
@@ -5344,7 +5345,7 @@ function renderStatus() {
         <li>The sprite card shader is simpler than the desktop render pass (radial falloff, approximate tone map, no depth occlusion against the volume), and WebGL 1 skips sprites.</li>
         <li>Timeline curve copy and paste handle one key at a time and use an in-page clipboard (not the OS clipboard); Paste replaces a key already on the target frame. The key list shows the selected parameter's keys only. Emitter, Shape, Particle Emitter and Burst keys are shared paths, so one key drives that parameter on every node of that kind; for Particle Emitters only fuel, rate, heat and weight are keyed, and for Bursts only fuel, heat and weight (count, lifetime and burst time are not keyed). The timeline curve editor does zoom, pan and loop-handle drags; emission curves have their own session clipboard in the Emitter panel. Force region bounds and mesh-file wireframes are not drawn in the browser viewport; collider outlines are drawn from the saved primitive.</li>
         <li>Render AOVs on WebGL 1 fall back to Render, and the browser renders one domain grid full-screen at 24³ to 64³ and steps the domains on the CPU; the desktop GPU solver runs 128³ to 768³. The viewport draws in an OffscreenCanvas Web Worker by default; browsers without OffscreenCanvas (or <code>?offscreen=0</code>) draw on the main thread.</li>
-        <li>No EXR, OpenVDB, OBJ mesh import, MP4 through ffmpeg, zipped PNG sequence, Blender bridge, render farm, MCP server, keymap editor, project manager or the other 30-plus node kinds.</li>
+        <li>No OBJ mesh import, MP4 through ffmpeg (use the Frame sequence PNG ZIP with ffmpeg, or the desktop Render queue), Blender bridge, render farm, MCP server, keymap editor, project manager or the other 30-plus node kinds.</li>
       </ul></div>
       <div class="oe-status-card"><h3>${icon("alert", 14)} Not tested yet</h3><ul>
         <li>A physical phone, iOS Safari, Firefox and a hardware GPU. Checks run in headless Chromium at 1440 px and 390 px, dark and light, WebGL 2 and the WebGL 1 fallback; the Web Worker uses module worker syntax (covered in Chromium; the main-thread fallback is covered with <code>?worker=0</code>).</li>
@@ -5766,6 +5767,8 @@ const api = {
   loadPreset,
   saveProject,
   exportPngFrame,
+  mp4Refusal: () => ({ available: false, message: MP4_EXPORT_REFUSAL }),
+  exportMp4: () => { throw new Error(MP4_EXPORT_REFUSAL); },
   exportFlipbook,
   exportPngSequenceZip,
   exportExrFrame,
