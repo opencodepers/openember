@@ -317,6 +317,15 @@
           <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="btn-export-flipbook" type="button"><span data-icon="rows"></span> Download flipbook</button>
         </div>
       </div>
+      <div class="oe-export-item" id="export-mp4-item">
+        <div class="oe-export-text">
+          <h3>MP4 video (ffmpeg)</h3>
+          <p id="export-mp4-note">Not available in this browser: the page has no MP4 encoder. Use <strong>Desktop → Render queue</strong> with ffmpeg installed, or download the PNG sequence as a ZIP and run <code>ffmpeg -framerate 24 -i &lt;name&gt;_%04d.png -c:v libx264 -pix_fmt yuv420p out.mp4</code>. <strong>Record clip</strong> writes WebM here and writes MP4 only when this browser's MediaRecorder supports video/mp4; playback of that clip is not checked.</p>
+        </div>
+        <div class="oe-export-controls">
+          <button class="spectrum-Button spectrum-Button--secondary spectrum-Button--sizeS oe-btn" id="btn-export-mp4" type="button" disabled title="MP4 frame-range export needs ffmpeg on the desktop; use the PNG sequence ZIP with ffmpeg or the desktop Render queue"><span data-icon="file-binary"></span> Export MP4 (needs desktop ffmpeg)</button>
+        </div>
+      </div>
       <div class="oe-export-item">
         <div class="oe-export-text">
           <h3>Viewport clip</h3>
@@ -539,7 +548,7 @@
         </div>
       </div>
       <div class="oe-flash spectrum-InLineAlert" id="export-flash" hidden></div>
-      <p class="oe-export-foot">Still desktop only: MP4 through ffmpeg (the viewport clip records WebM/MP4 with the browser recorder), particle sprite sheets and multi-layer compositing.</p>
+      <p class="oe-export-foot">Still desktop only: MP4 through ffmpeg (use the PNG sequence ZIP with ffmpeg or the desktop Render queue; the viewport clip records WebM, or MP4 only when this browser's recorder supports it), particle sprite sheets and multi-layer compositing.</p>
     </div>
     <div class="oe-dialog-footer">
       <button class="spectrum-Button spectrum-Button--fill spectrum-Button--accent spectrum-Button--sizeM oe-btn oe-btn--accent" type="button" data-close="export">Close</button>

@@ -562,6 +562,21 @@ try {
       ok("Viewport clip records a real video file", false, "no download: " + String(err.message).split("\n")[0].slice(0, 140));
     }
   }
+
+  // MP4 frame-range export: honest refusal with exact ffmpeg guidance.
+  const mp4Note = await page.locator("#export-mp4-note").textContent();
+  const mp4BtnDisabled = await page.locator("#btn-export-mp4").isDisabled();
+  const mp4BtnTitle = await page.locator("#btn-export-mp4").getAttribute("title");
+  const mp4Api = await page.evaluate(() => {
+    const refusal = window.__openember.mp4Refusal();
+    let thrown = "";
+    try { window.__openember.exportMp4(); } catch (err) { thrown = String(err.message || err); }
+    return { refusal, thrown };
+  });
+  numbers.mp4Refusal = { disabled: mp4BtnDisabled, title: mp4BtnTitle, note: mp4Note, refusal: mp4Api.refusal, thrown: mp4Api.thrown };
+  ok("MP4 frame-range export is refused in the browser with exact ffmpeg guidance and no fake MP4",
+    mp4BtnDisabled && /ffmpeg/i.test(mp4BtnTitle || "") && /no MP4 encoder/.test(mp4Note) && /Desktop/.test(mp4Note) && /Render queue/.test(mp4Note) && /ffmpeg -framerate 24 -i <name>_%04d\.png -c:v libx264 -pix_fmt yuv420p out\.mp4/.test(mp4Note) && mp4Api.refusal.available === false && /not available in the browser/.test(mp4Api.refusal.message) && /ffmpeg -framerate 24/.test(mp4Api.thrown),
+    `button disabled ${mp4BtnDisabled}; refusal "${mp4Api.refusal.message.slice(0, 180)}"`);
   await page.click('#modal-export .oe-modal-box [data-close="export"]');
 
   // ---- graph: add an emitter, delete it, undo, redo; drag a node, fit the view
