@@ -1940,6 +1940,7 @@ dependencies = [
  "openember-core",
  "openember-graph",
  "openember-io",
+ "openember-mesh",
  "serde_json",
 ]
 

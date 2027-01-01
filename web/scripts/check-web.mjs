@@ -3294,6 +3294,98 @@ try {
     await vCtx.close();
   }
 
+  // ------------------------------------------------- Per-domain import seeding (0.69.0 item 3)
+  section("Per-domain VDB and mesh import seeding, save and reload");
+  {
+    const domainErrors = [];
+    const { context: domCtx, page: domPage } = await boot(browser, `http://127.0.0.1:${port}/`, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, domainErrors);
+    await pause(domPage);
+    await domPage.selectOption("#preset-select", "twin-domain");
+    await domPage.waitForFunction(() => { const s = window.__openember.status(); return !s.loading && s.preset === "twin-domain"; }, null, { timeout: 30000 });
+    await pause(domPage);
+    await domPage.evaluate(() => window.__openember.stepFrames(12));
+    const beforeImport = await domPage.evaluate(() => window.__openember.domainStats());
+    await domPage.click("#btn-export");
+    await domPage.waitForFunction(() => document.querySelector("#modal-export")?.hidden === false, null, { timeout: 30000 });
+    const importedVdb = await grabDownload(domPage, () => domPage.click("#btn-export-vdb"), 180000);
+    await domPage.keyboard.press("Escape");
+    await domPage.waitForFunction(() => document.querySelector("#modal-export")?.hidden === true, null, { timeout: 30000 });
+    // A VDB Import node owns the second domain through its saved seed_domain=1.
+    const vdbNodeId = await domPage.evaluate(() => window.__openember.addNode("vdb_import"));
+    await domPage.waitForTimeout(120);
+    await domPage.evaluate((id) => window.__openember.selectNode(id), vdbNodeId);
+    await domPage.waitForTimeout(120);
+    await domPage.locator('input[aria-label="Seed domain"]').fill("1");
+    await domPage.locator('input[aria-label="Seed domain"]').dispatchEvent("change");
+    await domPage.waitForTimeout(100);
+    await domPage.click("#btn-export");
+    await domPage.waitForFunction(() => document.querySelector("#modal-export")?.hidden === false, null, { timeout: 30000 });
+    await domPage.setInputFiles("#file-vdb-import", importedVdb.path);
+    await domPage.waitForFunction(() => { const t = document.querySelector("#export-flash")?.textContent || ""; return /Imported /.test(t) || /failed/i.test(t); }, null, { timeout: 30000 });
+    await domPage.waitForTimeout(150);
+    const vdbFlash = await domPage.locator("#export-flash").textContent();
+    const afterVdb = await domPage.evaluate(() => window.__openember.domainStats());
+    numbers.domainImport = { before: beforeImport, afterVdb, vdbFlash };
+    ok("a VDB import from the selected VDB Import node seeds its owning second domain and leaves the first domain alone",
+      beforeImport.length === 2 && afterVdb.length === 2 && /into domain 2 \(Embers\)/.test(vdbFlash || "") && afterVdb[0].densitySum === beforeImport[0].densitySum && afterVdb[1].densitySum !== beforeImport[1].densitySum && afterVdb[1].densitySum > 0,
+      `before ${JSON.stringify(beforeImport.map((d) => d.densitySum))}; after VDB ${JSON.stringify(afterVdb.map((d) => d.densitySum))}; flash "${vdbFlash}"`);
+    // A Mesh Import node owns the second domain too; a real OBJ seeds only it.
+    const meshNodeId = await domPage.evaluate(() => window.__openember.addNode("mesh_import"));
+    await domPage.waitForTimeout(120);
+    await domPage.evaluate((id) => window.__openember.selectNode(id), meshNodeId);
+    await domPage.waitForTimeout(120);
+    await domPage.locator('input[aria-label="Seed domain"]').fill("1");
+    await domPage.locator('input[aria-label="Seed domain"]').dispatchEvent("change");
+    await domPage.waitForTimeout(100);
+    const meshOut = await domPage.evaluate(async () => {
+      const obj = ["v -0.5 -0.5 0", "v 0.5 -0.5 0", "v 0.5 0.5 0", "v -0.5 0.5 0", "f 1 2 3", "f 1 3 4", ""].join("\n");
+      const before = window.__openember.domainStats();
+      const out = await window.__openember.importMeshBytes(new TextEncoder().encode(obj), {});
+      const after = window.__openember.domainStats();
+      let outOfRange = "";
+      try { await window.__openember.importMeshBytes(new TextEncoder().encode(obj), { seedDomain: 9 }); }
+      catch (err) { outOfRange = String(err.message || err); }
+      let badFile = "";
+      try { await window.__openember.importMeshBytes(new TextEncoder().encode("not an obj"), {}); }
+      catch (err) { badFile = String(err.message || err); }
+      return { out, before, after, outOfRange, badFile };
+    });
+    ok("a Mesh import from the selected Mesh Import node seeds its owning second domain, not the first, and rejects bad domains and files",
+      meshOut.out.info.seeded_domain === true && meshOut.out.info.domain === 1 && meshOut.out.info.domain_name === "Embers" && meshOut.out.info.triangles === 2 && meshOut.out.info.cells_seeded > 0 && meshOut.after[0].densitySum === meshOut.before[0].densitySum && meshOut.after[1].densitySum !== meshOut.before[1].densitySum && Math.abs(meshOut.after[1].densitySum - meshOut.out.info.density_sum) < 1e-3 && /seed domain 9 is out of range: the project has 2 domain/.test(meshOut.outOfRange) && /mesh import/.test(meshOut.badFile),
+      `domain ${meshOut.out.info.domain} (${meshOut.out.info.domain_name}), triangles ${meshOut.out.info.triangles}, cells ${meshOut.out.info.cells_seeded}; density ${JSON.stringify(meshOut.before.map((d) => d.densitySum))} -> ${JSON.stringify(meshOut.after.map((d) => d.densitySum))}; bad domain "${meshOut.outOfRange}"; bad file "${meshOut.badFile}"`);
+    // Save the project and reopen it: both nodes keep seed_domain=1 and the
+    // reopened selected VDB Import node still seeds the second domain.
+    const savedProject = await grabDownload(domPage, () => domPage.click("#btn-save-project"));
+    await domPage.click('#modal-export .oe-modal-box [data-close="export"]');
+    const savedJson = JSON.parse(savedProject.buf.toString("utf8"));
+    const savedNodes = savedJson.document?.graph?.nodes || [];
+    const savedVdb = savedNodes.find((n) => n.type === "vdb_import");
+    const savedMesh = savedNodes.find((n) => n.type === "mesh_import");
+    await domPage.setInputFiles("#file-open", savedProject.path);
+    await domPage.waitForFunction(() => { const s = window.__openember.status(); return !s.loading && s.preset === null; }, null, { timeout: 30000 });
+    await pause(domPage);
+    await domPage.evaluate(() => window.__openember.stepFrames(12));
+    const reopenedNodes = await domPage.evaluate(() => window.__openember.nodeList().map((n) => window.__openember.node(n.id)));
+    const reopenedVdb = reopenedNodes.find((n) => n.type === "vdb_import");
+    const reopenedMesh = reopenedNodes.find((n) => n.type === "mesh_import");
+    const beforeReloadImport = await domPage.evaluate(() => window.__openember.domainStats());
+    await domPage.evaluate((id) => window.__openember.selectNode(id), reopenedVdb?.id);
+    await domPage.waitForTimeout(120);
+    await domPage.click("#btn-export");
+    await domPage.waitForFunction(() => document.querySelector("#modal-export")?.hidden === false, null, { timeout: 30000 });
+    await domPage.setInputFiles("#file-vdb-import", importedVdb.path);
+    await domPage.waitForFunction(() => { const t = document.querySelector("#export-flash")?.textContent || ""; return /Imported /.test(t) || /failed/i.test(t); }, null, { timeout: 30000 });
+    await domPage.waitForTimeout(150);
+    const reloadFlash = await domPage.locator("#export-flash").textContent();
+    const afterReloadImport = await domPage.evaluate(() => window.__openember.domainStats());
+    numbers.domainImport.reload = { savedBytes: savedProject.buf.length, savedVdb: savedVdb ? { seed_domain: savedVdb.seed_domain } : null, savedMesh: savedMesh ? { seed_domain: savedMesh.seed_domain } : null, reopenedVdb: reopenedVdb ? { seed_domain: reopenedVdb.seed_domain } : null, reopenedMesh: reopenedMesh ? { seed_domain: reopenedMesh.seed_domain } : null, before: beforeReloadImport, after: afterReloadImport, flash: reloadFlash };
+    ok("seed_domain round-trips through save and reopen and the reopened VDB Import node seeds the second domain",
+      savedVdb?.seed_domain === 1 && savedMesh?.seed_domain === 1 && reopenedVdb?.seed_domain === 1 && reopenedMesh?.seed_domain === 1 && /into domain 2 \(Embers\)/.test(reloadFlash || "") && beforeReloadImport.length === 2 && afterReloadImport.length === 2 && afterReloadImport[0].densitySum === beforeReloadImport[0].densitySum && afterReloadImport[1].densitySum !== beforeReloadImport[1].densitySum && afterReloadImport[1].densitySum > 0,
+      `saved vdb ${savedVdb?.seed_domain}/mesh ${savedMesh?.seed_domain}; reopened ${reopenedVdb?.seed_domain}/${reopenedMesh?.seed_domain}; before ${JSON.stringify(beforeReloadImport.map((d) => d.densitySum))} after ${JSON.stringify(afterReloadImport.map((d) => d.densitySum))}; flash "${reloadFlash}"`);
+    ok("per-domain import page has no console errors", domainErrors.length === 0, domainErrors.join(" | ").slice(0, 220));
+    await domCtx.close();
+  }
+
   // ------------------------------------------------- Camera and MIDI import file loading (0.69.0 item 4)
   section("Camera Import and MIDI Import browser file loading");
   {

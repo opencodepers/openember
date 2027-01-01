@@ -52,6 +52,14 @@ export async function loadEngine(url) {
     throw new Error("VDB up axis must be y or z");
   }
 
+  function seedDomainIndex(value) {
+    const index = value === undefined || value === null ? 0 : Number(value);
+    if (!Number.isFinite(index) || !Number.isInteger(index) || index < 0 || index > 255) {
+      throw new Error(`seed domain ${value} must be an integer from 0 to 255`);
+    }
+    return index;
+  }
+
   return {
     exports: ex,
     wasmBytes: bytes.byteLength,
@@ -169,11 +177,49 @@ export async function loadEngine(url) {
       if (typeof ex.oe_import_vdb !== "function") throw new Error("this solver module does not support VDB import; rebuild openember_web.wasm");
       const unitScale = vdbUnitScale(options.unitScale === undefined ? 1 : options.unitScale);
       const z = vdbUpAxisZ(options.upAxis === undefined ? "y" : options.upAxis);
+      const seedDomain = seedDomainIndex(options.seedDomain);
       const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
       const ptr = ex.oe_input_ptr(data.length);
       new Uint8Array(memory(), ptr, data.length).set(data);
-      call(ex.oe_import_vdb(data.length, unitScale, z ? 1 : 0));
+      call(ex.oe_import_vdb(data.length, unitScale, z ? 1 : 0, seedDomain));
       return JSON.parse(output());
+    },
+
+    /** Parses OBJ bytes and seeds the owning domain (0-based `seedDomain`). */
+    importMesh(bytes, options = {}) {
+      if (typeof ex.oe_import_mesh !== "function") throw new Error("this solver module does not support mesh import; rebuild openember_web.wasm");
+      const seedDomain = seedDomainIndex(options.seedDomain);
+      const samples = Math.max(1, Math.min(200000, Math.round(Number(options.samples ?? 2000) || 2000)));
+      const scale = Number(options.scale ?? 1);
+      if (!Number.isFinite(scale) || scale <= 0) throw new Error(`mesh import: scale ${options.scale} must be finite and positive`);
+      const offset = Array.isArray(options.offset) ? options.offset : [0, 0, 0];
+      const ox = Number(offset[0] ?? 0), oy = Number(offset[1] ?? 0), oz = Number(offset[2] ?? 0);
+      if (![ox, oy, oz].every(Number.isFinite)) throw new Error("mesh import: offset must be finite");
+      const density = Number(options.density ?? 0.6);
+      const temperature = Number(options.temperature ?? 0.0);
+      const seed = Number(options.seed ?? 1) >>> 0;
+      if (![density, temperature].every(Number.isFinite)) throw new Error("mesh import: density and temperature must be finite");
+      const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+      const ptr = ex.oe_input_ptr(data.length);
+      new Uint8Array(memory(), ptr, data.length).set(data);
+      call(ex.oe_import_mesh(data.length, seedDomain, samples, scale, ox, oy, oz, density, temperature, seed));
+      return JSON.parse(output());
+    },
+
+    /** Per-domain density and temperature sums from the domain runtime. */
+    domainStats() {
+      const count = typeof ex.oe_domain_count === "function" ? ex.oe_domain_count() : 0;
+      const out = [];
+      for (let i = 0; i < count; i++) {
+        out.push({
+          index: i,
+          resolution: typeof ex.oe_domain_resolution === "function" ? ex.oe_domain_resolution(i) : 0,
+          densitySum: typeof ex.oe_domain_density_sum === "function" ? +Number(ex.oe_domain_density_sum(i)).toFixed(4) : 0,
+          densityMax: typeof ex.oe_domain_density_max === "function" ? +Number(ex.oe_domain_density_max(i)).toFixed(4) : 0,
+          temperatureSum: typeof ex.oe_domain_temperature_sum === "function" ? +Number(ex.oe_domain_temperature_sum(i)).toFixed(4) : 0,
+        });
+      }
+      return out;
     },
 
     /** One sequence file name from the shared exporter's pattern tokens. */
