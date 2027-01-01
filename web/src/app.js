@@ -1779,8 +1779,13 @@ function syncSecondEngine(json, res, mode = "update") {
   state.secondActive = Boolean(secondJson);
   if (!secondJson || !state.secondEngine) return;
   const needLoad = mode === "load" || !wasActive || !state.secondLoaded || state.secondEngine.res() !== res;
-  if (needLoad) state.secondEngine.loadProject(secondJson, res);
-  else state.secondEngine.updateProject(secondJson);
+  if (needLoad) {
+    state.secondEngine.loadProject(secondJson, res);
+    // A newly activated second solver starts at frame 0; advance it to the
+    // primary solver's current frame so Blend mixes the same timeline frame.
+    const target = state.engine ? state.engine.frame() : 0;
+    if (target > 0) state.secondEngine.step(target);
+  } else state.secondEngine.updateProject(secondJson);
   state.secondLoaded = true;
 }
 function projectWithModulation() {
@@ -2373,7 +2378,7 @@ async function fieldPayload() {
       : null;
     const t0 = performance.now();
     const out = applyVolumeProcessingGraph(raw, evaluated, { time, second: secondRaw });
-    state.volumePass = { mode: "main", chain: chain.length, cells: raw.cells, processMs: +(performance.now() - t0).toFixed(2), second: Boolean(secondRaw) };
+    state.volumePass = { mode: "main", chain: chain.length, cells: raw.cells, processMs: +(performance.now() - t0).toFixed(2), second: Boolean(secondRaw), secondCells: secondRaw?.cells || 0 };
     return out;
   } catch (err) {
     console.error("volume processing pass skipped:", err);

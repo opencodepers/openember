@@ -176,6 +176,8 @@ async function handle({ id, cmd, args = {} }) {
         const se = await ensureSecondEngine();
         se.setLimits(limitsState.maxTexture, limitsState.memoryBytes);
         se.loadProject(secondJson, args.res);
+        const target = engine.frame();
+        if (target > 0) se.step(target);
       } else {
         secondEngine = null;
       }
@@ -186,10 +188,14 @@ async function handle({ id, cmd, args = {} }) {
       engine.updateProject(args.json);
       const secondJson = secondProjectFrom(args.json);
       if (secondJson) {
+        const fresh = !secondEngine;
         const se = await ensureSecondEngine();
         se.setLimits(limitsState.maxTexture, limitsState.memoryBytes);
-        if (se.res() !== engine.res()) se.loadProject(secondJson, engine.res());
-        else se.updateProject(secondJson);
+        if (fresh || se.res() !== engine.res()) {
+          se.loadProject(secondJson, engine.res());
+          const target = engine.frame();
+          if (target > 0) se.step(target);
+        } else se.updateProject(secondJson);
       } else {
         secondEngine = null;
       }
@@ -198,8 +204,15 @@ async function handle({ id, cmd, args = {} }) {
     } else if (cmd === "view") {
       // Domain picker: composite, one domain, or boxes. Repacks the same
       // fields, no solver step.
-      engine.setDomainView(Number(args.view) || 0);
-      if (secondEngine) secondEngine.setDomainView(Number(args.view) || 0);
+      const view = Number(args.view) || 0;
+      engine.setDomainView(view);
+      if (secondEngine) {
+        // The picker lists the primary domains; keep the second engine on its
+        // composite view when the selected index does not exist there.
+        const count = typeof secondEngine.domainCount === "function" ? secondEngine.domainCount() : 0;
+        const valid = view === 0 || view === 255 || (view >= 1 && view <= count);
+        secondEngine.setDomainView(valid ? view : 0);
+      }
       const { out, transfer } = snapshot(0, 0, true, Boolean(args.raw));
       post(id, out, transfer);
     } else if (cmd === "reset") {
@@ -226,6 +239,7 @@ async function handle({ id, cmd, args = {} }) {
       for (let i = 0; i < runs; i++) {
         const t0 = performance.now();
         engine.step(steps);
+        if (secondEngine) secondEngine.step(steps);
         samples.push((performance.now() - t0) / steps);
       }
       const sorted = samples.slice().sort((a, b) => a - b);

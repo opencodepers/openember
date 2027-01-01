@@ -1168,7 +1168,7 @@ try {
     }
     const hashes = [t0.probe.hash, tMid.probe.hash, t1.probe.hash];
     const secondReady = t0.status.solver.second === true && t0.status.res === 32 && t0.status.cells === 32768
-      && t0.volume.last?.second === true && t0.volume.last?.secondCells === 32768 && t0.volume.chain.includes("blend");
+      && t0.volume.last?.second === true && t0.volume.last?.secondCells === 32768 && t0.volume.chain.some((p) => p.type === "blend");
     numbers.twoSolverBlend = {
       first: { mean: t0.probe.mean, hash: t0.probe.hash, bright: t0.probe.brightPixels, solveMs: t0.step.solveMs, processMs: t0.volume.last?.processMs, mode: t0.volume.last?.mode },
       mixed: { mean: tMid.probe.mean, hash: tMid.probe.hash, bright: tMid.probe.brightPixels, solveMs: tMid.step.solveMs, processMs: tMid.volume.last?.processMs, mode: tMid.volume.last?.mode },
