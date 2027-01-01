@@ -276,6 +276,9 @@ fn step_cpu(
                     cpu.volume.density[index] += (density - cpu.volume.density[index]) * w;
                     let fuel = cpu.solver.fuel_mut();
                     fuel[index] += (fuel_target[source] - fuel[index]) * w;
+                    if w > 0.0 && density > 0.0 {
+                        cpu.solver.age_mut()[index] = 0.0;
+                    }
                     cpu.volume.temperature[index] +=
                         (temperature - cpu.volume.temperature[index]) * w;
                     for axis in 0..3 {
@@ -357,6 +360,7 @@ fn step_cpu(
                         cpu.volume.temperature[index] = 0.0;
                         cpu.volume.velocity[index] = [0.0; 3];
                         cpu.solver.fuel_mut()[index] = 0.0;
+                        cpu.solver.age_mut()[index] = 0.0;
                         continue;
                     }
                     let mut touch: Option<(usize, f32)> = None;

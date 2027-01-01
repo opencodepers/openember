@@ -701,6 +701,23 @@ console.log("node kinds check passed: mod_constant, oscillator, generic math, co
   const rawPressurePayload = { kind: "webgl1", res, cells, density: new Float32Array(cells).fill(0.5), temperature: new Float32Array(cells).fill(1), fuel: new Float32Array(cells).fill(0.2), velocity: new Float32Array(cells * 3) };
   const rawPressureOut = applyVolumeProcessingChain(rawPressurePayload, [volumeNodeValue(pressureRemap)], {});
   check("volume_remap Vorticity (pressure) source is 0 on the raw WebGL 1 path: density .5 -> .25", near(rawPressureOut.density[0], 0.25, 1e-4), String(rawPressureOut.density[0]));
+
+  // v0.72.0 item 5: smoke age in the packed alpha channel and the raw field
+  // travels through the volume chain like density and temperature.
+  const agePack = makePayload([0.5, 1, 0.2]);
+  for (let i = 0; i < cells; i++) agePack.fields[i * 4 + 3] = 0.75;
+  const ageRemap = applyVolumeProcessingChain(agePack, [volumeNodeValue(upstreamScale)], {});
+  check("volume_remap target all scales smoke age .75 -> .3375 with density .5 -> .225", near(ageRemap.fields[3], 0.3375, 1e-4) && near(ageRemap.fields[0], 0.225, 1e-4), `${ageRemap.fields[3]}, ${ageRemap.fields[0]}`);
+  const ageBlend = { id: 21, type: "volume_blend", on: true, mode: "add", factor: 0.4, blend_smoke: true, blend_temperature: true, blend_age: true };
+  const ageWires = { nodes: [sim, { id: 22, type: "emitter" }, ageBlend, render], links: [flow(1, 21, "volume"), flow(1, 21, "simulation"), flow(21, 4, "volume")] };
+  const ageBlendOut = applyVolumeProcessingChain(agePack, [volumeNodeValue(ageBlend, ageWires)], {});
+  check("volume_blend add factor .4 raises smoke age .75 -> 1.0 (clamped) while smoke stays .5 -> .7", near(ageBlendOut.fields[3], 1.0, 1e-4) && near(ageBlendOut.fields[0], 0.7, 1e-4), `${ageBlendOut.fields[3]}, ${ageBlendOut.fields[0]}`);
+  const ageSlice = { id: 23, type: "volume_transform", on: true, slice_on: true, slice_axis: "x", slice_offset: 0.5, slice_width: 0.5, slice_ramp: 0.5, position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1] };
+  const ageSliceOut = applyVolumeProcessingChain(agePack, [volumeNodeValue(ageSlice)], {});
+  check("volume_transform slice mask keeps smoke age inside the mask and zero outside", near(ageSliceOut.fields[(3 + res * res * 0) * 4 + 3], 0.6495190262794495, 1e-5) && ageSliceOut.fields[(0 + res * res * 0) * 4 + 3] === 0, `${ageSliceOut.fields[(3 + res * res * 0) * 4 + 3]}, ${ageSliceOut.fields[0 * 4 + 3]}`);
+  const rawAgePayload = { kind: "webgl1", res, cells, density: new Float32Array(cells).fill(0.5), temperature: new Float32Array(cells).fill(1), fuel: new Float32Array(cells).fill(0.2), age: new Float32Array(cells).fill(0.75), velocity: new Float32Array(cells * 3) };
+  const rawAgeOut = applyVolumeProcessingChain(rawAgePayload, [volumeNodeValue(upstreamScale)], {});
+  check("raw WebGL 1 volume pass carries smoke age .75 -> .3375", near(rawAgeOut.age[0], 0.3375, 1e-4) && near(rawAgeOut.density[0], 0.225, 1e-4), `${rawAgeOut.age[0]}, ${rawAgeOut.density[0]}`);
 }
 
 if (failed) { console.log(`node kinds check failed: ${failed}`); process.exit(1); }

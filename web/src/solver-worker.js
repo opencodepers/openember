@@ -23,11 +23,12 @@ let engine = null;
 
 function statsOf() {
   const f = engine.fields();
-  let dSum = 0, tSum = 0, fSum = 0, dMax = 0, tMax = 0, vSum = 0, vMax = 0;
+  let dSum = 0, tSum = 0, fSum = 0, aSum = 0, dMax = 0, tMax = 0, vSum = 0, vMax = 0, aMax = 0;
   for (let i = 0; i < f.cells; i++) {
     const d = f.density[i]; dSum += d; if (d > dMax) dMax = d;
     const t = f.temperature[i]; tSum += t; if (t > tMax) tMax = t;
     fSum += f.fuel[i];
+    const a = f.age ? f.age[i] : 0; aSum += a; if (a > aMax) aMax = a;
     const vx = f.velocity[i * 3], vy = f.velocity[i * 3 + 1], vz = f.velocity[i * 3 + 2];
     const sp = Math.sqrt(vx * vx + vy * vy + vz * vz);
     vSum += sp; if (sp > vMax) vMax = sp;
@@ -35,7 +36,8 @@ function statsOf() {
   return {
     cells: f.cells, densitySum: +dSum.toFixed(2), densityMax: +dMax.toFixed(3),
     temperatureSum: +tSum.toFixed(2), temperatureMax: +tMax.toFixed(3),
-    fuelSum: +fSum.toFixed(2), speedSum: +vSum.toFixed(2), speedMax: +vMax.toFixed(3),
+    fuelSum: +fSum.toFixed(2), ageSum: +aSum.toFixed(3), ageMax: +aMax.toFixed(4),
+    speedSum: +vSum.toFixed(2), speedMax: +vMax.toFixed(3),
   };
 }
 
@@ -60,6 +62,7 @@ function snapshot(steps, solveMs, withFields, raw) {
         res: f.res, cells: f.cells,
         density: f.density.slice(), temperature: f.temperature.slice(),
         velocity: f.velocity.slice(), fuel: f.fuel.slice(),
+        age: f.age ? f.age.slice() : new Float32Array(f.cells),
       };
       for (const a of Object.values(out.raw)) if (a instanceof Float32Array) transfer.push(a.buffer);
     } else {
@@ -119,7 +122,7 @@ async function handle({ id, cmd, args = {} }) {
         payload = {
           kind: "webgl1", res: f.res, cells: f.cells,
           density: f.density.slice(), temperature: f.temperature.slice(),
-          velocity: f.velocity.slice(), fuel: f.fuel.slice(),
+          velocity: f.velocity.slice(), fuel: f.fuel.slice(), age: f.age.slice(),
         };
       } else {
         const p = engine.packed();

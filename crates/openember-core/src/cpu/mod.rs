@@ -99,6 +99,7 @@ struct Scratch {
     density: Vec<f32>,
     temperature: Vec<f32>,
     fuel: Vec<f32>,
+    age: Vec<f32>,
     grid_velocity: Vec<[f32; 3]>,
     curl: Vec<[f32; 3]>,
     curl_magnitude: Vec<f32>,
@@ -119,6 +120,7 @@ pub struct CpuSolver {
     dims: Dims,
     cells: usize,
     fuel: Vec<f32>,
+    age: Vec<f32>,
     noise: Vec<[f32; 3]>,
     noise_seed: Option<(u32, f32, u32)>,
     last_substeps: u32,
@@ -185,6 +187,7 @@ impl CpuSolver {
             dims,
             cells,
             fuel: vec![0.0; cells],
+            age: vec![0.0; cells],
             solids: Vec::new(),
             noise: vec![[0.0; 3]; cells],
             noise_seed: None,
@@ -193,6 +196,7 @@ impl CpuSolver {
                 density: vec![0.0; cells],
                 temperature: vec![0.0; cells],
                 fuel: vec![0.0; cells],
+                age: vec![0.0; cells],
                 grid_velocity: vec![[0.0; 3]; cells],
                 curl: vec![[0.0; 3]; cells],
                 curl_magnitude: vec![0.0; cells],
@@ -277,6 +281,23 @@ impl CpuSolver {
     /// The internal fuel field, one entry per cell.
     pub fn fuel(&self) -> &[f32] {
         &self.fuel
+    }
+
+    /// The smoke age field in seconds, one entry per cell. Smoke starts at
+    /// zero at the emitter and gains the substep time as it advects.
+    pub fn age(&self) -> &[f32] {
+        &self.age
+    }
+
+    /// The smoke age field for an emitter to reset where it injects smoke.
+    pub fn age_mut(&mut self) -> &mut [f32] {
+        &mut self.age
+    }
+
+    /// The fuel and smoke age fields together, for a caller that resets both
+    /// in the same injection loop.
+    pub fn fuel_age_mut(&mut self) -> (&mut [f32], &mut [f32]) {
+        (&mut self.fuel, &mut self.age)
     }
 
     /// The pressure of the last projection, one entry per cell, in grid units.
@@ -382,6 +403,18 @@ impl CpuSolver {
         let k = dt / cell;
 
         let started = now();
+        advect::advect_age(
+            &dims,
+            &vol.velocity,
+            &vol.density,
+            &self.age,
+            &mut self.scratch.age,
+            k,
+            dt,
+            p.rk4,
+            &self.pool,
+        );
+        std::mem::swap(&mut self.age, &mut self.scratch.age);
         advect::advect(
             &dims,
             &vol.velocity,
@@ -622,7 +655,7 @@ impl CpuSolver {
         self.last_pressure_cycles = 0;
         self.last_pressure_residual = 0.0;
         self.last_pressure_sweeps = 0;
-        sanitize(vol, &mut self.fuel, &self.pool);
+        sanitize(vol, &mut self.fuel, &mut self.age, &self.pool);
         let fuel_active = self.fuel.iter().any(|&value| value != 0.0);
 
         // Dead or steady-zero work: with every field zero and no force that
@@ -638,7 +671,8 @@ impl CpuSolver {
             && hook.is_none()
             && vol.density.iter().all(|&value| value == 0.0)
             && vol.temperature.iter().all(|&value| value == 0.0)
-            && vol.velocity.iter().all(|value| *value == [0.0; 3]);
+            && vol.velocity.iter().all(|value| *value == [0.0; 3])
+            && self.age.iter().all(|&value| value == 0.0);
         if zero_volume {
             let (steps, peak) = cfl_substeps(vol, p, self.grid.cell_size);
             self.last_substeps = steps;
@@ -674,7 +708,7 @@ impl CpuSolver {
         for _ in 0..self.last_substeps {
             self.substep(vol, p, dt, fuel_active, hook.as_deref_mut());
         }
-        sanitize(vol, &mut self.fuel, &self.pool);
+        sanitize(vol, &mut self.fuel, &mut self.age, &self.pool);
         Ok(())
     }
 }
@@ -1014,7 +1048,7 @@ fn relax(vol: &mut Volume, p: &SimParams, dt: f32, pool: &Pool) {
     }
 }
 
-fn sanitize(vol: &mut Volume, fuel: &mut [f32], pool: &Pool) {
+fn sanitize(vol: &mut Volume, fuel: &mut [f32], age: &mut [f32], pool: &Pool) {
     let threads = pool.threads();
     let cells = vol.density.len();
     if threads > 1 && cells >= 4096 {
@@ -1046,6 +1080,11 @@ fn sanitize(vol: &mut Volume, fuel: &mut [f32], pool: &Pool) {
                 }
             },
         );
+        for value in age.iter_mut() {
+            if !value.is_finite() {
+                *value = 0.0;
+            }
+        }
         return;
     }
     let rows = vol
@@ -1067,6 +1106,11 @@ fn sanitize(vol: &mut Volume, fuel: &mut [f32], pool: &Pool) {
         }
         if !fuel.is_finite() {
             *fuel = 0.0;
+        }
+    }
+    for value in age.iter_mut() {
+        if !value.is_finite() {
+            *value = 0.0;
         }
     }
 }
