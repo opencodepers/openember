@@ -6,6 +6,7 @@
 import { wave, oscillatorValue, constantModulatorValue, modulatorNodeValue, importNodeValue, meshImportFrameAt, meshImportFramePath, vdbImportFrameAt, vdbImportFramePath, vdbImportPathAt, vdbImportSequenceCount, isEvaluatedNode, genericWrites, applyGenericWrites, isIntegerTarget, colourRampSample, colourRampPacked, colourRampSourceCode, colourSelectorSample, colourAdjustApply, colourAdjustIsIdentity, colourChain, colourLook, colourNodeValue, flameRampColour, flameRampCoordinate, volumeNodeValue, volumeRemapSample, volumeCurveSample, volumeRemapTransform, volumeSliceSample, volumeBlendCell, isVolumeNode, parseCameraFile, parseMidiFile, cameraAim, cameraOrbitDirection, cameraShotPose, midiVelocityAt, midiRouteValue } from "../src/node-math.js";
 import { webLightPlan, webLightNodes, lightIsOn, spotLightDirection, directionalLightDirection, WEB_VOLUME_LIGHT_LIMIT } from "../src/light-list.js";
 import { applyVolumeProcessingChain, volumeProcessingChain, VOLUME_CPU_MAX_CELLS } from "../src/volume-processing.js";
+import { secondSimulationNode, secondSimulationProject } from "../src/second-solver.js";
 import { NODE_SCHEMAS } from "../src/node-schemas.js";
 
 const near = (a, b) => Math.abs(a - b) < 1e-4;
@@ -760,6 +761,46 @@ console.log("node kinds check passed: mod_constant, oscillator, generic math, co
   check("mesh rotation schema default is zero and has X/Y/Z rows",
     JSON.stringify(NODE_SCHEMAS.import.defaults.mesh.rotation) === "[0,0,0]" && JSON.stringify(NODE_SCHEMAS.mesh_import.defaults.mesh.rotation) === "[0,0,0]" && NODE_SCHEMAS.import.sections.some((sec) => sec.fields && sec.fields.some((f) => f.path === "mesh.rotation.0")),
     JSON.stringify(NODE_SCHEMAS.import.defaults.mesh.rotation));
+}
+
+
+// ---- v0.72.0 item 3: second Simulation solver and Blend second operand ----
+{
+  const g = {
+    nodes: [
+      { id: 1, type: "simulation" }, { id: 2, type: "emitter" },
+      { id: 4, type: "simulation" }, { id: 6, type: "emitter" },
+      { id: 7, type: "transform" },
+      { id: 8, type: "blend", on: true, mode: "mix", factor: 0.5 },
+      { id: 9, type: "render" },
+    ],
+    links: [
+      { from: { node: 2, pin: { kind: "emitter", direction: "output" } }, to: { node: 1, pin: { kind: "emitter", direction: "input" } } },
+      { from: { node: 6, pin: { kind: "emitter", direction: "output" } }, to: { node: 4, pin: { kind: "emitter", direction: "input" } } },
+      { from: { node: 1, pin: { kind: "simulation", direction: "output" } }, to: { node: 7, pin: { kind: "simulation", direction: "input" } } },
+      { from: { node: 7, pin: { kind: "volume", direction: "output" } }, to: { node: 8, pin: { kind: "volume", direction: "input" } } },
+      { from: { node: 4, pin: { kind: "simulation", direction: "output" } }, to: { node: 8, pin: { kind: "simulation", direction: "input" } } },
+      { from: { node: 8, pin: { kind: "volume", direction: "output" } }, to: { node: 9, pin: { kind: "volume", direction: "input" } } },
+    ],
+  };
+  const project = { document: { graph: g } };
+  const beforeOrder = g.nodes.map((n) => n.id).join(",");
+  const second = secondSimulationNode(g);
+  const secondJson = secondSimulationProject(project);
+  const secondParsed = secondJson ? JSON.parse(secondJson) : null;
+  const secondOrder = secondParsed ? secondParsed.document.graph.nodes.map((n) => n.id).join(",") : "";
+  check("second Simulation helper picks the second Simulation node", second && second.id === 4, second ? String(second.id) : "none");
+  check("second Simulation project puts the second Simulation first and leaves the input unchanged", secondOrder === "4,1,2,6,7,8,9" && g.nodes.map((n) => n.id).join(",") === beforeOrder && secondSimulationProject({ document: { graph: { nodes: [{ id: 1, type: "simulation" }], links: [] } } }) === null, secondOrder);
+  const res = 4, cells = res * res * res;
+  const make = (den, tmp) => { const fields = new Float32Array(cells * 4); for (let i = 0; i < cells; i++) { fields[i * 4] = den; fields[i * 4 + 1] = tmp; fields[i * 4 + 2] = 0.2; } return { kind: "webgl2", res, cells, fields, velocity: new Float32Array(cells * 4) }; };
+  const plan = volumeNodeValue(g.nodes.find((n) => n.id === 8), g);
+  const first = make(1, 2), secondPayload = make(3, 4);
+  const mixed = applyVolumeProcessingChain(first, [plan], { second: secondPayload });
+  const selfMixed = applyVolumeProcessingChain(make(1, 2), [plan], {});
+  const maxPlan = volumeNodeValue({ id: 8, type: "blend", on: true, mode: "max", factor: 1.0 }, g);
+  const maxed = applyVolumeProcessingChain(make(1, 2), [maxPlan], { second: secondPayload });
+  check("Blend uses the second solver output as its second operand (mix 1,3 -> 2; temp 2,4 -> 3)", plan && plan.on && near(mixed.fields[0], 2, 1e-6) && near(mixed.fields[1], 3, 1e-6) && near(first.fields[0], 1, 1e-6), `${mixed.fields[0]}, ${mixed.fields[1]}`);
+  check("Blend with one solver keeps the processed-self operand (mix 1,1 -> 1) and max with the second solver 1,3 -> 3", near(selfMixed.fields[0], 1, 1e-6) && near(selfMixed.fields[1], 2, 1e-6) && near(maxed.fields[0], 3, 1e-6), `${selfMixed.fields[0]}, ${selfMixed.fields[1]}, max ${maxed.fields[0]}`);
 }
 
 if (failed) { console.log(`node kinds check failed: ${failed}`); process.exit(1); }

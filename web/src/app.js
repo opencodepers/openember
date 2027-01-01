@@ -17,6 +17,7 @@ import { modulatorNodeValue, volumeNodeValue, isVolumeNode, importNodeValue, isE
 import { hdrUrlFor, parseSkyHdr, parseSkyHdrStream } from "./sky-hdr.js";
 import { webLightNodes, webLightPlan, lightIsOn, LIGHT_TYPE_LABELS, WEB_VOLUME_LIGHT_LIMIT } from "./light-list.js";
 import { applyVolumeProcessingGraph, volumeProcessingChain, VOLUME_CPU_MAX_CELLS } from "./volume-processing.js";
+import { secondSimulationProject } from "./second-solver.js";
 import { PARTICLE_EXPORT_DEFAULTS, particleControlsFromNode, particleNodePatchFromControls } from "./particle-export.js";
 
 const NODE_W = 156;
@@ -258,7 +259,7 @@ function genericNodeNote(type) {
   }
   if (isVolumeNode(type)) {
     return type.startsWith("volume_")
-      ? "The browser evaluates this Volume Processing node with the desktop maths and parameter names, shows the plan here and through window.__openember.nodeValue, and applies the active wired chain to a copy of the solver fields before the viewport upload (up to 64³; larger grids keep the plan only). Remap, Transform, Slice and Blend arithmetic match desktop; Blend uses the processed volume at the Blend step as its second operand (the result of upstream chain nodes), so with the single web solver volume the Mix and Max modes return the first operand unchanged while Add and Multiply act on the processed field; the web fields carry a smoke age channel (Blend age switch and target all remap), and Volume Blur runs once per field cell rather than per ray sample."
+      ? "The browser evaluates this Volume Processing node with the desktop maths and parameter names, shows the plan here and through window.__openember.nodeValue, and applies the active wired chain to a copy of the solver fields before the viewport upload (up to 64³; larger grids keep the plan only). Remap, Transform, Slice and Blend arithmetic match desktop; Blend uses the second live solver output as its second operand when the graph has a second Simulation node (matching desktop); with one solver volume it uses the processed volume at the Blend step (the result of upstream chain nodes), so Mix and Max return the first operand unchanged while Add and Multiply act on the processed field; the web fields carry a smoke age channel (Blend age switch and target all remap), and Volume Blur runs once per field cell rather than per ray sample."
       : "The browser evaluates this volume node with the desktop maths and parameter names, shows the plan here and through window.__openember.nodeValue, and applies the active wired chain to a copy of the solver fields before the viewport upload (up to 64³; larger grids keep the plan only). Blur, Remap and Transform use the desktop formulas; the solver output stays unchanged.";
   }
   if (type === "colour_ramp" || type === "gradient_map" || type === "colour_adjust" || type === "colour" || type === "colour_selector") {
@@ -323,7 +324,10 @@ const state = {
   // Solver Web Worker (web/src/solver-worker.js). When enabled, step, seek,
   // reset and field packing run there; state.engine stays the project/timeline
   // engine for synchronous calls.
-  solver: { enabled: false, client: null, payload: null, stats: null, error: null, stepPending: false, wrapPending: false, lastSolveMs: 0, lastStepDone: 0, domains: null },
+  solver: { enabled: false, client: null, payload: null, stats: null, error: null, stepPending: false, wrapPending: false, lastSolveMs: 0, lastStepDone: 0, domains: null, second: false },
+  // v0.72.0 item 3: second Simulation solver on the page for ?worker=0 and
+  // the main-thread fallback; the worker keeps its own second engine.
+  secondEngine: null, secondActive: false, secondLoaded: false,
   forceCalls: 0,
   renderer: null,
   rendererFallback: "",
@@ -1753,6 +1757,13 @@ function applyDomainView(view) {
   state.web.domainView = next;
   syncWeb();
   try { state.engine.setDomainView(next); } catch (err) { state.web.domainView = 0; }
+  if (state.secondEngine) {
+    // The picker lists the primary domains; keep the second engine on its
+    // composite view when the selected index does not exist there.
+    const count = typeof state.secondEngine.domainCount === "function" ? state.secondEngine.domainCount() : 0;
+    const valid = next === 0 || next === 255 || (next >= 1 && next <= count);
+    try { state.secondEngine.setDomainView(valid ? next : 0); } catch (err) {}
+  }
   state.fieldsDirty = true;
   state.renderDirty = true;
   state.lastRenderAt = 0;
@@ -1768,6 +1779,29 @@ import { applyGenericWrites } from "./node-math.js";
 // (runtime copy with generic modulator writes applied). The engine itself
 // applies these per step in Engine::step_once, so projectForEngine sends the
 // stored graph unchanged.
+function syncSecondEngine(json, res, mode = "update") {
+  let secondJson = null;
+  try { secondJson = secondSimulationProject(JSON.parse(json)); } catch (err) { secondJson = null; }
+  const wasActive = state.secondActive;
+  state.secondActive = Boolean(secondJson);
+  if (!secondJson || !state.secondEngine) return;
+  const needLoad = mode === "load" || !wasActive || !state.secondLoaded || state.secondEngine.res() !== res;
+  if (needLoad) {
+    state.secondEngine.loadProject(secondJson, res);
+    // A newly activated second solver starts at frame 0; advance it to the
+    // primary solver's current frame so Blend mixes the same timeline frame.
+    const target = state.engine ? state.engine.frame() : 0;
+    if (target > 0) state.secondEngine.step(target);
+  } else state.secondEngine.updateProject(secondJson);
+  // Keep a newly activated second engine on the primary's selected domain
+  // view (Boxes 255 clears it too); fall back to composite when the picker
+  // index does not exist on the second engine.
+  const view = Number(state.web.domainView) || 0;
+  const count = typeof state.secondEngine.domainCount === "function" ? state.secondEngine.domainCount() : 0;
+  const valid = view === 0 || view === 255 || (view >= 1 && view <= count);
+  try { state.secondEngine.setDomainView(valid ? view : 0); } catch (err) {}
+  state.secondLoaded = true;
+}
 function projectWithModulation() {
   const document = clone(state.project.document);
   if (document && document.graph) applyGenericWrites(document.graph, state.frame || 0, nodeValueFps());
@@ -1794,6 +1828,7 @@ function applyProject() {
     } else {
       state.engine.updateProject(json);
     }
+    syncSecondEngine(json, state.web.resolution, resChanged ? "load" : "update");
     state.fieldsDirty = true;
     state.renderDirty = true;
     state.lastRenderAt = 0;
@@ -2273,6 +2308,7 @@ function applyDeviceLimits() {
   state.limits = limits;
   try {
     if (state.engine?.setLimits) state.engine.setLimits(limits.maxTexture, limits.memoryBytes);
+    if (state.secondEngine?.setLimits) state.secondEngine.setLimits(limits.maxTexture, limits.memoryBytes);
   } catch (err) {
     state.limitsError = String((err && err.message) || err);
   }
@@ -2307,6 +2343,7 @@ function adoptSolverReply(r) {
   }
   if (r.stats) state.solver.stats = r.stats;
   if (r.domains) state.solver.domains = r.domains;
+  if (r.second !== undefined) state.solver.second = Boolean(r.second);
   if (r.packed) {
     state.solver.payload = { kind: "webgl2", res: r.packed.res, cells: r.packed.cells, fields: r.packed.fields, velocity: r.packed.velocity, pressureScale: r.packed.pressureScale ?? 1.0e-4 };
     state.fieldsDirty = true;
@@ -2363,22 +2400,28 @@ async function fieldPayload() {
   let evaluated = document && document.graph ? document.graph : graph();
   let chain = [];
   let time = 0;
+  const secondActive = state.solver.enabled ? Boolean(state.solver.second) : Boolean(state.secondActive);
   try {
     // Use a runtime copy with the current frame's generic modulator writes
     // applied; the saved graph stays unchanged.
     applyGenericWrites(evaluated, state.frame || 0, nodeValueFps());
     chain = volumeProcessingChain(evaluated);
-    if (!chain.length) { state.volumePass = { mode: "none", chain: 0, cells: raw.cells, processMs: 0 }; return raw; }
+    if (!chain.length) { state.volumePass = { mode: "none", chain: 0, cells: raw.cells, processMs: 0, second: secondActive }; return raw; }
     time = (state.frame || 0) / Math.max(1, nodeValueFps());
     const maxCells = Number(state.volumeMaxCells) || VOLUME_CPU_MAX_CELLS;
     if (state.solver.enabled && state.solver.client) {
       const r = await state.solver.client.call("volume-chain", { chain, time, raw: solverRaw(), maxCells });
-      state.volumePass = { mode: "worker", chain: chain.length, cells: r.cells, processMs: +Number(r.processMs || 0).toFixed(2), applied: r.applied !== false, maxCells, stats: payloadFieldStats(r.payload) };
+      state.volumePass = { mode: "worker", chain: chain.length, cells: r.cells, processMs: +Number(r.processMs || 0).toFixed(2), applied: r.applied !== false, maxCells, stats: payloadFieldStats(r.payload), second: Boolean(r.second), secondCells: r.secondCells || 0 };
       return r.payload;
     }
+    // Main-thread path: the second live solver output is the Blend second
+    // operand when the graph has a second Simulation node.
+    const secondRaw = state.secondActive && state.secondEngine
+      ? (state.renderer && state.renderer.api === "webgl2" ? state.secondEngine.packed() : state.secondEngine.fields())
+      : null;
     const t0 = performance.now();
-    const out = applyVolumeProcessingGraph(raw, evaluated, { time, maxCells });
-    state.volumePass = { mode: "main", chain: chain.length, cells: raw.cells, processMs: +(performance.now() - t0).toFixed(2), applied: out !== raw, maxCells, stats: payloadFieldStats(out) };
+    const out = applyVolumeProcessingGraph(raw, evaluated, { time, second: secondRaw, maxCells });
+    state.volumePass = { mode: "main", chain: chain.length, cells: raw.cells, processMs: +(performance.now() - t0).toFixed(2), applied: out !== raw, maxCells, stats: payloadFieldStats(out), second: Boolean(secondRaw), secondCells: secondRaw?.cells || 0 };
     return out;
   } catch (err) {
     console.error("volume processing pass skipped:", err);
@@ -2436,6 +2479,7 @@ function stepSim(n = 1) {
   const t0 = performance.now();
   try {
     state.engine.step(n);
+    if (state.secondActive && state.secondEngine) state.secondEngine.step(n);
   } catch (err) {
     setPlaying(false);
     showToast("The solver stopped: " + shortError(err.message), "error");
@@ -2470,7 +2514,10 @@ function tick(ts) {
             }).catch((err) => { state.solver.wrapPending = false; workerFailed(err); });
           }
         } else {
-          try { state.engine.reset(); if (loopStart > 0) state.engine.step(loopStart); } catch (err) { /* keep the last frame */ }
+          try {
+            state.engine.reset(); if (loopStart > 0) state.engine.step(loopStart);
+            if (state.secondActive && state.secondEngine) { state.secondEngine.reset(); if (loopStart > 0) state.secondEngine.step(loopStart); }
+          } catch (err) { /* keep the last frame */ }
           state.renderer?.clearVolume();
           state.frame = loopStart;
           state.substeps = state.engine.lastSubsteps();
@@ -3706,12 +3753,14 @@ function seekFrame(target) {
   try {
     if (frame < cur) {
       state.engine.reset();
+      if (state.secondActive && state.secondEngine) state.secondEngine.reset();
       state.renderer?.clearVolume();
     }
     let togo = frame - state.engine.frame();
     while (togo > 0) {
       const n = Math.min(togo, 12);
       state.engine.step(n);
+      if (state.secondActive && state.secondEngine) state.secondEngine.step(n);
       togo -= n;
     }
     state.frame = state.engine.frame();
@@ -3782,7 +3831,10 @@ function resetSim() {
     updateReadout();
     return;
   }
-  try { state.engine.reset(); } catch (err) { showToast("Reset failed: " + shortError(err.message), "error"); return; }
+  try {
+    state.engine.reset();
+    if (state.secondActive && state.secondEngine) state.secondEngine.reset();
+  } catch (err) { showToast("Reset failed: " + shortError(err.message), "error"); return; }
   state.frame = 0; state.substeps = 0; state.stepMs = 0; state.renderMs = 0; state.frameMs = 0;
   state.renderer?.clearVolume();
   state.fieldsDirty = true; state.renderDirty = true; state.lastRenderAt = 0;
@@ -4197,6 +4249,7 @@ async function adoptProject(project, { presetId = null, description = "", title 
   pause();
   state.loading = true;
   state.engine.loadProject(JSON.stringify(project), res);
+  syncSecondEngine(JSON.stringify(project), res, "load");
   state.project = project;
   state.importLoaded.clear();
   const rawGamma = project.web?.gamma;
@@ -4226,6 +4279,12 @@ async function adoptProject(project, { presetId = null, description = "", title 
   state.view = AOV_TABS[state.web.aov] ?? 0;
   paintViewTabs();
   try { state.engine.setDomainView(state.web.domainView); } catch (err) { state.web.domainView = 0; }
+  if (state.secondEngine) {
+    const count = typeof state.secondEngine.domainCount === "function" ? state.secondEngine.domainCount() : 0;
+    const view = Number(state.web.domainView) || 0;
+    const valid = view === 0 || view === 255 || (view >= 1 && view <= count);
+    try { state.secondEngine.setDomainView(valid ? view : 0); } catch (err) {}
+  }
   state.camera = cameraFromProject(project);
   state.presetId = presetId;
   state.selected = { kind: "node", id: simNode()?.id };
@@ -4779,6 +4838,7 @@ async function stepExportFrame() {
   }
   pause();
   state.engine.step(1);
+  if (state.secondActive && state.secondEngine) state.secondEngine.step(1);
   state.frame = state.engine.frame();
   state.substeps = state.engine.lastSubsteps();
   state.fieldsDirty = true;
@@ -5649,6 +5709,7 @@ async function exportFlipbook(stride) {
           await solverPost("step", { n: stride, fields: true });
         } else {
           state.engine.step(stride);
+          if (state.secondActive && state.secondEngine) state.secondEngine.step(stride);
           state.frame = state.engine.frame();
           state.substeps = state.engine.lastSubsteps();
         }
@@ -5840,6 +5901,7 @@ async function benchmarkSolver({ runs = 8, steps = 3 } = {}) {
     for (let i = 0; i < runs; i++) {
       const t0 = performance.now();
       state.engine.step(steps);
+      if (state.secondActive && state.secondEngine) state.secondEngine.step(steps);
       samples.push((performance.now() - t0) / steps);
     }
     result = benchStatsOf(samples, state.engine.res(), steps);
@@ -6034,7 +6096,7 @@ const api = {
       };
     })(),
     theme: state.theme, camera: { ...effectiveFrameCamera() }, build: state.build, sprites: state.spriteCount || 0, volumeForces: state.engine?.volumeForces?.() || 0, forceCalls: state.solver.enabled ? (state.forceCalls || 0) : (state.engine?.forceCalls?.() || 0),
-    solver: { mode: state.solver.enabled ? "worker" : "main", error: state.solver.error || null, lastSolveMs: state.solver.lastSolveMs ? +state.solver.lastSolveMs.toFixed(2) : null, busy: Boolean(state.busy || state.solver.stepPending || state.solver.wrapPending) },
+    solver: { mode: state.solver.enabled ? "worker" : "main", error: state.solver.error || null, lastSolveMs: state.solver.lastSolveMs ? +state.solver.lastSolveMs.toFixed(2) : null, busy: Boolean(state.busy || state.solver.stepPending || state.solver.wrapPending), second: Boolean(state.solver.enabled ? state.solver.second : state.secondActive) },
     guardLine: guardLineText(), checkReport: state.checkReport, solverFacts: SOLVER_FACTS, benchmark: state.bench,
     sim: (() => { const s = simNode(); return s ? { buoyancy: s.buoyancy, turbulence: s.turbulence, vorticity: s.vorticity_confinement, gravity: s.gravity, wind: s.wind, pressure_iterations: s.pressure_iterations, substeps: s.substeps, adaptive_substeps: s.adaptive_substeps, rk4: Boolean(s.rk4), mac_cormack: Boolean(s.mac_cormack) } : null; })(),
     scene: (() => { const r = renderNode() || {}; const gm = GROUND_PRESETS[String(r.ground_material)] ? String(r.ground_material) : "studio"; return { groundMaterial: gm, shadowCatcher: r.shadow_catcher === true, skyHdr: String(r.sky_hdr ?? ""), hdrOn: Boolean(state.hdrSlot.bands), hdrError: state.hdrSlot.error || "", hdrBands: state.hdrSlot.bands ? clone(state.hdrSlot.bands) : null }; })(),
@@ -6209,7 +6271,7 @@ const api = {
   solverProject: () => JSON.parse(projectWithModulation()),
   colourValue: (id) => colourNodeValue(graph(), Number(id)),
   volumeChain: () => volumeProcessingChain(graph()).map((p) => ({ id: p.id, type: p.type, kind: p.kind })),
-  volumeProcessing: () => ({ maxCells: Number(state.volumeMaxCells) || VOLUME_CPU_MAX_CELLS, defaultMaxCells: VOLUME_CPU_MAX_CELLS, chain: volumeProcessingChain(graph()).map((p) => ({ id: p.id, type: p.type, kind: p.kind })), last: state.volumePass || null, solverWorker: Boolean(state.solver.enabled) }),
+  volumeProcessing: () => ({ maxCells: Number(state.volumeMaxCells) || VOLUME_CPU_MAX_CELLS, defaultMaxCells: VOLUME_CPU_MAX_CELLS, chain: volumeProcessingChain(graph()).map((p) => ({ id: p.id, type: p.type, kind: p.kind })), last: state.volumePass || null, solverWorker: Boolean(state.solver.enabled), second: Boolean(state.solver.enabled ? state.solver.second : state.secondActive) }),
   setVolumeLimit: (cells) => { state.volumeMaxCells = cells === null || cells === undefined ? VOLUME_CPU_MAX_CELLS : Math.min(128 * 128 * 128, Math.max(1, Math.trunc(Number(cells) || 0))); return state.volumeMaxCells; },
   benchmarkSolver,
   hardwareReport,
@@ -7148,10 +7210,11 @@ async function init() {
 
   api.ready = (async () => {
     // Build info, presets and the engine load together.
-    const [buildRes, presetsRes, checkRes, engine] = await Promise.all([
+    const [buildRes, presetsRes, checkRes, engine, secondEngine] = await Promise.all([
       fetch("build.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
       fetch("presets/index.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : [])).catch(() => []),
       fetch("check-report.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      loadEngine("openember_web.wasm"),
       loadEngine("openember_web.wasm"),
     ]);
     if (buildRes) state.build = { ...state.build, ...buildRes };
@@ -7159,6 +7222,7 @@ async function init() {
     state.checkReport = checkRes;
     state.presets = Array.isArray(presetsRes) ? presetsRes : [];
     state.engine = engine;
+    state.secondEngine = secondEngine;
     populatePresets();
     // Solver Web Worker: stepping, scrubbing and packing run off the main
     // thread. ?worker=0 keeps the synchronous main-thread path (the check uses

@@ -17,10 +17,11 @@
 //   range with the desktop codes; sources read the current processed fields,
 //   including raw pressure from velocity alpha (WebGL 2 only).
 // - Volume Blend / Blend: cell arithmetic from render `blend.rs` for smoke,
-//   temperature and smoke age. The second volume is the processed volume at
-//   the Blend step (the result of the upstream chain nodes), because the web
-//   page has one solver output (desktop blends a second solver). Smoke age
-//   travels with the density/temperature/fuel copy through the chain.
+//   temperature and smoke age. When a second Simulation exists (v0.72.0 item
+//   3), the second operand is the second live solver output, matching desktop's
+//   second solver; with one solver it falls back to the processed volume at
+//   the Blend step. Smoke age travels with the density/temperature/fuel copy
+//   through the chain; add uses the desktop 120 s age bound.
 // - Volume Blur: motion blur, sharpen and dilate follow the desktop shader
 //   shape (back/self/ahead along velocity or ±X), with the fuel channel done
 //   along X as the shader does. Limit: the shader's sample-time post process is
@@ -369,7 +370,7 @@ function applyVolumeRemap(fields, plan, time) {
   fields.den = od; fields.tmp = ot; fields.fuel = of; fields.age = oa;
 }
 
-function applyBlend(fields, plan, processed) {
+function applyBlend(fields, plan, operand) {
   const { den, tmp, fuel, age } = fields;
   const mode = plan.mode || "mix", factor = finite(plan.factor, 0.5);
   const smoke = plan.smoke !== false, temp = plan.temperature !== false, ageOn = plan.age !== false;
@@ -378,9 +379,9 @@ function applyBlend(fields, plan, processed) {
   const ot = temp ? new Float32Array(tmp.length) : tmp;
   const oa = ageOn ? new Float32Array(age.length) : age;
   for (let i = 0; i < den.length; i++) {
-    if (smoke) od[i] = Math.max(0, volumeBlendCell(mode, den[i], processed.den[i], factor));
-    if (temp) ot[i] = Math.max(0, volumeBlendCell(mode, tmp[i], processed.tmp[i], factor));
-    if (ageOn) oa[i] = Math.max(0, volumeBlendCell(mode, age[i], processed.age[i], factor));
+    if (smoke) od[i] = Math.max(0, volumeBlendCell(mode, den[i], operand.den[i], factor));
+    if (temp) ot[i] = Math.max(0, volumeBlendCell(mode, tmp[i], operand.tmp[i], factor));
+    if (ageOn) oa[i] = Math.max(0, volumeBlendCell(mode, age[i], operand.age[i], factor, 120));
   }
   fields.den = od; fields.tmp = ot; fields.age = oa;
   void fuel;
@@ -463,6 +464,14 @@ export function applyVolumeProcessingChain(payload, chain, opts = {}) {
   const fields = payloadFields(payload, maxCells);
   if (!fields) return payload;
   const time = finite(opts.time, 0);
+  // v0.72.0 item 3: a second live solver output is the Blend second operand.
+  // It is read once, unchanged by this chain; when it is absent or has a
+  // different grid the single-solver processed-volume operand is kept.
+  let secondFields = null;
+  if (opts.second) {
+    const candidate = payloadFields(opts.second, maxCells);
+    if (candidate && candidate.res === fields.res && candidate.cells === fields.cells) secondFields = candidate;
+  }
   for (const plan of chain) {
     if (!plan || !plan.on) continue;
     const type = plan.type || plan.kind;
@@ -494,10 +503,13 @@ export function applyVolumeProcessingChain(payload, chain, opts = {}) {
         break;
       case "blend":
       case "volume_blend": {
-        // The second operand is the processed volume at this point in the
-        // chain (upstream nodes applied), not the unprocessed solver snapshot.
-        const processed = { den: fields.den, tmp: fields.tmp, fuel: fields.fuel, age: fields.age };
-        applyBlend(fields, plan, processed);
+        // With a second live solver the second operand is its output;
+        // otherwise it is the processed volume at this point in the chain
+        // (upstream nodes applied), not the unprocessed solver snapshot.
+        const operand = secondFields
+          ? { den: secondFields.den, tmp: secondFields.tmp, fuel: secondFields.fuel, age: secondFields.age }
+          : { den: fields.den, tmp: fields.tmp, fuel: fields.fuel, age: fields.age };
+        applyBlend(fields, plan, operand);
         break;
       }
       default:
