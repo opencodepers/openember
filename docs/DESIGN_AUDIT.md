@@ -772,3 +772,23 @@ before/after screenshots remain unverified (no display/Vulkan on this VM).
   check the Export panel row wrapping and checkbox contrast in dark and light
   by eye, and try the two folder pickers in a browser with the File System
   Access API.
+
+## v0.69.0 item 7: desktop light node kinds in the web volume light list (2027-01-01)
+
+Render Settings now lists all five desktop light node kinds (Volume Light,
+Point Light, Spot Light, Directional Light, Ambient). Point, Spot and
+Directional lights pack into the existing four-light WebGL volumetric shader
+block through `web/src/light-list.js`; Ambient is listed with the skipped
+reason "ambient light is uniform fill, not a volumetric beam". The existing
+packed-count sentence, the four-light limit and the "Not packed: ..." skipped
+reasons are plain `oe-section-note spectrum-HelpText` rows inside the existing
+Volume lights section, so no new colour, font-size, spacing or radius literal
+is added. A new workbench case **Volume light list: limit and skipped reasons**
+shows the packed count, skipped reason, on and off/disabled switch states.
+`node design/gen-tokens.mjs --check`, `node design/check-literals.mjs` and
+`node web/scripts/check-spectrum.mjs` pass locally. Fresh browser/workbench
+screenshots were not captured on this VM (Playwright Chromium is unavailable
+here); CI workbench-shots and the browser check cover them. The owner should
+check panel wrapping and switch states in dark/light by eye, and the visual
+look of Point/Spot/Directional beams on a real GPU. No hardware GPU, display,
+Safari, Firefox or phone check was made.
