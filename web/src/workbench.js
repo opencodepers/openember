@@ -602,6 +602,11 @@ import { ICONS } from "./icons.js";
       wbInput("wb-mesh-rot-z3", "Mesh rotation Z degrees (disabled)", "0", "number", { min: "-180", max: "180", step: "1", disabled: "" })
     ))
   ));
+  specs.push(card("Volume limit notice and WebGL 1 AOV fallback note (0.73.0)",
+    row("72³ notice", el("p", "oe-scene-note", "Volume Processing skipped: 72³ is above the web limit of 64³, so the viewport shows the unprocessed solver fields. The measured cost reason is in docs/measurements/v0.72.0-item2.md; use 64³ or lower to apply the 2-node chain.")),
+    row("within limit", el("p", "oe-scene-note", "")),
+    row("WebGL 1 note", el("p", "oe-section-note spectrum-HelpText", "WebGL 1 fallback: shows Render (extra AOVs are WebGL 2 only)"))
+  ));
   specs.push(card("Generic modulator evaluation note (0.71.0)",
     wbInfoNote
   ));

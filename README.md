@@ -261,6 +261,18 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > extra AOV fallback, Six Point web split, mesh bytes runtime-only, hardware
 > GPU/display/Houdini/Safari/Firefox/phone checks. No hardware check was made
 > this round. Measurements: `docs/measurements/v0.72.0-item*.md`.
+> The v0.73.0 round verifies the `v0.72.0` release (tag `65a738f`, release id
+> 507064529, 9 assets, SHA256SUMS OK) and bumps the version files to 0.73.0 /
+> 0.73.0-web.1; fixes the Render view flame loss from the undefined
+> negative-base `pow` in the blue emission band with 48³ before/after stills
+> and a Render view above-background gate over all ten shipped presets; keeps
+> the 64³ volume-processing limit with a visible notice and checks the WebGL 1
+> extra-AOV Render fallback for all nine passes; aligns the Six Point web pass
+> with the desktop black background and reports runtime mesh bytes with real
+> 512²/1024² grid costs. Still open: volume pass capped at 64³ with notice,
+> mesh bytes runtime-only, hardware GPU/display/Houdini/Safari/Firefox/phone
+> checks. Measurements: `docs/measurements/v0.73.0-item*.md`; figures in
+> `plans/v0.73.0-measured-figures.md`.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window in the Adobe Spectrum 2 dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_spectrum2_dark_1600x1200.png)
