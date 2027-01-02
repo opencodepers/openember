@@ -1351,6 +1351,11 @@ void main() {
   if (uMode == 0) {
     vec3 lit = pow(aces(acc * uExposure), vec3(1.0 / uGamma));
     col = clamp(bg, 0.0, 1.0) * T + lit;
+  } else if (uMode >= 6) {
+    // WebGL 1 Pressure (12) and Six Point (13) use the same direct pass
+    // output as WebGL 2: no gamma and no background blend, so Six Point keeps
+    // its opaque black background.
+    col = clamp(acc, 0.0, 1.0);
   } else {
     col = clamp(bg * 0.20 + pow(clamp(acc, 0.0, 1.0), vec3(1.0 / 2.2)), 0.0, 1.0);
   }
