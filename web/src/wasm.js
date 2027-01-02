@@ -143,13 +143,13 @@ export async function loadEngine(url) {
 
     /** Encodes the live volume as OpenVDB bytes (copy survives later calls).
      *  `options.unitScale` is metres per VDB unit, `options.upAxis` is "y" or "z",
-     *  `options.fields` lists "density", "temperature", "fuel" and "velocity",
+     *  `options.fields` lists "density", "temperature", "fuel", "velocity" and "age",
      *  and `options.compression` is "none", "zip" or "blosc". */
     exportVdb(options = {}) {
       const scale = vdbUnitScale(options.unitScale === undefined ? 1 : options.unitScale);
       const z = vdbUpAxisZ(options.upAxis === undefined ? "y" : options.upAxis);
       const selected = Array.isArray(options.fields) ? options.fields : ["density", "temperature"];
-      const bits = { density: 1, temperature: 2, fuel: 4, velocity: 8 };
+      const bits = { density: 1, temperature: 2, fuel: 4, velocity: 8, age: 16 };
       let fieldBits = 0;
       for (const name of selected) {
         if (!(name in bits)) throw new Error(`unknown VDB grid ${name}`);

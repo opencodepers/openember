@@ -337,8 +337,8 @@ pub struct ProjectExport {
     #[serde(default)]
     pub vdb_background: f32,
     /// OpenVDB grids written per frame, by stable name: density, temperature,
-    /// fuel, velocity. Older files without this row write all scalar fields
-    /// and velocity.
+    /// fuel, age, velocity. Older files without this row write all scalar
+    /// fields including age and velocity.
     #[serde(default = "default_vdb_fields")]
     pub vdb_fields: Vec<String>,
     /// Metres per VDB unit stored in the grid transform; 1.0 is metres.
@@ -363,6 +363,7 @@ fn default_vdb_fields() -> Vec<String> {
         "density".to_string(),
         "temperature".to_string(),
         "fuel".to_string(),
+        "age".to_string(),
         "velocity".to_string(),
     ]
 }

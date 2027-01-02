@@ -513,6 +513,9 @@ fn scalar_grid_names(decoded: &VdbVolume) -> Vec<String> {
     if decoded.fuel.is_some() {
         names.push("fuel".to_string());
     }
+    if decoded.age.is_some() {
+        names.push("age".to_string());
+    }
     names
 }
 
@@ -539,6 +542,16 @@ fn named_grid<'a>(decoded: &'a VdbVolume, name: &str, path: &Path) -> Result<&'a
                 "vdb",
                 format!(
                     "{} has no fuel grid; scalar grids: {}",
+                    path.display(),
+                    scalar_grid_names(decoded).join(", ")
+                ),
+            )
+        }),
+        "age" => decoded.age_values.as_deref().ok_or_else(|| {
+            CliError::new(
+                "vdb",
+                format!(
+                    "{} has no age grid; scalar grids: {}",
                     path.display(),
                     scalar_grid_names(decoded).join(", ")
                 ),
@@ -633,6 +646,10 @@ fn read_command(parsed: &Parsed, path: &Path) -> Result<Output, CliError> {
             Some(fuel) => Value::Object(scalar_stats(fuel)),
             None => Value::Null,
         },
+        "age": match &decoded.age_values {
+            Some(age) => Value::Object(scalar_stats(age)),
+            None => Value::Null,
+        },
         "velocity": if decoded.velocity.is_some() || has_velocity(&decoded.volume) {
             Value::Object(velocity_stats(&decoded.volume.velocity))
         } else {
@@ -686,7 +703,7 @@ fn write_command(parsed: &Parsed, path: &Path) -> Result<Output, CliError> {
         None => VdbCompression::None,
     };
     let transform = parse_vdb_transform(parsed)?;
-    let (grid, volume, fuel, wrote_level_set) = parse_volume_json(&value)?;
+    let (grid, volume, fuel, age, wrote_level_set) = parse_volume_json(&value)?;
     if wrote_level_set {
         return Err(CliError::new(
             "vdb",
@@ -694,8 +711,14 @@ fn write_command(parsed: &Parsed, path: &Path) -> Result<Output, CliError> {
         ));
     }
     let has_velocity = has_velocity(&volume);
-    if let Some(fuel) = &fuel {
-        let mut fields = vec![VdbField::Density, VdbField::Temperature, VdbField::Fuel];
+    if fuel.is_some() || age.is_some() {
+        let mut fields = vec![VdbField::Density, VdbField::Temperature];
+        if fuel.is_some() {
+            fields.push(VdbField::Fuel);
+        }
+        if age.is_some() {
+            fields.push(VdbField::Age);
+        }
         if has_velocity {
             fields.push(VdbField::Velocity);
         }
@@ -706,7 +729,8 @@ fn write_command(parsed: &Parsed, path: &Path) -> Result<Output, CliError> {
                 fields: &fields,
                 density: &volume.density,
                 temperature: &volume.temperature,
-                fuel,
+                fuel: fuel.as_deref().unwrap_or(&[]),
+                age: age.as_deref().unwrap_or(&[]),
                 velocity: &volume.velocity,
             },
             0.0,
@@ -782,6 +806,9 @@ fn volume_json(decoded: &VdbVolume) -> Value {
     if let Some(fuel) = &decoded.fuel_values {
         value["fuel"] = json!(fuel);
     }
+    if let Some(age) = &decoded.age_values {
+        value["age"] = json!(age);
+    }
     if decoded.velocity.is_some() || has_velocity(volume) {
         value["velocity"] = json!(volume.velocity);
     }
@@ -791,7 +818,7 @@ fn volume_json(decoded: &VdbVolume) -> Value {
     value
 }
 
-type ParsedVolume = (Grid, Volume, Option<Vec<f32>>, bool);
+type ParsedVolume = (Grid, Volume, Option<Vec<f32>>, Option<Vec<f32>>, bool);
 
 fn parse_volume_json(value: &Value) -> Result<ParsedVolume, CliError> {
     let size: [u32; 3] = serde_json::from_value(
@@ -876,6 +903,30 @@ fn parse_volume_json(value: &Value) -> Result<ParsedVolume, CliError> {
             Some(fuel)
         }
     };
+    let age = match value.get("age") {
+        None | Some(Value::Null) => None,
+        Some(raw) => {
+            let age: Vec<f32> = serde_json::from_value(raw.clone()).map_err(|_| {
+                CliError::new("vdb", "volume JSON \"age\" must be an array of numbers")
+            })?;
+            if age.len() != cells {
+                return Err(CliError::new(
+                    "vdb",
+                    format!(
+                        "volume JSON \"age\" has {} values; size {size:?} needs {cells}",
+                        age.len()
+                    ),
+                ));
+            }
+            if !age.iter().all(|value| value.is_finite()) {
+                return Err(CliError::new(
+                    "vdb",
+                    "volume JSON \"age\" holds a value that is not finite",
+                ));
+            }
+            Some(age)
+        }
+    };
     let velocity = match value.get("velocity") {
         None | Some(Value::Null) => vec![[0.0; 3]; cells],
         Some(raw) => {
@@ -909,7 +960,7 @@ fn parse_volume_json(value: &Value) -> Result<ParsedVolume, CliError> {
         temperature,
         velocity,
     };
-    Ok((grid, volume, fuel, wrote_level_set))
+    Ok((grid, volume, fuel, age, wrote_level_set))
 }
 
 fn grid_info(info: &VdbGridInfo) -> Value {

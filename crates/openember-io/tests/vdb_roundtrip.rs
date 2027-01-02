@@ -619,6 +619,7 @@ fn a_z_up_grid_at_a_unit_scale_round_trips_unchanged() {
             density: &density,
             temperature: &temperature,
             fuel: &fuel,
+            age: &[],
             velocity: &velocity,
         },
         0.0,

@@ -221,6 +221,7 @@ fn hostile_512_fixtures_are_refused_before_dense_allocation_with_peak_memory() {
         density: &volume.density,
         temperature: &volume.temperature,
         fuel: &volume.temperature,
+        age: &[],
         velocity: &volume.velocity,
     };
     let mut archive = encode_vdb_with_fields_transform(

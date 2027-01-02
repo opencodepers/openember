@@ -259,6 +259,18 @@ mesh/MIDI import bytes runtime-only, Six Point uses web albedo/light direction;
 OS native folder dialog owner eye-check; hardware GPU/display/Houdini/Safari/
 Firefox/phone checks.
 
+v0.76.0 item 5 (2 January 2027): WebGL 1 now draws all thirteen desktop AOV
+passes natively (Emission, Depth, Fuel, Normal, Motion Vector, Shadow and
+Scattering added to Pressure and Six Point) from the 8-bit field atlases;
+there are no Render fallback AOVs, the note says so and check-web asserts all
+twelve extra passes on WebGL 1 (`docs/measurements/v0.76.0-item5.md`). The
+OpenVDB Age grid is written and read desktop and web: `VdbField::Age` sits
+after Fuel, the default VDB field list is density/temperature/fuel/age/
+velocity, the web export has an Age checkbox (bit 16) and check-web expects
+five grids including `age`. Remaining WebGL 1 limits: 8-bit atlas precision
+(measured in v0.76.0 item 4), Scattering key-light shadow only, hardware
+checks.
+
 v0.75.0 (2 January 2027, after the tagged v0.74.0): triage merged PR #167
 green and fixed the README badge to v0.74.0 with versions 0.75.0 /
 0.75.0-web.1. WebGL 1 keeps the Render fallback for exactly Emission, Motion

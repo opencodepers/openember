@@ -301,7 +301,7 @@ fn a_client_can_make_run_tune_export_and_render() {
     );
     assert_eq!(
         vdb["grids"],
-        json!(["density", "temperature", "fuel", "velocity"])
+        json!(["density", "temperature", "fuel", "age", "velocity"])
     );
     assert!(root.join("plume.vdb").metadata().unwrap().len() > 10_000);
 

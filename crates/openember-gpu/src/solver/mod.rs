@@ -1625,6 +1625,11 @@ impl GpuSolver {
         self.read_field(&self.buffers.scalars.fuel)
     }
 
+    /// Reads the smoke age field in seconds back in grid order.
+    pub fn read_age(&self) -> Result<Vec<f32>, GpuError> {
+        self.read_field(&self.buffers.scalars.age)
+    }
+
     /// Runs the substeps on the current device state, without upload or
     /// readback. Use this when the state already lives on the device, for
     /// example to time one frame.

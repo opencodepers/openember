@@ -794,12 +794,18 @@ fn vdb_sequence_cases(machine: &str, runs: u32) -> Vec<BenchCase> {
             ),
         ];
     }
-    let fields = VdbField::ALL;
+    let fields = [
+        VdbField::Density,
+        VdbField::Temperature,
+        VdbField::Fuel,
+        VdbField::Velocity,
+    ];
     let data = VdbFieldData {
         fields: &fields,
         density: &volume.density,
         temperature: &volume.temperature,
         fuel: &fuel,
+        age: &[],
         velocity: &volume.velocity,
     };
     let mut paths = Vec::new();

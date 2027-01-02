@@ -208,7 +208,7 @@ pub fn export_vdb(parsed: &Parsed) -> Result<Output, CliError> {
     let fields = parse_vdb_fields(
         parsed
             .flag("--fields")
-            .unwrap_or("density,temperature,fuel,velocity"),
+            .unwrap_or("density,temperature,fuel,age,velocity"),
     )
     .map_err(CliError::usage)?;
     let frames_text = parsed.flag("--frames").unwrap_or("0..0");
@@ -291,6 +291,7 @@ pub fn export_vdb(parsed: &Parsed) -> Result<Output, CliError> {
         let write_this = selected && (!single_file || frame == end_frame);
         if write_this {
             let fuel = engine.read_fuel()?;
+            let age = engine.read_age()?;
             let path = if single_file {
                 out.clone()
             } else {
@@ -304,6 +305,7 @@ pub fn export_vdb(parsed: &Parsed) -> Result<Output, CliError> {
                     density: &volume.density,
                     temperature: &volume.temperature,
                     fuel: &fuel,
+                    age: &age,
                     velocity: &volume.velocity,
                 },
                 0.0,

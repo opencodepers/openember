@@ -1105,6 +1105,7 @@ uniform float uVignette;
 uniform float uGamma;
 uniform float uRampPos;
 uniform float uPressureScale;
+uniform float uSoot;
 uniform vec3 uLightDir;
 uniform vec3 uBgTop;
 uniform vec3 uBgBottom;
@@ -1315,6 +1316,171 @@ void main() {
         acc += T * planck(850.0 + 2150.0 * clamp(tn * uRampPos, 0.0, 1.0)) * pow(tn, 1.25) * 2.4 * dt;
         T *= exp(-dens * 0.30 * dt * 2.0);
       }
+    } else if (uMode == 4) {
+      // Emission AOV on WebGL 1: the flame's own light from the 8-bit atlas.
+      for (int i = 0; i < STEPS; i++) {
+        float t = tS + (float(i) + jitter) * dt;
+        vec3 p = ro + rd * t;
+        vec3 uv = p / WORLD + 0.5;
+        vec4 f = atlasSample(uFields, uv);
+        float dens = max(f.r, 0.0) * 4.0;
+        if (dens > 0.0004) {
+          float temp = max(f.g, 0.0) * 8.0;
+          float fuel = max(f.b, 0.0) * 4.0;
+          float reaction = clamp(fuel * 3.0, 0.0, 1.0);
+          float tnorm = clamp(temp / 4.0, 0.0, 1.0);
+          float heatGate = smoothstep(0.12, 0.50, tnorm) * smoothstep(0.0004, 0.012, dens);
+          float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
+          float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
+          vec3 fire = flameColour(temp, dens, p, (atlasSample(uVel, uv).rgb * 2.0 - 1.0) * 16.0, f.a * 4.0) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
+          float blueArg = (temp - 1.2) / 0.6;
+          float blueBand = exp(-blueArg * blueArg) * reaction * smoothstep(0.02, 0.25, dens + fuel);
+          fire += vec3(0.10, 0.36, 1.0) * (blueBand * 1.6 * heatGate);
+          float hotCore = smoothstep(1.35, 2.35, temp);
+          fire *= (1.0 - 0.45 * soot) * (1.0 + 2.2 * uSplit * hotCore) / max(0.15, 1.0 - 0.85 * uSplit * hotCore);
+          acc += T * fire * uEmission * 13.0 * dt;
+          T *= exp(-dens * (1.0 + soot * 0.9) * (1.0 - 0.85 * uSplit * hotCore) * 0.35 * dt);
+        }
+      }
+    } else if (uMode == 5) {
+      // Depth AOV on WebGL 1: distance to the first dense voxel.
+      for (int i = 0; i < STEPS; i++) {
+        float t = tS + (float(i) + jitter) * dt;
+        vec3 p = ro + rd * t;
+        vec3 uv = p / WORLD + 0.5;
+        float dens = max(atlasSample(uFields, uv).r, 0.0) * 4.0;
+        float span = max(tF - tS, 0.0001);
+        float d = clamp((t - tS) / span, 0.0, 1.0);
+        float a = 1.0 - exp(-dens * dt * 8.0);
+        acc += T * vec3(1.0 - d) * a;
+        T *= 1.0 - a;
+        if (T < 0.05) break;
+      }
+    } else if (uMode == 6) {
+      // Fuel AOV on WebGL 1: the solver fuel atlas channel weighted by coverage.
+      float optical = 0.0;
+      float dataFuel = 0.0;
+      for (int i = 0; i < STEPS; i++) {
+        float t = tS + (float(i) + jitter) * dt;
+        vec3 p = ro + rd * t;
+        vec3 uv = p / WORLD + 0.5;
+        float fuel = max(atlasSample(uFields, uv).b, 0.0) * 4.0;
+        if (fuel > 0.0004) {
+          float segment = exp(-fuel * 0.05 * dt);
+          float weight = T * (1.0 - segment);
+          optical += weight;
+          dataFuel += weight * fuel;
+          T *= segment;
+          if (T < 0.008) break;
+        }
+      }
+      float value = clamp(dataFuel / max(optical, 1.0e-4), 0.0, 1.0);
+      acc = mix(bg, vec3(value), clamp(optical, 0.0, 1.0));
+    } else if (uMode == 7) {
+      // Normal AOV on WebGL 1: -normalize(density gradient), mapped -1..1 to 0..1.
+      float optical = 0.0;
+      vec3 dataNormal = vec3(0.0);
+      for (int i = 0; i < STEPS; i++) {
+        float t = tS + (float(i) + jitter) * dt;
+        vec3 p = ro + rd * t;
+        vec3 uv = p / WORLD + 0.5;
+        float dens = max(atlasSample(uFields, uv).r, 0.0) * 4.0;
+        if (dens > 0.0004) {
+          float temp = max(atlasSample(uFields, uv).g, 0.0) * 8.0;
+          float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
+          float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
+          float segment = exp(-dens * (1.0 + soot * 0.9) * uAbsorb * 0.35 * dt);
+          float weight = T * (1.0 - segment);
+          optical += weight;
+          float h = WORLD * 0.015;
+          float gx = max(atlasSample(uFields, (p + vec3(h, 0.0, 0.0)) / WORLD + 0.5).r, 0.0)
+            - max(atlasSample(uFields, (p - vec3(h, 0.0, 0.0)) / WORLD + 0.5).r, 0.0);
+          float gy = max(atlasSample(uFields, (p + vec3(0.0, h, 0.0)) / WORLD + 0.5).r, 0.0)
+            - max(atlasSample(uFields, (p - vec3(0.0, h, 0.0)) / WORLD + 0.5).r, 0.0);
+          float gz = max(atlasSample(uFields, (p + vec3(0.0, 0.0, h)) / WORLD + 0.5).r, 0.0)
+            - max(atlasSample(uFields, (p - vec3(0.0, 0.0, h)) / WORLD + 0.5).r, 0.0);
+          vec3 gradient = vec3(gx, gy, gz);
+          vec3 normal = length(gradient) > 1.0e-7 ? -normalize(gradient) : -normalize(uLightDir);
+          dataNormal += weight * normal;
+          T *= segment;
+          if (T < 0.012) break;
+        }
+      }
+      vec3 normal = optical > 1.0e-4 ? dataNormal / optical : -normalize(uLightDir);
+      acc = mix(bg, 0.5 + 0.5 * normal, clamp(optical, 0.0, 1.0));
+    } else if (uMode == 8) {
+      // Motion Vector AOV on WebGL 1: flow X/Y biased to 0.5 in R/G, flow Z in B.
+      float optical = 0.0;
+      vec3 dataFlow = vec3(0.0);
+      for (int i = 0; i < STEPS; i++) {
+        float t = tS + (float(i) + jitter) * dt;
+        vec3 p = ro + rd * t;
+        vec3 uv = p / WORLD + 0.5;
+        float dens = max(atlasSample(uFields, uv).r, 0.0) * 4.0;
+        if (dens > 0.0004) {
+          float temp = max(atlasSample(uFields, uv).g, 0.0) * 8.0;
+          float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
+          float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
+          float segment = exp(-dens * (1.0 + soot * 0.9) * uAbsorb * 0.35 * dt);
+          float weight = T * (1.0 - segment);
+          optical += weight;
+          dataFlow += weight * ((atlasSample(uVel, uv).rgb * 2.0 - 1.0) * 16.0);
+          T *= segment;
+          if (T < 0.012) break;
+        }
+      }
+      vec3 flow = dataFlow / max(optical, 1.0e-4);
+      acc = mix(bg, vec3(0.5 + 0.5 * flow.x, 0.5 + 0.5 * flow.y, flow.z), clamp(optical, 0.0, 1.0));
+    } else if (uMode == 9) {
+      // Shadow AOV on WebGL 1: coverage-weighted shadow transmittance.
+      float optical = 0.0;
+      float dataShadow = 0.0;
+      for (int i = 0; i < STEPS; i++) {
+        float t = tS + (float(i) + jitter) * dt;
+        vec3 p = ro + rd * t;
+        vec3 uv = p / WORLD + 0.5;
+        float dens = max(atlasSample(uFields, uv).r, 0.0) * 4.0;
+        if (dens > 0.0004) {
+          float temp = max(atlasSample(uFields, uv).g, 0.0) * 8.0;
+          float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
+          float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
+          float segment = exp(-dens * (1.0 + soot * 0.9) * uAbsorb * 0.35 * dt);
+          float weight = T * (1.0 - segment);
+          optical += weight;
+          dataShadow += weight * clamp(shadowAt(p, uLightDir), 0.0, 1.0);
+          T *= segment;
+          if (T < 0.012) break;
+        }
+      }
+      float value = dataShadow / max(optical, 1.0e-4);
+      acc = mix(bg, vec3(value), clamp(optical, 0.0, 1.0));
+    } else if (uMode == 10) {
+      // Scattering AOV on WebGL 1: the lit smoke term with the GL1 key light
+      // shadow; GL1 has no volumetric lights or density self-shadow yet.
+      float optical = 0.0;
+      vec3 dataScatter = vec3(0.0);
+      for (int i = 0; i < STEPS; i++) {
+        float t = tS + (float(i) + jitter) * dt;
+        vec3 p = ro + rd * t;
+        vec3 uv = p / WORLD + 0.5;
+        vec4 f = atlasSample(uFields, uv);
+        float dens = max(f.r, 0.0) * 4.0;
+        if (dens > 0.0004) {
+          float temp = max(f.g, 0.0) * 8.0;
+          float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
+          float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
+          float segment = exp(-dens * (1.0 + soot * 0.9) * uAbsorb * 0.35 * dt);
+          float weight = T * (1.0 - segment);
+          optical += weight;
+          float lit = shadowAt(p, uLightDir);
+          vec3 smoke = mix(vec3(0.82, 0.83, 0.86), uShadeColour, clamp(uShadeOn, 0.0, 1.0)) * (1.0 - 0.85 * clamp(soot, 0.0, 1.0))
+            * (ambCol + keyCol * uScatter * (0.02 + 0.98 * lit) * 0.28);
+          dataScatter += weight * smoke;
+          T *= segment;
+          if (T < 0.012) break;
+        }
+      }
+      acc = mix(bg, dataScatter / max(optical, 1.0e-4), clamp(optical, 0.0, 1.0));
     } else if (uMode == 12) {
       // Pressure AOV on WebGL 1: the 8-bit velocity atlas alpha carries the
       // last projection pressure divided by its peak absolute value and mapped
@@ -1409,9 +1575,8 @@ void main() {
     vec3 lit = pow(aces(acc * uExposure), vec3(1.0 / uGamma));
     col = clamp(bg, 0.0, 1.0) * T + lit;
   } else if (uMode >= 6) {
-    // WebGL 1 Pressure (12) and Six Point (13) use the same direct pass
-    // output as WebGL 2: no gamma and no background blend, so Six Point keeps
-    // its opaque black background.
+    // WebGL 1 direct AOV passes (modes 6..13) use the same output as WebGL 2:
+    // no gamma and no background blend after the pass mixes its own backdrop.
     col = clamp(acc, 0.0, 1.0);
   } else {
     col = clamp(bg * 0.20 + pow(clamp(acc, 0.0, 1.0), vec3(1.0 / 2.2)), 0.0, 1.0);
@@ -2248,9 +2413,8 @@ export class VolumeRenderer {
     gl.uniform3fv(u.uBgBottom, look.bgBottom ?? [0.03, 0.04, 0.055]);
     gl.uniform1f(u.uTime, time);
     if (u.uAtlasQuant) gl.uniform1f(u.uAtlasQuant, atlasQuant ? 1 : 0);
-    // WebGL 1 draws the four base views plus Pressure (12) and Six Point (13);
-    // the remaining extra AOV passes fall back to Render.
-    gl.uniform1i(u.uMode, this.isGL2 ? view : ((view <= 3 || view === 12 || view === 13) ? view : 0));
+    // WebGL 1 draws all thirteen desktop AOVs natively (no Render fallback).
+    gl.uniform1i(u.uMode, view);
     if (this.isGL2) gl.uniform1i(u.uToneMap, Math.max(0, Math.min(3, Math.round(toneMap) || 0)));
 
     gl.clearColor(0.02, 0.025, 0.035, 1);

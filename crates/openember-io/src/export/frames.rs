@@ -65,6 +65,9 @@ pub struct Frame {
     /// Fuel per cell, used by the VDB writer when the fuel grid is selected.
     /// `None` writes a zero fuel grid when fuel is selected.
     pub fuel: Option<Vec<f32>>,
+    /// Smoke age in seconds per cell, used by the VDB writer when the age
+    /// grid is selected. `None` writes a zero age grid when age is selected.
+    pub age: Option<Vec<f32>>,
     /// Grid of [`Frame::volume`].
     pub grid: Option<Grid>,
     /// The volume of every extra grid of the node, for the VDB writer.

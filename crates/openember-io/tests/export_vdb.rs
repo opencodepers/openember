@@ -189,7 +189,7 @@ fn an_extra_grid_writes_its_own_file_at_its_own_voxel_size() {
     let _ = std::fs::remove_dir_all(folder);
 }
 
-/// A frame with density, fuel and velocity, to check field selection.
+/// A frame with density, fuel, age and velocity, to check field selection.
 struct Fuelled;
 
 impl FrameSource for Fuelled {
@@ -203,12 +203,16 @@ impl FrameSource for Fuelled {
         let mut fuel = vec![0.0f32; cells];
         fuel[0] = 0.25 + index as f32 * 0.25;
         fuel[1] = 1.0;
+        let mut age = vec![0.0f32; cells];
+        age[0] = 2.5 + index as f32 * 0.5;
+        age[2] = 4.0;
         Ok(Frame {
             width: 8,
             height: 8,
             volume: Some(volume),
             grid: Some(GRID),
             fuel: Some(fuel),
+            age: Some(age),
             ..Frame::default()
         })
     }
@@ -285,5 +289,40 @@ fn an_extra_grid_left_unticked_writes_no_file() {
     let cancel = AtomicBool::new(false);
     let outcome = export(&settings, &mut source, &cancel, &mut |_| {}).expect("export");
     assert_eq!(outcome.files.len(), 1, "the main grid alone");
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+#[test]
+fn selected_age_field_writes_an_age_grid_with_its_values() {
+    let folder = scratch("vdb-age");
+    let settings = ExportSettings {
+        start: 0,
+        end: 1,
+        width: 8,
+        height: 8,
+        format: Format::Vdb,
+        folder: folder.clone(),
+        vdb_fields: vec![openember_io::VdbField::Density, openember_io::VdbField::Age],
+        ..ExportSettings::default()
+    };
+    let mut source = Fuelled;
+    let cancel = AtomicBool::new(false);
+    let outcome = export(&settings, &mut source, &cancel, &mut |_| {}).expect("export");
+    assert_eq!(outcome.files.len(), 2, "one file per frame");
+    for (frame, path) in outcome.files.iter().enumerate() {
+        let decoded = openember_io::read_vdb(path).expect("read back");
+        assert!(decoded.fuel.is_none(), "unticked fuel grid is absent");
+        assert!(
+            decoded.temperature.is_none(),
+            "unticked temperature grid is absent"
+        );
+        let age = decoded.age_values.expect("age grid is present");
+        assert_eq!(age[0], 2.5 + frame as f32 * 0.5, "age is bit exact");
+        assert_eq!(age[2], 4.0);
+        assert_eq!(
+            decoded.age.as_ref().map(|info| info.name.as_str()),
+            Some("age")
+        );
+    }
     let _ = std::fs::remove_dir_all(folder);
 }

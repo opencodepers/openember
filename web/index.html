@@ -466,7 +466,7 @@
       <div class="oe-export-item">
         <div class="oe-export-text">
           <h3>OpenVDB volume</h3>
-<p>The live solver grid as an OpenVDB 224 file, checked with the same header validator as the desktop examples. Density and temperature are always selected; tick Fuel and Velocity to add those grids. Compression applies to the whole file, and the shared Rust encoder writes the same layout as desktop. <strong>Import VDB</strong> reads a local <code>.vdb</code> with the same unit scale and up axis transform; a non-finite or non-positive scaled voxel size is rejected. <strong>Import OBJ</strong> reads a local OBJ and seeds the owning domain with sampled surface points. The owning domain comes from the selected import node's Seed domain, else the single domain picked in Domain view, else the first domain.</p>
+<p>The live solver grid as an OpenVDB 224 file, checked with the same header validator as the desktop examples. Density and temperature are always selected; tick Fuel, Velocity and Age to add those grids. Compression applies to the whole file, and the shared Rust encoder writes the same layout as desktop. <strong>Import VDB</strong> reads a local <code>.vdb</code> with the same unit scale and up axis transform; a non-finite or non-positive scaled voxel size is rejected. <strong>Import OBJ</strong> reads a local OBJ and seeds the owning domain with sampled surface points. The owning domain comes from the selected import node's Seed domain, else the single domain picked in Domain view, else the first domain.</p>
         </div>
         <div class="oe-export-controls">
           <span class="spectrum-NumberField spectrum-NumberField--sizeS"><input class="spectrum-NumberField-input oe-num" id="export-vdb-unit-scale" type="number" min="0.001" max="100" step="0.01" value="1" aria-label="VDB unit scale" title="Metres per VDB unit: the stored voxel size is cell size divided by this value. Use 0.01 for a centimetre file."></span>
@@ -477,6 +477,7 @@
           </select></span>
           <label class="oe-tl-field spectrum-Checkbox"><input type="checkbox" id="export-vdb-fuel" class="spectrum-Checkbox-input"><span class="spectrum-Checkbox-box" aria-hidden="true"></span><span class="spectrum-Checkbox-label">Fuel</span></label>
           <label class="oe-tl-field spectrum-Checkbox"><input type="checkbox" id="export-vdb-velocity" class="spectrum-Checkbox-input"><span class="spectrum-Checkbox-box" aria-hidden="true"></span><span class="spectrum-Checkbox-label">Velocity</span></label>
+          <label class="oe-tl-field spectrum-Checkbox"><input type="checkbox" id="export-vdb-age" class="spectrum-Checkbox-input"><span class="spectrum-Checkbox-box" aria-hidden="true"></span><span class="spectrum-Checkbox-label">Age</span></label>
           <label class="sr-only" for="export-vdb-compression">VDB compression</label>
           <span class="spectrum-Picker spectrum-Picker--sizeS"><select id="export-vdb-compression" class="spectrum-Picker-input">
             <option value="none" selected>No compression</option>
