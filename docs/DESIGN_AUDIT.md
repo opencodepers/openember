@@ -1032,6 +1032,28 @@ Safari, Firefox or phone check was made.
   new control or token; owner eye-check is the updated status line wrapping
   and the Six Point AOV on hardware.
 
+
+## v0.74.0 item 2a: WebGL 1 Pressure and Six Point AOVs (2027-01-02)
+
+- **Visible note change, no new control.** The AOV header note is now set per
+  API and pass by `aovNoteText` in `web/src/app.js`: `WebGL 1 pass, desktop
+  names and values from 8-bit field atlases` for the four base views and for
+  Pressure/Six Point, and `WebGL 1 fallback: shows Render for <name> (Pressure
+  and Six Point work on WebGL 1; other extra AOVs need WebGL 2)` for the other
+  seven extra passes. The AOV select title and status dialog text match. No
+  literal colour, font size, spacing step or radius was added; the note uses
+  the existing `oe-aov-note` class and tokens.
+- **Workbench coverage.** The existing card `Volume limit notice and WebGL 1
+  AOV fallback note (0.73.0)` now shows the WebGL 1 Pressure/Six Point pass note
+  and the updated fallback note; workbench-shots still captures it as
+  `volume-limit-notice` in dark/light, comfortable/compact, 1440x900 and
+  390x844.
+- **Visual check.** Fresh 1440 and 390 wide dark and light screenshots are in
+  `docs/measurements/v0.74.0-item2a-*.png`; checked for wrapping and contrast
+  by eye in SwiftShader Chromium. No layout overflow or unstyled default was
+  seen in the notice card or AOV panel. Owner eye-check remains for the real
+  hardware GPU look of Pressure/Six Point on WebGL 1.
+
 ## v0.74.0 item 2b: volume-processing cost at 72³, 96³ and 128³ (2027-01-02)
 
 - **Notice text updated, no new control.** `web/src/app.js` keeps the existing

@@ -30,11 +30,13 @@ let limitsState = { maxTexture: 0, memoryBytes: 0 };
 
 function payloadOf(eng, raw) {
   if (raw) {
+    const pr = eng.pressure();
     const f = eng.fields();
     return {
       kind: "webgl1", res: f.res, cells: f.cells,
       density: f.density.slice(), temperature: f.temperature.slice(),
       velocity: f.velocity.slice(), fuel: f.fuel.slice(), age: f.age.slice(),
+      pressure: pr.pressure, pressureScale: pr.pressureScale,
     };
   }
   const p = eng.packed();
@@ -103,12 +105,14 @@ function snapshot(steps, solveMs, withFields, raw) {
   if (withFields) {
     out.stats = statsOf();
     if (raw) {
+      const pr = engine.pressure();
       const f = engine.fields();
       out.raw = {
         res: f.res, cells: f.cells,
         density: f.density.slice(), temperature: f.temperature.slice(),
         velocity: f.velocity.slice(), fuel: f.fuel.slice(),
         age: f.age ? f.age.slice() : new Float32Array(f.cells),
+        pressure: pr.pressure, pressureScale: pr.pressureScale,
       };
       for (const a of Object.values(out.raw)) if (a instanceof Float32Array) transfer.push(a.buffer);
     } else {

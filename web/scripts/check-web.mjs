@@ -3527,13 +3527,19 @@ try {
       await gl1.waitForTimeout(80);
       const gProbe = await gl1.evaluate(() => window.__openember.renderNow());
       const gInfo = await gl1.evaluate(() => ({ status: window.__openember.status(), fb: window.__openember.aovFallback(), note: document.querySelector("#details .oe-aov-note")?.textContent || "" }));
-      glFallback.push({ aov, mean: gProbe.mean, max: gProbe.max, fb: gInfo.fb, note: gInfo.note, ok: gInfo.status.aov === aov && gInfo.fb.fallback === true && gInfo.fb.effectiveMode === 0 && /WebGL 1 fallback: shows Render/.test(gInfo.note) && gProbe.mean === glBeauty.mean && gProbe.max === glBeauty.max });
+      const nativeAov = aov === "pressure" || aov === "six-point";
+      const expectedMode = aov === "pressure" ? 12 : (aov === "six-point" ? 13 : 0);
+      const okPass = nativeAov
+        ? gInfo.status.aov === aov && gInfo.fb.fallback === false && gInfo.fb.mode === expectedMode && gInfo.fb.effectiveMode === expectedMode && /WebGL 1 pass, desktop names and values from 8-bit field atlases/.test(gInfo.note) && gProbe.mean > 0 && gProbe.max > 0 && (gProbe.mean !== glBeauty.mean || gProbe.max !== glBeauty.max)
+        : gInfo.status.aov === aov && gInfo.fb.fallback === true && gInfo.fb.effectiveMode === 0 && /WebGL 1 fallback: shows Render for/.test(gInfo.note) && /Pressure and Six Point work on WebGL 1/.test(gInfo.note) && gProbe.mean === glBeauty.mean && gProbe.max === glBeauty.max;
+      glFallback.push({ aov, mean: gProbe.mean, max: gProbe.max, bright: gProbe.brightPixels, nativeAov, fb: gInfo.fb, note: gInfo.note, ok: okPass });
     }
     numbers.webgl1.aovFallback = glFallback;
+    const glSupported = glFallback.filter((r) => r.nativeAov);
     const glVector = { mean: glFallback[0].mean, max: glFallback[0].max };
     const glAov = await gl1.evaluate(() => window.__openember.status());
-    ok("WebGL 1 falls back to Render with a visible notice for every extra AOV pass", glAov.renderer?.mode === "worker" && glFallback.length === 9 && glFallback.every((r) => r.ok),
-      glFallback.map((r) => `${r.aov}: mean ${r.mean} vs ${glBeauty.mean}, max ${r.max} vs ${glBeauty.max}, fallback ${r.fb.fallback}, note "${r.note.slice(0, 36)}"`).join("; "));
+    ok("WebGL 1 draws Pressure and Six Point natively and falls back to Render with a visible notice for the other seven extra AOVs", glAov.renderer?.mode === "worker" && glFallback.length === 9 && glSupported.length === 2 && glSupported.every((r) => r.ok) && glFallback.filter((r) => !r.nativeAov).length === 7 && glFallback.every((r) => r.ok),
+      glFallback.map((r) => `${r.aov}: mean ${r.mean} vs ${glBeauty.mean}, max ${r.max} vs ${glBeauty.max}, mode ${r.fb.effectiveMode}, fallback ${r.fb.fallback}, note "${r.note.slice(0, 52)}"`).join("; "));
     ok("WebGL 1 page has no console errors", gErrors.length === 0, gErrors.join(" | ").slice(0, 220));
     await gCtx.close();
     shots.push("desktop-webgl1-1440.png", ...(numbers.extraShots || []));
