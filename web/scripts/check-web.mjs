@@ -4278,6 +4278,15 @@ try {
     await cPage.waitForFunction(() => { const s = window.__openember.status(); return !s.loading && s.preset === "campfire-night"; }, null, { timeout: 30000 });
     await cPage.click("#btn-reset");
     await cPage.evaluate(() => window.__openember.stepFrames(30));
+    // Pin the viewport height: adding nodes changes the details/graph panel
+    // height by 2 px, which changes the canvas backing size and pixel hash.
+    await cPage.evaluate(() => {
+      const wrap = document.getElementById("canvas-wrap");
+      wrap.style.height = "260px";
+      wrap.style.flex = "0 0 260px";
+      window.dispatchEvent(new Event("resize"));
+    });
+    await cPage.waitForTimeout(150);
     // Select the Render node before every capture so the details panel height
     // (and with it the canvas backing height) is the same in each hash.
     const renderColour = async () => {
