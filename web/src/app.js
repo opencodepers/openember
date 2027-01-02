@@ -7,7 +7,7 @@
 
 import { icon } from "./icons.js";
 import { loadEngine } from "./wasm.js";
-import { VolumeRenderer } from "./renderer.js";
+import { VolumeRenderer, sixPointTerms } from "./renderer.js";
 import { cameraLens, effectiveCamera, projectPoint } from "./camera.js";
 import { WorkerRenderer } from "./render-client.js";
 import { createSolverClient } from "./solver-client.js";
@@ -2172,6 +2172,14 @@ function lookFromRender() {
     rampPos: num(r.blackbody_ramp_position, 1.0),
     lightAzimuth: num(r.light_azimuth, -38),
     lightElevation: num(r.light_elevation, 46),
+    // 0.75.0 desktop Six Point terms: key direction (zero means use angles),
+    // scatter albedo, scatter tint, anisotropy and look on/off.
+    keyDirection: arr3(r.key_direction, [0, 0, 0]),
+    sixAlbedo: arr3(r.scatter_albedo, [0.88, 0.92, 0.96]),
+    sixTint: arr3(r.scatter_color, [1, 1, 1]),
+    sixAnisotropy: clamp(num(r.scatter_anisotropy, 0), -0.95, 0.95),
+    lookOn: String(r.grade ?? "") !== "legacy",
+    shadeOn: (graph()?.nodes || []).some((n) => n.type === "volume_shade"),
     bgTop: arr3(r.background_top, [0.1, 0.13, 0.17]),
     bgBottom: arr3(r.background_bottom, [0.03, 0.04, 0.055]),
     // Scene material presets, shadow catcher and Radiance HDR bands (v0.55.4 parity).
@@ -2208,7 +2216,7 @@ function lookFromRender() {
     ...base,
     background_top: base.bgTop,
     background_bottom: base.bgBottom,
-    shade_colour: [0.82, 0.83, 0.86],
+    shade_colour: [0.88, 0.92, 0.96],
     shade_colour_on: 0,
   };
   const colour = colourLook(graph(), r.id, colourBase);
@@ -6327,6 +6335,7 @@ const api = {
   colourValue: (id) => colourNodeValue(graph(), Number(id)),
   volumeChain: () => volumeProcessingChain(graph()).map((p) => ({ id: p.id, type: p.type, kind: p.kind })),
   volumeProcessing: () => ({ maxCells: Number(state.volumeMaxCells) || VOLUME_CPU_MAX_CELLS, defaultMaxCells: VOLUME_CPU_MAX_CELLS, chain: volumeProcessingChain(graph()).map((p) => ({ id: p.id, type: p.type, kind: p.kind })), last: state.volumePass || null, solverWorker: Boolean(state.solver.enabled), second: Boolean(state.solver.enabled ? state.solver.second : state.secondActive) }),
+  sixPointTerms: (ray, lookOverride) => sixPointTerms(lookOverride ? { ...lookFromRender(), ...lookOverride } : lookFromRender(), ray || [0, 0, -1]),
   aovFallback: () => {
     const mode = aovView();
     const gl1 = state.renderer && state.renderer.api !== "webgl2";

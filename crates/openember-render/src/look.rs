@@ -2005,3 +2005,105 @@ pub fn ramp_by_name(name: &str) -> [[f32; 4]; RAMP_POINTS] {
         _ => blackbody_ramp(),
     }
 }
+
+// Six Point terms (raymarch.wgsl mode 9). These functions are the Rust side
+// of the numbers the web renderer mirrors in renderer.js (sixPointTerms and
+// the uSix* uniforms); tests below pin the shared fixture.
+pub fn six_point_light(look: &LookSettings) -> [f32; 3] {
+    let d = look.key_direction;
+    let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1.0e-5);
+    [d[0] / l, d[1] / l, d[2] / l]
+}
+
+pub fn six_point_albedo(look: &LookSettings) -> [f32; 3] {
+    if look.shade_colour_on > 0 {
+        return look.shade_colour;
+    }
+    if look.shade_on > 0 || look.enabled {
+        return look.shade_albedo;
+    }
+    [0.66, 0.68, 0.72]
+}
+
+pub fn six_point_tint(look: &LookSettings) -> [f32; 3] {
+    look.scatter_color
+}
+
+pub fn six_point_phase(look: &LookSettings, cosine: f32) -> f32 {
+    let base = 0.55 + 0.45 * cosine.max(0.0);
+    let g = look.scatter_anisotropy.clamp(-0.95, 0.95);
+    if g.abs() < 1.0e-5 {
+        return base;
+    }
+    let lobe = (1.0 - g * g) / (1.0 + g * g - 2.0 * g * cosine).max(1.0e-4).powf(1.5);
+    base * lobe
+}
+
+#[cfg(test)]
+mod six_point_fixture_tests {
+    use super::*;
+
+    fn ray() -> [f32; 3] {
+        let r = [0.2f32, 0.1, -1.0];
+        let l = (r[0] * r[0] + r[1] * r[1] + r[2] * r[2]).sqrt();
+        [r[0] / l, r[1] / l, r[2] / l]
+    }
+
+    fn terms(look: &LookSettings) -> ([f32; 3], f32, f32, [f32; 3], [f32; 3], [f32; 3]) {
+        let light = six_point_light(look);
+        let r = ray();
+        let cosine = r[0] * light[0] + r[1] * light[1] + r[2] * light[2];
+        let phase = six_point_phase(look, cosine);
+        let albedo = six_point_albedo(look);
+        let tint = six_point_tint(look);
+        let lit1 = [
+            albedo[0] * tint[0] * phase,
+            albedo[1] * tint[1] * phase,
+            albedo[2] * tint[2] * phase,
+        ];
+        (light, cosine, phase, albedo, tint, lit1)
+    }
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() <= 1.0e-5
+    }
+
+    #[test]
+    fn six_point_terms_match_web_fixture() {
+        // Default fire look: key from angles (-38, 46), clean albedo, white
+        // tint, zero anisotropy. Fixture shared with check-web.mjs.
+        let look = LookSettings::fire();
+        let (light, cosine, phase, albedo, tint, lit1) = terms(&look);
+        assert!(close(light[0], -0.4276744) && close(light[1], 0.7193398) && close(light[2], 0.5473983));
+        assert!(close(cosine, -0.5474791));
+        assert!(close(phase, 0.55));
+        assert_eq!(albedo, [0.88, 0.92, 0.96]);
+        assert_eq!(tint, [1.0, 1.0, 1.0]);
+        assert!(close(lit1[0], 0.484) && close(lit1[1], 0.506) && close(lit1[2], 0.528));
+
+        // Anisotropy 0.45 and scatter tint [0.7, 0.8, 0.9].
+        let mut aniso = LookSettings::fire();
+        aniso.scatter_anisotropy = 0.45;
+        aniso.scatter_color = [0.7, 0.8, 0.9];
+        let (_, cosine, phase, _, tint, lit1) = terms(&aniso);
+        assert!(close(cosine, -0.5474791));
+        assert!(close(phase, 0.1987238), "phase {}", phase);
+        assert_eq!(tint, [0.7, 0.8, 0.9]);
+        assert!(close(lit1[0], 0.1224139) && close(lit1[1], 0.1462607) && close(lit1[2], 0.1716974));
+
+        // Colour graph shade colour on, anisotropy -0.3.
+        let mut tinted = LookSettings::fire();
+        tinted.shade_colour_on = 1;
+        tinted.shade_colour = [0.2, 0.4, 0.6];
+        tinted.scatter_anisotropy = -0.3;
+        let (_, _, phase, albedo, _, lit1) = terms(&tinted);
+        assert!(close(phase, 0.7531622), "phase {}", phase);
+        assert_eq!(albedo, [0.2, 0.4, 0.6]);
+        assert!(close(lit1[0], 0.1506324) && close(lit1[1], 0.3012649) && close(lit1[2], 0.4518973));
+
+        // Legacy look off with no shade node uses the old fixed grey.
+        let mut legacy = LookSettings::legacy();
+        legacy.shade_on = 0;
+        assert_eq!(six_point_albedo(&legacy), [0.66, 0.68, 0.72]);
+    }
+}
