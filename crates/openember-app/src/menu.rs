@@ -252,6 +252,7 @@ pub(crate) fn menu_dialog(context: &egui::Context, menu: &mut MenuState) {
     let mut open = true;
     let mut confirm = false;
     let mut cancel = false;
+    let before = menu.path.clone();
     egui::Window::new(kind.title())
         .collapsible(false)
         .resizable(false)
@@ -259,16 +260,35 @@ pub(crate) fn menu_dialog(context: &egui::Context, menu: &mut MenuState) {
         .show(context, |ui| {
             ui.label("Path");
             ui.text_edit_singleline(&mut menu.path);
+            if menu.path != before {
+                menu.dialog_error = None;
+            }
+            if let Some(full) = menu.full_path() {
+                ui.label(
+                    RichText::new(format!("Full path: {}", full.display()))
+                        .size(openember_ui::theme::FONT_SMALL)
+                        .color(openember_ui::theme::muted()),
+                );
+            }
+            if let Some(error) = &menu.dialog_error {
+                ui.label(
+                    RichText::new(error.as_str())
+                        .size(openember_ui::theme::FONT_SMALL)
+                        .color(openember_ui::theme::notice()),
+                );
+            }
             ui.horizontal(|ui| {
                 confirm = ui.button("OK").clicked();
                 cancel = ui.button("Cancel").clicked();
             });
         });
-    if confirm && !menu.path.trim().is_empty() {
-        menu.pending = Some(kind.action(menu.path.trim().into()));
-        menu.dialog = None;
+    if confirm {
+        // submit() refuses a missing folder and keeps the window open with
+        // the message; on success it queues the action and clears the dialog.
+        menu.submit();
     } else if cancel || !open {
         menu.dialog = None;
+        menu.dialog_error = None;
     }
 }
 
@@ -302,6 +322,98 @@ mod tests {
             };
             assert!(ok, "{} maps to its action", title);
         }
+    }
+
+    #[test]
+    fn path_dialog_remembers_last_folder_per_project_and_shows_full_path() {
+        let root =
+            std::env::temp_dir().join(format!("openember-path-dialog-{}", std::process::id()));
+        let alpha = root.join("alpha");
+        let beta = root.join("beta");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&alpha).unwrap();
+        std::fs::create_dir_all(&beta).unwrap();
+
+        let mut menu = MenuState::default();
+        menu.set_project(alpha.join("one.ember").display().to_string());
+        menu.open_in(DialogKind::SaveProject, "ignored");
+        menu.path = alpha.join("one.ember").display().to_string();
+        let full = menu.full_path().unwrap();
+        assert!(
+            full.is_absolute(),
+            "dialog shows a full path: {}",
+            full.display()
+        );
+        assert!(menu.submit(), "existing folder is accepted");
+        assert!(matches!(menu.pending, Some(MenuAction::SaveProject(_))));
+        assert!(menu.dialog.is_none());
+        assert_eq!(
+            menu.last_folders.get(&menu.project_key).map(String::as_str),
+            Some(alpha.display().to_string().as_str())
+        );
+
+        // Reopening the same project starts in its last folder, not the
+        // default folder argument.
+        menu.pending = None;
+        menu.open_in(DialogKind::OpenProject, "projects");
+        assert_eq!(
+            std::path::PathBuf::from(&menu.path),
+            alpha.join("untitled.ember")
+        );
+
+        // A second project has its own remembered folder.
+        menu.set_project(beta.join("two.ember").display().to_string());
+        menu.open_in(DialogKind::SaveProject, "projects");
+        assert_eq!(
+            std::path::PathBuf::from(&menu.path),
+            std::path::PathBuf::from("projects").join("untitled.ember")
+        );
+        menu.path = beta.join("two.ember").display().to_string();
+        assert!(menu.submit());
+        menu.open_in(DialogKind::OpenProject, "projects");
+        assert_eq!(
+            std::path::PathBuf::from(&menu.path),
+            beta.join("untitled.ember")
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn path_dialog_refuses_a_missing_folder_and_keeps_the_dialog_open() {
+        let root = std::env::temp_dir().join(format!(
+            "openember-path-dialog-missing-{}",
+            std::process::id()
+        ));
+        let missing = root.join("does-not-exist");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let mut menu = MenuState::default();
+        menu.open_in(DialogKind::SaveScene, "scenes");
+        menu.path = missing.join("scene.json").display().to_string();
+        assert!(!menu.submit(), "missing folder is refused");
+        assert!(menu.pending.is_none());
+        assert!(matches!(menu.dialog, Some(DialogKind::SaveScene)));
+        let error = menu.dialog_error.as_deref().unwrap_or("");
+        assert!(
+            error.contains("Folder does not exist")
+                && error.contains(&missing.display().to_string()),
+            "clear error with the full folder path: {error}"
+        );
+        assert!(
+            menu.full_path().unwrap().starts_with(&root),
+            "full path stays visible"
+        );
+        // A path with no file part is refused without closing the dialog.
+        menu.path = "".to_owned();
+        assert!(!menu.submit());
+        assert!(matches!(menu.dialog, Some(DialogKind::SaveScene)));
+        assert!(
+            menu.dialog_error
+                .as_deref()
+                .unwrap_or("")
+                .contains("Enter a file path")
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
