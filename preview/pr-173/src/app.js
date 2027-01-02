@@ -7,13 +7,13 @@
 
 import { icon } from "./icons.js";
 import { loadEngine } from "./wasm.js";
-import { VolumeRenderer } from "./renderer.js";
+import { VolumeRenderer, sixPointTerms } from "./renderer.js";
 import { cameraLens, effectiveCamera, projectPoint } from "./camera.js";
 import { WorkerRenderer } from "./render-client.js";
 import { createSolverClient } from "./solver-client.js";
 import { makeZip, encodeExrRgba, encodeExrLayers, encodeGif, srgbChannelToLinear, validateVdbHeader, fnv1a64Hex, particleFrameList, particleExpectedFiles, particleManifestPath, particleResumePlan, combineParticleFrames, rangeManifestPath, rangeFrameFileName, rangeExpectedFiles, rangeResumePlan, rangeManifest } from "./export-formats.js";
 import { NODE_SCHEMAS, ADD_MENU_GROUPS, NODE_TYPE_LABELS } from "./node-schemas.js";
-import { modulatorNodeValue, volumeNodeValue, isVolumeNode, importNodeValue, isEvaluatedNode, genericWrites, colourNodeValue, isColourNode, parseCameraFile, parseMidiFile, cameraShotPose } from "./node-math.js";
+import { modulatorNodeValue, volumeNodeValue, isVolumeNode, importNodeValue, isEvaluatedNode, genericWrites, colourNodeValue, isColourNode, parseCameraFile, parseMidiFile, cameraShotPose, midiRuntimeBytes } from "./node-math.js";
 import { hdrUrlFor, parseSkyHdr, parseSkyHdrStream } from "./sky-hdr.js";
 import { webLightNodes, webLightPlan, lightIsOn, LIGHT_TYPE_LABELS, WEB_VOLUME_LIGHT_LIMIT } from "./light-list.js";
 import { applyVolumeProcessingGraph, volumeProcessingChain, VOLUME_CPU_MAX_CELLS } from "./volume-processing.js";
@@ -1239,7 +1239,7 @@ function detailsForRender(node) {
     get: () => state.web.aov,
     set: (v) => setAov(v),
   });
-  h += selectHtml(aid, "AOV", AOVS.map((a) => ({ value: a, label: AOV_LABELS[a] })), state.web.aov, "Render pass shown in the viewport and written by the PNG, flipbook and EXR exports. All thirteen desktop passes, including Pressure and Six Point, are drawn by the WebGL 2 renderer; WebGL 1 draws the four base views plus Pressure and Six Point from 8-bit field atlases and falls back to Render for the other extra passes.");
+  h += selectHtml(aid, "AOV", AOVS.map((a) => ({ value: a, label: AOV_LABELS[a] })), state.web.aov, "Render pass shown in the viewport and written by the PNG, flipbook and EXR exports. All thirteen desktop passes, including Pressure and Six Point, are drawn by the WebGL 2 renderer; WebGL 1 draws the four base views plus Pressure and Six Point from 8-bit field atlases and falls back to Render for Emission, Motion Vector, Depth, Normal, Shadow, Scattering and Fuel.");
   h += `<div class="oe-aov-panel" role="group" aria-label="AOV pass quick pick">
     <div class="oe-aov-head"><span class="spectrum-FieldLabel">AOV pass</span><span class="oe-aov-note">${aovNoteText(state.renderer && state.renderer.api, state.web.aov)}</span></div>
     <div class="oe-aov-grid">${AOVS.map((a) => `<button class="spectrum-ActionButton spectrum-ActionButton--sizeS oe-aov-btn${state.web.aov === a ? " is-active" : ""}" type="button" data-action="set-aov" data-aov="${a}" aria-pressed="${state.web.aov === a ? "true" : "false"}" title="${esc(AOV_HINTS[a] || AOV_LABELS[a])}">${esc(AOV_LABELS[a])}</button>`).join("")}</div>
@@ -1465,7 +1465,7 @@ function importLoadHtml(node) {
     }
   } else if (loaded && loaded.kind === "midi" && loaded.value) {
     const v = loaded.value;
-    h += `<p class="oe-section-note spectrum-HelpText oe-node-value" id="oe-import-value">Loaded ${esc(loaded.fileName)}: ${v.tempo.toFixed(1)} bpm · ${v.notes.length} note(s) · ${v.tracks.length} track(s)${v.tracks.length ? ` · ${esc(v.tracks.join(", "))}` : ""}</p>`;
+    h += `<p class="oe-section-note spectrum-HelpText oe-node-value" id="oe-import-value">Loaded ${esc(loaded.fileName)}: ${v.tempo.toFixed(1)} bpm · ${v.notes.length} note(s) · ${v.tracks.length} track(s)${v.tracks.length ? ` · ${esc(v.tracks.join(", "))}` : ""} · parsed ${v.sourceBytes ?? 0} byte(s) · ${v.runtimeBytes ?? midiRuntimeBytes(v)} runtime byte(s)</p>`;
     const shown = v.notes.slice(0, 3).map((n) => `time ${n.time.toFixed(3)} s, channel ${n.channel}, note ${n.note}, velocity ${n.velocity.toFixed(2)}, length ${n.length.toFixed(3)} s`).join("; ");
     if (shown) h += `<p class="oe-section-note spectrum-HelpText">First notes: ${esc(shown)}</p>`;
   } else {
@@ -1496,7 +1496,8 @@ function meshImportLoadHtml(node) {
     h += `<div class="spectrum-InLineAlert spectrum-InLineAlert--negative oe-info-box" role="alert" id="oe-mesh-import-error"><p class="oe-section-note spectrum-HelpText">${esc(loaded.error)}</p></div>`;
   } else if (geometry) {
     const bounds = geometry.boundsMin.map((v, i) => `${v.toFixed(2)}..${geometry.boundsMax[i].toFixed(2)}`).join(", ");
-    h += `<p class="oe-section-note spectrum-HelpText oe-node-value" id="oe-mesh-view-status">Loaded ${esc(path)}: ${geometry.triangleCount} triangle(s), ${geometry.bytes} runtime byte(s), bounds ${esc(bounds)}. Runtime-only bytes; the viewport draws it while Show in viewport is on${node.show_in_viewport === false ? " (currently off)" : ""}.</p>`;
+    const parsed = geometry.sourceBytes ?? geometry.parsedBytes ?? 0;
+    h += `<p class="oe-section-note spectrum-HelpText oe-node-value" id="oe-mesh-view-status">Loaded ${esc(path)}: ${geometry.triangleCount} triangle(s), parsed ${parsed} byte(s), ${geometry.bytes} runtime byte(s), bounds ${esc(bounds)}. Runtime-only bytes; the viewport draws it while Show in viewport is on${node.show_in_viewport === false ? " (currently off)" : ""}.</p>`;
   } else if (path) {
     h += `<p class="oe-section-note spectrum-HelpText" id="oe-mesh-view-status">Saved path ${esc(path)}: mesh bytes are not loaded in this page, so the viewport draws no mesh. Choose the OBJ file to draw it.</p>`;
   } else {
@@ -1512,6 +1513,10 @@ function parseImportEntry(node, data, name) {
     const value = kind === "camera"
       ? parseCameraFile(new TextDecoder("utf-8", { fatal: true }).decode(data), name)
       : parseMidiFile(data, name);
+    if (kind === "midi") {
+      value.sourceBytes = data.length;
+      value.runtimeBytes = midiRuntimeBytes(value);
+    }
     return { kind, fileName: name, error: null, value };
   } catch (err) {
     return { kind, fileName: name, error: String(err && err.message ? err.message : err), value: null };
@@ -2172,6 +2177,14 @@ function lookFromRender() {
     rampPos: num(r.blackbody_ramp_position, 1.0),
     lightAzimuth: num(r.light_azimuth, -38),
     lightElevation: num(r.light_elevation, 46),
+    // 0.75.0 desktop Six Point terms: key direction (zero means use angles),
+    // scatter albedo, scatter tint, anisotropy and look on/off.
+    keyDirection: arr3(r.key_direction, [0, 0, 0]),
+    sixAlbedo: arr3(r.scatter_albedo, [0.88, 0.92, 0.96]),
+    sixTint: arr3(r.scatter_color, [1, 1, 1]),
+    sixAnisotropy: clamp(num(r.scatter_anisotropy, 0), -0.95, 0.95),
+    lookOn: String(r.grade ?? "") !== "legacy",
+    shadeOn: (graph()?.nodes || []).some((n) => n.type === "volume_shade"),
     bgTop: arr3(r.background_top, [0.1, 0.13, 0.17]),
     bgBottom: arr3(r.background_bottom, [0.03, 0.04, 0.055]),
     // Scene material presets, shadow catcher and Radiance HDR bands (v0.55.4 parity).
@@ -2208,7 +2221,7 @@ function lookFromRender() {
     ...base,
     background_top: base.bgTop,
     background_bottom: base.bgBottom,
-    shade_colour: [0.82, 0.83, 0.86],
+    shade_colour: [0.88, 0.92, 0.96],
     shade_colour_on: 0,
   };
   const colour = colourLook(graph(), r.id, colourBase);
@@ -3882,13 +3895,16 @@ function setView(view) {
   state.renderDirty = true; state.lastRenderAt = 0;
 }
 // WebGL 1 has the four base views plus Pressure (12) and Six Point (13);
-// the other extra AOV passes fall back to Render. The note says which case
-// the current picker row is in for both APIs.
+// the other seven extra AOV passes fall back to Render. The note names the
+// exact seven passes that use the fallback (measured reason in
+// docs/measurements/v0.75.0-item2a.md).
+const GL1_FALLBACK_AOVS = ["emission", "motion-vector", "depth", "normal", "shadow", "scattering", "fuel"];
+const GL1_FALLBACK_NAMES = GL1_FALLBACK_AOVS.map((a) => AOV_LABELS[a]).join(", ");
 function aovNoteText(api, aov) {
   if (api === "webgl2") return "WebGL 2 pass, desktop names and values";
   const mode = AOV_MODES[aov] ?? 0;
   if (mode <= 3 || mode === 12 || mode === 13) return "WebGL 1 pass, desktop names and values from 8-bit field atlases";
-  return `WebGL 1 fallback: shows Render for ${AOV_LABELS[aov] || aov} (Pressure and Six Point work on WebGL 1; other extra AOVs need WebGL 2)`;
+  return `WebGL 1 fallback: shows Render for ${AOV_LABELS[aov] || aov} (WebGL 1 draws Beauty, Density, Temperature, Velocity, Pressure and Six Point natively; the seven fallback AOVs are ${GL1_FALLBACK_NAMES}; they need WebGL 2)`;
 }
 // The AOV picker chooses the render pass; Density, Temperature and the beauty
 // view stay in step with the view tabs.
@@ -5171,7 +5187,7 @@ function parseObjGeometry(text) {
   const centre = [0, 1, 2].map((i) => (boundsMin[i] + boundsMax[i]) / 2);
   const triangles = new Float32Array(flat);
   // Runtime mesh bytes: the retained triangle buffer (9 floats = 36 bytes per triangle).
-  return { triangles, triangleCount: triangles.length / 9, bytes: triangles.byteLength, boundsMin, boundsMax, centre };
+  return { triangles, triangleCount: triangles.length / 9, bytes: triangles.byteLength, sourceBytes: new TextEncoder().encode(String(text)).length, boundsMin, boundsMax, centre };
 }
 function meshOverlayFor(camera, width, height) {
   const out = { lines: new Float32Array(0), tris: new Float32Array(0), drawnLines: 0, drawnTriangles: 0, nodes: [], missing: [] };
@@ -5258,7 +5274,7 @@ function meshOverlayFor(camera, width, height) {
 }
 function meshViewSummary() {
   const loaded = Object.entries(state.sessionMeshes).map(([path, geometry]) => ({
-    path, triangles: geometry.triangleCount, bytes: geometry.bytes || geometry.triangles.byteLength, boundsMin: geometry.boundsMin.slice(), boundsMax: geometry.boundsMax.slice(),
+    path, triangles: geometry.triangleCount, bytes: geometry.bytes || geometry.triangles.byteLength, parsedBytes: geometry.sourceBytes ?? geometry.parsedBytes ?? 0, boundsMin: geometry.boundsMin.slice(), boundsMax: geometry.boundsMax.slice(),
   }));
   const overlay = state.meshOverlaySummary || { drawnLines: 0, drawnTriangles: 0, nodes: [], missing: [] };
   const linesBytes = overlay.lines?.byteLength || 0;
@@ -5280,6 +5296,7 @@ async function importMeshBytes(bytes, options = {}) {
     throw new Error("mesh import: the file is not UTF-8 OBJ text");
   }
   const geometry = parseObjGeometry(objText);
+  geometry.sourceBytes = u8.byteLength;
   const samples = Math.max(1, Math.min(200000, Math.round(Number(options.samples ?? mesh?.samples ?? 2000) || 2000)));
   const scale = Number(options.scale ?? mesh?.scale ?? 1);
   const offset = Array.isArray(options.offset) ? options.offset : (Array.isArray(mesh?.offset) ? mesh.offset : [0, 0, 0]);
@@ -6317,7 +6334,7 @@ const api = {
     const t0 = performance.now();
     const geometry = parseObjGeometry(text);
     const parseMs = performance.now() - t0;
-    return { n: size, vertices: size * size, triangles: geometry.triangleCount, objBytes: text.length, runtimeBytes: geometry.bytes, parseMs: +parseMs.toFixed(2) };
+    return { n: size, vertices: size * size, triangles: geometry.triangleCount, objBytes: text.length, parsedBytes: geometry.sourceBytes, runtimeBytes: geometry.bytes, parseMs: +parseMs.toFixed(2) };
   },
   loadNodeImportBytes: (id, bytes, name) => loadNodeImportBytes(id, bytes, name),
   cameraState: () => ({ yaw: state.camera.yaw, pitch: state.camera.pitch, zoom: state.camera.zoom, fov: state.camera.fov }),
@@ -6326,7 +6343,19 @@ const api = {
   solverProject: () => JSON.parse(projectWithModulation()),
   colourValue: (id) => colourNodeValue(graph(), Number(id)),
   volumeChain: () => volumeProcessingChain(graph()).map((p) => ({ id: p.id, type: p.type, kind: p.kind })),
+  volumeChainFastPath: async (fastPath = "") => {
+    const evaluated = clone(state.project.document).graph;
+    applyGenericWrites(evaluated, state.frame || 0, nodeValueFps());
+    const chain = volumeProcessingChain(evaluated);
+    const time = (state.frame || 0) / Math.max(1, nodeValueFps());
+    const maxCells = Number(state.volumeMaxCells) || VOLUME_CPU_MAX_CELLS;
+    if (!state.solver.enabled || !state.solver.client) throw new Error("volumeChainFastPath needs the solver worker");
+    const r = await state.solver.client.call("volume-chain", { chain, time, raw: solverRaw(), maxCells, fastPath: String(fastPath || "") });
+    const stats = payloadFieldStats(r.payload);
+    return { fastPath: String(fastPath || ""), processMs: +Number(r.processMs || 0).toFixed(2), cells: r.cells, applied: r.applied !== false, stats };
+  },
   volumeProcessing: () => ({ maxCells: Number(state.volumeMaxCells) || VOLUME_CPU_MAX_CELLS, defaultMaxCells: VOLUME_CPU_MAX_CELLS, chain: volumeProcessingChain(graph()).map((p) => ({ id: p.id, type: p.type, kind: p.kind })), last: state.volumePass || null, solverWorker: Boolean(state.solver.enabled), second: Boolean(state.solver.enabled ? state.solver.second : state.secondActive) }),
+  sixPointTerms: (ray, lookOverride) => sixPointTerms(lookOverride ? { ...lookFromRender(), ...lookOverride } : lookFromRender(), ray || [0, 0, -1]),
   aovFallback: () => {
     const mode = aovView();
     const gl1 = state.renderer && state.renderer.api !== "webgl2";
@@ -6336,6 +6365,8 @@ const api = {
       effectiveMode: gl1 ? (supported ? mode : 0) : mode,
       fallback: Boolean(gl1 && !supported),
       notice: aovNoteText(state.renderer && state.renderer.api, state.web.aov),
+      fallbackAovs: GL1_FALLBACK_AOVS.slice(),
+      fallbackNames: GL1_FALLBACK_NAMES,
     };
   },
   setVolumeLimit: (cells) => { state.volumeMaxCells = cells === null || cells === undefined ? VOLUME_CPU_MAX_CELLS : Math.min(128 * 128 * 128, Math.max(1, Math.trunc(Number(cells) || 0))); return state.volumeMaxCells; },

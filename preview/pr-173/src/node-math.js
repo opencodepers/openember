@@ -914,6 +914,16 @@ export function parseMidiFile(bytes, name = "notes.mid") {
   return out;
 }
 
+// Runtime bytes kept for a parsed MIDI note list, same method as desktop:
+// one Note per note (16 bytes: f32 time, f32 length, u8 channel, u8 note,
+// 2 pad, f32 velocity) plus the UTF-8 track name bytes.
+export function midiRuntimeBytes(loaded) {
+  const notes = Array.isArray(loaded?.notes) ? loaded.notes : [];
+  const tracks = Array.isArray(loaded?.tracks) ? loaded.tracks : [];
+  const names = tracks.reduce((n, name) => n + new TextEncoder().encode(String(name)).length, 0);
+  return notes.length * 16 + names;
+}
+
 // Desktop MidiFile::velocity_at_frame: strongest sounding note on a channel at
 // frame, 0 between notes.
 export function midiVelocityAt(loaded, channel, frame, fps = 60) {
