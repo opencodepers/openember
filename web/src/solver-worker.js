@@ -174,7 +174,7 @@ async function handle({ id, cmd, args = {} }) {
       const t0 = performance.now();
       const payload = payloadOf(engine, Boolean(args.raw));
       const secondPayload = secondEngine ? payloadOf(secondEngine, Boolean(args.raw)) : null;
-      const processed = applyVolumeProcessingChain(payload, args.chain || [], { time: Number(args.time) || 0, maxCells: args.maxCells, second: secondPayload, fastPath: args.fastPath || "" });
+      const processed = applyVolumeProcessingChain(payload, args.chain || [], { time: Number(args.time) || 0, maxCells: args.maxCells, second: secondPayload, fastPath: args.fastPath || "", reference: args.reference === true });
       const processMs = performance.now() - t0;
       const buffers = new Set();
       for (const key of ["density", "temperature", "fuel", "velocity"]) {
