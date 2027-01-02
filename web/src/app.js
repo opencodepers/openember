@@ -1241,7 +1241,7 @@ function detailsForRender(node) {
   });
   h += selectHtml(aid, "AOV", AOVS.map((a) => ({ value: a, label: AOV_LABELS[a] })), state.web.aov, "Render pass shown in the viewport and written by the PNG, flipbook and EXR exports. All thirteen desktop passes, including Pressure and Six Point, are drawn by the WebGL 2 renderer; WebGL 1 falls back to Render.");
   h += `<div class="oe-aov-panel" role="group" aria-label="AOV pass quick pick">
-    <div class="oe-aov-head"><span class="spectrum-FieldLabel">AOV pass</span><span class="oe-aov-note">${state.renderer && state.renderer.api !== "webgl2" ? "WebGL 1 fallback: shows Render" : "WebGL 2 pass, desktop names and values"}</span></div>
+    <div class="oe-aov-head"><span class="spectrum-FieldLabel">AOV pass</span><span class="oe-aov-note">${state.renderer && state.renderer.api !== "webgl2" ? "WebGL 1 fallback: shows Render (extra AOVs are WebGL 2 only)" : "WebGL 2 pass, desktop names and values"}</span></div>
     <div class="oe-aov-grid">${AOVS.map((a) => `<button class="spectrum-ActionButton spectrum-ActionButton--sizeS oe-aov-btn${state.web.aov === a ? " is-active" : ""}" type="button" data-action="set-aov" data-aov="${a}" aria-pressed="${state.web.aov === a ? "true" : "false"}" title="${esc(AOV_HINTS[a] || AOV_LABELS[a])}">${esc(AOV_LABELS[a])}</button>`).join("")}</div>
     <p class="oe-aov-hint">${esc(AOV_HINTS[state.web.aov] || "")}</p>
   </div>`;
@@ -2457,6 +2457,7 @@ async function drawNow(time) {
   }
   state.spriteCount = sprites ? sprites.count : 0;
   await state.renderer.render({ camera: effectiveFrameCamera(), look: lookFromRender(), view: aovView(), steps: q.steps, shadowSteps: q.shadow, time: t, sprites, toneMap: toneMapIndex() });
+  updateVolumeLimitNotice(state.engine?.res?.() || state.web.resolution);
   renderColliderGizmo();
   const ms = performance.now() - t0;
   state.renderMs = state.renderMs ? state.renderMs * 0.75 + ms * 0.25 : ms;
@@ -2607,6 +2608,18 @@ function guardLineText() {
   return `Force-cost guard, last check run ${meta}: ${table("32")}; ${table("48")}.${proofText ? " " + proofText + "." : ""}`;
 }
 
+function updateVolumeLimitNotice(res) {
+  // v0.73.0 item 3: keep the 64³ volume-processing limit, but make the skip
+  // visible in the viewport chrome whenever a chain is active above it.
+  const limitNotice = document.getElementById("volume-limit-notice");
+  if (!limitNotice) return;
+  const chainLen = volumeProcessingChain(graph()).length;
+  const skipped = chainLen > 0 && res > 64 && state.volumePass && state.volumePass.applied === false;
+  limitNotice.hidden = !skipped;
+  const noticeText = skipped ? `Volume Processing skipped: ${res}³ is above the web limit of 64³, so the viewport shows the unprocessed solver fields. The measured cost reason is in docs/measurements/v0.72.0-item2.md; use 64³ or lower to apply the ${chainLen}-node chain.` : "";
+  if (limitNotice.textContent !== noticeText) limitNotice.textContent = noticeText;
+}
+
 function updateChrome() {
   const res = state.engine?.res?.() || state.web.resolution;
   const q = qualityFor();
@@ -2620,6 +2633,7 @@ function updateChrome() {
   setText("banner-text", parts.join(" · "));
   setText("stat-grid", `${res}³ · ${q.label}`);
   setText("scene-note", state.sceneNote || "");
+  updateVolumeLimitNotice(res);
   setText("foot-note", `OpenEmber Web ${state.build.version} · solver openember-core ${state.build.coreVersion || "0.28.0"} (CPU reference, wasm32) · ${Math.round((state.build.wasmBytes || 0) / 1024)} KB WASM`);
   setText("foot-guard", guardLineText());
   const g = graph();
@@ -6272,6 +6286,7 @@ const api = {
   colourValue: (id) => colourNodeValue(graph(), Number(id)),
   volumeChain: () => volumeProcessingChain(graph()).map((p) => ({ id: p.id, type: p.type, kind: p.kind })),
   volumeProcessing: () => ({ maxCells: Number(state.volumeMaxCells) || VOLUME_CPU_MAX_CELLS, defaultMaxCells: VOLUME_CPU_MAX_CELLS, chain: volumeProcessingChain(graph()).map((p) => ({ id: p.id, type: p.type, kind: p.kind })), last: state.volumePass || null, solverWorker: Boolean(state.solver.enabled), second: Boolean(state.solver.enabled ? state.solver.second : state.secondActive) }),
+  aovFallback: () => { const mode = aovView(); const gl1 = state.renderer && state.renderer.api !== "webgl2"; return { aov: state.web.aov, mode, effectiveMode: gl1 ? (mode <= 3 ? mode : 0) : mode, fallback: gl1 && mode > 3, notice: gl1 ? "WebGL 1 fallback: shows Render (extra AOVs are WebGL 2 only)" : "" }; },
   setVolumeLimit: (cells) => { state.volumeMaxCells = cells === null || cells === undefined ? VOLUME_CPU_MAX_CELLS : Math.min(128 * 128 * 128, Math.max(1, Math.trunc(Number(cells) || 0))); return state.volumeMaxCells; },
   benchmarkSolver,
   hardwareReport,

@@ -1130,7 +1130,8 @@ try {
         if (WANT_SHOTS) fs.writeFileSync(path.join(CHECKS, `web-volume-worker-${label}.png`), shot);
         const shotHash = createHash("sha256").update(shot).digest("hex");
         const status = await vp.evaluate(() => { const s = window.__openember.status(); return { res: s.res, cells: s.cells, frame: s.frame, solver: s.solver.mode, renderer: s.renderer?.mode }; });
-        return { ...run, shotHash, shotBytes: shot.length, status, errors: vErrors };
+        const limitNotice = await vp.evaluate(() => { const el = document.getElementById("volume-limit-notice"); return el && !el.hidden ? el.textContent : ""; });
+        return { ...run, shotHash, shotBytes: shot.length, status, errors: vErrors, limitNotice };
       } finally {
         await vCtx.close();
       }
@@ -1167,9 +1168,9 @@ try {
       worker72: { cells: worker72.status.cells, processMs: worker72.volume.last?.processMs, applied: worker72.volume.last?.applied, hash: worker72.probe.hash, mean: worker72.probe.mean, totalMs: worker72.totalMs, maxGapMs: worker72.maxGapMs, shotHash: worker72.shotHash },
       worker96: { cells: worker96.status.cells, processMs: worker96.volume.last?.processMs, applied: worker96.volume.last?.applied, hash: worker96.probe.hash, mean: worker96.probe.mean, totalMs: worker96.totalMs, maxGapMs: worker96.maxGapMs, shotHash: worker96.shotHash },
     };
-    ok("the default 64³ limit still skips the volume processing pass at 72³",
-      worker72Default.status.cells === 373248 && worker72Default.status.solver === "worker" && worker72Default.volume.last?.mode === "worker" && worker72Default.volume.last?.applied === false,
-      `72³ default: cells ${worker72Default.status.cells}, applied ${worker72Default.volume.last?.applied}, worker pass ${worker72Default.volume.last?.processMs} ms, renderNow wall ${worker72Default.totalMs} ms, probe hash ${worker72Default.probe.hash}`);
+    ok("the default 64³ limit still skips the volume processing pass at 72³ and shows the visible notice",
+      worker72Default.status.cells === 373248 && worker72Default.status.solver === "worker" && worker72Default.volume.last?.mode === "worker" && worker72Default.volume.last?.applied === false && /Volume Processing skipped/.test(worker72Default.limitNotice || "") && /64³/.test(worker72Default.limitNotice || "") && !/Volume Processing skipped/.test(worker72.limitNotice || ""),
+      `72³ default: cells ${worker72Default.status.cells}, applied ${worker72Default.volume.last?.applied}, worker pass ${worker72Default.volume.last?.processMs} ms, renderNow wall ${worker72Default.totalMs} ms, probe hash ${worker72Default.probe.hash}, notice "${String(worker72Default.limitNotice).slice(0, 100)}"; lifted notice "${worker72.limitNotice}"`);
     ok("the volume processing pass runs in the solver worker at 72³ and 96³ when the limit is lifted for the measurement",
       worker72.status.cells === 373248 && worker72.status.solver === "worker" && worker72.volume.last?.mode === "worker" && worker72.volume.last?.applied === true && worker72.volume.last?.chain === 2
       && worker96.status.cells === 884736 && worker96.status.solver === "worker" && worker96.volume.last?.mode === "worker" && worker96.volume.last?.applied === true && worker96.volume.last?.chain === 2
@@ -3453,12 +3454,20 @@ try {
     await gl1.evaluate((id) => window.__openember.selectNode(id), glRenderId);
     await gl1.waitForTimeout(120);
     const glBeauty = await gl1.evaluate(() => window.__openember.renderNow());
-    await gl1.click('#details .oe-aov-btn[data-aov="motion-vector"]');
-    await gl1.waitForTimeout(120);
-    const glVector = await gl1.evaluate(() => window.__openember.renderNow());
+    const glExtra = ["emission", "motion-vector", "depth", "normal", "shadow", "scattering", "fuel", "pressure", "six-point"];
+    const glFallback = [];
+    for (const aov of glExtra) {
+      await gl1.click(`#details .oe-aov-btn[data-aov="${aov}"]`);
+      await gl1.waitForTimeout(80);
+      const gProbe = await gl1.evaluate(() => window.__openember.renderNow());
+      const gInfo = await gl1.evaluate(() => ({ status: window.__openember.status(), fb: window.__openember.aovFallback(), note: document.querySelector("#details .oe-aov-note")?.textContent || "" }));
+      glFallback.push({ aov, mean: gProbe.mean, max: gProbe.max, fb: gInfo.fb, note: gInfo.note, ok: gInfo.status.aov === aov && gInfo.fb.fallback === true && gInfo.fb.effectiveMode === 0 && /WebGL 1 fallback: shows Render/.test(gInfo.note) && gProbe.mean === glBeauty.mean && gProbe.max === glBeauty.max });
+    }
+    numbers.webgl1.aovFallback = glFallback;
+    const glVector = { mean: glFallback[0].mean, max: glFallback[0].max };
     const glAov = await gl1.evaluate(() => window.__openember.status());
-    ok("WebGL 1 falls back to Render for extra AOV passes (Motion Vector selected, Render drawn)", glAov.aov === "motion-vector" && glAov.renderer?.mode === "worker" && glVector.mean === glBeauty.mean && glVector.max === glBeauty.max,
-      `selected ${glAov.aov}, mean ${glVector.mean} vs Beauty ${glBeauty.mean}, max ${glVector.max} vs ${glBeauty.max}, renderer ${glAov.renderer?.mode}`);
+    ok("WebGL 1 falls back to Render with a visible notice for every extra AOV pass", glAov.renderer?.mode === "worker" && glFallback.length === 9 && glFallback.every((r) => r.ok),
+      glFallback.map((r) => `${r.aov}: mean ${r.mean} vs ${glBeauty.mean}, max ${r.max} vs ${glBeauty.max}, fallback ${r.fb.fallback}, note "${r.note.slice(0, 36)}"`).join("; "));
     ok("WebGL 1 page has no console errors", gErrors.length === 0, gErrors.join(" | ").slice(0, 220));
     await gCtx.close();
     shots.push("desktop-webgl1-1440.png", ...(numbers.extraShots || []));
