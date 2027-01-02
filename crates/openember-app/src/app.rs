@@ -675,6 +675,13 @@ pub(crate) struct MenuState {
     pub(crate) dialog: Option<DialogKind>,
     pub(crate) pending: Option<MenuAction>,
     pub(crate) message: Option<String>,
+    /// Clear problem with the path shown in the dialog; it keeps the window
+    /// open until the folder exists or the user cancels.
+    pub(crate) dialog_error: Option<String>,
+    /// Current project key (its document path, or "untitled" before a save).
+    pub(crate) project_key: String,
+    /// Last accepted folder per project key (v0.75.0 item 2e).
+    pub(crate) last_folders: std::collections::HashMap<String, String>,
 }
 
 impl Default for MenuState {
@@ -684,28 +691,113 @@ impl Default for MenuState {
             dialog: None,
             pending: None,
             message: None,
+            dialog_error: None,
+            project_key: "untitled".to_owned(),
+            last_folders: std::collections::HashMap::new(),
         }
     }
 }
 
 impl MenuState {
+    /// Names the project whose folders are remembered. A saved or opened
+    /// project uses its document path; a new project uses "untitled".
+    pub(crate) fn set_project(&mut self, key: impl Into<String>) {
+        let key = key.into();
+        if !key.trim().is_empty() {
+            self.project_key = key;
+        }
+    }
+
+    /// Full path shown in the in-app dialog for the current path text.
+    pub(crate) fn full_path(&self) -> Option<std::path::PathBuf> {
+        let raw = self.path.trim();
+        if raw.is_empty() {
+            return None;
+        }
+        let path = std::path::PathBuf::from(raw);
+        Some(std::path::absolute(&path).unwrap_or(path))
+    }
+
+    /// Folder that holds the current path, as an absolute path.
+    pub(crate) fn folder_path(&self) -> Option<std::path::PathBuf> {
+        let path = self.full_path()?;
+        let folder = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(|p| p.to_path_buf())
+            .unwrap_or_else(|| std::path::PathBuf::from("."));
+        Some(std::path::absolute(&folder).unwrap_or(folder))
+    }
+
     pub(crate) fn open(&mut self, kind: DialogKind) {
         self.open_in(kind, "projects");
     }
 
-    /// Opens a dialog with its starting path inside `folder`. The project
-    /// open and save rows use the Default project folder preference.
+    /// Opens a dialog with its starting path inside `folder`. A project that
+    /// already saved or opened a folder starts in that remembered folder. The
+    /// project open and save rows use the Default project folder preference.
     pub(crate) fn open_in(&mut self, kind: DialogKind, folder: &str) {
         self.dialog = Some(kind);
-        self.path = match kind {
-            DialogKind::SaveProject | DialogKind::OpenProject => {
-                let folder = crate::preferences::resolved_folder(
-                    folder,
-                    std::path::PathBuf::from("projects"),
-                );
-                folder.join("untitled.ember").display().to_string()
+        self.dialog_error = None;
+        let remembered = self
+            .last_folders
+            .get(&self.project_key)
+            .filter(|text| !text.trim().is_empty())
+            .map(std::path::PathBuf::from);
+        let (base, name) = match kind {
+            DialogKind::SaveProject | DialogKind::OpenProject => (
+                crate::preferences::resolved_folder(folder, std::path::PathBuf::from("projects")),
+                "untitled.ember".to_owned(),
+            ),
+            _ => {
+                let default = std::path::PathBuf::from(kind.default_path());
+                let base = default
+                    .parent()
+                    .map(|p| p.to_path_buf())
+                    .unwrap_or_default();
+                let name = default
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("untitled")
+                    .to_owned();
+                (base, name)
             }
-            _ => kind.default_path().to_owned(),
         };
+        let base = remembered.unwrap_or(base);
+        self.path = base.join(name).display().to_string();
+    }
+
+    /// Checks the path, remembers its folder for this project and queues the
+    /// action. A missing folder keeps the dialog open with a clear message.
+    pub(crate) fn submit(&mut self) -> bool {
+        let Some(kind) = self.dialog else {
+            return false;
+        };
+        let raw = self.path.trim();
+        if raw.is_empty() {
+            self.dialog_error = Some("Enter a file path.".to_owned());
+            return false;
+        }
+        let Some(full) = self.full_path() else {
+            self.dialog_error = Some("Enter a file path.".to_owned());
+            return false;
+        };
+        let Some(folder) = self.folder_path() else {
+            self.dialog_error = Some("Enter a file path.".to_owned());
+            return false;
+        };
+        if !folder.is_dir() {
+            self.dialog_error = Some(format!(
+                "Folder does not exist: {}. Choose an existing folder.",
+                folder.display()
+            ));
+            return false;
+        }
+        self.last_folders
+            .insert(self.project_key.clone(), folder.display().to_string());
+        self.dialog_error = None;
+        self.pending = Some(kind.action(full));
+        self.dialog = None;
+        true
     }
 }

@@ -49,6 +49,7 @@ impl State {
             .map(|meta| meta.len())
             .unwrap_or_default();
         self.document_path = Some(path.clone());
+        self.menu.set_project(path.display().to_string());
         self.ui.scene_label = Some(self.document.name.clone());
         Ok(format!("saved {} ({bytes} bytes)", path.display()))
     }
@@ -86,6 +87,7 @@ impl State {
             project.history.redo.clone(),
         );
         self.document_path = Some(path.clone());
+        self.menu.set_project(path.display().to_string());
         let variations = self.document.variations.len();
         Ok(format!(
             "opened {} ({} variation(s))",
@@ -246,6 +248,7 @@ impl State {
         self.document.name = "untitled".to_string();
         self.ui.scene_label = Some(self.document.name.clone());
         self.document_path = None;
+        self.menu.set_project("untitled");
         Ok("new project".to_string())
     }
 }

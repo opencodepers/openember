@@ -455,6 +455,63 @@ function applyVolumeBlur(fields, plan) {
   fields.den = od; fields.tmp = ot; fields.fuel = of; fields.age = oa;
 }
 
+// Measurement-only fast paths above 64³ (v0.75.0 item 2b). None is enabled by
+// default: each one trades image fidelity for time and is compared against the
+// full chain at the same grid and the 64³ reference.
+function downsampleHalf(src, res) {
+  const h = Math.max(1, res >> 1);
+  const out = new Float32Array(h * h * h);
+  const s = res / h;
+  for (let z = 0; z < h; z++) for (let y = 0; y < h; y++) for (let x = 0; x < h; x++) {
+    out[cellAt(x, y, z, h)] = sampleCell(src, res, (x + 0.5) * s - 0.5, (y + 0.5) * s - 0.5, (z + 0.5) * s - 0.5);
+  }
+  return { data: out, res: h };
+}
+
+function upsampleHalf(half, res) {
+  const { data, res: h } = half;
+  const s = h / res;
+  const out = new Float32Array(res * res * res);
+  for (let z = 0; z < res; z++) for (let y = 0; y < res; y++) for (let x = 0; x < res; x++) {
+    out[cellAt(x, y, z, res)] = sampleCell(data, h, (x + 0.5) * s - 0.5, (y + 0.5) * s - 0.5, (z + 0.5) * s - 0.5);
+  }
+  return out;
+}
+
+// One 1D pass per axis with two taps at ±radius: six samples per cell instead
+// of starBlur's 6 x passes samples.
+function separableBlur(src, res, radius) {
+  const n = res * res * res;
+  const r = Math.max(1.0e-4, finite(radius, 1));
+  const tmp = new Float32Array(n), out = new Float32Array(n);
+  for (let z = 0; z < res; z++) for (let y = 0; y < res; y++) for (let x = 0; x < res; x++) {
+    const i = cellAt(x, y, z, res);
+    tmp[i] = (sampleCell(src, res, x - r, y, z) + 2 * src[i] + sampleCell(src, res, x + r, y, z)) * 0.25;
+  }
+  const mid = new Float32Array(n);
+  for (let z = 0; z < res; z++) for (let y = 0; y < res; y++) for (let x = 0; x < res; x++) {
+    const i = cellAt(x, y, z, res);
+    mid[i] = (sampleCell(tmp, res, x, y - r, z) + 2 * tmp[i] + sampleCell(tmp, res, x, y + r, z)) * 0.25;
+  }
+  for (let z = 0; z < res; z++) for (let y = 0; y < res; y++) for (let x = 0; x < res; x++) {
+    const i = cellAt(x, y, z, res);
+    out[i] = (sampleCell(mid, res, x, y, z - r) + 2 * mid[i] + sampleCell(mid, res, x, y, z + r)) * 0.25;
+  }
+  return out;
+}
+
+function blurChannel(src, res, plan, fastPath) {
+  if (fastPath === "half-density") return upsampleHalf(downsampleHalf(src, res), res);
+  if (fastPath === "separable-blur") {
+    let out = src;
+    const passes = clamp(Math.trunc(finite(plan.passes, 2)), 1, 3);
+    for (let i = 0; i < passes; i++) out = separableBlur(out, res, plan.radius);
+    return out;
+  }
+  if (fastPath === "one-pass") return starBlur(src, res, plan.radius, 1);
+  return starBlur(src, res, plan.radius, plan.passes);
+}
+
 // Applies one ordered chain to a payload copy. Pure: returns a new payload and
 // never changes the arrays in `payload`. Returns `payload` unchanged when the
 // chain is empty, the payload is unknown or the grid is above the CPU limit.
@@ -464,6 +521,7 @@ export function applyVolumeProcessingChain(payload, chain, opts = {}) {
   const fields = payloadFields(payload, maxCells);
   if (!fields) return payload;
   const time = finite(opts.time, 0);
+  const fastPath = String(opts.fastPath || "");
   // v0.72.0 item 3: a second live solver output is the Blend second operand.
   // It is read once, unchanged by this chain; when it is absent or has a
   // different grid the single-solver processed-volume operand is kept.
@@ -477,9 +535,9 @@ export function applyVolumeProcessingChain(payload, chain, opts = {}) {
     const type = plan.type || plan.kind;
     switch (type) {
       case "blur":
-        fields.den = starBlur(fields.den, fields.res, plan.radius, plan.passes);
-        fields.tmp = starBlur(fields.tmp, fields.res, plan.radius, plan.passes);
-        fields.age = starBlur(fields.age, fields.res, plan.radius, plan.passes).map((v) => Math.max(0, v));
+        fields.den = blurChannel(fields.den, fields.res, plan, fastPath);
+        fields.tmp = fastPath === "half-density" ? starBlur(fields.tmp, fields.res, plan.radius, plan.passes) : blurChannel(fields.tmp, fields.res, plan, fastPath);
+        fields.age = (fastPath === "half-density" ? starBlur(fields.age, fields.res, plan.radius, plan.passes) : blurChannel(fields.age, fields.res, plan, fastPath)).map((v) => Math.max(0, v));
         break;
       case "remap": {
         const out = new Float32Array(fields.den.length);

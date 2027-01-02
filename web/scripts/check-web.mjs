@@ -868,6 +868,25 @@ try {
   await page.waitForTimeout(110);
   const panelBeautyState = await page.evaluate(() => window.__openember.status());
   const newMeans = newAovNames.map((n) => newAov[n].mean.toFixed(1));
+  // v0.75.0 item 2d: Six Point terms must equal the desktop Rust fixture
+  // (openember-render::look six_point_fixture_tests) number to number.
+  const sixTerms = await page.evaluate(() => {
+    // Pin the full look to Rust LookSettings::fire() (-38, 46), clean
+    // albedo, white tint, zero anisotropy and no key direction override.
+    const base = { keyDirection: [0, 0, 0], lightAzimuth: -38, lightElevation: 46, sixAlbedo: [0.88, 0.92, 0.96], sixTint: [1, 1, 1], sixAnisotropy: 0, lookOn: true, shadeColourOn: 0 };
+    const ray = [0.2, 0.1, -1];
+    return {
+      base: window.__openember.sixPointTerms(ray, base),
+      aniso: window.__openember.sixPointTerms(ray, { ...base, sixAnisotropy: 0.45, sixTint: [0.7, 0.8, 0.9] }),
+      tinted: window.__openember.sixPointTerms(ray, { ...base, shadeColourOn: 1, shadeColour: [0.2, 0.4, 0.6], sixAnisotropy: -0.3 }),
+    };
+  });
+  numbers.sixPointTerms = sixTerms;
+  const nearTerm = (a, b) => Math.abs(a - b) <= 1.0e-4;
+  const close3 = (v, e) => Array.isArray(v) && v.length === 3 && v.every((x, i) => nearTerm(x, e[i]));
+  const sixOk = close3(sixTerms.base.light, [-0.4276744, 0.7193398, 0.5473983]) && nearTerm(sixTerms.base.cosine, -0.5474791) && nearTerm(sixTerms.base.phase, 0.55) && close3(sixTerms.base.albedo, [0.88, 0.92, 0.96]) && close3(sixTerms.base.tint, [1, 1, 1]) && close3(sixTerms.base.lit1, [0.484, 0.506, 0.528]) && nearTerm(sixTerms.aniso.phase, 0.1987238) && close3(sixTerms.aniso.tint, [0.7, 0.8, 0.9]) && close3(sixTerms.aniso.lit1, [0.1224139, 0.1462607, 0.1716974]) && nearTerm(sixTerms.tinted.phase, 0.7531622) && close3(sixTerms.tinted.albedo, [0.2, 0.4, 0.6]) && close3(sixTerms.tinted.lit1, [0.1506324, 0.3012649, 0.4518973]);
+  ok("Six Point web terms (light, albedo, tint, phase) match the desktop Rust fixture number to number", sixOk,
+    `base light ${sixTerms.base.light.map((v) => v.toFixed(7)).join(",")} cos ${sixTerms.base.cosine.toFixed(7)} phase ${sixTerms.base.phase.toFixed(7)}; aniso phase ${sixTerms.aniso.phase.toFixed(7)} lit1 ${sixTerms.aniso.lit1.map((v) => v.toFixed(7)).join(",")}; tinted phase ${sixTerms.tinted.phase.toFixed(7)}`);
   ok("the AOV panel switches, marks and describes every pass, including Fuel, Normal, Motion Vector, Shadow, Scattering, Pressure and Six Point", aovPanel.length === 13 && aovPanel.join(",") === "beauty,emission,density,temperature,velocity,motion-vector,depth,normal,shadow,scattering,fuel,pressure,six-point" && newAovNames.every((n) => newAov[n].aov === n && newAov[n].view === 0 && newAov[n].pressed === "true" && newAov[n].active && newAov[n].select === n && newAov[n].hint.length > 20 && newAov[n].max > 0 && newAov[n].mean > 0) && panelBeautyState.aov === "beauty" && panelBeautyState.view === 0,
     `buttons ${aovPanel.join(",")}; ${newAovNames.map((n) => `${n} mean ${newAov[n].mean} max ${newAov[n].max}`).join(", ")}; restored ${panelBeautyState.aov}`);
   ok("the five v0.61 AOVs and the v0.70 Pressure and Six Point passes draw distinct WebGL 2 images, none identical to Beauty", new Set([...newMeans, beautyProbe.mean.toFixed(1)]).size >= 7 && ["fuel", "normal", "motion-vector", "shadow", "scattering", "pressure", "six-point"].every((n) => Math.abs(newAov[n].mean - beautyProbe.mean) > 0.1) && ["fuel", "normal", "motion-vector", "shadow", "scattering"].every((n) => new Set(["fuel", "normal", "motion-vector", "shadow", "scattering"].map((m) => newAov[m].mean)).size >= 4),
@@ -1159,7 +1178,7 @@ try {
       g.links.push({ from: { node: blurId, pin: { kind: "volume", direction: "output" } }, to: { node: remapNode.id, pin: { kind: "volume", direction: "input" } } });
       return p;
     };
-    const runVolumeWorker = async (label, url, docName, limitCells = 0) => {
+    const runVolumeWorker = async (label, url, docName, limitCells = 0, measureFastPaths = false) => {
       const vErrors = [];
       const { context: vCtx, page: vp } = await boot(browser, url, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, vErrors);
       try {
@@ -1187,12 +1206,19 @@ try {
             volume: window.__openember.volumeProcessing(),
           };
         });
+        const fastPaths = measureFastPaths
+          ? await vp.evaluate(async () => {
+              const out = {};
+              for (const fp of ["", "half-density", "separable-blur", "one-pass"]) out[fp || "full"] = await window.__openember.volumeChainFastPath(fp);
+              return out;
+            })
+          : null;
         const shot = await vp.locator("#viewport").screenshot();
         if (WANT_SHOTS) fs.writeFileSync(path.join(CHECKS, `web-volume-worker-${label}.png`), shot);
         const shotHash = createHash("sha256").update(shot).digest("hex");
         const status = await vp.evaluate(() => { const s = window.__openember.status(); return { res: s.res, cells: s.cells, frame: s.frame, solver: s.solver.mode, renderer: s.renderer?.mode }; });
         const limitNotice = await vp.evaluate(() => { const el = document.getElementById("volume-limit-notice"); return el && !el.hidden ? el.textContent : ""; });
-        return { ...run, shotHash, shotBytes: shot.length, status, errors: vErrors, limitNotice };
+        return { ...run, shotHash, shotBytes: shot.length, status, errors: vErrors, limitNotice, fastPaths };
       } finally {
         await vCtx.close();
       }
@@ -1222,7 +1248,7 @@ try {
     // lifting it.
     section("Volume processing cost above 64³ in the solver worker");
     const worker72Default = await runVolumeWorker("72-default", worker64.replace("res=64", "res=72"), "volume-worker-72-default", 0);
-    const worker72 = await runVolumeWorker("72", worker64.replace("res=64", "res=72"), "volume-worker-72", 72 * 72 * 72);
+    const worker72 = await runVolumeWorker("72", worker64.replace("res=64", "res=72"), "volume-worker-72", 72 * 72 * 72, true);
     const worker96 = await runVolumeWorker("96", worker64.replace("res=64", "res=96"), "volume-worker-96", 96 * 96 * 96);
     const worker128 = await runVolumeWorker("128", worker64.replace("res=64", "res=128"), "volume-worker-128", 128 * 128 * 128);
     numbers.volumeLimit = {
@@ -1231,6 +1257,7 @@ try {
       worker72: { cells: worker72.status.cells, processMs: worker72.volume.last?.processMs, applied: worker72.volume.last?.applied, hash: worker72.probe.hash, mean: worker72.probe.mean, totalMs: worker72.totalMs, maxGapMs: worker72.maxGapMs, shotHash: worker72.shotHash },
       worker96: { cells: worker96.status.cells, processMs: worker96.volume.last?.processMs, applied: worker96.volume.last?.applied, hash: worker96.probe.hash, mean: worker96.probe.mean, totalMs: worker96.totalMs, maxGapMs: worker96.maxGapMs, shotHash: worker96.shotHash },
       worker128: { cells: worker128.status.cells, processMs: worker128.volume.last?.processMs, applied: worker128.volume.last?.applied, hash: worker128.probe.hash, mean: worker128.probe.mean, totalMs: worker128.totalMs, maxGapMs: worker128.maxGapMs, shotHash: worker128.shotHash, limitNotice: worker128.limitNotice },
+      fastPaths72: worker72.fastPaths,
     };
     ok("the default 64³ limit still skips the volume processing pass at 72³ and shows the visible notice",
       worker72Default.status.cells === 373248 && worker72Default.status.solver === "worker" && worker72Default.volume.last?.mode === "worker" && worker72Default.volume.last?.applied === false && /Volume Processing skipped/.test(worker72Default.limitNotice || "") && /64³/.test(worker72Default.limitNotice || "") && !/Volume Processing skipped/.test(worker72.limitNotice || ""),
@@ -1242,6 +1269,13 @@ try {
       && worker72.probe.hash !== undefined && worker96.probe.hash !== undefined && worker128.probe.hash !== undefined && worker72.probe.mean > 0 && worker96.probe.mean > 0 && worker128.probe.mean > 0
       && !/Volume Processing skipped/.test(worker128.limitNotice || ""),
       `reference 64³ hash ${after200.probe.hash} mean ${after200.probe.mean} pass ${after200.volume.last?.processMs} ms; 72³ cells ${worker72.status.cells} pass ${worker72.volume.last?.processMs} ms renderNow ${worker72.totalMs} ms gap ${worker72.maxGapMs} ms hash ${worker72.probe.hash} mean ${worker72.probe.mean}; 96³ cells ${worker96.status.cells} pass ${worker96.volume.last?.processMs} ms renderNow ${worker96.totalMs} ms gap ${worker96.maxGapMs} ms hash ${worker96.probe.hash} mean ${worker96.probe.mean}; 128³ cells ${worker128.status.cells} pass ${worker128.volume.last?.processMs} ms renderNow ${worker128.totalMs} ms gap ${worker128.maxGapMs} ms hash ${worker128.probe.hash} mean ${worker128.probe.mean}`);
+    const fp72 = worker72.fastPaths;
+    ok("72³ fast-path candidates are measured against the 64³ reference and the default 64³ cap stays unchanged",
+      Boolean(fp72) && fp72.full?.processMs > 0 && ["half-density", "separable-blur", "one-pass"].every((k) => fp72[k]?.processMs > 0) && worker72Default.volume.last?.applied === false,
+      `64³ reference pass ${after200.volume.last?.processMs} ms; 72³ full ${fp72?.full?.processMs} ms sum ${fp72?.full?.stats?.densitySum}; half-density ${fp72?.["half-density"]?.processMs} ms sum ${fp72?.["half-density"]?.stats?.densitySum}; separable-blur ${fp72?.["separable-blur"]?.processMs} ms sum ${fp72?.["separable-blur"]?.stats?.densitySum}; one-pass ${fp72?.["one-pass"]?.processMs} ms sum ${fp72?.["one-pass"]?.stats?.densitySum}`);
+    const fastDefault = await page.evaluate(() => window.__openember.volumeProcessing());
+    ok("the shipped page keeps no fast path on and the volume processing default limit at 64³",
+      fastDefault.defaultMaxCells === 64 * 64 * 64 && fastDefault.maxCells === 64 * 64 * 64, `default ${fastDefault.defaultMaxCells}, current ${fastDefault.maxCells}`);
   }
 
   // v0.72.0 item 3: a second Simulation node gets a second live solver on the
@@ -3521,6 +3555,7 @@ try {
     await gl1.waitForTimeout(120);
     const glBeauty = await gl1.evaluate(() => window.__openember.renderNow());
     const glExtra = ["emission", "motion-vector", "depth", "normal", "shadow", "scattering", "fuel", "pressure", "six-point"];
+    const GL1_FALLBACK = ["Emission", "Motion Vector", "Depth", "Normal", "Shadow", "Scattering", "Fuel"];
     const glFallback = [];
     for (const aov of glExtra) {
       await gl1.click(`#details .oe-aov-btn[data-aov="${aov}"]`);
@@ -3531,14 +3566,15 @@ try {
       const expectedMode = aov === "pressure" ? 12 : (aov === "six-point" ? 13 : 0);
       const okPass = nativeAov
         ? gInfo.status.aov === aov && gInfo.fb.fallback === false && gInfo.fb.mode === expectedMode && gInfo.fb.effectiveMode === expectedMode && /WebGL 1 pass, desktop names and values from 8-bit field atlases/.test(gInfo.note) && gProbe.mean > 0 && gProbe.max > 0 && (gProbe.mean !== glBeauty.mean || gProbe.max !== glBeauty.max)
-        : gInfo.status.aov === aov && gInfo.fb.fallback === true && gInfo.fb.effectiveMode === 0 && /WebGL 1 fallback: shows Render for/.test(gInfo.note) && /Pressure and Six Point work on WebGL 1/.test(gInfo.note) && gProbe.mean === glBeauty.mean && gProbe.max === glBeauty.max;
-      glFallback.push({ aov, mean: gProbe.mean, max: gProbe.max, bright: gProbe.brightPixels, nativeAov, fb: gInfo.fb, note: gInfo.note, ok: okPass });
+        : gInfo.status.aov === aov && gInfo.fb.fallback === true && gInfo.fb.effectiveMode === 0 && /WebGL 1 fallback: shows Render for/.test(gInfo.note) && /the seven fallback AOVs are Emission, Motion Vector, Depth, Normal, Shadow, Scattering, Fuel/.test(gInfo.note) && gProbe.mean === glBeauty.mean && gProbe.max === glBeauty.max;
+      const named = nativeAov || GL1_FALLBACK.every((name) => gInfo.note.includes(name));
+      glFallback.push({ aov, mean: gProbe.mean, max: gProbe.max, bright: gProbe.brightPixels, nativeAov, fb: gInfo.fb, note: gInfo.note, named, ok: okPass && named });
     }
     numbers.webgl1.aovFallback = glFallback;
     const glSupported = glFallback.filter((r) => r.nativeAov);
     const glVector = { mean: glFallback[0].mean, max: glFallback[0].max };
     const glAov = await gl1.evaluate(() => window.__openember.status());
-    ok("WebGL 1 draws Pressure and Six Point natively and falls back to Render with a visible notice for the other seven extra AOVs", glAov.renderer?.mode === "worker" && glFallback.length === 9 && glSupported.length === 2 && glSupported.every((r) => r.ok) && glFallback.filter((r) => !r.nativeAov).length === 7 && glFallback.every((r) => r.ok),
+    ok("WebGL 1 draws Pressure and Six Point natively and falls back to Render with a visible notice naming the seven fallback AOVs", glAov.renderer?.mode === "worker" && glFallback.length === 9 && glSupported.length === 2 && glSupported.every((r) => r.ok) && glFallback.filter((r) => !r.nativeAov).length === 7 && glFallback.every((r) => r.ok) && glFallback.filter((r) => !r.nativeAov).every((r) => r.fb.fallbackAovs?.length === 7 && r.fb.fallbackNames === GL1_FALLBACK.join(", ")),
       glFallback.map((r) => `${r.aov}: mean ${r.mean} vs ${glBeauty.mean}, max ${r.max} vs ${glBeauty.max}, mode ${r.fb.effectiveMode}, fallback ${r.fb.fallback}, note "${r.note.slice(0, 52)}"`).join("; "));
     ok("WebGL 1 page has no console errors", gErrors.length === 0, gErrors.join(" | ").slice(0, 220));
     await gCtx.close();
@@ -3809,18 +3845,24 @@ try {
     });
     const meshRot = { probe: meshRotProbe, view: meshRotView };
     const smallBytes = meshRotView.loaded[0]?.bytes || 0;
-    ok("meshView reports the retained runtime mesh bytes and overlay bytes",
-      meshRotView.loaded.length >= 1 && smallBytes === meshRotView.loaded[0].triangles * 36 && meshRotView.loadedBytes === smallBytes && meshRotView.overlayBytes === meshRotView.overlayLinesBytes + meshRotView.overlayTrisBytes && meshRotView.totalBytes === meshRotView.loadedBytes + meshRotView.overlayBytes,
-      `loaded ${meshRotView.loaded.map((m) => `${m.triangles} tris / ${m.bytes} B`).join(", ")}; overlay lines ${meshRotView.overlayLinesBytes} B, tris ${meshRotView.overlayTrisBytes} B; total ${meshRotView.totalBytes} B`);
-    numbers.meshBytes = { small: { triangles: meshRotView.loaded[0]?.triangles, bytes: smallBytes }, overlayBytes: meshRotView.overlayBytes, totalBytes: meshRotView.totalBytes };
+    ok("meshView reports parsed source bytes, the retained runtime mesh bytes and overlay bytes",
+      meshRotView.loaded.length >= 1 && smallBytes === meshRotView.loaded[0].triangles * 36 && meshRotView.loaded[0].parsedBytes > 0 && meshRotView.loadedBytes === smallBytes && meshRotView.overlayBytes === meshRotView.overlayLinesBytes + meshRotView.overlayTrisBytes && meshRotView.totalBytes === meshRotView.loadedBytes + meshRotView.overlayBytes,
+      `loaded ${meshRotView.loaded.map((m) => `${m.triangles} tris / ${m.parsedBytes} parsed B / ${m.bytes} runtime B`).join(", ")}; overlay lines ${meshRotView.overlayLinesBytes} B, tris ${meshRotView.overlayTrisBytes} B; total ${meshRotView.totalBytes} B`);
+    numbers.meshBytes = { small: { triangles: meshRotView.loaded[0]?.triangles, parsedBytes: meshRotView.loaded[0]?.parsedBytes, bytes: smallBytes }, overlayBytes: meshRotView.overlayBytes, totalBytes: meshRotView.totalBytes };
+    await domPage.evaluate((id) => window.__openember.selectNode(id), meshNodeId);
+    await domPage.waitForTimeout(120);
+    const meshPanelText = await domPage.locator("#details").innerText();
+    ok("Mesh Import panel shows parsed and runtime bytes next to the triangle count",
+      /2 triangle\(s\), parsed \d+ byte\(s\), 72 runtime byte\(s\)/.test(meshPanelText),
+      (meshPanelText.match(/Loaded [^\n]*byte\(s\)/) || ["(no mesh line)"])[0].slice(0, 180));
     // Real 512 squared and 1024 squared grid meshes parsed in the page: runtime
     // retained triangle bytes and parse cost, measured live in this run.
     const grid512 = await domPage.evaluate(() => window.__openember.meshGridCost(512));
     const grid1024 = await domPage.evaluate(() => window.__openember.meshGridCost(1024));
     numbers.meshGridCost = { grid512, grid1024 };
-    ok("real 512² and 1024² grid meshes report runtime mesh bytes and parse costs",
-      grid512.vertices === 512 * 512 && grid512.triangles === 2 * 511 * 511 && grid512.runtimeBytes === grid512.triangles * 36 && grid1024.vertices === 1024 * 1024 && grid1024.triangles === 2 * 1023 * 1023 && grid1024.runtimeBytes === grid1024.triangles * 36 && grid1024.runtimeBytes > grid512.runtimeBytes,
-      `512²: ${grid512.triangles} tris, ${grid512.runtimeBytes} runtime bytes, ${grid512.objBytes} OBJ bytes, parse ${grid512.parseMs} ms; 1024²: ${grid1024.triangles} tris, ${grid1024.runtimeBytes} runtime bytes, ${grid1024.objBytes} OBJ bytes, parse ${grid1024.parseMs} ms`);
+    ok("real 512² and 1024² grid meshes report parsed source bytes, runtime mesh bytes and parse costs",
+      grid512.vertices === 512 * 512 && grid512.triangles === 2 * 511 * 511 && grid512.parsedBytes === grid512.objBytes && grid512.runtimeBytes === grid512.triangles * 36 && grid1024.vertices === 1024 * 1024 && grid1024.triangles === 2 * 1023 * 1023 && grid1024.parsedBytes === grid1024.objBytes && grid1024.runtimeBytes === grid1024.triangles * 36 && grid1024.runtimeBytes > grid512.runtimeBytes,
+      `512²: ${grid512.triangles} tris, ${grid512.parsedBytes} parsed bytes, ${grid512.runtimeBytes} runtime bytes, parse ${grid512.parseMs} ms; 1024²: ${grid1024.triangles} tris, ${grid1024.parsedBytes} parsed bytes, ${grid1024.runtimeBytes} runtime bytes, parse ${grid1024.parseMs} ms`);
     numbers.meshRotation = { on: { mean: overlayOn.mean, warmPixels: overlayOn.warmPixels, hash: overlayOn.hash }, rotated: { mean: meshRot.probe.mean, warmPixels: meshRot.probe.warmPixels, hash: meshRot.probe.hash }, rotation: meshRot.view.nodes.map((n) => n.rotation), inspector: meshRotSet, rotatedImport };
     const showViewportId = await domPage.evaluate(() => {
       const lab = Array.from(document.querySelectorAll("#details label")).find((l) => l.textContent.trim() === "Show in viewport");
@@ -3959,11 +4001,12 @@ try {
     await iPage.waitForFunction((id) => Boolean(window.__openember.nodeImport(id)), midiId, { timeout: 30000 });
     const midiLoaded = await iPage.evaluate((id) => window.__openember.nodeImport(id), midiId);
     const midiPanel = await iPage.locator("#details").innerText();
-    const midiOk = Boolean(midiLoaded) && !midiLoaded.error && midiLoaded.value && Math.abs(midiLoaded.value.tempo - 120) < 1e-6 && midiLoaded.value.tracks.length === 1 && midiLoaded.value.tracks[0] === "Drums" && midiLoaded.value.notes.length === 4 && /120\.0 bpm · 4 note\(s\) · 1 track\(s\) · Drums/.test(midiPanel) && /First notes: time 0\.000 s, channel 9, note 36, velocity 0\.79/.test(midiPanel);
-    numbers.importFiles.midi = { loaded: midiLoaded, fileBytes: fs.statSync(midiFile).size };
-    ok("MIDI Import reads a real MIDI file and shows tempo, note count, tracks and first notes in the panel",
+    const midiFileBytes = fs.statSync(midiFile).size;
+    const midiOk = Boolean(midiLoaded) && !midiLoaded.error && midiLoaded.value && Math.abs(midiLoaded.value.tempo - 120) < 1e-6 && midiLoaded.value.tracks.length === 1 && midiLoaded.value.tracks[0] === "Drums" && midiLoaded.value.notes.length === 4 && midiLoaded.value.sourceBytes === midiFileBytes && midiLoaded.value.runtimeBytes === 4 * 16 + 5 && /120\.0 bpm · 4 note\(s\) · 1 track\(s\) · Drums · parsed \d+ byte\(s\) · 69 runtime byte\(s\)/.test(midiPanel) && /First notes: time 0\.000 s, channel 9, note 36, velocity 0\.79/.test(midiPanel);
+    numbers.importFiles.midi = { loaded: midiLoaded, fileBytes: midiFileBytes };
+    ok("MIDI Import reads a real MIDI file and shows tempo, note count, tracks, parsed and runtime bytes and first notes in the panel",
       midiOk,
-      `file ${fs.statSync(midiFile).size} bytes; tempo ${midiLoaded?.value?.tempo}, tracks ${JSON.stringify(midiLoaded?.value?.tracks)}, notes ${midiLoaded?.value?.notes?.length}`);
+      `file ${midiFileBytes} bytes; tempo ${midiLoaded?.value?.tempo}, tracks ${JSON.stringify(midiLoaded?.value?.tracks)}, notes ${midiLoaded?.value?.notes?.length}; parsed ${midiLoaded?.value?.sourceBytes}, runtime ${midiLoaded?.value?.runtimeBytes} bytes`);
     await iPage.setInputFiles("#import-node-file", badMidiFile);
     await iPage.waitForFunction((id) => { const n = window.__openember.nodeImport(id); return Boolean(n && n.error); }, midiId, { timeout: 30000 });
     const badMidi = await iPage.evaluate((id) => window.__openember.nodeImport(id), midiId);

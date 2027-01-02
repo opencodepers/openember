@@ -178,11 +178,13 @@ pub fn panel(ui: &mut Ui, graph: &mut Graph, id: NodeId, tab: usize) -> bool {
                 if params.triangles > 0 {
                     ui.label(
                         RichText::new(format!(
-                            "{} triangles · {:.2} × {:.2} × {:.2} m",
+                            "{} triangles · {:.2} × {:.2} × {:.2} m · parsed {} bytes · {} runtime bytes",
                             params.triangles,
                             params.extent()[0],
                             params.extent()[1],
-                            params.extent()[2]
+                            params.extent()[2],
+                            params.source_bytes,
+                            params.runtime_bytes()
                         ))
                         .size(theme::FONT_SMALL)
                         .color(theme::muted()),
