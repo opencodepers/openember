@@ -870,11 +870,17 @@ try {
   const newMeans = newAovNames.map((n) => newAov[n].mean.toFixed(1));
   // v0.75.0 item 2d: Six Point terms must equal the desktop Rust fixture
   // (openember-render::look six_point_fixture_tests) number to number.
-  const sixTerms = await page.evaluate(() => ({
-    base: window.__openember.sixPointTerms([0.2, 0.1, -1]),
-    aniso: window.__openember.sixPointTerms([0.2, 0.1, -1], { sixAnisotropy: 0.45, sixTint: [0.7, 0.8, 0.9] }),
-    tinted: window.__openember.sixPointTerms([0.2, 0.1, -1], { shadeColourOn: 1, shadeColour: [0.2, 0.4, 0.6], sixAnisotropy: -0.3 }),
-  }));
+  const sixTerms = await page.evaluate(() => {
+    // Pin the full look to Rust LookSettings::fire() (-38, 46), clean
+    // albedo, white tint, zero anisotropy and no key direction override.
+    const base = { keyDirection: [0, 0, 0], lightAzimuth: -38, lightElevation: 46, sixAlbedo: [0.88, 0.92, 0.96], sixTint: [1, 1, 1], sixAnisotropy: 0, lookOn: true, shadeColourOn: 0 };
+    const ray = [0.2, 0.1, -1];
+    return {
+      base: window.__openember.sixPointTerms(ray, base),
+      aniso: window.__openember.sixPointTerms(ray, { ...base, sixAnisotropy: 0.45, sixTint: [0.7, 0.8, 0.9] }),
+      tinted: window.__openember.sixPointTerms(ray, { ...base, shadeColourOn: 1, shadeColour: [0.2, 0.4, 0.6], sixAnisotropy: -0.3 }),
+    };
+  });
   numbers.sixPointTerms = sixTerms;
   const nearTerm = (a, b) => Math.abs(a - b) <= 1.0e-4;
   const close3 = (v, e) => Array.isArray(v) && v.length === 3 && v.every((x, i) => nearTerm(x, e[i]));
