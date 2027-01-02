@@ -60,9 +60,7 @@ fn smoke_moving_into_an_empty_cell_keeps_transported_age() {
 
     // k = dt / cell_size = 0.1; velocity * k = 1.0 cell along +X.
     let velocity = 1.0 / (dt / cell_size);
-    for v in &mut volume.velocity {
-        *v = [velocity, 0.0, 0.0];
-    }
+    volume.velocity.fill([velocity, 0.0, 0.0]);
 
     solver.step(&mut volume, &params).expect("step");
 
