@@ -302,6 +302,24 @@ export async function loadEngine(url) {
       };
     },
 
+    /**
+     * Copies the last projection's raw pressure field and its peak absolute
+     * value for the WebGL 1 Pressure AOV. Call this before `fields()` so the
+     * pack call cannot grow memory and detach an earlier view.
+     */
+    pressure() {
+      call(ex.oe_pack());
+      const cells = ex.oe_cells();
+      const buffer = memory();
+      const packed = cells > 0 ? new Float32Array(buffer, ex.oe_packed_velocity_ptr(), cells * 4) : null;
+      const pressure = new Float32Array(cells);
+      if (packed) for (let i = 0; i < cells; i++) pressure[i] = packed[i * 4 + 3];
+      return {
+        pressure,
+        pressureScale: typeof ex.oe_pressure_scale === "function" ? ex.oe_pressure_scale() : 1.0e-4,
+      };
+    },
+
     /** Fresh typed-array views over the solver fields. Read them before the next call. */
     fields() {
       const cells = ex.oe_cells();

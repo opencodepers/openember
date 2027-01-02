@@ -1239,9 +1239,9 @@ function detailsForRender(node) {
     get: () => state.web.aov,
     set: (v) => setAov(v),
   });
-  h += selectHtml(aid, "AOV", AOVS.map((a) => ({ value: a, label: AOV_LABELS[a] })), state.web.aov, "Render pass shown in the viewport and written by the PNG, flipbook and EXR exports. All thirteen desktop passes, including Pressure and Six Point, are drawn by the WebGL 2 renderer; WebGL 1 falls back to Render.");
+  h += selectHtml(aid, "AOV", AOVS.map((a) => ({ value: a, label: AOV_LABELS[a] })), state.web.aov, "Render pass shown in the viewport and written by the PNG, flipbook and EXR exports. All thirteen desktop passes, including Pressure and Six Point, are drawn by the WebGL 2 renderer; WebGL 1 draws the four base views plus Pressure and Six Point from 8-bit field atlases and falls back to Render for the other extra passes.");
   h += `<div class="oe-aov-panel" role="group" aria-label="AOV pass quick pick">
-    <div class="oe-aov-head"><span class="spectrum-FieldLabel">AOV pass</span><span class="oe-aov-note">${state.renderer && state.renderer.api !== "webgl2" ? "WebGL 1 fallback: shows Render (extra AOVs are WebGL 2 only)" : "WebGL 2 pass, desktop names and values"}</span></div>
+    <div class="oe-aov-head"><span class="spectrum-FieldLabel">AOV pass</span><span class="oe-aov-note">${aovNoteText(state.renderer && state.renderer.api, state.web.aov)}</span></div>
     <div class="oe-aov-grid">${AOVS.map((a) => `<button class="spectrum-ActionButton spectrum-ActionButton--sizeS oe-aov-btn${state.web.aov === a ? " is-active" : ""}" type="button" data-action="set-aov" data-aov="${a}" aria-pressed="${state.web.aov === a ? "true" : "false"}" title="${esc(AOV_HINTS[a] || AOV_LABELS[a])}">${esc(AOV_LABELS[a])}</button>`).join("")}</div>
     <p class="oe-aov-hint">${esc(AOV_HINTS[state.web.aov] || "")}</p>
   </div>`;
@@ -2348,7 +2348,7 @@ function adoptSolverReply(r) {
     state.solver.payload = { kind: "webgl2", res: r.packed.res, cells: r.packed.cells, fields: r.packed.fields, velocity: r.packed.velocity, pressureScale: r.packed.pressureScale ?? 1.0e-4 };
     state.fieldsDirty = true;
   } else if (r.raw) {
-    state.solver.payload = { kind: "webgl1", res: r.raw.res, cells: r.raw.cells, density: r.raw.density, temperature: r.raw.temperature, velocity: r.raw.velocity, fuel: r.raw.fuel, age: r.raw.age || new Float32Array(r.raw.cells) };
+    state.solver.payload = { kind: "webgl1", res: r.raw.res, cells: r.raw.cells, density: r.raw.density, temperature: r.raw.temperature, velocity: r.raw.velocity, fuel: r.raw.fuel, age: r.raw.age || new Float32Array(r.raw.cells), pressure: r.raw.pressure || new Float32Array(r.raw.cells), pressureScale: r.raw.pressureScale ?? 1.0e-4 };
     state.fieldsDirty = true;
   }
   state.renderDirty = true;
@@ -2383,12 +2383,24 @@ function payloadFieldStats(p) {
     ageSum: +aSum.toFixed(3), ageMax: +aMax.toFixed(4),
   };
 }
+// WebGL 1 raw payload: separate field arrays plus the last projection's raw
+// pressure for the Pressure AOV. pressure() runs before fields() so the pack
+// call cannot grow memory and detach the views.
+function gl1Payload(engine) {
+  const pr = engine.pressure ? engine.pressure() : { pressure: new Float32Array(0), pressureScale: 1.0e-4 };
+  const f = engine.fields();
+  return {
+    kind: "webgl1", res: f.res, cells: f.cells,
+    density: f.density, temperature: f.temperature, velocity: f.velocity, fuel: f.fuel,
+    age: f.age || new Float32Array(f.cells), pressure: pr.pressure, pressureScale: pr.pressureScale,
+  };
+}
 async function fieldPayload() {
   // WebGL 2 takes RGBA buffers packed inside the solver (worker or main);
-  // WebGL 1 needs the separate fields.
+  // WebGL 1 needs the separate fields plus raw pressure.
   const raw = state.solver.enabled
     ? state.solver.payload
-    : (state.renderer && state.renderer.api === "webgl2" ? state.engine.packed() : state.engine.fields());
+    : (state.renderer && state.renderer.api === "webgl2" ? state.engine.packed() : gl1Payload(state.engine));
   if (!raw) return raw;
   // v0.70.0 item 7: the active volume processing chain runs on a copy of the
   // solver fields before upload; the solver payload is never mutated and an
@@ -3834,7 +3846,7 @@ function resetSim() {
         // first frame after Reset is always empty.
         const p = state.engine.packed();
         state.solver.payload = state.renderer?.api === "webgl1"
-          ? (() => { const f = state.engine.fields(); return { kind: "webgl1", res: f.res, cells: f.cells, density: f.density, temperature: f.temperature, velocity: f.velocity, fuel: f.fuel }; })()
+          ? gl1Payload(state.engine)
           : { kind: "webgl2", res: p.res, cells: p.cells, fields: p.fields, velocity: p.velocity };
         state.renderer?.clearVolume();
         state.fieldsDirty = true; state.renderDirty = true; state.lastRenderAt = 0;
@@ -3868,6 +3880,15 @@ function setView(view) {
   if (state.web.aov !== tabAov) { state.web.aov = tabAov; syncWeb(); if (state.selected) renderDetails(); }
   paintViewTabs();
   state.renderDirty = true; state.lastRenderAt = 0;
+}
+// WebGL 1 has the four base views plus Pressure (12) and Six Point (13);
+// the other extra AOV passes fall back to Render. The note says which case
+// the current picker row is in for both APIs.
+function aovNoteText(api, aov) {
+  if (api === "webgl2") return "WebGL 2 pass, desktop names and values";
+  const mode = AOV_MODES[aov] ?? 0;
+  if (mode <= 3 || mode === 12 || mode === 13) return "WebGL 1 pass, desktop names and values from 8-bit field atlases";
+  return `WebGL 1 fallback: shows Render for ${AOV_LABELS[aov] || aov} (Pressure and Six Point work on WebGL 1; other extra AOVs need WebGL 2)`;
 }
 // The AOV picker chooses the render pass; Density, Temperature and the beauty
 // view stay in step with the view tabs.
@@ -5852,7 +5873,7 @@ function renderStatus() {
         <li>Solver in a Web Worker: playback steps, timeline scrubs and field packing run the WebAssembly solver in a Web Worker, so the page stays responsive while it solves; grids above 64³ are offered (72³ to 256³) within the device ceiling. The ceiling is 192 bytes/cell capped at 12.5% of the memory the browser reports, and the grid must fit the WebGL max 3D texture size; a grid over it is refused before allocation with the bytes it would need. The page's WebGL upload and draw still run on the main thread. <code>?worker=0</code> forces the old main-thread stepping.</li>
         <li>Particle sprites: the CPU puff flight of <code>openember-graph</code> (emission, forces, colliders, bounds) places sprites each frame, and the WebGL 2 renderer draws them as camera-facing radial cards over the volume (blend modes translucent, additive and translucent additive). The <em>Particle Sparks</em> preset shows it; WebGL 1 does not draw the sprite pass.</li>
         <li>Dynamic simulation domains: every domain of the Simulation node (name, resolution, substeps, projection preset, blend mode, bounds) runs in its own grid, cheapest first, and blends into the composite. The Domain view picker in the Simulation node shows Composite, one domain alone or the Boxes; the choice saves in the project under <code>web.domainView</code>. The Twin Domain preset is a 32³ Main domain plus a 16³ Add Embers domain.</li>
-        <li>Render look: the WebGL 2 viewport shades fire with a Planckian-locus blackbody colour from gas temperature, emission weighted by the fuel reaction rate (the flame front), a blue chemiluminescence band at the base, dark soot absorption that occludes flame and light, self-shadowing, and a render-time curl-noise detail pass driven by the velocity field. The Scene switch draws a lit floor with real volume shadows, a horizon sky gradient, fog and fire glow. Ground and sky rows on the Render node pick the Studio, Concrete or Charred ground material (colours, roughness and checker contrast from the desktop presets), the shadow-catcher floor (only the volume shadow darkens the sky) and a Radiance .hdr sky: bundled <code>sky_dusk.hdr</code> and <code>sky_ember.hdr</code> load from <code>hdr/</code>, the Radiance image is reduced to top, horizon and bottom bands with the same parser rules as the desktop, and a missing or wrong-format file shows a clear error with the gradient fallback. Grid size, Scene and Render quality (Auto/Low/Medium/High) are in the Render node panel and save under <code>web</code>; showcase presets open at 48³ on desktop (24³ on a phone).</li>\n        <li>Render settings and AOVs: tone map (ACES, Linear, Reinhard, Filmic) and Gamma in the Render tab; all thirteen desktop AOV passes (Beauty, Emission, Density, Temperature, Velocity, Motion Vector, Depth, Normal, Shadow, Scattering, Fuel, Pressure, Six Point) are drawn on WebGL 2 in the desktop order with the desktop names and values, selectable from the AOV picker or the AOV pass buttons, and written by the PNG, flipbook, ZIP and EXR exports. Fuel reads the packed fuel channel from the solver; Pressure reads the last projection pressure packed in the velocity alpha channel and divided by its peak absolute value; Six Point samples six density probes around each point. WebGL 1 falls back to Render for the extra passes. The settings save in the project under <code>web</code>.</li>
+        <li>Render look: the WebGL 2 viewport shades fire with a Planckian-locus blackbody colour from gas temperature, emission weighted by the fuel reaction rate (the flame front), a blue chemiluminescence band at the base, dark soot absorption that occludes flame and light, self-shadowing, and a render-time curl-noise detail pass driven by the velocity field. The Scene switch draws a lit floor with real volume shadows, a horizon sky gradient, fog and fire glow. Ground and sky rows on the Render node pick the Studio, Concrete or Charred ground material (colours, roughness and checker contrast from the desktop presets), the shadow-catcher floor (only the volume shadow darkens the sky) and a Radiance .hdr sky: bundled <code>sky_dusk.hdr</code> and <code>sky_ember.hdr</code> load from <code>hdr/</code>, the Radiance image is reduced to top, horizon and bottom bands with the same parser rules as the desktop, and a missing or wrong-format file shows a clear error with the gradient fallback. Grid size, Scene and Render quality (Auto/Low/Medium/High) are in the Render node panel and save under <code>web</code>; showcase presets open at 48³ on desktop (24³ on a phone).</li>\n        <li>Render settings and AOVs: tone map (ACES, Linear, Reinhard, Filmic) and Gamma in the Render tab; all thirteen desktop AOV passes (Beauty, Emission, Density, Temperature, Velocity, Motion Vector, Depth, Normal, Shadow, Scattering, Fuel, Pressure, Six Point) are drawn on WebGL 2 in the desktop order with the desktop names and values, selectable from the AOV picker or the AOV pass buttons, and written by the PNG, flipbook, ZIP and EXR exports. Fuel reads the packed fuel channel from the solver; Pressure reads the last projection pressure packed in the velocity alpha channel and divided by its peak absolute value; Six Point samples six density probes around each point. WebGL 1 draws the four base views plus Pressure (from the velocity atlas alpha) and Six Point (from the density atlas) and falls back to Render for the other extra passes. The settings save in the project under <code>web</code>.</li>
         <li>Nine sample scenes, the Particle Sparks CPU particle scene, the Twin Domain scene and the built-in new plume. Node graph: drag nodes, add a linked Shape + Emitter, draw a wire, select and delete. Parameter editing with undo and redo.</li>
         <li>Views: Render, Density, Temperature and Velocity, plus all AOV passes in the AOV panel. Orbit and zoom camera. WebGL 2 first, WebGL 1 fallback; the viewport draws in an OffscreenCanvas Web Worker when available and falls back to the main thread otherwise.</li>
         <li>No GPU (software GL): Auto lowers the raymarch to 24 steps, one shadow tap and a half-resolution buffer, and shows solver milliseconds, frame milliseconds and frames per second in the status line. The 3D view still runs on the CPU.</li>
@@ -6306,7 +6327,17 @@ const api = {
   colourValue: (id) => colourNodeValue(graph(), Number(id)),
   volumeChain: () => volumeProcessingChain(graph()).map((p) => ({ id: p.id, type: p.type, kind: p.kind })),
   volumeProcessing: () => ({ maxCells: Number(state.volumeMaxCells) || VOLUME_CPU_MAX_CELLS, defaultMaxCells: VOLUME_CPU_MAX_CELLS, chain: volumeProcessingChain(graph()).map((p) => ({ id: p.id, type: p.type, kind: p.kind })), last: state.volumePass || null, solverWorker: Boolean(state.solver.enabled), second: Boolean(state.solver.enabled ? state.solver.second : state.secondActive) }),
-  aovFallback: () => { const mode = aovView(); const gl1 = state.renderer && state.renderer.api !== "webgl2"; return { aov: state.web.aov, mode, effectiveMode: gl1 ? (mode <= 3 ? mode : 0) : mode, fallback: gl1 && mode > 3, notice: gl1 ? "WebGL 1 fallback: shows Render (extra AOVs are WebGL 2 only)" : "" }; },
+  aovFallback: () => {
+    const mode = aovView();
+    const gl1 = state.renderer && state.renderer.api !== "webgl2";
+    const supported = mode <= 3 || mode === 12 || mode === 13;
+    return {
+      aov: state.web.aov, mode,
+      effectiveMode: gl1 ? (supported ? mode : 0) : mode,
+      fallback: Boolean(gl1 && !supported),
+      notice: aovNoteText(state.renderer && state.renderer.api, state.web.aov),
+    };
+  },
   setVolumeLimit: (cells) => { state.volumeMaxCells = cells === null || cells === undefined ? VOLUME_CPU_MAX_CELLS : Math.min(128 * 128 * 128, Math.max(1, Math.trunc(Number(cells) || 0))); return state.volumeMaxCells; },
   benchmarkSolver,
   hardwareReport,

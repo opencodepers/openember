@@ -1059,6 +1059,7 @@ uniform float uAmbient;
 uniform float uVignette;
 uniform float uGamma;
 uniform float uRampPos;
+uniform float uPressureScale;
 uniform vec3 uLightDir;
 uniform vec3 uBgTop;
 uniform vec3 uBgBottom;
@@ -1260,6 +1261,77 @@ void main() {
         acc += T * planck(850.0 + 2150.0 * clamp(tn * uRampPos, 0.0, 1.0)) * pow(tn, 1.25) * 2.4 * dt;
         T *= exp(-dens * 0.30 * dt * 2.0);
       }
+    } else if (uMode == 12) {
+      // Pressure AOV on WebGL 1: the 8-bit velocity atlas alpha carries the
+      // last projection pressure divided by its peak absolute value and mapped
+      // from -1..1 to 0..1, decoded here with a half-step zero deadzone.
+      float optical = 0.0;
+      float dataPressure = 0.0;
+      for (int i = 0; i < STEPS; i++) {
+        float t = tS + (float(i) + jitter) * dt;
+        vec3 p = ro + rd * t;
+        vec3 uv = p / WORLD + 0.5;
+        vec4 f = atlasSample(uFields, uv);
+        float dens = max(f.r, 0.0) * 4.0;
+        if (dens > 0.0004) {
+          float temp = max(f.g, 0.0) * 8.0;
+          float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
+          float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0), 0.0, 1.0);
+          float segment = exp(-dens * (1.0 + soot * 0.9) * uAbsorb * 0.35 * dt);
+          float weight = T * (1.0 - segment);
+          float a = atlasSample(uVel, uv).a;
+          float pn = (a - 0.5) * 2.0;
+          float pressure = abs(pn) < 0.002 ? 0.0 : pn;
+          optical += weight;
+          dataPressure += weight * pressure;
+          T *= segment;
+          if (T < 0.012) break;
+        }
+      }
+      float pressure = dataPressure / max(optical, 1.0e-4);
+      float value = clamp(abs(pressure), 0.0, 1.0);
+      float tint = 1.0 - smoothstep(0.0, 0.35, value);
+      vec3 warm = vec3(0.95, 0.32, 0.18);
+      vec3 cool = vec3(0.22, 0.45, 0.95);
+      vec3 side = pressure >= 0.0 ? warm : cool;
+      vec3 pressureColour = mix(vec3(value), side, 0.55 * tint);
+      acc = mix(bg, pressureColour, clamp(optical, 0.0, 1.0));
+    } else if (uMode == 13) {
+      // Six Point AOV on WebGL 1: the same six density probes around each
+      // point and the same opaque black background as the WebGL 2 pass.
+      float trans = 1.0;
+      vec3 scattered = vec3(0.0);
+      float extent = WORLD * 1.7320508;
+      float reach = extent * 0.06;
+      vec3 lightDir = normalize(uLightDir);
+      float phase = 0.55 + 0.45 * max(dot(rd, lightDir), 0.0);
+      vec3 albedo = mix(vec3(0.82, 0.83, 0.86), uShadeColour, clamp(uShadeOn, 0.0, 1.0));
+      for (int i = 0; i < STEPS; i++) {
+        float t = tS + (float(i) + jitter) * dt;
+        vec3 p = ro + rd * t;
+        vec3 uv = p / WORLD + 0.5;
+        vec4 f = atlasSample(uFields, uv);
+        float dens = max(f.r, 0.0) * 4.0;
+        if (dens > 0.0004) {
+          float temp = max(f.g, 0.0) * 8.0;
+          float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
+          float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0), 0.0, 1.0);
+          float segment = exp(-dens * (1.0 + soot * 0.9) * uAbsorb * 0.35 * dt);
+          float alpha = 1.0 - segment;
+          float top = exp(-max(atlasSample(uFields, clamp((p + vec3(0.0, reach, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r, 0.0) * 32.0);
+          float bottom = exp(-max(atlasSample(uFields, clamp((p - vec3(0.0, reach, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r, 0.0) * 32.0);
+          float left = exp(-max(atlasSample(uFields, clamp((p - vec3(reach, 0.0, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r, 0.0) * 32.0);
+          float right = exp(-max(atlasSample(uFields, clamp((p + vec3(reach, 0.0, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r, 0.0) * 32.0);
+          float back = exp(-max(atlasSample(uFields, clamp((p - vec3(0.0, 0.0, reach)) / WORLD + 0.5, 0.001, 0.999)).r, 0.0) * 32.0);
+          float front = exp(-max(atlasSample(uFields, clamp((p + vec3(0.0, 0.0, reach)) / WORLD + 0.5, 0.001, 0.999)).r, 0.0) * 32.0);
+          vec3 six = vec3(top - 0.5 * bottom, left - 0.5 * right, back - 0.5 * front);
+          vec3 lit = max(six, vec3(0.0)) * 2.0;
+          scattered += trans * alpha * albedo * lit * phase;
+          trans *= segment;
+          if (trans < 0.012) break;
+        }
+      }
+      acc = scattered;
     } else {
       for (int i = 0; i < STEPS; i++) {
         float t = tS + (float(i) + jitter) * dt;
@@ -1922,16 +1994,17 @@ export class VolumeRenderer {
       gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, res, res, res, gl.RGBA, gl.FLOAT, packed);
       this._storeShadowDensity((i) => density[i], res);
     } else {
-      const { density, temperature, velocity, fuel, age } = fields;
-      this._uploadGL1(density, temperature, fuel, velocity, res, age);
+      const { density, temperature, velocity, fuel, age, pressure } = fields;
+      this._uploadGL1(density, temperature, fuel, velocity, res, age, pressure);
     }
   }
 
-  _uploadGL1(density, temperature, fuel, velocity, res, age) {
+  _uploadGL1(density, temperature, fuel, velocity, res, age, pressure) {
     const gl = this.gl;
     const { cols, atlas } = this;
     const A = this.packA;
     const B = this.packB;
+    const pressureScale = Math.max(Number(this.pressureScale) || 1.0e-4, 1.0e-4);
     for (let i = 0; i < res * res * res; i++) {
       const z = Math.floor(i / (res * res));
       const rem = i - z * res * res;
@@ -1947,7 +2020,10 @@ export class VolumeRenderer {
       B[o] = Math.round((Math.max(-1, Math.min(1, velocity[i * 3] / 16)) * 0.5 + 0.5) * 255);
       B[o + 1] = Math.round((Math.max(-1, Math.min(1, velocity[i * 3 + 1] / 16)) * 0.5 + 0.5) * 255);
       B[o + 2] = Math.round((Math.max(-1, Math.min(1, velocity[i * 3 + 2] / 16)) * 0.5 + 0.5) * 255);
-      B[o + 3] = 255;
+      // Pressure AOV on WebGL 1: signed pressure divided by the solver's peak
+      // absolute pressure, mapped from -1..1 to 0..1 in the velocity alpha byte.
+      const p = pressure instanceof Float32Array ? pressure[i] : 0;
+      B[o + 3] = Math.round((Math.max(-1, Math.min(1, p / pressureScale)) * 0.5 + 0.5) * 255);
     }
     gl.bindTexture(gl.TEXTURE_2D, this.fields2d);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, atlas, atlas, gl.RGBA, gl.UNSIGNED_BYTE, A);
@@ -2096,13 +2172,14 @@ export class VolumeRenderer {
       }
     }
     if (this.isGL2 && u.uFrameSeconds) gl.uniform1f(u.uFrameSeconds, Math.max(1.0e-4, Number(look.frameSeconds ?? 1 / 60)));
-    if (this.isGL2 && u.uPressureScale) gl.uniform1f(u.uPressureScale, Math.max(Number(this.pressureScale) || 1.0e-4, 1.0e-4));
+    if (u.uPressureScale) gl.uniform1f(u.uPressureScale, Math.max(Number(this.pressureScale) || 1.0e-4, 1.0e-4));
     gl.uniform3fv(u.uLightDir, light);
     gl.uniform3fv(u.uBgTop, look.bgTop ?? [0.1, 0.13, 0.17]);
     gl.uniform3fv(u.uBgBottom, look.bgBottom ?? [0.03, 0.04, 0.055]);
     gl.uniform1f(u.uTime, time);
-    // WebGL 1 has the four original views; new AOV passes fall back to Render.
-    gl.uniform1i(u.uMode, this.isGL2 ? view : (view <= 3 ? view : 0));
+    // WebGL 1 draws the four base views plus Pressure (12) and Six Point (13);
+    // the remaining extra AOV passes fall back to Render.
+    gl.uniform1i(u.uMode, this.isGL2 ? view : ((view <= 3 || view === 12 || view === 13) ? view : 0));
     if (this.isGL2) gl.uniform1i(u.uToneMap, Math.max(0, Math.min(3, Math.round(toneMap) || 0)));
 
     gl.clearColor(0.02, 0.025, 0.035, 1);
