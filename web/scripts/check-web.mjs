@@ -220,6 +220,57 @@ try {
   ok("WASM bridge version, web package and core versions match the v0.76.0 envelope",
     st0.build.version === "0.76.0-web.1" && st0.build.coreVersion === "0.76.0" && st0.build.bridgeVersion === "openember-web 0.76.0" && buildInfo.version === st0.build.version && buildInfo.coreVersion === st0.build.coreVersion && Array.isArray(buildInfo.hdrs) && buildInfo.hdrs.includes("sky_dusk.hdr"),
     `package ${st0.build.version}, core ${st0.build.coreVersion}, bridge "${st0.build.bridgeVersion}", hdrs ${JSON.stringify(buildInfo.hdrs)}`);
+  // v0.76.0 item 2: colour graph fixtures mirror the Rust test
+  // openember-app/src/colour_map.rs v076_colour_renderer_feed_fixtures_match_web_check.
+  const colourFixture = await page.evaluate(() => {
+    const ramp = { stops: [{ at: 0, color: [0, 0, 1] }, { at: 1, color: [0.8, 0.6, 0.4] }, { at: 0.5, color: [1, 0.5, 0] }], channel: "age", age_field: false, strength: 1 };
+    const wire = (a, b, kind = "colour") => ({ from: { node: a, pin: { kind } }, to: { node: b, pin: { kind } } });
+    const run = (nodes, links) => window.__openember.colourLook({ nodes: [...nodes, { id: 99, type: "render" }], links }, 99).look;
+    const out = {};
+    for (const [name, channel] of [["rampAge", "age"], ["rampTemp", "temperature"], ["rampDensity", "density"]]) {
+      const l = run([{ id: 1, type: "colour_ramp", ...ramp, channel }], [wire(1, 99)]);
+      out[name] = { ramp: l.ramp, source: l.ramp_source, scale: l.ramp_scale, blackbody: l.ramp_blackbody };
+    }
+    for (const [name, map, channel] of [["mapHalf", { strength: 0.5, invert: false }, "age"], ["mapInv", { strength: 1, invert: true }, "age"], ["mapTempInv", { strength: 1, invert: true }, "temperature"]]) {
+      const l = run([{ id: 1, type: "colour_ramp", ...ramp, channel }, { id: 2, type: "gradient_map", ...map }], [wire(1, 2), wire(2, 99)]);
+      out[name] = { ramp: l.ramp };
+    }
+    for (const [name, params] of [["adjSat", { hue: 0, saturation: 0, brightness: 1, contrast: 1, strength: 1 }], ["adjHue", { hue: 90, saturation: 1, brightness: 1, contrast: 1, strength: 1 }], ["adjContrast", { hue: 0, saturation: 1, brightness: 1, contrast: 0, strength: 1 }]]) {
+      const l = run([{ id: 1, type: "colour_adjust", ...params }], [wire(1, 99)]);
+      out[name] = { top: l.background_top, bottom: l.background_bottom };
+    }
+    for (const [name, params] of [["colourOn", { color: [0.2, 0.6, 0.9], enabled: true }], ["colourOff", { color: [0.2, 0.6, 0.9], enabled: false }], ["colourOn2", { color: [0.9, 0.1, 0.2], enabled: true }]]) {
+      const l = run([{ id: 1, type: "colour", ...params }], [wire(1, 99)]);
+      out[name] = { shade: l.shade_colour, on: l.shade_colour_on };
+    }
+    for (const [name, pos, wired] of [["sel05", 0.5, false], ["sel85", 0.85, false], ["selWired", 0.25, true]]) {
+      const nodes = wired ? [{ id: 1, type: "colour_ramp", ...ramp }, { id: 2, type: "colour_selector", position: pos, enabled: true }] : [{ id: 1, type: "colour_selector", position: pos, enabled: true }];
+      const links = wired ? [wire(1, 2, "gradient"), wire(2, 99)] : [wire(1, 99)];
+      const l = run(nodes, links);
+      out[name] = { shade: l.shade_colour, on: l.shade_colour_on };
+    }
+    return out;
+  });
+  const cNear = (a, b) => Math.abs(a - b) <= 1.0e-4;
+  const c3 = (a, b) => Array.isArray(a) && a.length === 3 && a.every((v, i) => cNear(v, b[i]));
+  const c4 = (a, b) => Array.isArray(a) && a.length === 4 && a.every((v, i) => cNear(v, b[i]));
+  const cRamp = (got, want) => Array.isArray(got) && got.length === 4 && got.every((p, i) => c4(p, want[i]));
+  const cf = colourFixture;
+  const colourFixtureOk =
+    cRamp(cf.rampAge.ramp, [[0, 0, 0, 1], [333.333333, 0.666667, 0.333333, 0.333333], [666.666667, 0.933333, 0.533333, 0.133333], [1000, 0.8, 0.6, 0.4]]) && cf.rampAge.source === 2 && cNear(cf.rampAge.scale, 1000) && cf.rampAge.blackbody === 0 &&
+    cRamp(cf.rampTemp.ramp, [[300, 0, 0, 1], [506.666667, 0.666667, 0.333333, 0.333333], [713.333333, 0.933333, 0.533333, 0.133333], [920, 0.8, 0.6, 0.4]]) && cf.rampTemp.source === 0 && cNear(cf.rampTemp.scale, 1) && cf.rampTemp.blackbody === 0 &&
+    cRamp(cf.rampDensity.ramp, [[0, 0, 0, 1], [333.333333, 0.666667, 0.333333, 0.333333], [666.666667, 0.933333, 0.533333, 0.133333], [1000, 0.8, 0.6, 0.4]]) && cf.rampDensity.source === 1 && cNear(cf.rampDensity.scale, 1000) && cf.rampDensity.blackbody === 0 &&
+    cRamp(cf.mapHalf.ramp, [[0, 0, 0, 0.5], [333.333333, 0.333333, 0.166667, 0.166667], [666.666667, 0.466667, 0.266667, 0.066667], [1000, 0.4, 0.3, 0.2]]) &&
+    cRamp(cf.mapInv.ramp, [[0, 0.8, 0.6, 0.4], [333.333333, 0.933333, 0.533333, 0.133333], [666.666667, 0.666667, 0.333333, 0.333333], [1000, 0, 0, 1]]) &&
+    cRamp(cf.mapTempInv.ramp, [[300, 0.8, 0.6, 0.4], [506.666667, 0.933333, 0.533333, 0.133333], [713.333333, 0.666667, 0.333333, 0.333333], [920, 0, 0, 1]]) &&
+    c3(cf.adjSat.top, [0.12651, 0.12651, 0.12651]) && c3(cf.adjSat.bottom, [0.038957, 0.038957, 0.038957]) &&
+    c3(cf.adjHue.top, [0.17, 0.11088, 0.15298]) && c3(cf.adjHue.bottom, [0.055, 0.033275, 0.0479]) &&
+    c3(cf.adjContrast.top, [0.5, 0.5, 0.5]) && c3(cf.adjContrast.bottom, [0.5, 0.5, 0.5]) &&
+    c3(cf.colourOn.shade, [0.2, 0.6, 0.9]) && cf.colourOn.on === 1 && c3(cf.colourOff.shade, [0.88, 0.92, 0.96]) && cf.colourOff.on === 0 && c3(cf.colourOn2.shade, [0.9, 0.1, 0.2]) && cf.colourOn2.on === 1 &&
+    c3(cf.sel05.shade, [0.914286, 0.345714, 0.08]) && cf.sel05.on === 1 && c3(cf.sel85.shade, [1, 0.79, 0.47]) && cf.sel85.on === 1 && c3(cf.selWired.shade, [0.5, 0.25, 0.5]) && cf.selWired.on === 1;
+  numbers.colourFeedFixtures = { cases: { colour_ramp: 3, gradient_map: 3, colour_adjust: 3, colour: 3, colour_selector: 3 }, sample: cf };
+  ok("colour graph fixtures match the desktop Rust values for all five nodes (3 cases each)", colourFixtureOk,
+    `ramp source ${cf.rampAge.source}/${cf.rampTemp.source}/${cf.rampDensity.source}; map half ${JSON.stringify(cf.mapHalf.ramp[1])}; adjust top ${JSON.stringify(cf.adjHue.top)}; colour ${JSON.stringify(cf.colourOn.shade)}; selector ${JSON.stringify(cf.selWired.shade)}`);
   ok("default scene is Campfire Night (18 nodes, 8 emitters, 17 wires)", st0.preset === "campfire-night" && st0.nodes === 18 && st0.links === 17 && st0.emitters === 8,
     `nodes=${st0.nodes} links=${st0.links} emitters=${st0.emitters}`);
 
@@ -4294,6 +4345,113 @@ try {
     ok("native folder picker page has no console errors", fErrors.length === 0, fErrors.join(" | ").slice(0, 220));
     await fCtx.close();
   }
+  // ------------------------------------------------------------------ colour graph feeds the Render view (v0.76.0 item 2)
+  section("Colour graph feeds the Render view");
+  {
+    const cErrors = [];
+    const { context: cCtx, page: cPage } = await boot(browser, base, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, cErrors);
+    await pause(cPage);
+    await cPage.evaluate(() => window.__openember.loadPreset("campfire-night"));
+    await cPage.waitForFunction(() => { const s = window.__openember.status(); return !s.loading && s.preset === "campfire-night"; }, null, { timeout: 30000 });
+    await cPage.click("#btn-reset");
+    await cPage.evaluate(() => window.__openember.stepFrames(30));
+    // Pin the viewport height: adding nodes changes the details/graph panel
+    // height by 2 px, which changes the canvas backing size and pixel hash.
+    await cPage.evaluate(() => {
+      const wrap = document.getElementById("canvas-wrap");
+      wrap.style.height = "260px";
+      wrap.style.flex = "0 0 260px";
+      window.dispatchEvent(new Event("resize"));
+    });
+    await cPage.waitForTimeout(150);
+    // Select the Render node before every capture so the details panel height
+    // (and with it the canvas backing height) is the same in each hash.
+    const renderColour = async () => {
+      await cPage.evaluate(() => {
+        const r = window.__openember.nodeList().find((n) => n.type === "render").id;
+        window.__openember.selectNode(r);
+      });
+      await cPage.waitForTimeout(60);
+      return cPage.evaluate(() => window.__openember.renderNow({ noSprites: true }));
+    };
+    const cBase = await renderColour();
+    const rampIds = await cPage.evaluate(() => {
+      const id = window.__openember.addNode("colour_ramp");
+      window.__openember.updateNode(id, { stops: [{ at: 0, color: [1, 0.05, 0.05] }, { at: 1, color: [0.1, 0.2, 1] }], channel: "temperature", age_field: false, strength: 1 });
+      const r = window.__openember.nodeList().find((n) => n.type === "render").id;
+      window.__openember.linkNodes(id, r);
+      return { id, r };
+    });
+    const cRamp = await renderColour();
+    const mapId = await cPage.evaluate(({ id, r }) => {
+      window.__openember.unlinkNodes(id, r);
+      const m = window.__openember.addNode("gradient_map");
+      window.__openember.updateNode(m, { strength: 1, invert: true });
+      window.__openember.linkNodes(id, m);
+      window.__openember.linkNodes(m, r);
+      return m;
+    }, rampIds);
+    const cMap = await renderColour();
+    const adjustId = await cPage.evaluate(({ id, r, m }) => {
+      window.__openember.unlinkNodes(id, m);
+      window.__openember.unlinkNodes(m, r);
+      const a = window.__openember.addNode("colour_adjust");
+      window.__openember.updateNode(a, { hue: 90, saturation: 0.2, brightness: 1, contrast: 1, strength: 1 });
+      window.__openember.linkNodes(id, a);
+      window.__openember.linkNodes(a, r);
+      return a;
+    }, { ...rampIds, m: mapId });
+    const cAdjust = await renderColour();
+    await cPage.evaluate(({ id, r, a }) => {
+      window.__openember.unlinkNodes(id, a);
+      window.__openember.unlinkNodes(a, r);
+      window.__openember.linkNodes(id, r);
+    }, { ...rampIds, a: adjustId });
+    const cRampAgain = await renderColour();
+    await cPage.evaluate(({ id, r }) => {
+      window.__openember.unlinkNodes(id, r);
+    }, rampIds);
+    const cBaseAgain = await renderColour();
+    const colourId = await cPage.evaluate(() => {
+      const id = window.__openember.addNode("colour");
+      window.__openember.updateNode(id, { color: [0.05, 0.9, 0.15], enabled: true });
+      const r = window.__openember.nodeList().find((n) => n.type === "render").id;
+      window.__openember.linkNodes(id, r);
+      return { id, r };
+    });
+    const cColour = await renderColour();
+    await cPage.evaluate(({ id, r }) => {
+      window.__openember.unlinkNodes(id, r);
+    }, colourId);
+    const cBaseAfterColour = await renderColour();
+    const selectorId = await cPage.evaluate(() => {
+      const id = window.__openember.addNode("colour_selector");
+      window.__openember.updateNode(id, { position: 0.85, enabled: true });
+      const r = window.__openember.nodeList().find((n) => n.type === "render").id;
+      window.__openember.linkNodes(id, r);
+      return { id, r };
+    });
+    const cSelector = await renderColour();
+    await cPage.evaluate(({ id, r }) => {
+      window.__openember.unlinkNodes(id, r);
+    }, selectorId);
+    const cBaseAfterSelector = await renderColour();
+    await cPage.evaluate(() => window.__openember.loadPreset("campfire-night"));
+    await cPage.waitForFunction(() => { const s = window.__openember.status(); return !s.loading && s.preset === "campfire-night"; }, null, { timeout: 30000 });
+    await cPage.click("#btn-reset");
+    await cPage.evaluate(() => window.__openember.stepFrames(30));
+    const cReload = await renderColour();
+    numbers.colourFeed = { baseline: cBase.hash, ramp: cRamp.hash, map: cMap.hash, adjust: cAdjust.hash, rampAgain: cRampAgain.hash, colour: cColour.hash, selector: cSelector.hash, restored: [cBaseAgain.hash, cBaseAfterColour.hash, cBaseAfterSelector.hash, cReload.hash], mean: cBase.mean };
+    ok("the Render view changes when Colour Ramp, Gradient Map, Colour Adjust, Color or Color Selector changes",
+      cRamp.hash !== cBase.hash && cMap.hash !== cRamp.hash && cAdjust.hash !== cRamp.hash && cColour.hash !== cBase.hash && cSelector.hash !== cBase.hash,
+      `baseline ${cBase.hash}; ramp ${cRamp.hash}; map ${cMap.hash}; adjust ${cAdjust.hash}; colour ${cColour.hash}; selector ${cSelector.hash}`);
+    ok("the default preset look stays the same after the colour nodes are unlinked and the preset is reloaded",
+      cRampAgain.hash === cRamp.hash && cBaseAgain.hash === cBase.hash && cBaseAfterColour.hash === cBase.hash && cBaseAfterSelector.hash === cBase.hash && cReload.hash === cBase.hash,
+      `base ${cBase.hash}; rampAgain ${cRampAgain.hash}; unlinked ${cBaseAgain.hash}/${cBaseAfterColour.hash}/${cBaseAfterSelector.hash}; reloaded ${cReload.hash}`);
+    ok("colour graph Render view page has no console errors", cErrors.length === 0, cErrors.join(" | ").slice(0, 220));
+    await cCtx.close();
+  }
+
 } finally {
   await browser.close();
   server.close();
