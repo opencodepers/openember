@@ -2009,12 +2009,14 @@ pub fn ramp_by_name(name: &str) -> [[f32; 4]; RAMP_POINTS] {
 // Six Point terms (raymarch.wgsl mode 9). These functions are the Rust side
 // of the numbers the web renderer mirrors in renderer.js (sixPointTerms and
 // the uSix* uniforms); tests below pin the shared fixture.
+#[allow(dead_code)]
 pub fn six_point_light(look: &LookSettings) -> [f32; 3] {
     let d = look.key_direction;
     let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1.0e-5);
     [d[0] / l, d[1] / l, d[2] / l]
 }
 
+#[allow(dead_code)]
 pub fn six_point_albedo(look: &LookSettings) -> [f32; 3] {
     if look.shade_colour_on > 0 {
         return look.shade_colour;
@@ -2025,10 +2027,12 @@ pub fn six_point_albedo(look: &LookSettings) -> [f32; 3] {
     [0.66, 0.68, 0.72]
 }
 
+#[allow(dead_code)]
 pub fn six_point_tint(look: &LookSettings) -> [f32; 3] {
     look.scatter_color
 }
 
+#[allow(dead_code)]
 pub fn six_point_phase(look: &LookSettings, cosine: f32) -> f32 {
     let base = 0.55 + 0.45 * cosine.max(0.0);
     let g = look.scatter_anisotropy.clamp(-0.95, 0.95);
