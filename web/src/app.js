@@ -6342,6 +6342,22 @@ const api = {
   modulatorWrites: () => genericWrites(graph(), state.frame || 0, nodeValueFps()).map((w) => ({ node: w.node, param: w.param, value: w.value })),
   solverProject: () => JSON.parse(projectWithModulation()),
   colourValue: (id) => colourNodeValue(graph(), Number(id)),
+  // v0.76.0 item 2: pure desktop colour_map::apply feed result for fixtures;
+  // with no graph argument it evaluates the live graph and Render node.
+  colourLook: (fixtureGraph = null, renderId = null) => {
+    const g = fixtureGraph || graph();
+    const rid = renderId ?? (g?.nodes || []).find((n) => n.type === "render")?.id;
+    if (rid === undefined || rid === null) return null;
+    return colourLook(g, rid, { background_top: [0.1, 0.13, 0.17], background_bottom: [0.03, 0.04, 0.055], shade_colour: [0.88, 0.92, 0.96], shade_colour_on: 0 });
+  },
+  // v0.76.0 item 2: patch node rows through the same applyEdit/applyProject
+  // path the inspector uses, so the Render look updates from the colour graph.
+  updateNode: (id, patch) => {
+    const node = nodeById(Number(id));
+    if (!node || !patch || typeof patch !== "object") return null;
+    const ok = applyEdit(() => { Object.assign(node, clone(patch)); }, { structural: true });
+    return ok ? clone(node) : null;
+  },
   volumeChain: () => volumeProcessingChain(graph()).map((p) => ({ id: p.id, type: p.type, kind: p.kind })),
   volumeChainFastPath: async (fastPath = "") => {
     const evaluated = clone(state.project.document).graph;
