@@ -868,6 +868,25 @@ try {
   await page.waitForTimeout(110);
   const panelBeautyState = await page.evaluate(() => window.__openember.status());
   const newMeans = newAovNames.map((n) => newAov[n].mean.toFixed(1));
+  // v0.75.0 item 2d: Six Point terms must equal the desktop Rust fixture
+  // (openember-render::look six_point_fixture_tests) number to number.
+  const sixTerms = await page.evaluate(() => {
+    // Pin the full look to Rust LookSettings::fire() (-38, 46), clean
+    // albedo, white tint, zero anisotropy and no key direction override.
+    const base = { keyDirection: [0, 0, 0], lightAzimuth: -38, lightElevation: 46, sixAlbedo: [0.88, 0.92, 0.96], sixTint: [1, 1, 1], sixAnisotropy: 0, lookOn: true, shadeColourOn: 0 };
+    const ray = [0.2, 0.1, -1];
+    return {
+      base: window.__openember.sixPointTerms(ray, base),
+      aniso: window.__openember.sixPointTerms(ray, { ...base, sixAnisotropy: 0.45, sixTint: [0.7, 0.8, 0.9] }),
+      tinted: window.__openember.sixPointTerms(ray, { ...base, shadeColourOn: 1, shadeColour: [0.2, 0.4, 0.6], sixAnisotropy: -0.3 }),
+    };
+  });
+  numbers.sixPointTerms = sixTerms;
+  const nearTerm = (a, b) => Math.abs(a - b) <= 1.0e-4;
+  const close3 = (v, e) => Array.isArray(v) && v.length === 3 && v.every((x, i) => nearTerm(x, e[i]));
+  const sixOk = close3(sixTerms.base.light, [-0.4276744, 0.7193398, 0.5473983]) && nearTerm(sixTerms.base.cosine, -0.5474791) && nearTerm(sixTerms.base.phase, 0.55) && close3(sixTerms.base.albedo, [0.88, 0.92, 0.96]) && close3(sixTerms.base.tint, [1, 1, 1]) && close3(sixTerms.base.lit1, [0.484, 0.506, 0.528]) && nearTerm(sixTerms.aniso.phase, 0.1987238) && close3(sixTerms.aniso.tint, [0.7, 0.8, 0.9]) && close3(sixTerms.aniso.lit1, [0.1224139, 0.1462607, 0.1716974]) && nearTerm(sixTerms.tinted.phase, 0.7531622) && close3(sixTerms.tinted.albedo, [0.2, 0.4, 0.6]) && close3(sixTerms.tinted.lit1, [0.1506324, 0.3012649, 0.4518973]);
+  ok("Six Point web terms (light, albedo, tint, phase) match the desktop Rust fixture number to number", sixOk,
+    `base light ${sixTerms.base.light.map((v) => v.toFixed(7)).join(",")} cos ${sixTerms.base.cosine.toFixed(7)} phase ${sixTerms.base.phase.toFixed(7)}; aniso phase ${sixTerms.aniso.phase.toFixed(7)} lit1 ${sixTerms.aniso.lit1.map((v) => v.toFixed(7)).join(",")}; tinted phase ${sixTerms.tinted.phase.toFixed(7)}`);
   ok("the AOV panel switches, marks and describes every pass, including Fuel, Normal, Motion Vector, Shadow, Scattering, Pressure and Six Point", aovPanel.length === 13 && aovPanel.join(",") === "beauty,emission,density,temperature,velocity,motion-vector,depth,normal,shadow,scattering,fuel,pressure,six-point" && newAovNames.every((n) => newAov[n].aov === n && newAov[n].view === 0 && newAov[n].pressed === "true" && newAov[n].active && newAov[n].select === n && newAov[n].hint.length > 20 && newAov[n].max > 0 && newAov[n].mean > 0) && panelBeautyState.aov === "beauty" && panelBeautyState.view === 0,
     `buttons ${aovPanel.join(",")}; ${newAovNames.map((n) => `${n} mean ${newAov[n].mean} max ${newAov[n].max}`).join(", ")}; restored ${panelBeautyState.aov}`);
   ok("the five v0.61 AOVs and the v0.70 Pressure and Six Point passes draw distinct WebGL 2 images, none identical to Beauty", new Set([...newMeans, beautyProbe.mean.toFixed(1)]).size >= 7 && ["fuel", "normal", "motion-vector", "shadow", "scattering", "pressure", "six-point"].every((n) => Math.abs(newAov[n].mean - beautyProbe.mean) > 0.1) && ["fuel", "normal", "motion-vector", "shadow", "scattering"].every((n) => new Set(["fuel", "normal", "motion-vector", "shadow", "scattering"].map((m) => newAov[m].mean)).size >= 4),

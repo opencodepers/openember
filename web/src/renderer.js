@@ -151,6 +151,15 @@ uniform vec3 uBgBottom;
 // the smoke albedo takes this tint (desktop look.shade_colour / shade_colour_on).
 uniform vec3 uShadeColour;
 uniform float uShadeOn;
+// 0.75.0 Six Point terms shared with desktop look.rs / raymarch.wgsl mode 9:
+// scatter albedo, scatter tint, Henyey-Greenstein anisotropy, look on and the
+// colour-graph shade tint when wired.
+uniform vec3 uSixAlbedo;
+uniform vec3 uSixTint;
+uniform float uSixAnisotropy;
+uniform float uSixLookOn;
+uniform float uSixTintOn;
+uniform vec3 uSixTintColour;
 // 0.64.0 flame colour ramp: evaluated colour-graph ramp when wired (on=1);
 // otherwise the gas-temperature blackbody curve stays the fallback.
 uniform vec4 uFlameRamp[4];
@@ -785,8 +794,11 @@ void main() {
       float extent = WORLD * 1.7320508;
       float reach = extent * 0.06;
       vec3 lightDir = normalize(uLightDir);
-      float phase = 0.55 + 0.45 * max(dot(rd, lightDir), 0.0);
-      vec3 albedo = mix(vec3(0.82, 0.83, 0.86), uShadeColour, clamp(uShadeOn, 0.0, 1.0));
+      float facing = dot(rd, lightDir);
+      float phase = 0.55 + 0.45 * max(facing, 0.0);
+      float g = clamp(uSixAnisotropy, -0.95, 0.95);
+      if (abs(g) >= 1.0e-5) phase *= (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * facing, 1.0e-4), 1.5);
+      vec3 albedo = uSixTintOn > 0.5 ? uSixTintColour : (uSixLookOn > 0.5 ? uSixAlbedo : vec3(0.66, 0.68, 0.72));
       for (int i = 0; i < 160; i++) {
         if (i >= uSteps) break;
         float t = tS + (float(i) + jitter) * dt;
@@ -808,7 +820,7 @@ void main() {
           float front = exp(-max(texture(uFields, clamp((p + vec3(0.0, 0.0, reach)) / WORLD + 0.5, 0.001, 0.999)).r, 0.0) * 8.0);
           vec3 six = vec3(top - 0.5 * bottom, left - 0.5 * right, back - 0.5 * front);
           vec3 lit = max(six, vec3(0.0)) * 2.0;
-          scattered += trans * alpha * albedo * lit * phase;
+          scattered += trans * alpha * albedo * lit * phase * uSixTint;
           trans *= segment;
           if (trans < 0.012) break;
         }
@@ -1067,6 +1079,15 @@ uniform vec3 uBgBottom;
 // the smoke albedo takes this tint (desktop look.shade_colour / shade_colour_on).
 uniform vec3 uShadeColour;
 uniform float uShadeOn;
+// 0.75.0 Six Point terms shared with desktop look.rs / raymarch.wgsl mode 9:
+// scatter albedo, scatter tint, Henyey-Greenstein anisotropy, look on and the
+// colour-graph shade tint when wired.
+uniform vec3 uSixAlbedo;
+uniform vec3 uSixTint;
+uniform float uSixAnisotropy;
+uniform float uSixLookOn;
+uniform float uSixTintOn;
+uniform vec3 uSixTintColour;
 // 0.64.0 flame colour ramp: evaluated colour-graph ramp when wired (on=1);
 // otherwise the gas-temperature blackbody curve stays the fallback.
 uniform vec4 uFlameRamp[4];
@@ -1304,8 +1325,11 @@ void main() {
       float extent = WORLD * 1.7320508;
       float reach = extent * 0.06;
       vec3 lightDir = normalize(uLightDir);
-      float phase = 0.55 + 0.45 * max(dot(rd, lightDir), 0.0);
-      vec3 albedo = mix(vec3(0.82, 0.83, 0.86), uShadeColour, clamp(uShadeOn, 0.0, 1.0));
+      float facing = dot(rd, lightDir);
+      float phase = 0.55 + 0.45 * max(facing, 0.0);
+      float g = clamp(uSixAnisotropy, -0.95, 0.95);
+      if (abs(g) >= 1.0e-5) phase *= (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * facing, 1.0e-4), 1.5);
+      vec3 albedo = uSixTintOn > 0.5 ? uSixTintColour : (uSixLookOn > 0.5 ? uSixAlbedo : vec3(0.66, 0.68, 0.72));
       for (int i = 0; i < STEPS; i++) {
         float t = tS + (float(i) + jitter) * dt;
         vec3 p = ro + rd * t;
@@ -1326,7 +1350,7 @@ void main() {
           float front = exp(-max(atlasSample(uFields, clamp((p + vec3(0.0, 0.0, reach)) / WORLD + 0.5, 0.001, 0.999)).r, 0.0) * 32.0);
           vec3 six = vec3(top - 0.5 * bottom, left - 0.5 * right, back - 0.5 * front);
           vec3 lit = max(six, vec3(0.0)) * 2.0;
-          scattered += trans * alpha * albedo * lit * phase;
+          scattered += trans * alpha * albedo * lit * phase * uSixTint;
           trans *= segment;
           if (trans < 0.012) break;
         }
@@ -2075,7 +2099,7 @@ export class VolumeRenderer {
     const motionShutter = postOn && beauty && this.postFormat !== this.gl.RGBA8 && this.postTargets.velocity && this.postTargets.motion ? wantMotionShutter : 0;
     const lookKey = [
       look.exposure, look.emissionStrength, look.smokeAbsorption, look.smokeFireSplit, look.scatter, look.ambient,
-      look.vignette, look.gamma, look.rampPos, look.lightAzimuth, look.lightElevation,
+      look.vignette, look.gamma, look.rampPos, look.lightAzimuth, look.lightElevation, ...(look.keyDirection || []), look.lookOn ? 1 : 0, look.shadeOn ? 1 : 0, ...(look.sixAlbedo || []), ...(look.sixTint || []), look.sixAnisotropy, ...(look.shadeColour || []), look.shadeColourOn ? 1 : 0,
       ...(look.bgTop || []), ...(look.bgBottom || []), look.scene, look.detail, look.soot,
       ...(look.groundA || []), ...(look.groundB || []), look.groundChecker, look.groundRoughness, look.shadowCatcher,
       look.skyHdrOn, ...(look.skyTop || []), ...(look.skyHorizon || []), ...(look.skyBottom || []), toneMap,
@@ -2097,7 +2121,9 @@ export class VolumeRenderer {
 
     const az = ((look.lightAzimuth ?? -38) * Math.PI) / 180;
     const el = ((look.lightElevation ?? 46) * Math.PI) / 180;
-    const light = normalize([Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)]);
+    const kd = Array.isArray(look.keyDirection) ? look.keyDirection.map(Number) : null;
+    const keyOn = kd && kd.length === 3 && Math.hypot(kd[0] || 0, kd[1] || 0, kd[2] || 0) > 1.0e-5;
+    const light = keyOn ? normalize([kd[0] || 0, kd[1] || 0, kd[2] || 0]) : normalize([Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)]);
 
     gl.uniform3fv(u.uRo, ro);
     gl.uniform3fv(u.uRight, right);
@@ -2116,6 +2142,12 @@ export class VolumeRenderer {
     gl.uniform1f(u.uRampPos, look.rampPos ?? 1.0);
     gl.uniform3fv(u.uShadeColour, Array.isArray(look.shadeColour) ? look.shadeColour : [0.82, 0.83, 0.86]);
     gl.uniform1f(u.uShadeOn, look.shadeColourOn ? 1.0 : 0.0);
+    if (u.uSixAlbedo) gl.uniform3fv(u.uSixAlbedo, look.sixAlbedo || [0.88, 0.92, 0.96]);
+    if (u.uSixTint) gl.uniform3fv(u.uSixTint, look.sixTint || [1, 1, 1]);
+    if (u.uSixAnisotropy) gl.uniform1f(u.uSixAnisotropy, Math.max(-0.95, Math.min(0.95, Number(look.sixAnisotropy ?? 0) || 0)));
+    if (u.uSixLookOn) gl.uniform1f(u.uSixLookOn, look.lookOn === false ? 0.0 : 1.0);
+    if (u.uSixTintOn) gl.uniform1f(u.uSixTintOn, look.shadeColourOn ? 1.0 : 0.0);
+    if (u.uSixTintColour) gl.uniform3fv(u.uSixTintColour, look.shadeColour || [0.88, 0.92, 0.96]);
     const flameRamp = look.flameRamp || {};
     const flameRampPoints = Array.isArray(flameRamp.ramp) ? flameRamp.ramp : [];
     const flameRampData = new Float32Array(16);
@@ -2266,6 +2298,26 @@ export class VolumeRenderer {
     }
     this._drawMeshOverlay(look.meshOverlay);
   }
+}
+
+// Desktop Six Point terms (look.rs + raymarch.wgsl mode 9): light direction,
+// albedo, scatter tint and Henyey-Greenstein phase for one camera ray. The
+// shader uses the same uniforms and the same maths; check-web compares this
+// number to number with the Rust fixture in openember-render::look.
+export function sixPointTerms(look, ray) {
+  const az = ((look.lightAzimuth ?? -38) * Math.PI) / 180;
+  const el = ((look.lightElevation ?? 46) * Math.PI) / 180;
+  const kd = Array.isArray(look.keyDirection) ? look.keyDirection.map(Number) : null;
+  const keyOn = kd && kd.length === 3 && Math.hypot(kd[0] || 0, kd[1] || 0, kd[2] || 0) > 1.0e-5;
+  const light = keyOn ? normalize([kd[0] || 0, kd[1] || 0, kd[2] || 0]) : normalize([Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)]);
+  const rd = normalize(Array.isArray(ray) ? ray.map(Number) : [0, 0, -1]);
+  const cosine = rd[0] * light[0] + rd[1] * light[1] + rd[2] * light[2];
+  const g = Math.max(-0.95, Math.min(0.95, Number(look.sixAnisotropy ?? 0) || 0));
+  const base = 0.55 + 0.45 * Math.max(cosine, 0);
+  const phase = Math.abs(g) < 1.0e-5 ? base : base * ((1 - g * g) / Math.pow(Math.max(1 + g * g - 2 * g * cosine, 1.0e-4), 1.5));
+  const albedo = look.shadeColourOn ? (look.shadeColour || [0.88, 0.92, 0.96]) : ((look.shadeOn || look.lookOn !== false) ? (look.sixAlbedo || [0.88, 0.92, 0.96]) : [0.66, 0.68, 0.72]);
+  const tint = look.sixTint || [1, 1, 1];
+  return { light, ray: rd, cosine, phase, albedo: albedo.slice(), tint: tint.slice(), anisotropy: g, lit1: albedo.map((v, i) => v * tint[i] * phase) };
 }
 
 function normalize(v) {
