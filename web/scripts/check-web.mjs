@@ -215,10 +215,10 @@ try {
   ok("the viewport draws in an OffscreenCanvas render worker by default", st0.renderer && st0.renderer.mode === "worker" && st0.renderer.fallbackError === null && /OffscreenCanvas worker draw/.test(bootBanner || ""),
     `renderer ${st0.renderer?.mode}, banner "${String(bootBanner).slice(0, 180)}"`);
   numbers.renderWorker = { mode: st0.renderer?.mode || "", gpu: st0.gpu, api: st0.api };
-  ok("WASM is the repo's solver, not a mock", st0.build.wasmBytes > 1000000 && st0.build.coreVersion === "0.73.0",
+  ok("WASM is the repo's solver, not a mock", st0.build.wasmBytes > 1000000 && st0.build.coreVersion === "0.74.0",
     `${Math.round(st0.build.wasmBytes / 1024)} KB, openember-core ${st0.build.coreVersion}, sha256 ${String(st0.build.wasmSha256).slice(0, 16)}…, ${st0.build.version}+${st0.build.commit}`);
-  ok("WASM bridge version, web package and core versions match the v0.73.0 envelope",
-    st0.build.version === "0.73.0-web.1" && st0.build.coreVersion === "0.73.0" && st0.build.bridgeVersion === "openember-web 0.73.0" && buildInfo.version === st0.build.version && buildInfo.coreVersion === st0.build.coreVersion && Array.isArray(buildInfo.hdrs) && buildInfo.hdrs.includes("sky_dusk.hdr"),
+  ok("WASM bridge version, web package and core versions match the v0.74.0 envelope",
+    st0.build.version === "0.74.0-web.1" && st0.build.coreVersion === "0.74.0" && st0.build.bridgeVersion === "openember-web 0.74.0" && buildInfo.version === st0.build.version && buildInfo.coreVersion === st0.build.coreVersion && Array.isArray(buildInfo.hdrs) && buildInfo.hdrs.includes("sky_dusk.hdr"),
     `package ${st0.build.version}, core ${st0.build.coreVersion}, bridge "${st0.build.bridgeVersion}", hdrs ${JSON.stringify(buildInfo.hdrs)}`);
   ok("default scene is Campfire Night (18 nodes, 8 emitters, 17 wires)", st0.preset === "campfire-night" && st0.nodes === 18 && st0.links === 17 && st0.emitters === 8,
     `nodes=${st0.nodes} links=${st0.links} emitters=${st0.emitters}`);
@@ -718,7 +718,7 @@ try {
   const statusText = await page.locator("#status-body").innerText();
   const statusVisible = await page.locator("#modal-status").isVisible();
   await page.click('#modal-status .oe-modal-box [data-close="status"]');
-  ok("status dialog states what works, what is missing and what is untested", statusVisible && statusText.includes("What works here") && statusText.includes("Missing against the desktop app") && statusText.includes("Not tested yet") && statusText.includes("openember-core 0.73.0") && statusText.includes("Force-cost guard, last check run"),
+  ok("status dialog states what works, what is missing and what is untested", statusVisible && statusText.includes("What works here") && statusText.includes("Missing against the desktop app") && statusText.includes("Not tested yet") && statusText.includes("openember-core 0.74.0") && statusText.includes("Force-cost guard, last check run"),
     `${statusText.split("\n").length} lines`);
 
   // ---- OffscreenCanvas render worker: main-thread responsiveness and fallbacks
@@ -947,7 +947,7 @@ try {
     `line before click: “${benchRuns.slice(0, 60)}”; after click: “${benchText.slice(0, 140)}”`);
   const hwReport = await page.evaluate(() => window.__openember.hardwareReport());
   const hwSha = String(hwReport.build?.wasmSha256 || "");
-  ok("hardware report carries build, WebGL adapter, grid, last benchmark and the desktop facts", hwReport.name === "openember-web-hardware-report" && hwReport.build.version === buildInfo.version && /^\d+\.\d+\.\d+-web\.\d+$/.test(hwReport.build.version) && hwReport.build.coreVersion === "0.73.0" && /^[0-9a-f]{64}$/.test(hwSha) && hwReport.build.wasmBytes > 1000000 && hwReport.renderer.api === "webgl2" && typeof hwReport.renderer.gpu === "string" && hwReport.renderer.gpu.length > 0 && hwReport.solver.mode === "worker" && hwReport.solver.threads === 1 && hwReport.grid.res === 32 && hwReport.benchmark && hwReport.benchmark.runs === 8 && hwReport.desktop.host === "ca68ikfvwm" && hwReport.desktop.gpuBytesPerCell.now === 88,
+  ok("hardware report carries build, WebGL adapter, grid, last benchmark and the desktop facts", hwReport.name === "openember-web-hardware-report" && hwReport.build.version === buildInfo.version && /^\d+\.\d+\.\d+-web\.\d+$/.test(hwReport.build.version) && hwReport.build.coreVersion === "0.74.0" && /^[0-9a-f]{64}$/.test(hwSha) && hwReport.build.wasmBytes > 1000000 && hwReport.renderer.api === "webgl2" && typeof hwReport.renderer.gpu === "string" && hwReport.renderer.gpu.length > 0 && hwReport.solver.mode === "worker" && hwReport.solver.threads === 1 && hwReport.grid.res === 32 && hwReport.benchmark && hwReport.benchmark.runs === 8 && hwReport.desktop.host === "ca68ikfvwm" && hwReport.desktop.gpuBytesPerCell.now === 88,
     `version ${hwReport.build.version} core ${hwReport.build.coreVersion}, wasm ${hwReport.build.wasmBytes} bytes sha256 ${hwSha.slice(0, 16)}…, adapter ${hwReport.renderer.gpu}, mode ${hwReport.solver.mode}, benchmark ${hwReport.benchmark?.median_ms_per_step} ms/step`);
   await page.click('#modal-status .oe-modal-box [data-close="status"]');
   numbers.solver = { factsHost: factsState.host, gpuBytesPerCell: factsState.gpuBytesPerCell.now, gpuBytesPerCellBefore: factsState.gpuBytesPerCell.before, gpu512DeviceBytes: factsState.gpuSolverMemory["512"].deviceBytes, gpu512DeviceGb: factsState.gpuSolverMemory["512"].deviceGb, gpu512HostGb: factsState.gpuSolverMemory["512"].hostGb, gpu512TotalGb: factsState.gpuSolverMemory["512"].totalGb, gpu768DeviceBytes: factsState.gpuSolverMemory["768"].deviceBytes, gpu768DeviceGb: factsState.gpuSolverMemory["768"].deviceGb, cpu128: factsState.cpu128, bench4x2: bench, bench8x3: benchBtnState, hardwareReport: { version: hwReport.build.version, coreVersion: hwReport.build.coreVersion, wasmBytes: hwReport.build.wasmBytes, wasmSha256: hwSha, renderer: hwReport.renderer } };
@@ -1214,29 +1214,34 @@ try {
       after200.maxGapMs < 60 && before200.maxGapMs > after200.maxGapMs && after200.volume.last?.processMs > 0,
       `main-thread timer gap before ${before200.maxGapMs} ms, after ${after200.maxGapMs} ms; renderNow wall ${before200.totalMs} ms (main) vs ${after200.totalMs} ms (worker)`);
 
-    // v0.72.0 item 2: measure the same Blur+Volume Remap pass in the worker
-    // at 72³ and 96³ with the limit lifted only for the measurement, and one
-    // 72³ run at the default 64³ limit to prove the skip still applies. The
-    // 64³ image hash above is the reference. The default limit in the shipped
-    // page stays 64³ unless these numbers support lifting it.
+    // v0.72.0 item 2 / v0.74.0 item 2b: measure the same Blur+Volume Remap
+    // pass in the worker at 72³, 96³ and 128³ with the limit lifted only for
+    // the measurement, and one 72³ run at the default 64³ limit to prove the
+    // skip still applies. The 64³ image hash above is the reference. The
+    // default limit in the shipped page stays 64³ unless these numbers support
+    // lifting it.
     section("Volume processing cost above 64³ in the solver worker");
     const worker72Default = await runVolumeWorker("72-default", worker64.replace("res=64", "res=72"), "volume-worker-72-default", 0);
     const worker72 = await runVolumeWorker("72", worker64.replace("res=64", "res=72"), "volume-worker-72", 72 * 72 * 72);
     const worker96 = await runVolumeWorker("96", worker64.replace("res=64", "res=96"), "volume-worker-96", 96 * 96 * 96);
+    const worker128 = await runVolumeWorker("128", worker64.replace("res=64", "res=128"), "volume-worker-128", 128 * 128 * 128);
     numbers.volumeLimit = {
       reference64: { cells: after200.status.cells, hash: after200.probe.hash, mean: after200.probe.mean, processMs: after200.volume.last?.processMs, shotHash: after200.shotHash },
       default72: { cells: worker72Default.status.cells, processMs: worker72Default.volume.last?.processMs, applied: worker72Default.volume.last?.applied, hash: worker72Default.probe.hash, totalMs: worker72Default.totalMs },
       worker72: { cells: worker72.status.cells, processMs: worker72.volume.last?.processMs, applied: worker72.volume.last?.applied, hash: worker72.probe.hash, mean: worker72.probe.mean, totalMs: worker72.totalMs, maxGapMs: worker72.maxGapMs, shotHash: worker72.shotHash },
       worker96: { cells: worker96.status.cells, processMs: worker96.volume.last?.processMs, applied: worker96.volume.last?.applied, hash: worker96.probe.hash, mean: worker96.probe.mean, totalMs: worker96.totalMs, maxGapMs: worker96.maxGapMs, shotHash: worker96.shotHash },
+      worker128: { cells: worker128.status.cells, processMs: worker128.volume.last?.processMs, applied: worker128.volume.last?.applied, hash: worker128.probe.hash, mean: worker128.probe.mean, totalMs: worker128.totalMs, maxGapMs: worker128.maxGapMs, shotHash: worker128.shotHash, limitNotice: worker128.limitNotice },
     };
     ok("the default 64³ limit still skips the volume processing pass at 72³ and shows the visible notice",
       worker72Default.status.cells === 373248 && worker72Default.status.solver === "worker" && worker72Default.volume.last?.mode === "worker" && worker72Default.volume.last?.applied === false && /Volume Processing skipped/.test(worker72Default.limitNotice || "") && /64³/.test(worker72Default.limitNotice || "") && !/Volume Processing skipped/.test(worker72.limitNotice || ""),
       `72³ default: cells ${worker72Default.status.cells}, applied ${worker72Default.volume.last?.applied}, worker pass ${worker72Default.volume.last?.processMs} ms, renderNow wall ${worker72Default.totalMs} ms, probe hash ${worker72Default.probe.hash}, notice "${String(worker72Default.limitNotice).slice(0, 100)}"; lifted notice "${worker72.limitNotice}"`);
-    ok("the volume processing pass runs in the solver worker at 72³ and 96³ when the limit is lifted for the measurement",
+    ok("the volume processing pass runs in the solver worker at 72³, 96³ and 128³ when the limit is lifted for the measurement",
       worker72.status.cells === 373248 && worker72.status.solver === "worker" && worker72.volume.last?.mode === "worker" && worker72.volume.last?.applied === true && worker72.volume.last?.chain === 2
       && worker96.status.cells === 884736 && worker96.status.solver === "worker" && worker96.volume.last?.mode === "worker" && worker96.volume.last?.applied === true && worker96.volume.last?.chain === 2
-      && worker72.probe.hash !== undefined && worker96.probe.hash !== undefined && worker72.probe.mean > 0 && worker96.probe.mean > 0,
-      `reference 64³ hash ${after200.probe.hash} mean ${after200.probe.mean} pass ${after200.volume.last?.processMs} ms; 72³ cells ${worker72.status.cells} pass ${worker72.volume.last?.processMs} ms renderNow ${worker72.totalMs} ms gap ${worker72.maxGapMs} ms hash ${worker72.probe.hash} mean ${worker72.probe.mean}; 96³ cells ${worker96.status.cells} pass ${worker96.volume.last?.processMs} ms renderNow ${worker96.totalMs} ms gap ${worker96.maxGapMs} ms hash ${worker96.probe.hash} mean ${worker96.probe.mean}`);
+      && worker128.status.cells === 2097152 && worker128.status.solver === "worker" && worker128.volume.last?.mode === "worker" && worker128.volume.last?.applied === true && worker128.volume.last?.chain === 2
+      && worker72.probe.hash !== undefined && worker96.probe.hash !== undefined && worker128.probe.hash !== undefined && worker72.probe.mean > 0 && worker96.probe.mean > 0 && worker128.probe.mean > 0
+      && !/Volume Processing skipped/.test(worker128.limitNotice || ""),
+      `reference 64³ hash ${after200.probe.hash} mean ${after200.probe.mean} pass ${after200.volume.last?.processMs} ms; 72³ cells ${worker72.status.cells} pass ${worker72.volume.last?.processMs} ms renderNow ${worker72.totalMs} ms gap ${worker72.maxGapMs} ms hash ${worker72.probe.hash} mean ${worker72.probe.mean}; 96³ cells ${worker96.status.cells} pass ${worker96.volume.last?.processMs} ms renderNow ${worker96.totalMs} ms gap ${worker96.maxGapMs} ms hash ${worker96.probe.hash} mean ${worker96.probe.mean}; 128³ cells ${worker128.status.cells} pass ${worker128.volume.last?.processMs} ms renderNow ${worker128.totalMs} ms gap ${worker128.maxGapMs} ms hash ${worker128.probe.hash} mean ${worker128.probe.mean}`);
   }
 
   // v0.72.0 item 3: a second Simulation node gets a second live solver on the

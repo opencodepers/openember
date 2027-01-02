@@ -1053,3 +1053,21 @@ Safari, Firefox or phone check was made.
   by eye in SwiftShader Chromium. No layout overflow or unstyled default was
   seen in the notice card or AOV panel. Owner eye-check remains for the real
   hardware GPU look of Pressure/Six Point on WebGL 1.
+
+## v0.74.0 item 2b: volume-processing cost at 72³, 96³ and 128³ (2027-01-02)
+
+- **Notice text updated, no new control.** `web/src/app.js` keeps the existing
+  `#volume-limit-notice` Spectrum 2 `oe-scene-note` paragraph; it now names
+  the measured 128³ software-GL cost (worker pass 6,022 ms, rendered frame
+  14,480 ms) and points at `docs/measurements/v0.74.0-item2b.md`. The AOV
+  note and layout are unchanged; no literal colour, font size, spacing or
+  radius was added.
+- **Workbench coverage.** The existing card `Volume limit notice and WebGL 1
+  AOV fallback note (0.73.0)` in `web/src/workbench.js` carries the updated
+  72³ notice text. `web/scripts/workbench-shots.mjs` still captures it as
+  `volume-limit-notice` per mode/density/size.
+- **Visual check.** Fresh 1440x900 and 390x844 dark/light captures of the
+  `volume-limit-notice` card are in
+  `docs/measurements/v0.74.0-item2b-{dark,light}-{1440x900,390x844}.png`.
+  The notice wraps inside the card at 390 px and stays readable in both
+  themes; the fixed side rail is unchanged. No visual defect was observed.

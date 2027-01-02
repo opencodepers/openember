@@ -603,7 +603,7 @@ import { ICONS } from "./icons.js";
     ))
   ));
   specs.push(card("Volume limit notice and WebGL 1 AOV fallback note (0.73.0)",
-    row("72³ notice", el("p", "oe-scene-note", "Volume Processing skipped: 72³ is above the web limit of 64³, so the viewport shows the unprocessed solver fields. The measured cost reason is in docs/measurements/v0.72.0-item2.md; use 64³ or lower to apply the 2-node chain.")),
+    row("72³ notice", el("p", "oe-scene-note", "Volume Processing skipped: 72³ is above the web limit of 64³, so the viewport shows the unprocessed solver fields. In the software-GL check the worker pass took 6,022 ms and one rendered frame 14,480 ms at 128³, so the limit stays; see docs/measurements/v0.74.0-item2b.md. Use 64³ or lower to apply the 2-node chain.")),
     row("within limit", el("p", "oe-scene-note", "")),
     row("WebGL 1 pressure and six point", el("p", "oe-section-note spectrum-HelpText", "WebGL 1 pass, desktop names and values from 8-bit field atlases")),
     row("WebGL 1 fallback note", el("p", "oe-section-note spectrum-HelpText", "WebGL 1 fallback: shows Render for Emission (Pressure and Six Point work on WebGL 1; other extra AOVs need WebGL 2)"))

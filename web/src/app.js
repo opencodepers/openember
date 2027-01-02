@@ -2628,7 +2628,7 @@ function updateVolumeLimitNotice(res) {
   const chainLen = volumeProcessingChain(graph()).length;
   const skipped = chainLen > 0 && res > 64 && state.volumePass && state.volumePass.applied === false;
   limitNotice.hidden = !skipped;
-  const noticeText = skipped ? `Volume Processing skipped: ${res}³ is above the web limit of 64³, so the viewport shows the unprocessed solver fields. The measured cost reason is in docs/measurements/v0.72.0-item2.md; use 64³ or lower to apply the ${chainLen}-node chain.` : "";
+  const noticeText = skipped ? `Volume Processing skipped: ${res}³ is above the web limit of 64³, so the viewport shows the unprocessed solver fields. In the software-GL check the worker pass took 6,022 ms and one rendered frame 14,480 ms at 128³, so the limit stays; see docs/measurements/v0.74.0-item2b.md. Use 64³ or lower to apply the ${chainLen}-node chain.` : "";
   if (limitNotice.textContent !== noticeText) limitNotice.textContent = noticeText;
 }
 
