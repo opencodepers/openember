@@ -271,3 +271,55 @@ pub(crate) fn menu_dialog(context: &egui::Context, menu: &mut MenuState) {
         menu.dialog = None;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::{DialogKind, MenuAction};
+
+    #[test]
+    fn path_dialog_kinds_map_to_their_actions_and_titles() {
+        for (kind, title) in [
+            (DialogKind::SaveScene, "Save scene"),
+            (DialogKind::OpenScene, "Open scene"),
+            (DialogKind::ExportVdb, "Export VDB"),
+            (DialogKind::SaveProject, "Save project"),
+            (DialogKind::OpenProject, "Open project"),
+        ] {
+            assert_eq!(kind.title(), title);
+            let path = std::path::PathBuf::from("test/out.ember");
+            let action = kind.action(path.clone());
+            let ok = match kind {
+                DialogKind::SaveScene => matches!(action, MenuAction::SaveScene(p) if p == path),
+                DialogKind::OpenScene => matches!(action, MenuAction::OpenScene(p) if p == path),
+                DialogKind::ExportVdb => matches!(action, MenuAction::ExportVdb(p) if p == path),
+                DialogKind::SaveProject => matches!(action, MenuAction::SaveProject(p) if p == path),
+                DialogKind::OpenProject => matches!(action, MenuAction::OpenProject(p) if p == path),
+            };
+            assert!(ok, "{} maps to its action", title);
+        }
+    }
+
+    #[test]
+    fn menu_dialog_returns_without_a_request_and_keeps_an_open_request() {
+        let context = egui::Context::default();
+        let mut menu = MenuState::default();
+        menu_dialog(&context, &mut menu);
+        assert!(menu.dialog.is_none());
+        assert!(menu.pending.is_none());
+
+        // The desktop path dialog is an in-app egui window, not an OS dialog:
+        // without a click it keeps the request and starting path in place.
+        menu.open_in(DialogKind::OpenProject, "shots");
+        menu_dialog(&context, &mut menu);
+        assert!(matches!(menu.dialog, Some(DialogKind::OpenProject)));
+        assert!(menu.pending.is_none());
+        assert_eq!(
+            menu.path,
+            std::path::PathBuf::from("shots")
+                .join("untitled.ember")
+                .display()
+                .to_string()
+        );
+    }
+}
