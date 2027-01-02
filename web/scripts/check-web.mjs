@@ -1178,7 +1178,7 @@ try {
       g.links.push({ from: { node: blurId, pin: { kind: "volume", direction: "output" } }, to: { node: remapNode.id, pin: { kind: "volume", direction: "input" } } });
       return p;
     };
-    const runVolumeWorker = async (label, url, docName, limitCells = 0, measureFastPaths = false) => {
+    const runVolumeWorker = async (label, url, docName, limitCells = 0, measureFastPaths = false, measureReference = false) => {
       const vErrors = [];
       const { context: vCtx, page: vp } = await boot(browser, url, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, vErrors);
       try {
@@ -1213,19 +1213,22 @@ try {
               return out;
             })
           : null;
+        const reference = measureReference
+          ? await vp.evaluate(async () => ({ reference: await window.__openember.volumeChainReference(), optimized: await window.__openember.volumeChainFastPath("") }))
+          : null;
         const shot = await vp.locator("#viewport").screenshot();
         if (WANT_SHOTS) fs.writeFileSync(path.join(CHECKS, `web-volume-worker-${label}.png`), shot);
         const shotHash = createHash("sha256").update(shot).digest("hex");
         const status = await vp.evaluate(() => { const s = window.__openember.status(); return { res: s.res, cells: s.cells, frame: s.frame, solver: s.solver.mode, renderer: s.renderer?.mode }; });
         const limitNotice = await vp.evaluate(() => { const el = document.getElementById("volume-limit-notice"); return el && !el.hidden ? el.textContent : ""; });
-        return { ...run, shotHash, shotBytes: shot.length, status, errors: vErrors, limitNotice, fastPaths };
+        return { ...run, shotHash, shotBytes: shot.length, status, errors: vErrors, limitNotice, fastPaths, reference };
       } finally {
         await vCtx.close();
       }
     };
     const worker64 = base.replace("res=32", "res=64");
     const before200 = await runVolumeWorker("before", `${worker64}&worker=0&autoplay=0`, "volume-worker-before");
-    const after200 = await runVolumeWorker("after", `${worker64}&autoplay=0`, "volume-worker-after");
+    const after200 = await runVolumeWorker("after", `${worker64}&autoplay=0`, "volume-worker-after", 0, false, true);
     numbers.volumeWorker = {
       before: { status: before200.status, probe: before200.probe, maxGapMs: before200.maxGapMs, totalMs: before200.totalMs, shotHash: before200.shotHash, volume: before200.volume },
       after: { status: after200.status, probe: after200.probe, maxGapMs: after200.maxGapMs, totalMs: after200.totalMs, shotHash: after200.shotHash, volume: after200.volume },
@@ -1248,20 +1251,32 @@ try {
     // lifting it.
     section("Volume processing cost above 64³ in the solver worker");
     const worker72Default = await runVolumeWorker("72-default", worker64.replace("res=64", "res=72"), "volume-worker-72-default", 0);
-    const worker72 = await runVolumeWorker("72", worker64.replace("res=64", "res=72"), "volume-worker-72", 72 * 72 * 72, true);
+    const worker72 = await runVolumeWorker("72", worker64.replace("res=64", "res=72"), "volume-worker-72", 72 * 72 * 72, true, true);
+    const worker96Default = await runVolumeWorker("96-default", worker64.replace("res=64", "res=96"), "volume-worker-96-default", 0);
     const worker96 = await runVolumeWorker("96", worker64.replace("res=64", "res=96"), "volume-worker-96", 96 * 96 * 96);
     const worker128 = await runVolumeWorker("128", worker64.replace("res=64", "res=128"), "volume-worker-128", 128 * 128 * 128);
     numbers.volumeLimit = {
-      reference64: { cells: after200.status.cells, hash: after200.probe.hash, mean: after200.probe.mean, processMs: after200.volume.last?.processMs, shotHash: after200.shotHash },
+      reference64: { cells: after200.status.cells, hash: after200.probe.hash, mean: after200.probe.mean, processMs: after200.volume.last?.processMs, shotHash: after200.shotHash, reference: after200.reference?.reference, optimized: after200.reference?.optimized },
       default72: { cells: worker72Default.status.cells, processMs: worker72Default.volume.last?.processMs, applied: worker72Default.volume.last?.applied, hash: worker72Default.probe.hash, totalMs: worker72Default.totalMs },
-      worker72: { cells: worker72.status.cells, processMs: worker72.volume.last?.processMs, applied: worker72.volume.last?.applied, hash: worker72.probe.hash, mean: worker72.probe.mean, totalMs: worker72.totalMs, maxGapMs: worker72.maxGapMs, shotHash: worker72.shotHash },
+      default96: { cells: worker96Default.status.cells, processMs: worker96Default.volume.last?.processMs, applied: worker96Default.volume.last?.applied, hash: worker96Default.probe.hash, totalMs: worker96Default.totalMs, limitNotice: worker96Default.limitNotice },
+      worker72: { cells: worker72.status.cells, processMs: worker72.volume.last?.processMs, applied: worker72.volume.last?.applied, hash: worker72.probe.hash, mean: worker72.probe.mean, totalMs: worker72.totalMs, maxGapMs: worker72.maxGapMs, shotHash: worker72.shotHash, reference: worker72.reference?.reference, optimized: worker72.reference?.optimized },
       worker96: { cells: worker96.status.cells, processMs: worker96.volume.last?.processMs, applied: worker96.volume.last?.applied, hash: worker96.probe.hash, mean: worker96.probe.mean, totalMs: worker96.totalMs, maxGapMs: worker96.maxGapMs, shotHash: worker96.shotHash },
       worker128: { cells: worker128.status.cells, processMs: worker128.volume.last?.processMs, applied: worker128.volume.last?.applied, hash: worker128.probe.hash, mean: worker128.probe.mean, totalMs: worker128.totalMs, maxGapMs: worker128.maxGapMs, shotHash: worker128.shotHash, limitNotice: worker128.limitNotice },
       fastPaths72: worker72.fastPaths,
     };
-    ok("the default 64³ limit still skips the volume processing pass at 72³ and shows the visible notice",
-      worker72Default.status.cells === 373248 && worker72Default.status.solver === "worker" && worker72Default.volume.last?.mode === "worker" && worker72Default.volume.last?.applied === false && /Volume Processing skipped/.test(worker72Default.limitNotice || "") && /64³/.test(worker72Default.limitNotice || "") && !/Volume Processing skipped/.test(worker72.limitNotice || ""),
-      `72³ default: cells ${worker72Default.status.cells}, applied ${worker72Default.volume.last?.applied}, worker pass ${worker72Default.volume.last?.processMs} ms, renderNow wall ${worker72Default.totalMs} ms, probe hash ${worker72Default.probe.hash}, notice "${String(worker72Default.limitNotice).slice(0, 100)}"; lifted notice "${worker72.limitNotice}"`);
+    ok("the default 72³ limit applies the volume processing pass at 72³ and skips 96³ with the visible notice",
+      worker72Default.status.cells === 373248 && worker72Default.status.solver === "worker" && worker72Default.volume.last?.mode === "worker" && worker72Default.volume.last?.applied === true && worker72Default.volume.last?.chain === 2 && !/Volume Processing skipped/.test(worker72Default.limitNotice || "")
+      && worker96Default.status.cells === 884736 && worker96Default.status.solver === "worker" && worker96Default.volume.last?.mode === "worker" && worker96Default.volume.last?.applied === false && /Volume Processing skipped/.test(worker96Default.limitNotice || "") && /72³/.test(worker96Default.limitNotice || "") && !/Volume Processing skipped/.test(worker72.limitNotice || ""),
+      `72³ default: cells ${worker72Default.status.cells}, applied ${worker72Default.volume.last?.applied}, worker pass ${worker72Default.volume.last?.processMs} ms, renderNow wall ${worker72Default.totalMs} ms, probe hash ${worker72Default.probe.hash}, notice "${String(worker72Default.limitNotice).slice(0, 100)}"; 96³ default: applied ${worker96Default.volume.last?.applied}, notice "${String(worker96Default.limitNotice).slice(0, 100)}"; lifted notice "${worker72.limitNotice}"`);
+    const ref64 = after200.reference?.reference, opt64 = after200.reference?.optimized;
+    const ref72 = worker72.reference?.reference, opt72 = worker72.reference?.optimized;
+    const sameHashes = (a, b) => Boolean(a?.hashes && b?.hashes) && ["density", "temperature", "fuel", "age"].every((k) => a.hashes[k] === b.hashes[k]);
+    ok("the bit-exact volume chain matches the reference density and temperature (and fuel/age) hashes at 64³ and 72³",
+      sameHashes(ref64, opt64) && sameHashes(ref72, opt72) && ref64.cells === 262144 && ref72.cells === 373248 && opt64.applied === true && opt72.applied === true,
+      `64³ ref/opt density ${ref64?.hashes?.density}/${opt64?.hashes?.density} temperature ${ref64?.hashes?.temperature}/${opt64?.hashes?.temperature}; 72³ ref/opt density ${ref72?.hashes?.density}/${opt72?.hashes?.density} temperature ${ref72?.hashes?.temperature}/${opt72?.hashes?.temperature}`);
+    ok("the bit-exact 72³ chain is measured at or below the old 64³ reference time, so the default limit moved to 72³",
+      opt72?.processMs > 0 && ref64?.processMs > 0 && opt72.processMs <= ref64.processMs && worker72Default.volume.last?.applied === true && worker96Default.volume.last?.applied === false,
+      `64³ reference ${ref64?.processMs} ms, 64³ optimized ${opt64?.processMs} ms; 72³ reference ${ref72?.processMs} ms, 72³ optimized ${opt72?.processMs} ms, worker pass ${worker72.volume.last?.processMs} ms`);
     ok("the volume processing pass runs in the solver worker at 72³, 96³ and 128³ when the limit is lifted for the measurement",
       worker72.status.cells === 373248 && worker72.status.solver === "worker" && worker72.volume.last?.mode === "worker" && worker72.volume.last?.applied === true && worker72.volume.last?.chain === 2
       && worker96.status.cells === 884736 && worker96.status.solver === "worker" && worker96.volume.last?.mode === "worker" && worker96.volume.last?.applied === true && worker96.volume.last?.chain === 2
@@ -1270,12 +1285,12 @@ try {
       && !/Volume Processing skipped/.test(worker128.limitNotice || ""),
       `reference 64³ hash ${after200.probe.hash} mean ${after200.probe.mean} pass ${after200.volume.last?.processMs} ms; 72³ cells ${worker72.status.cells} pass ${worker72.volume.last?.processMs} ms renderNow ${worker72.totalMs} ms gap ${worker72.maxGapMs} ms hash ${worker72.probe.hash} mean ${worker72.probe.mean}; 96³ cells ${worker96.status.cells} pass ${worker96.volume.last?.processMs} ms renderNow ${worker96.totalMs} ms gap ${worker96.maxGapMs} ms hash ${worker96.probe.hash} mean ${worker96.probe.mean}; 128³ cells ${worker128.status.cells} pass ${worker128.volume.last?.processMs} ms renderNow ${worker128.totalMs} ms gap ${worker128.maxGapMs} ms hash ${worker128.probe.hash} mean ${worker128.probe.mean}`);
     const fp72 = worker72.fastPaths;
-    ok("72³ fast-path candidates are measured against the 64³ reference and the default 64³ cap stays unchanged",
-      Boolean(fp72) && fp72.full?.processMs > 0 && ["half-density", "separable-blur", "one-pass"].every((k) => fp72[k]?.processMs > 0) && worker72Default.volume.last?.applied === false,
+    ok("72³ fast-path candidates are measured against the 64³ reference and the default 72³ cap applies the bit-exact chain",
+      Boolean(fp72) && fp72.full?.processMs > 0 && ["half-density", "separable-blur", "one-pass"].every((k) => fp72[k]?.processMs > 0) && worker72Default.volume.last?.applied === true,
       `64³ reference pass ${after200.volume.last?.processMs} ms; 72³ full ${fp72?.full?.processMs} ms sum ${fp72?.full?.stats?.densitySum}; half-density ${fp72?.["half-density"]?.processMs} ms sum ${fp72?.["half-density"]?.stats?.densitySum}; separable-blur ${fp72?.["separable-blur"]?.processMs} ms sum ${fp72?.["separable-blur"]?.stats?.densitySum}; one-pass ${fp72?.["one-pass"]?.processMs} ms sum ${fp72?.["one-pass"]?.stats?.densitySum}`);
     const fastDefault = await page.evaluate(() => window.__openember.volumeProcessing());
-    ok("the shipped page keeps no fast path on and the volume processing default limit at 64³",
-      fastDefault.defaultMaxCells === 64 * 64 * 64 && fastDefault.maxCells === 64 * 64 * 64, `default ${fastDefault.defaultMaxCells}, current ${fastDefault.maxCells}`);
+    ok("the shipped page keeps no fast path on and the volume processing default limit at 72³",
+      fastDefault.defaultMaxCells === 72 * 72 * 72 && fastDefault.maxCells === 72 * 72 * 72, `default ${fastDefault.defaultMaxCells}, current ${fastDefault.maxCells}`);
   }
 
   // v0.72.0 item 3: a second Simulation node gets a second live solver on the

@@ -259,8 +259,8 @@ function genericNodeNote(type) {
   }
   if (isVolumeNode(type)) {
     return type.startsWith("volume_")
-      ? "The browser evaluates this Volume Processing node with the desktop maths and parameter names, shows the plan here and through window.__openember.nodeValue, and applies the active wired chain to a copy of the solver fields before the viewport upload (up to 64³; larger grids keep the plan only). Remap, Transform, Slice and Blend arithmetic match desktop; Blend uses the second live solver output as its second operand when the graph has a second Simulation node (matching desktop); with one solver volume it uses the processed volume at the Blend step (the result of upstream chain nodes), so Mix and Max return the first operand unchanged while Add and Multiply act on the processed field; the web fields carry a smoke age channel (Blend age switch and target all remap), and Volume Blur runs once per field cell rather than per ray sample."
-      : "The browser evaluates this volume node with the desktop maths and parameter names, shows the plan here and through window.__openember.nodeValue, and applies the active wired chain to a copy of the solver fields before the viewport upload (up to 64³; larger grids keep the plan only). Blur, Remap and Transform use the desktop formulas; the solver output stays unchanged.";
+      ? "The browser evaluates this Volume Processing node with the desktop maths and parameter names, shows the plan here and through window.__openember.nodeValue, and applies the active wired chain to a copy of the solver fields before the viewport upload (up to 72³; larger grids keep the plan only). Remap, Transform, Slice and Blend arithmetic match desktop; Blend uses the second live solver output as its second operand when the graph has a second Simulation node (matching desktop); with one solver volume it uses the processed volume at the Blend step (the result of upstream chain nodes), so Mix and Max return the first operand unchanged while Add and Multiply act on the processed field; the web fields carry a smoke age channel (Blend age switch and target all remap), and Volume Blur runs once per field cell rather than per ray sample."
+      : "The browser evaluates this volume node with the desktop maths and parameter names, shows the plan here and through window.__openember.nodeValue, and applies the active wired chain to a copy of the solver fields before the viewport upload (up to 72³; larger grids keep the plan only). Blur, Remap and Transform use the desktop formulas; the solver output stays unchanged.";
   }
   if (type === "colour_ramp" || type === "gradient_map" || type === "colour_adjust" || type === "colour" || type === "colour_selector") {
     return "The browser evaluates this colour node with the desktop maths and parameter names (ramp sampling/packing, selector, gradient map, hue/saturation/brightness/contrast adjust, flat colour) and shows the value here and through window.__openember.colourValue. When the node is wired into the Render Colour input, the evaluated colour look drives the viewport (background, smoke shade colour, and the flame colour ramp); without a wired colour node the viewport keeps the plain Render look and the gas-temperature blackbody flame.";
@@ -1131,7 +1131,7 @@ function detailsForRender(node) {
     get: () => String(state.web.resolution),
     set: (v) => { state.web.resolution = normalizeResolution(v); syncWeb(); },
   });
-  h += selectHtml(rid, "Grid resolution", RESOLUTIONS.map((r) => ({ value: r, label: `${r}³ (${r === 24 ? "fastest" : r === 48 ? "default showcase" : r === 32 ? "fast" : `${(r * r * r).toLocaleString("en-US")} cells${r >= 56 ? " · slow" : ""}${r > 64 ? " · above 64³, memory-checked" : ""}`})` })), state.web.resolution, "Cells per axis of the 3D grid. Grids above 64³ are allowed up to the device ceiling: 192 bytes/cell, capped at 12.5% of the memory the browser reports, and the grid must fit the WebGL max 3D texture size. A grid over the ceiling is refused before allocation and the message shows the bytes it needs. Changing it restarts the run.");
+  h += selectHtml(rid, "Grid resolution", RESOLUTIONS.map((r) => ({ value: r, label: `${r}³ (${r === 24 ? "fastest" : r === 48 ? "default showcase" : r === 32 ? "fast" : `${(r * r * r).toLocaleString("en-US")} cells${r >= 56 ? " · slow" : ""}${r > 72 ? " · above 72³, memory-checked" : ""}`})` })), state.web.resolution, "Cells per axis of the 3D grid. Grids above 64³ are allowed up to the device ceiling: 192 bytes/cell, capped at 12.5% of the memory the browser reports, and the grid must fit the WebGL max 3D texture size. A grid over the ceiling is refused before allocation and the message shows the bytes it needs. Changing it restarts the run.");
   const qid = addBinding({
     kind: "select", label: "Render quality", rerender: false,
     get: () => state.web.quality,
@@ -2396,6 +2396,31 @@ function payloadFieldStats(p) {
     ageSum: +aSum.toFixed(3), ageMax: +aMax.toFixed(4),
   };
 }
+// v0.76.0 item 3: deterministic 64-bit FNV-style hash of one channel's float32
+// bit patterns, used by the check to prove the bit-exact chain matches reference.
+function payloadFieldHashes(p) {
+  if (!p) return null;
+  const cells = Number(p.cells) || 0;
+  const tmp = new Float32Array(1), words = new Uint32Array(tmp.buffer);
+  const hash = (arr, off, stride) => {
+    let h1 = 2166136261 >>> 0, h2 = 3735928559 >>> 0;
+    for (let i = 0; i < cells; i++) {
+      tmp[0] = arr[i * stride + off];
+      const w = words[0];
+      h1 = Math.imul(h1 ^ w, 16777619) >>> 0;
+      h2 = Math.imul(h2 ^ w, 2246822519) >>> 0;
+      h2 = (h2 ^ (h2 >>> 13)) >>> 0;
+    }
+    return h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0");
+  };
+  if (p.fields instanceof Float32Array) {
+    return { density: hash(p.fields, 0, 4), temperature: hash(p.fields, 1, 4), fuel: hash(p.fields, 2, 4), age: hash(p.fields, 3, 4) };
+  }
+  if (p.density instanceof Float32Array && p.temperature instanceof Float32Array && p.fuel instanceof Float32Array) {
+    return { density: hash(p.density, 0, 1), temperature: hash(p.temperature, 0, 1), fuel: hash(p.fuel, 0, 1), age: p.age instanceof Float32Array ? hash(p.age, 0, 1) : null };
+  }
+  return null;
+}
 // WebGL 1 raw payload: separate field arrays plus the last projection's raw
 // pressure for the Pressure AOV. pressure() runs before fields() so the pack
 // call cannot grow memory and detach the views.
@@ -2639,9 +2664,9 @@ function updateVolumeLimitNotice(res) {
   const limitNotice = document.getElementById("volume-limit-notice");
   if (!limitNotice) return;
   const chainLen = volumeProcessingChain(graph()).length;
-  const skipped = chainLen > 0 && res > 64 && state.volumePass && state.volumePass.applied === false;
+  const skipped = chainLen > 0 && res > 72 && state.volumePass && state.volumePass.applied === false;
   limitNotice.hidden = !skipped;
-  const noticeText = skipped ? `Volume Processing skipped: ${res}³ is above the web limit of 64³, so the viewport shows the unprocessed solver fields. In the software-GL check the worker pass took 6,022 ms and one rendered frame 14,480 ms at 128³, so the limit stays; see docs/measurements/v0.74.0-item2b.md. Use 64³ or lower to apply the ${chainLen}-node chain.` : "";
+  const noticeText = skipped ? `Volume Processing skipped: ${res}³ is above the web limit of 72³, so the viewport shows the unprocessed solver fields. The v0.76.0 bit-exact chain ran 72³ in ${state.volumePass?.processMs ?? "?"} ms in the worker (see docs/measurements/v0.76.0-item3.md), so the limit moved from 64³ to 72³; larger grids keep the plan only. Use 72³ or lower to apply the ${chainLen}-node chain.` : "";
   if (limitNotice.textContent !== noticeText) limitNotice.textContent = noticeText;
 }
 
@@ -6352,7 +6377,21 @@ const api = {
     if (!state.solver.enabled || !state.solver.client) throw new Error("volumeChainFastPath needs the solver worker");
     const r = await state.solver.client.call("volume-chain", { chain, time, raw: solverRaw(), maxCells, fastPath: String(fastPath || "") });
     const stats = payloadFieldStats(r.payload);
-    return { fastPath: String(fastPath || ""), processMs: +Number(r.processMs || 0).toFixed(2), cells: r.cells, applied: r.applied !== false, stats };
+    const hashes = payloadFieldHashes(r.payload);
+    return { fastPath: String(fastPath || ""), processMs: +Number(r.processMs || 0).toFixed(2), cells: r.cells, applied: r.applied !== false, stats, hashes };
+  },
+  // v0.76.0 item 3: the pre-optimization kernels, for hash and time comparison.
+  volumeChainReference: async () => {
+    const evaluated = clone(state.project.document).graph;
+    applyGenericWrites(evaluated, state.frame || 0, nodeValueFps());
+    const chain = volumeProcessingChain(evaluated);
+    const time = (state.frame || 0) / Math.max(1, nodeValueFps());
+    const maxCells = Number(state.volumeMaxCells) || VOLUME_CPU_MAX_CELLS;
+    if (!state.solver.enabled || !state.solver.client) throw new Error("volumeChainReference needs the solver worker");
+    const r = await state.solver.client.call("volume-chain", { chain, time, raw: solverRaw(), maxCells, reference: true });
+    const stats = payloadFieldStats(r.payload);
+    const hashes = payloadFieldHashes(r.payload);
+    return { reference: true, processMs: +Number(r.processMs || 0).toFixed(2), cells: r.cells, applied: r.applied !== false, stats, hashes };
   },
   volumeProcessing: () => ({ maxCells: Number(state.volumeMaxCells) || VOLUME_CPU_MAX_CELLS, defaultMaxCells: VOLUME_CPU_MAX_CELLS, chain: volumeProcessingChain(graph()).map((p) => ({ id: p.id, type: p.type, kind: p.kind })), last: state.volumePass || null, solverWorker: Boolean(state.solver.enabled), second: Boolean(state.solver.enabled ? state.solver.second : state.secondActive) }),
   sixPointTerms: (ray, lookOverride) => sixPointTerms(lookOverride ? { ...lookFromRender(), ...lookOverride } : lookFromRender(), ray || [0, 0, -1]),
