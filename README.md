@@ -273,6 +273,22 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > mesh bytes runtime-only, hardware GPU/display/Houdini/Safari/Firefox/phone
 > checks. Measurements: `docs/measurements/v0.73.0-item*.md`; figures in
 > `plans/v0.73.0-measured-figures.md`.
+> The v0.74.0 round fixes the README release badge to `v0.73.0` and bumps
+> versions to 0.74.0 / 0.74.0-web.1; draws Pressure and Six Point natively on
+> WebGL 1 with the WebGL 2 direct-clamp output (the other seven extra AOVs
+> still fall back to Render with a note); measures the worker volume pass at
+> 72³/96³/128³ (1,053 / 2,622 / 6,022.2 ms pass; 2,562.8 / 6,111.3 /
+> 14,480.2 ms frame) and keeps the 64³ default skip with a notice naming the
+> 128³ cost; adds a 32³, 20-step GPU solver parity test on software Vulkan
+> (worst temperature max abs 8.46e-6; scope limits stated); records the OS
+> folder dialog blocker (no display/D-Bus/portal in the VM; desktop uses the
+> in-app path dialog) and adds the smoke-into-an-empty-cell age regression test
+> (density 1.000000, age 2.100000 s vs 0.000000 s old). Still open: volume pass
+> capped at 64³, WebGL 1 8-bit atlas quantization and seven extra AOVs fall
+> back to Render, GPU parity software-only/fixture scope, OS dialog owner
+> eye-check, hardware GPU/display/Houdini/Safari/Firefox/phone checks.
+> Measurements: `docs/measurements/v0.74.0-item*.md`; figures in
+> `plans/v0.74.0-measured-figures.md`.
 > Expect things to move. See [Roadmap](#roadmap).
 
 ![The OpenEmber window in the Adobe Spectrum 2 dark theme: the Campfire Night sample, the Preferences panel open on the Interactive performance section with Quarter selected, node graph, viewport and timeline](assets/screenshots/ui_spectrum2_dark_1600x1200.png)

@@ -230,6 +230,35 @@ with notice, mesh/MIDI import bytes runtime-only, Six Point uses web
 albedo/light direction, desktop GPU solver parity and hardware/OS checks.
 Measurements: `docs/measurements/v0.73.0-item{1..4}.md`.
 
+v0.74.0 (2 January 2027, after the tagged v0.73.0): README badge fixed to
+v0.73.0 and versions bumped to 0.74.0 / 0.74.0-web.1. WebGL 1 now draws
+Pressure (mode 12) and Six Point (mode 13) natively using signed pressure in
+the velocity atlas alpha and the same six density probes, with the WebGL 2
+direct-clamp output (no gamma/bg blend; Six Point opaque black) fixed after
+review; the other seven extra AOVs still fall back to Render with a notice
+(`docs/measurements/v0.74.0-item2a.md`). Web Volume Processing was measured in
+the solver worker at 72³/96³/128³ (pass 1,053 / 2,622 / 6,022.2 ms; frame
+2,562.8 / 6,111.3 / 14,480.2 ms vs 64³ 756.9 / 2,021.1 ms); the default 64³
+skip stays with the measured reason and a notice naming the 128³ cost
+(`v0.74.0-item2b.md`). Desktop GPU solver parity now has a same-fixture test on
+32³, 20 steps comparing GpuSolver with the CPU reference: llvmpipe software
+Vulkan 2 passed; worst temperature max abs 8.46e-6 (relative L2 1.44e-7),
+density 4.17e-7, fuel 9.31e-9, pressure 4.77e-7; differences are f32 ordering
+on this fixture only, no hardware GPU, and emitter/burner injection, forces,
+colliders, masks, multi-domain, render textures and age are not in the fixture
+(`v0.74.0-item2c.md`). The OS native folder dialog was not driven: desktop
+uses the in-app egui path dialog (2 tests), and the real web
+showDirectoryPicker rejects in headless Chromium with AbortError because the
+VM has no display, D-Bus or portal/Xvfb/GTK binaries (`v0.74.0-item2d.md`).
+The smoke-moving-into-an-empty-cell age regression test was added (density
+1.000000, age 2.100000 s; old density probe 0.000000 s); the root fix was
+already in PR #154 (`v0.74.0-item2e.md`). Remaining web limits: volume pass
+capped at 64³ with notice, WebGL 1 extra AOVs other than Pressure/Six Point
+fall back to Render and Pressure/Six Point use 8-bit atlas quantization,
+mesh/MIDI import bytes runtime-only, Six Point uses web albedo/light direction;
+OS native folder dialog owner eye-check; hardware GPU/display/Houdini/Safari/
+Firefox/phone checks.
+
 v0.72.0 (1 January 2027, after the tagged v0.71.0): the v0.71.0 release was
 verified (tag `8e763453`, release id 506614951, 9 assets) and versions bumped
 to 0.72.0 / 0.72.0-web.1. The 72³/96³ volume processing pass was measured in

@@ -2,6 +2,44 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.74.0] — 2027-01-02
+
+Round on `main` after the released `v0.73.0` (tag on `80ccc7a9`, release id
+507146529, 9 assets, verified in this round). Workspace/CLI version `0.74.0`,
+web package `0.74.0-web.1`; README badge fixed from v0.72.0 to v0.73.0.
+Software-only measurements; no hardware GPU, display, Houdini, Safari, Firefox
+or phone check was made.
+
+- **Item 1 — triage and version fix.** 0 open issues/PRs; main `80ccc7a9`
+  16/16 green; README badge `v0.72.0` -> `v0.73.0`; versions bumped to 0.74.0 /
+  0.74.0-web.1; v0.73.0 release 507146529 (9 assets) re-checked. PR #160;
+  `docs/measurements/v0.74.0-item1.md`.
+- **Item 2a — WebGL 1 Pressure and Six Point AOVs.** Native WebGL 1 modes 12
+  and 13 with signed pressure in the velocity atlas alpha and six density
+  probes; direct-clamp output matching WebGL 2 (no gamma/bg blend; Six Point
+  opaque black), fixed after review; other seven extra AOVs still fall back to
+  Render with a note. PR #165; `docs/measurements/v0.74.0-item2a.md`.
+- **Item 2b — volume pass at 72³/96³/128³.** Worker pass 1,053 / 2,622 /
+  6,022.2 ms and rendered frame 2,562.8 / 6,111.3 / 14,480.2 ms vs 64³ 756.9 /
+  2,021.1 ms; default 64³ skip kept with measured reason and notice naming the
+  128³ cost. PR #163; `docs/measurements/v0.74.0-item2b.md`.
+- **Item 2c — desktop GPU solver parity.** New 32³, 20-step fixture test
+  compares GpuSolver and CPU reference on density, temperature, velocity x/y/z,
+  fuel and pressure; llvmpipe software Vulkan 2 passed; worst temperature max
+  abs 8.46e-6 (rel L2 1.44e-7), fast projection 3.34e-6; scope and limits
+  recorded. PR #162; `docs/measurements/v0.74.0-item2c.md`.
+- **Item 2d — OS native folder dialog.** Desktop uses the in-app egui path
+  dialog, not an OS dialog; two menu path-dialog tests pass. Web real
+  showDirectoryPicker in headless Chromium rejects in 154-160 ms with
+  AbortError; exact blocker: no display, D-Bus bus/session or portal/Xvfb/GTK
+  binaries. PR #164; `docs/measurements/v0.74.0-item2d.md`.
+- **Item 2e — smoke into an empty cell age test.** Regression test moves smoke
+  one cell into an empty neighbour: density 1.000000, age 2.100000 s (old
+  density probe gave age 0.000000 s); root fix was already in PR #154. PR #161;
+  `docs/measurements/v0.74.0-item2e.md`.
+- **Docs batch.** Release notes, README/ROADMAP/PARITY/CHANGELOG updates and
+  `plans/v0.74.0-measured-figures.md`; no UI change in the docs item.
+
 ## [0.73.0] — 2027-01-02
 
 Round on `main` after the released `v0.72.0` (tag on `65a738f`, release id
