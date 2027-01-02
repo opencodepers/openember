@@ -1427,6 +1427,18 @@ fn mesh_import(ui: &mut Ui, id: NodeId, params: &mut MeshImportParams, tab: usiz
         0 => {
             section(ui, "Asset", "imported mesh file and use");
             changed |= file_row(ui, "Filepath", &mut params.mesh.path);
+            if params.triangles > 0 {
+                ui.label(
+                    RichText::new(format!(
+                        "{} triangles · parsed {} bytes · {} runtime bytes",
+                        params.triangles,
+                        params.source_bytes,
+                        params.runtime_bytes()
+                    ))
+                    .size(theme::FONT_SMALL)
+                    .color(theme::muted()),
+                );
+            }
             ui.horizontal(|ui| {
                 for mode in [
                     openember_graph::MeshMode::Collide,
@@ -1872,9 +1884,11 @@ fn midi_import(ui: &mut Ui, params: &mut openember_graph::MidiImportParams, tab:
     };
     ui.label(
         RichText::new(format!(
-            "{} bpm · {} notes",
+            "{} bpm · {} notes · parsed {} bytes · {} runtime bytes",
             params.tempo.round(),
-            params.notes.len()
+            params.notes.len(),
+            params.source_bytes,
+            params.runtime_bytes()
         ))
         .size(theme::FONT_SMALL)
         .color(theme::faint()),

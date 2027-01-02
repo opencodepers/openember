@@ -36,6 +36,8 @@ fn default_length() -> f32 {
 /// What a file holds once it is read.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MidiFile {
+    /// Bytes of the source file that was parsed. Not saved.
+    pub source_bytes: u64,
     /// Beats per minute of the first tempo event.
     pub tempo: f32,
     /// Names of the tracks that have one.
@@ -70,10 +72,18 @@ impl MidiFile {
             }
         }
         Ok(Self {
+            source_bytes: bytes.len() as u64,
             tempo: 120.0,
             tracks: Vec::new(),
             notes,
         })
+    }
+
+    /// Runtime bytes kept in memory for the loaded notes and track names:
+    /// one desktop `Note` (16 bytes) per note plus the UTF-8 track name bytes.
+    pub fn runtime_bytes(&self) -> u64 {
+        self.notes.len() as u64 * std::mem::size_of::<Note>() as u64
+            + self.tracks.iter().map(|name| name.len() as u64).sum::<u64>()
     }
 
     /// Reads the bytes of a Standard MIDI File.
@@ -93,6 +103,7 @@ impl MidiFile {
         let ticks_per_beat = division.max(1) as f64;
 
         let mut out = MidiFile {
+            source_bytes: bytes.len() as u64,
             tempo: 0.0,
             tracks: Vec::new(),
             notes: Vec::new(),
@@ -368,6 +379,8 @@ mod tests {
             file.notes[1].time
         );
         assert!((file.notes[3].time - 1.5).abs() < 1.0e-4);
+        assert_eq!(file.source_bytes, sample_bytes().len() as u64);
+        assert_eq!(file.runtime_bytes(), 4 * 16 + 5);
     }
 
     #[test]

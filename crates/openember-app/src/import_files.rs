@@ -672,6 +672,7 @@ fn bounds(triangles: &[[[f32; 3]; 3]]) -> ([f32; 3], [f32; 3]) {
 /// One mesh file or animation frame read from disk.
 struct LoadedFlow {
     triangles: u32,
+    source_bytes: u64,
     low: [f32; 3],
     high: [f32; 3],
     frames: u32,
@@ -691,6 +692,7 @@ fn load_flow(
     let current = flow.frame_index().min(total - 1);
     let mut loaded = LoadedFlow {
         triangles: 0,
+        source_bytes: 0,
         low: [0.0; 3],
         high: [0.0; 3],
         frames: 0,
@@ -705,6 +707,7 @@ fn load_flow(
                 if index == current {
                     let (low, high) = bounds(&triangles);
                     loaded.triangles = triangles.len() as u32;
+                    loaded.source_bytes = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
                     loaded.low = low;
                     loaded.high = high;
                 }
@@ -784,6 +787,7 @@ pub(crate) fn load_all(document: &mut Document, root: &Path) {
                     match load_flow(root, &flow, &params.mesh) {
                         Ok(loaded) => {
                             params.triangles = loaded.triangles;
+                            params.source_bytes = loaded.source_bytes;
                             params.bounds_min = loaded.low;
                             params.bounds_max = loaded.high;
                             params.flow.frames_loaded = loaded.frames;
@@ -792,6 +796,7 @@ pub(crate) fn load_all(document: &mut Document, root: &Path) {
                         }
                         Err((path, error)) => {
                             params.triangles = 0;
+                            params.source_bytes = 0;
                             params.bounds_min = [0.0; 3];
                             params.bounds_max = [0.0; 3];
                             params.error = Some(format!("mesh {path}: {error}"));
@@ -815,6 +820,7 @@ pub(crate) fn load_all(document: &mut Document, root: &Path) {
                     match load_flow(root, &flow, &params.mesh) {
                         Ok(loaded) => {
                             params.triangles = loaded.triangles;
+                            params.source_bytes = loaded.source_bytes;
                             params.bounds_min = loaded.low;
                             params.bounds_max = loaded.high;
                             params.flow.frames_loaded = loaded.frames;
@@ -823,6 +829,7 @@ pub(crate) fn load_all(document: &mut Document, root: &Path) {
                         }
                         Err((path, error)) => {
                             params.triangles = 0;
+                            params.source_bytes = 0;
                             params.bounds_min = [0.0; 3];
                             params.bounds_max = [0.0; 3];
                             // One plain line, the same wording the compiler
@@ -855,6 +862,7 @@ pub(crate) fn load_all(document: &mut Document, root: &Path) {
                     params.tempo = 0.0;
                     params.tracks.clear();
                     params.notes.clear();
+                    params.source_bytes = 0;
                     params.error = None;
                     continue;
                 }
@@ -864,12 +872,14 @@ pub(crate) fn load_all(document: &mut Document, root: &Path) {
                         params.tempo = file.tempo;
                         params.tracks = file.tracks.clone();
                         params.notes = file.notes;
+                        params.source_bytes = file.source_bytes;
                         params.error = None;
                     }
                     Err(error) => {
                         params.tempo = 0.0;
                         params.tracks.clear();
                         params.notes.clear();
+                        params.source_bytes = 0;
                         params.error = Some(error);
                     }
                 }

@@ -13,7 +13,7 @@ import { WorkerRenderer } from "./render-client.js";
 import { createSolverClient } from "./solver-client.js";
 import { makeZip, encodeExrRgba, encodeExrLayers, encodeGif, srgbChannelToLinear, validateVdbHeader, fnv1a64Hex, particleFrameList, particleExpectedFiles, particleManifestPath, particleResumePlan, combineParticleFrames, rangeManifestPath, rangeFrameFileName, rangeExpectedFiles, rangeResumePlan, rangeManifest } from "./export-formats.js";
 import { NODE_SCHEMAS, ADD_MENU_GROUPS, NODE_TYPE_LABELS } from "./node-schemas.js";
-import { modulatorNodeValue, volumeNodeValue, isVolumeNode, importNodeValue, isEvaluatedNode, genericWrites, colourNodeValue, isColourNode, parseCameraFile, parseMidiFile, cameraShotPose } from "./node-math.js";
+import { modulatorNodeValue, volumeNodeValue, isVolumeNode, importNodeValue, isEvaluatedNode, genericWrites, colourNodeValue, isColourNode, parseCameraFile, parseMidiFile, cameraShotPose, midiRuntimeBytes } from "./node-math.js";
 import { hdrUrlFor, parseSkyHdr, parseSkyHdrStream } from "./sky-hdr.js";
 import { webLightNodes, webLightPlan, lightIsOn, LIGHT_TYPE_LABELS, WEB_VOLUME_LIGHT_LIMIT } from "./light-list.js";
 import { applyVolumeProcessingGraph, volumeProcessingChain, VOLUME_CPU_MAX_CELLS } from "./volume-processing.js";
@@ -1465,7 +1465,7 @@ function importLoadHtml(node) {
     }
   } else if (loaded && loaded.kind === "midi" && loaded.value) {
     const v = loaded.value;
-    h += `<p class="oe-section-note spectrum-HelpText oe-node-value" id="oe-import-value">Loaded ${esc(loaded.fileName)}: ${v.tempo.toFixed(1)} bpm · ${v.notes.length} note(s) · ${v.tracks.length} track(s)${v.tracks.length ? ` · ${esc(v.tracks.join(", "))}` : ""}</p>`;
+    h += `<p class="oe-section-note spectrum-HelpText oe-node-value" id="oe-import-value">Loaded ${esc(loaded.fileName)}: ${v.tempo.toFixed(1)} bpm · ${v.notes.length} note(s) · ${v.tracks.length} track(s)${v.tracks.length ? ` · ${esc(v.tracks.join(", "))}` : ""} · parsed ${v.sourceBytes ?? 0} byte(s) · ${v.runtimeBytes ?? midiRuntimeBytes(v)} runtime byte(s)</p>`;
     const shown = v.notes.slice(0, 3).map((n) => `time ${n.time.toFixed(3)} s, channel ${n.channel}, note ${n.note}, velocity ${n.velocity.toFixed(2)}, length ${n.length.toFixed(3)} s`).join("; ");
     if (shown) h += `<p class="oe-section-note spectrum-HelpText">First notes: ${esc(shown)}</p>`;
   } else {
@@ -1496,7 +1496,8 @@ function meshImportLoadHtml(node) {
     h += `<div class="spectrum-InLineAlert spectrum-InLineAlert--negative oe-info-box" role="alert" id="oe-mesh-import-error"><p class="oe-section-note spectrum-HelpText">${esc(loaded.error)}</p></div>`;
   } else if (geometry) {
     const bounds = geometry.boundsMin.map((v, i) => `${v.toFixed(2)}..${geometry.boundsMax[i].toFixed(2)}`).join(", ");
-    h += `<p class="oe-section-note spectrum-HelpText oe-node-value" id="oe-mesh-view-status">Loaded ${esc(path)}: ${geometry.triangleCount} triangle(s), ${geometry.bytes} runtime byte(s), bounds ${esc(bounds)}. Runtime-only bytes; the viewport draws it while Show in viewport is on${node.show_in_viewport === false ? " (currently off)" : ""}.</p>`;
+    const parsed = geometry.sourceBytes ?? geometry.parsedBytes ?? 0;
+    h += `<p class="oe-section-note spectrum-HelpText oe-node-value" id="oe-mesh-view-status">Loaded ${esc(path)}: ${geometry.triangleCount} triangle(s), parsed ${parsed} byte(s), ${geometry.bytes} runtime byte(s), bounds ${esc(bounds)}. Runtime-only bytes; the viewport draws it while Show in viewport is on${node.show_in_viewport === false ? " (currently off)" : ""}.</p>`;
   } else if (path) {
     h += `<p class="oe-section-note spectrum-HelpText" id="oe-mesh-view-status">Saved path ${esc(path)}: mesh bytes are not loaded in this page, so the viewport draws no mesh. Choose the OBJ file to draw it.</p>`;
   } else {
@@ -1512,6 +1513,10 @@ function parseImportEntry(node, data, name) {
     const value = kind === "camera"
       ? parseCameraFile(new TextDecoder("utf-8", { fatal: true }).decode(data), name)
       : parseMidiFile(data, name);
+    if (kind === "midi") {
+      value.sourceBytes = data.length;
+      value.runtimeBytes = midiRuntimeBytes(value);
+    }
     return { kind, fileName: name, error: null, value };
   } catch (err) {
     return { kind, fileName: name, error: String(err && err.message ? err.message : err), value: null };
@@ -5171,7 +5176,7 @@ function parseObjGeometry(text) {
   const centre = [0, 1, 2].map((i) => (boundsMin[i] + boundsMax[i]) / 2);
   const triangles = new Float32Array(flat);
   // Runtime mesh bytes: the retained triangle buffer (9 floats = 36 bytes per triangle).
-  return { triangles, triangleCount: triangles.length / 9, bytes: triangles.byteLength, boundsMin, boundsMax, centre };
+  return { triangles, triangleCount: triangles.length / 9, bytes: triangles.byteLength, sourceBytes: new TextEncoder().encode(String(text)).length, boundsMin, boundsMax, centre };
 }
 function meshOverlayFor(camera, width, height) {
   const out = { lines: new Float32Array(0), tris: new Float32Array(0), drawnLines: 0, drawnTriangles: 0, nodes: [], missing: [] };
@@ -5258,7 +5263,7 @@ function meshOverlayFor(camera, width, height) {
 }
 function meshViewSummary() {
   const loaded = Object.entries(state.sessionMeshes).map(([path, geometry]) => ({
-    path, triangles: geometry.triangleCount, bytes: geometry.bytes || geometry.triangles.byteLength, boundsMin: geometry.boundsMin.slice(), boundsMax: geometry.boundsMax.slice(),
+    path, triangles: geometry.triangleCount, bytes: geometry.bytes || geometry.triangles.byteLength, parsedBytes: geometry.sourceBytes ?? geometry.parsedBytes ?? 0, boundsMin: geometry.boundsMin.slice(), boundsMax: geometry.boundsMax.slice(),
   }));
   const overlay = state.meshOverlaySummary || { drawnLines: 0, drawnTriangles: 0, nodes: [], missing: [] };
   const linesBytes = overlay.lines?.byteLength || 0;
@@ -5280,6 +5285,7 @@ async function importMeshBytes(bytes, options = {}) {
     throw new Error("mesh import: the file is not UTF-8 OBJ text");
   }
   const geometry = parseObjGeometry(objText);
+  geometry.sourceBytes = u8.byteLength;
   const samples = Math.max(1, Math.min(200000, Math.round(Number(options.samples ?? mesh?.samples ?? 2000) || 2000)));
   const scale = Number(options.scale ?? mesh?.scale ?? 1);
   const offset = Array.isArray(options.offset) ? options.offset : (Array.isArray(mesh?.offset) ? mesh.offset : [0, 0, 0]);
@@ -6317,7 +6323,7 @@ const api = {
     const t0 = performance.now();
     const geometry = parseObjGeometry(text);
     const parseMs = performance.now() - t0;
-    return { n: size, vertices: size * size, triangles: geometry.triangleCount, objBytes: text.length, runtimeBytes: geometry.bytes, parseMs: +parseMs.toFixed(2) };
+    return { n: size, vertices: size * size, triangles: geometry.triangleCount, objBytes: text.length, parsedBytes: geometry.sourceBytes, runtimeBytes: geometry.bytes, parseMs: +parseMs.toFixed(2) };
   },
   loadNodeImportBytes: (id, bytes, name) => loadNodeImportBytes(id, bytes, name),
   cameraState: () => ({ yaw: state.camera.yaw, pitch: state.camera.pitch, zoom: state.camera.zoom, fov: state.camera.fov }),
