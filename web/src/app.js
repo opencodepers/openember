@@ -2429,7 +2429,7 @@ async function fieldPayload() {
     return raw;
   }
 }
-async function drawNow(time) {
+async function drawNow(time, opts = {}) {
   if (!state.renderer || !state.engine) return;
   const t0 = performance.now();
   let uploadMs = 0;
@@ -2452,7 +2452,7 @@ async function drawNow(time) {
   const q = qualityFor();
   const t = time || 0;
   let sprites = null;
-  if (state.renderer.api === "webgl2" && state.engine.sprites) {
+  if (!opts.noSprites && state.renderer.api === "webgl2" && state.engine.sprites) {
     try { sprites = state.engine.sprites(t); } catch (err) { sprites = null; }
   }
   state.spriteCount = sprites ? sprites.count : 0;
@@ -6216,7 +6216,7 @@ const api = {
       }
       const t0 = performance.now();
       if (!opts.keepHistory) await state.renderer?.resetHistory?.();
-      await drawNow(opts.time || 0);
+      await drawNow(opts.time || 0, opts);
       state.renderDirty = false;
       const p = probeCanvas();
       const total = performance.now() - t0;

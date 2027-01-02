@@ -954,16 +954,30 @@ try {
 
   // ---- all scenes + new plume
   section("Scenes");
+  // v0.73.0 flame shader guard: SwiftShader squares a negative-base pow, so
+  // the pixel check below cannot catch a regression on real GPU compilers.
+  // Assert the shipping shader source squares the blue-band argument directly.
+  const rendererSource = fs.readFileSync(path.join(here, "..", "src", "renderer.js"), "utf8");
+  const blueSquareCount = (rendererSource.match(/exp\(-blueArg \* blueArg\)/g) || []).length;
+  ok("shader source squares the blue emission band directly and has no negative-base pow", blueSquareCount === 4 && !/pow\s*\(\s*\(temp\s*-\s*1\.2\)/.test(rendererSource),
+    `${blueSquareCount} direct exp(-blueArg * blueArg) uses; negative-base pow present: ${/pow\s*\(\s*\(temp\s*-\s*1\.2\)/.test(rendererSource)}`);
   const sceneStats = [];
-  for (const id of [...PRESETS, "__new__"]) {
+  const aboveBgFor = async (id) => {
     await page.selectOption("#preset-select", id);
     await page.waitForFunction((p) => { const s = window.__openember.status(); return !s.loading && s.preset === p; }, id, { timeout: 30000 });
     await pause(page);
-    // v0.73.0 flame regression baseline: frame 0 has an empty volume, so this
-    // capture is the Render view background (sky + checker ground) at the same
-    // camera. Sampled region: the whole viewport canvas, downsampled to 48x32.
-    await page.evaluate(() => window.__openember.renderNow());
+    // Reset to frame 0 so autoplay cannot leave a plume in the baseline. The
+    // frame-0 Render view is the empty volume background (sky + checker ground)
+    // at the same camera. Sampled region: the whole viewport canvas, downsampled
+    // to 48x32.
+    await page.click("#btn-reset");
+    await page.waitForFunction(() => { const s = window.__openember.status(); return s.frame === 0 && !s.loading; }, null, { timeout: 30000 });
+    await page.evaluate(() => window.__openember.renderNow({ noSprites: true }));
     const bgPixels = await viewportPixels48(page);
+    return bgPixels;
+  };
+  for (const id of [...PRESETS, "__new__"]) {
+    const bgPixels = await aboveBgFor(id);
     await page.evaluate(() => window.__openember.stepFrames(20));
     const s = await page.evaluate(() => window.__openember.status());
     const f = await page.evaluate(() => window.__openember.fields());
@@ -987,6 +1001,26 @@ try {
         `${aboveBg} of 1536 sampled 48x32 pixels are >12/255 brighter than the frame-0 background`);
     }
   }
+  // The two remaining shipped presets (particle-sparks and twin-domain) are
+  // built and selectable too; gate their Render view above the background as
+  // well without changing the adaptive-substep fixtures below.
+  const shippedExtra = [];
+  for (const id of ["particle-sparks", "twin-domain"]) {
+    const bgPixels = await aboveBgFor(id);
+    await page.evaluate(() => window.__openember.stepFrames(20));
+    const p = await page.evaluate(() => window.__openember.renderNow());
+    const pixels = await viewportPixels48(page);
+    let aboveBg = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const l = (pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3;
+      const bl = (bgPixels[i] + bgPixels[i + 1] + bgPixels[i + 2]) / 3;
+      if (l > bl + 12) aboveBg++;
+    }
+    shippedExtra.push({ id, aboveBackgroundPixels: aboveBg, probeMean: p.mean });
+    ok(`scene ${id}: Render view draws above the background`, aboveBg >= 8,
+      `${aboveBg} of 1536 sampled 48x32 pixels are >12/255 brighter than the frame-0 background`);
+  }
+  numbers.scenesExtra = shippedExtra;
   numbers.scenes = sceneStats;
   const fast = sceneStats.filter((r) => ["fireball", "explosion-breakdown", "jet-afterburner"].includes(r.id));
   const slow = sceneStats.find((r) => r.id === "campfire-night");
