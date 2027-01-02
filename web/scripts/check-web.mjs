@@ -978,7 +978,7 @@ try {
   };
   for (const id of [...PRESETS, "__new__"]) {
     const bgPixels = await aboveBgFor(id);
-    await page.evaluate(() => window.__openember.stepFrames(20));
+    await page.evaluate(() => window.__openember.stepFrames(30));
     const s = await page.evaluate(() => window.__openember.status());
     const f = await page.evaluate(() => window.__openember.fields());
     const look = await page.evaluate(() => window.__openember.look());
