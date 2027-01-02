@@ -3727,6 +3727,19 @@ try {
       return window.__openember.meshView().nodes.map((n) => n.rotation);
     });
     const meshRot = { probe: meshRotProbe, view: meshRotView };
+    const smallBytes = meshRotView.loaded[0]?.bytes || 0;
+    ok("meshView reports the retained runtime mesh bytes and overlay bytes",
+      meshRotView.loaded.length >= 1 && smallBytes === meshRotView.loaded[0].triangles * 36 && meshRotView.loadedBytes === smallBytes && meshRotView.overlayBytes === meshRotView.overlayLinesBytes + meshRotView.overlayTrisBytes && meshRotView.totalBytes === meshRotView.loadedBytes + meshRotView.overlayBytes,
+      `loaded ${meshRotView.loaded.map((m) => `${m.triangles} tris / ${m.bytes} B`).join(", ")}; overlay lines ${meshRotView.overlayLinesBytes} B, tris ${meshRotView.overlayTrisBytes} B; total ${meshRotView.totalBytes} B`);
+    numbers.meshBytes = { small: { triangles: meshRotView.loaded[0]?.triangles, bytes: smallBytes }, overlayBytes: meshRotView.overlayBytes, totalBytes: meshRotView.totalBytes };
+    // Real 512 squared and 1024 squared grid meshes parsed in the page: runtime
+    // retained triangle bytes and parse cost, measured live in this run.
+    const grid512 = await domPage.evaluate(() => window.__openember.meshGridCost(512));
+    const grid1024 = await domPage.evaluate(() => window.__openember.meshGridCost(1024));
+    numbers.meshGridCost = { grid512, grid1024 };
+    ok("real 512² and 1024² grid meshes report runtime mesh bytes and parse costs",
+      grid512.vertices === 512 * 512 && grid512.triangles === 2 * 511 * 511 && grid512.runtimeBytes === grid512.triangles * 36 && grid1024.vertices === 1024 * 1024 && grid1024.triangles === 2 * 1023 * 1023 && grid1024.runtimeBytes === grid1024.triangles * 36 && grid1024.runtimeBytes > grid512.runtimeBytes,
+      `512²: ${grid512.triangles} tris, ${grid512.runtimeBytes} runtime bytes, ${grid512.objBytes} OBJ bytes, parse ${grid512.parseMs} ms; 1024²: ${grid1024.triangles} tris, ${grid1024.runtimeBytes} runtime bytes, ${grid1024.objBytes} OBJ bytes, parse ${grid1024.parseMs} ms`);
     numbers.meshRotation = { on: { mean: overlayOn.mean, warmPixels: overlayOn.warmPixels, hash: overlayOn.hash }, rotated: { mean: meshRot.probe.mean, warmPixels: meshRot.probe.warmPixels, hash: meshRot.probe.hash }, rotation: meshRot.view.nodes.map((n) => n.rotation), inspector: meshRotSet, rotatedImport };
     const showViewportId = await domPage.evaluate(() => {
       const lab = Array.from(document.querySelectorAll("#details label")).find((l) => l.textContent.trim() === "Show in viewport");

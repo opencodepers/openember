@@ -1496,7 +1496,7 @@ function meshImportLoadHtml(node) {
     h += `<div class="spectrum-InLineAlert spectrum-InLineAlert--negative oe-info-box" role="alert" id="oe-mesh-import-error"><p class="oe-section-note spectrum-HelpText">${esc(loaded.error)}</p></div>`;
   } else if (geometry) {
     const bounds = geometry.boundsMin.map((v, i) => `${v.toFixed(2)}..${geometry.boundsMax[i].toFixed(2)}`).join(", ");
-    h += `<p class="oe-section-note spectrum-HelpText oe-node-value" id="oe-mesh-view-status">Loaded ${esc(path)}: ${geometry.triangleCount} triangle(s), bounds ${esc(bounds)}. Runtime-only bytes; the viewport draws it while Show in viewport is on${node.show_in_viewport === false ? " (currently off)" : ""}.</p>`;
+    h += `<p class="oe-section-note spectrum-HelpText oe-node-value" id="oe-mesh-view-status">Loaded ${esc(path)}: ${geometry.triangleCount} triangle(s), ${geometry.bytes} runtime byte(s), bounds ${esc(bounds)}. Runtime-only bytes; the viewport draws it while Show in viewport is on${node.show_in_viewport === false ? " (currently off)" : ""}.</p>`;
   } else if (path) {
     h += `<p class="oe-section-note spectrum-HelpText" id="oe-mesh-view-status">Saved path ${esc(path)}: mesh bytes are not loaded in this page, so the viewport draws no mesh. Choose the OBJ file to draw it.</p>`;
   } else {
@@ -5134,7 +5134,9 @@ function parseObjGeometry(text) {
   }
   if (!flat.length) throw new Error("mesh import: the OBJ file has no faces");
   const centre = [0, 1, 2].map((i) => (boundsMin[i] + boundsMax[i]) / 2);
-  return { triangles: new Float32Array(flat), triangleCount: flat.length / 9, boundsMin, boundsMax, centre };
+  const triangles = new Float32Array(flat);
+  // Runtime mesh bytes: the retained triangle buffer (9 floats = 36 bytes per triangle).
+  return { triangles, triangleCount: triangles.length / 9, bytes: triangles.byteLength, boundsMin, boundsMax, centre };
 }
 function meshOverlayFor(camera, width, height) {
   const out = { lines: new Float32Array(0), tris: new Float32Array(0), drawnLines: 0, drawnTriangles: 0, nodes: [], missing: [] };
@@ -5221,10 +5223,13 @@ function meshOverlayFor(camera, width, height) {
 }
 function meshViewSummary() {
   const loaded = Object.entries(state.sessionMeshes).map(([path, geometry]) => ({
-    path, triangles: geometry.triangleCount, boundsMin: geometry.boundsMin.slice(), boundsMax: geometry.boundsMax.slice(),
+    path, triangles: geometry.triangleCount, bytes: geometry.bytes || geometry.triangles.byteLength, boundsMin: geometry.boundsMin.slice(), boundsMax: geometry.boundsMax.slice(),
   }));
   const overlay = state.meshOverlaySummary || { drawnLines: 0, drawnTriangles: 0, nodes: [], missing: [] };
-  return { loaded, drawnLines: overlay.drawnLines, drawnTriangles: overlay.drawnTriangles, nodes: clone(overlay.nodes), missing: clone(overlay.missing) };
+  const linesBytes = overlay.lines?.byteLength || 0;
+  const trisBytes = overlay.tris?.byteLength || 0;
+  const loadedBytes = loaded.reduce((n, m) => n + m.bytes, 0);
+  return { loaded, loadedBytes, overlayLinesBytes: linesBytes, overlayTrisBytes: trisBytes, overlayBytes: linesBytes + trisBytes, totalBytes: loadedBytes + linesBytes + trisBytes, drawnLines: overlay.drawnLines, drawnTriangles: overlay.drawnTriangles, nodes: clone(overlay.nodes), missing: clone(overlay.missing) };
 }
 async function importMeshBytes(bytes, options = {}) {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
@@ -5274,7 +5279,7 @@ async function importMeshBytes(bytes, options = {}) {
   state.renderDirty = true;
   state.lastRenderAt = 0;
   updateChrome();
-  return { info, seedDomain, mesh: { path: meshPath, triangles: geometry.triangleCount, boundsMin: geometry.boundsMin, boundsMax: geometry.boundsMax, targetNodeId: targetNode ? Number(targetNode.id) : null } };
+  return { info, seedDomain, mesh: { path: meshPath, triangles: geometry.triangleCount, bytes: geometry.bytes, boundsMin: geometry.boundsMin, boundsMax: geometry.boundsMax, targetNodeId: targetNode ? Number(targetNode.id) : null } };
 }
 async function importMeshFile(file, options = {}) {
   // Capture the owning domain, node and mesh settings before the read so closing
@@ -6264,6 +6269,21 @@ const api = {
   },
   nodeImport: (id) => nodeImportSummary(id),
   meshView: () => meshViewSummary(),
+  // Real grid-mesh parse cost at runtime: n x n vertices, 2*(n-1)^2 triangles.
+  meshGridCost: (n) => {
+    const size = Math.max(2, Math.min(1024, Math.round(Number(n) || 2)));
+    const parts = [];
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) parts.push(`v ${(x / (size - 1)).toFixed(5)} ${(y / (size - 1)).toFixed(5)} 0`);
+    for (let y = 0; y < size - 1; y++) for (let x = 0; x < size - 1; x++) {
+      const a = y * size + x + 1, b = a + 1, c = a + size, d = c + 1;
+      parts.push(`f ${a} ${b} ${d}`, `f ${a} ${d} ${c}`);
+    }
+    const text = parts.join("\n") + "\n";
+    const t0 = performance.now();
+    const geometry = parseObjGeometry(text);
+    const parseMs = performance.now() - t0;
+    return { n: size, vertices: size * size, triangles: geometry.triangleCount, objBytes: text.length, runtimeBytes: geometry.bytes, parseMs: +parseMs.toFixed(2) };
+  },
   loadNodeImportBytes: (id, bytes, name) => loadNodeImportBytes(id, bytes, name),
   cameraState: () => ({ yaw: state.camera.yaw, pitch: state.camera.pitch, zoom: state.camera.zoom, fov: state.camera.fov }),
   linkList: () => (graph()?.links || []).map((l) => ({ from: l.from?.node, kind: l.from?.pin?.kind || "", to: l.to?.node })),
