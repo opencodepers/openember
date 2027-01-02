@@ -606,8 +606,9 @@ console.log("node kinds check passed: mod_constant, oscillator, generic math, co
   check("volume pass copies fields and never mutates the solver payload", raw.fields !== remapped.fields && raw.fields.every((v, i) => v === before[i]) && raw.fields[0] === 0.5);
   const again = applyVolumeProcessingChain(raw, [volumeNodeValue(remap)], { time: 0 });
   check("volume pass is deterministic for fixed inputs", again.fields.every((v, i) => v === remapped.fields[i]));
-  const oversized = { res: 65, cells: 65 ** 3, fields: new Float32Array(65 ** 3 * 4), velocity: new Float32Array(65 ** 3 * 4) };
-  check("empty chain and oversized grid return the same payload", applyVolumeProcessingChain(raw, [], {}) === raw && applyVolumeProcessingChain(oversized, [volumeNodeValue(remap)], {}) === oversized && VOLUME_CPU_MAX_CELLS === 64 ** 3);
+  const oversized = { res: 73, cells: 73 ** 3, fields: new Float32Array(73 ** 3 * 4), velocity: new Float32Array(73 ** 3 * 4) };
+  const atLimit = { res: 72, cells: 72 ** 3, fields: new Float32Array(72 ** 3 * 4), velocity: new Float32Array(72 ** 3 * 4) };
+  check("empty chain and oversized grid return the same payload, 72³ runs and 73³ skips", applyVolumeProcessingChain(raw, [], {}) === raw && applyVolumeProcessingChain(oversized, [volumeNodeValue(remap)], {}) === oversized && applyVolumeProcessingChain(atLimit, [volumeNodeValue(remap)], {}) !== atLimit && VOLUME_CPU_MAX_CELLS === 72 ** 3);
   const hotBlend = { id: 11, type: "volume_blend", on: true, mode: "mix", factor: 0, blend_smoke: true, blend_temperature: true, blend_age: true };
   const hotWires = { nodes: [sim, { id: 12, type: "emitter" }, hotBlend, render], links: [flow(1, 11, "volume"), flow(1, 11, "simulation"), flow(11, 4, "volume")] };
   const hotOut = applyVolumeProcessingChain(makePayload([0.5, 5, 0.2]), [volumeNodeValue(hotBlend, hotWires)], {});
