@@ -83,7 +83,11 @@ impl MidiFile {
     /// one desktop `Note` (16 bytes) per note plus the UTF-8 track name bytes.
     pub fn runtime_bytes(&self) -> u64 {
         self.notes.len() as u64 * std::mem::size_of::<Note>() as u64
-            + self.tracks.iter().map(|name| name.len() as u64).sum::<u64>()
+            + self
+                .tracks
+                .iter()
+                .map(|name| name.len() as u64)
+                .sum::<u64>()
     }
 
     /// Reads the bytes of a Standard MIDI File.

@@ -1035,7 +1035,11 @@ impl MidiImportParams {
     /// Runtime bytes kept for the loaded notes and track names.
     pub fn runtime_bytes(&self) -> u64 {
         self.notes.len() as u64 * std::mem::size_of::<crate::midi::Note>() as u64
-            + self.tracks.iter().map(|name| name.len() as u64).sum::<u64>()
+            + self
+                .tracks
+                .iter()
+                .map(|name| name.len() as u64)
+                .sum::<u64>()
     }
 
     /// True when the node should read a file.
