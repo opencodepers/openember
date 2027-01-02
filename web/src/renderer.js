@@ -205,7 +205,40 @@ uniform vec4 uVolLightPos[4];
 uniform vec4 uVolLightDir[4];
 uniform vec4 uVolLightCol[4];
 uniform vec4 uVolLightShape[4];
+// v0.76.0 item 4: 8-bit atlas emulation for the precision measurement. When
+// on, the WebGL 2 shader reads voxels nearest-neighbour and quantises density,
+// temperature, fuel, age, velocity and pressure exactly like the WebGL 1
+// 8-bit atlases; normal rendering leaves it 0.
+uniform float uAtlasQuant;
 out vec4 outColor;
+
+float atlasQ8(float v) {
+  return floor(clamp(v, 0.0, 1.0) * 255.0 + 0.5) / 255.0;
+}
+vec4 sampleFields(vec3 uv) {
+  if (uAtlasQuant < 0.5) return texture(uFields, uv);
+  vec3 size = vec3(textureSize(uFields, 0));
+  ivec3 p = ivec3(clamp(floor(clamp(uv, 0.001, 0.999) * size), vec3(0.0), size - vec3(1.0)));
+  vec4 f = texelFetch(uFields, p, 0);
+  return vec4(
+    atlasQ8(max(f.r, 0.0) / 4.0) * 4.0,
+    atlasQ8(max(f.g, 0.0) / 8.0) * 8.0,
+    atlasQ8(max(f.b, 0.0) / 4.0) * 4.0,
+    atlasQ8(max(f.a, 0.0) / 4.0) * 4.0);
+}
+vec4 sampleVel(vec3 uv) {
+  if (uAtlasQuant < 0.5) return texture(uVel, uv);
+  vec3 size = vec3(textureSize(uVel, 0));
+  ivec3 p = ivec3(clamp(floor(clamp(uv, 0.001, 0.999) * size), vec3(0.0), size - vec3(1.0)));
+  vec4 v = texelFetch(uVel, p, 0);
+  float encX = atlasQ8(clamp(v.x / 16.0, -1.0, 1.0) * 0.5 + 0.5) * 2.0 - 1.0;
+  float encY = atlasQ8(clamp(v.y / 16.0, -1.0, 1.0) * 0.5 + 0.5) * 2.0 - 1.0;
+  float encZ = atlasQ8(clamp(v.z / 16.0, -1.0, 1.0) * 0.5 + 0.5) * 2.0 - 1.0;
+  float scale = max(uPressureScale, 1.0e-4);
+  float pn = atlasQ8(clamp(v.w / scale, -1.0, 1.0) * 0.5 + 0.5) * 2.0 - 1.0;
+  pn = abs(pn) < 0.002 ? 0.0 : pn;
+  return vec4(encX * 16.0, encY * 16.0, encZ * 16.0, pn * scale);
+}
 
 float hash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -325,7 +358,7 @@ float floorShadow(vec3 p, vec3 ld) {
     q += ld * 0.24;
     vec3 uvw = q / WORLD + 0.5;
     if (uvw.x < 0.0 || uvw.y < 0.0 || uvw.z < 0.0 || uvw.x > 1.0 || uvw.y > 1.0 || uvw.z > 1.0) break;
-    tau += max(texture(uFields, uvw).r, 0.0);
+    tau += max(sampleFields(uvw).r, 0.0);
   }
   return exp(-tau * 1.6);
 }
@@ -364,7 +397,7 @@ float shadowAt(vec3 p, vec3 ld) {
     vec3 q = p + ld * (ds * (float(i) + 0.6));
     vec3 uvw = q / WORLD + 0.5;
     if (any(lessThan(uvw, vec3(0.0))) || any(greaterThan(uvw, vec3(1.0)))) break;
-    tau += max(texture(uFields, uvw).r, 0.0);
+    tau += max(sampleFields(uvw).r, 0.0);
   }
   return exp(-tau * 4.6);
 }
@@ -389,7 +422,7 @@ float densitySelfShadow(vec3 position, float jitter) {
   for (int i = 0; i < 16; i++) {
     if (i >= steps) break;
     if (any(lessThan(point, vec3(-HALF_BOX))) || any(greaterThan(point, vec3(HALF_BOX)))) break;
-    float d = max(texture(uFields, point / WORLD + 0.5).r, 0.0);
+    float d = max(sampleFields(point / WORLD + 0.5).r, 0.0);
     optical += d * (1.0 + 0.8 * d) * (1.0 + 0.5 * uAbsorb);
     point += light * stepLen;
   }
@@ -456,7 +489,7 @@ vec3 volumeLightAt(vec3 point, vec3 viewDir, float jitter) {
       for (int s = 0; s < 16; s++) {
         if (s >= steps) break;
         if (any(lessThan(p, vec3(-HALF_BOX))) || any(greaterThan(p, vec3(HALF_BOX)))) break;
-        optical += max(texture(uFields, p / WORLD + 0.5).r, 0.0) * (1.0 + uAbsorb * 0.35);
+        optical += max(sampleFields(p / WORLD + 0.5).r, 0.0) * (1.0 + uAbsorb * 0.35);
         p += toLight * march;
       }
       shadow = exp(-optical * march * densityScale * 1.35);
@@ -516,12 +549,12 @@ void main() {
         if (uDetail > 0.0) {
           // Render-time detail pass: warp the sample with curl noise driven by
           // the velocity field, so fine wisps appear above the grid resolution.
-          vec3 vel0 = texture(uVel, clamp(uv, 0.001, 0.999)).xyz;
+          vec3 vel0 = sampleVel(clamp(uv, 0.001, 0.999)).xyz;
           vec3 wp = p * 6.0 + vel0 * 0.55 + vec3(0.0, -uTime * 1.1, 0.0);
           p += curlField(wp) * (uDetail * 0.010);
           uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
         }
-        vec4 f = texture(uFields, uv);
+        vec4 f = sampleFields(uv);
         float dens = max(f.r, 0.0);
         if (dens > 0.0004) {
           float temp = max(f.g, 0.0);
@@ -535,7 +568,7 @@ void main() {
           // is dark and occludes the sky, the hot core stays bright.
           float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
           float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
-          vec3 fire = flameColour(temp, dens, p, texture(uVel, uv).xyz, f.a) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
+          vec3 fire = flameColour(temp, dens, p, sampleVel(uv).xyz, f.a) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
           // Blue chemiluminescence at the base: fresh fuel, cooler gas.
           float blueArg = (temp - 1.2) / 0.6;
           // Square the argument directly: pow(x, 2.0) with a negative base is
@@ -563,7 +596,7 @@ void main() {
         float t = tS + (float(i) + jitter) * dt;
         vec3 p = ro + rd * t;
         vec3 uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
-        float dens = max(texture(uFields, uv).r, 0.0);
+        float dens = max(sampleFields(uv).r, 0.0);
         float a = 1.0 - exp(-dens * dt * 5.0);
         vec3 c = mix(vec3(0.10, 0.34, 0.88), vec3(0.82, 0.94, 1.0), clamp(dens * 0.7, 0.0, 1.0));
         acc += T * c * a * 1.7;
@@ -575,7 +608,7 @@ void main() {
         float t = tS + (float(i) + jitter) * dt;
         vec3 p = ro + rd * t;
         vec3 uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
-        vec4 f = texture(uFields, uv);
+        vec4 f = sampleFields(uv);
         float dens = max(f.r, 0.0);
         float temp = max(f.g, 0.0);
         float tn = clamp(temp / 4.5, 0.0, 1.0);
@@ -588,7 +621,7 @@ void main() {
         float t = tS + (float(i) + jitter) * dt;
         vec3 p = ro + rd * t;
         vec3 uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
-        vec3 v = texture(uVel, uv).xyz;
+        vec3 v = sampleVel(uv).xyz;
         float speed = length(v);
         float a = 1.0 - exp(-speed * 0.30 * dt * 5.0);
         vec3 c = v / max(speed, 0.001) * 0.5 + 0.5;
@@ -603,12 +636,12 @@ void main() {
         vec3 p = ro + rd * t;
         vec3 uv = p / WORLD + 0.5;
         if (uDetail > 0.0) {
-          vec3 vel0 = texture(uVel, clamp(uv, 0.001, 0.999)).xyz;
+          vec3 vel0 = sampleVel(clamp(uv, 0.001, 0.999)).xyz;
           vec3 wp = p * 6.0 + vel0 * 0.55 + vec3(0.0, -uTime * 1.1, 0.0);
           p += curlField(wp) * (uDetail * 0.010);
           uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
         }
-        vec4 f = texture(uFields, uv);
+        vec4 f = sampleFields(uv);
         float dens = max(f.r, 0.0);
         if (dens > 0.0004) {
           float temp = max(f.g, 0.0);
@@ -618,7 +651,7 @@ void main() {
           float heatGate = smoothstep(0.12, 0.50, tnorm) * smoothstep(0.0004, 0.012, dens);
           float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
           float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
-          vec3 fire = flameColour(temp, dens, p, texture(uVel, uv).xyz, f.a) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
+          vec3 fire = flameColour(temp, dens, p, sampleVel(uv).xyz, f.a) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
           float blueArg = (temp - 1.2) / 0.6;
           // Square the argument directly: pow(x, 2.0) with a negative base is
           // undefined in GLSL (IEEE NaN on some GPU compilers), which poisoned
@@ -638,7 +671,7 @@ void main() {
         float t = tS + (float(i) + jitter) * dt;
         vec3 p = ro + rd * t;
         vec3 uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
-        float dens = max(texture(uFields, uv).r, 0.0);
+        float dens = max(sampleFields(uv).r, 0.0);
         float span = max(tF - tS, 0.0001);
         float d = clamp((t - tS) / span, 0.0, 1.0);
         float a = 1.0 - exp(-dens * dt * 8.0);
@@ -657,7 +690,7 @@ void main() {
         float t = tS + (float(i) + jitter) * dt;
         vec3 p = ro + rd * t;
         vec3 uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
-        float fuel = max(texture(uFields, uv).b, 0.0);
+        float fuel = max(sampleFields(uv).b, 0.0);
         if (fuel > 0.0004) {
           float segment = exp(-fuel * 0.05 * dt);
           float weight = T * (1.0 - segment);
@@ -678,7 +711,7 @@ void main() {
         float t = tS + (float(i) + jitter) * dt;
         vec3 p = ro + rd * t;
         vec3 uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
-        vec4 f = texture(uFields, uv);
+        vec4 f = sampleFields(uv);
         float dens = max(f.r, 0.0);
         if (dens > 0.0004) {
           float temp = max(f.g, 0.0);
@@ -688,12 +721,12 @@ void main() {
           float weight = T * (1.0 - segment);
           optical += weight;
           float h = WORLD * 0.015;
-          float gx = texture(uFields, clamp((p + vec3(h, 0.0, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r
-            - texture(uFields, clamp((p - vec3(h, 0.0, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r;
-          float gy = texture(uFields, clamp((p + vec3(0.0, h, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r
-            - texture(uFields, clamp((p - vec3(0.0, h, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r;
-          float gz = texture(uFields, clamp((p + vec3(0.0, 0.0, h)) / WORLD + 0.5, 0.001, 0.999)).r
-            - texture(uFields, clamp((p - vec3(0.0, 0.0, h)) / WORLD + 0.5, 0.001, 0.999)).r;
+          float gx = sampleFields(clamp((p + vec3(h, 0.0, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r
+            - sampleFields(clamp((p - vec3(h, 0.0, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r;
+          float gy = sampleFields(clamp((p + vec3(0.0, h, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r
+            - sampleFields(clamp((p - vec3(0.0, h, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r;
+          float gz = sampleFields(clamp((p + vec3(0.0, 0.0, h)) / WORLD + 0.5, 0.001, 0.999)).r
+            - sampleFields(clamp((p - vec3(0.0, 0.0, h)) / WORLD + 0.5, 0.001, 0.999)).r;
           vec3 gradient = vec3(gx, gy, gz);
           vec3 normal = length(gradient) > 1.0e-7 ? -normalize(gradient) : -normalize(uLightDir);
           dataNormal += weight * normal;
@@ -712,7 +745,7 @@ void main() {
         float t = tS + (float(i) + jitter) * dt;
         vec3 p = ro + rd * t;
         vec3 uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
-        vec4 f = texture(uFields, uv);
+        vec4 f = sampleFields(uv);
         float dens = max(f.r, 0.0);
         if (dens > 0.0004) {
           float temp = max(f.g, 0.0);
@@ -721,7 +754,7 @@ void main() {
           float segment = exp(-dens * (1.0 + soot * 0.9) * uAbsorb * 0.35 * dt);
           float weight = T * (1.0 - segment);
           optical += weight;
-          dataFlow += weight * texture(uVel, uv).xyz;
+          dataFlow += weight * sampleVel(uv).xyz;
           T *= segment;
           if (T < 0.012) break;
         }
@@ -737,7 +770,7 @@ void main() {
         float t = tS + (float(i) + jitter) * dt;
         vec3 p = ro + rd * t;
         vec3 uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
-        vec4 f = texture(uFields, uv);
+        vec4 f = sampleFields(uv);
         float dens = max(f.r, 0.0);
         if (dens > 0.0004) {
           float temp = max(f.g, 0.0);
@@ -763,7 +796,7 @@ void main() {
         float t = tS + (float(i) + jitter) * dt;
         vec3 p = ro + rd * t;
         vec3 uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
-        vec4 f = texture(uFields, uv);
+        vec4 f = sampleFields(uv);
         float dens = max(f.r, 0.0);
         if (dens > 0.0004) {
           float temp = max(f.g, 0.0);
@@ -772,7 +805,7 @@ void main() {
           float segment = exp(-dens * (1.0 + soot * 0.9) * uAbsorb * 0.35 * dt);
           float weight = T * (1.0 - segment);
           optical += weight;
-          dataPressure += weight * texture(uVel, uv).w;
+          dataPressure += weight * sampleVel(uv).w;
           T *= segment;
           if (T < 0.012) break;
         }
@@ -804,7 +837,7 @@ void main() {
         float t = tS + (float(i) + jitter) * dt;
         vec3 p = ro + rd * t;
         vec3 uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
-        vec4 f = texture(uFields, uv);
+        vec4 f = sampleFields(uv);
         float dens = max(f.r, 0.0);
         if (dens > 0.0004) {
           float temp = max(f.g, 0.0);
@@ -812,12 +845,12 @@ void main() {
           float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
           float segment = exp(-dens * (1.0 + soot * 0.9) * uAbsorb * 0.35 * dt);
           float alpha = 1.0 - segment;
-          float top = exp(-max(texture(uFields, clamp((p + vec3(0.0, reach, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r, 0.0) * 8.0);
-          float bottom = exp(-max(texture(uFields, clamp((p - vec3(0.0, reach, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r, 0.0) * 8.0);
-          float left = exp(-max(texture(uFields, clamp((p - vec3(reach, 0.0, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r, 0.0) * 8.0);
-          float right = exp(-max(texture(uFields, clamp((p + vec3(reach, 0.0, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r, 0.0) * 8.0);
-          float back = exp(-max(texture(uFields, clamp((p - vec3(0.0, 0.0, reach)) / WORLD + 0.5, 0.001, 0.999)).r, 0.0) * 8.0);
-          float front = exp(-max(texture(uFields, clamp((p + vec3(0.0, 0.0, reach)) / WORLD + 0.5, 0.001, 0.999)).r, 0.0) * 8.0);
+          float top = exp(-max(sampleFields(clamp((p + vec3(0.0, reach, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r, 0.0) * 8.0);
+          float bottom = exp(-max(sampleFields(clamp((p - vec3(0.0, reach, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r, 0.0) * 8.0);
+          float left = exp(-max(sampleFields(clamp((p - vec3(reach, 0.0, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r, 0.0) * 8.0);
+          float right = exp(-max(sampleFields(clamp((p + vec3(reach, 0.0, 0.0)) / WORLD + 0.5, 0.001, 0.999)).r, 0.0) * 8.0);
+          float back = exp(-max(sampleFields(clamp((p - vec3(0.0, 0.0, reach)) / WORLD + 0.5, 0.001, 0.999)).r, 0.0) * 8.0);
+          float front = exp(-max(sampleFields(clamp((p + vec3(0.0, 0.0, reach)) / WORLD + 0.5, 0.001, 0.999)).r, 0.0) * 8.0);
           vec3 six = vec3(top - 0.5 * bottom, left - 0.5 * right, back - 0.5 * front);
           vec3 lit = max(six, vec3(0.0)) * 2.0;
           scattered += trans * alpha * albedo * lit * phase * uSixTint;
@@ -840,7 +873,7 @@ void main() {
         float t = tS + (float(i) + jitter) * dt;
         vec3 p = ro + rd * t;
         vec3 uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
-        vec4 f = texture(uFields, uv);
+        vec4 f = sampleFields(uv);
         float dens = max(f.r, 0.0);
         if (dens > 0.0004) {
           float temp = max(f.g, 0.0);
@@ -855,7 +888,7 @@ void main() {
           float heatGate = smoothstep(0.12, 0.50, tnormE) * smoothstep(0.0004, 0.012, dens);
           float coolingE = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
           float sootE = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * coolingE * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
-          vec3 fire = flameColour(temp, dens, p, texture(uVel, uv).xyz, f.a) * (heatGate * (1.0 - 0.45 * sootE) * (0.55 + 0.45 * reaction));
+          vec3 fire = flameColour(temp, dens, p, sampleVel(uv).xyz, f.a) * (heatGate * (1.0 - 0.45 * sootE) * (0.55 + 0.45 * reaction));
           float blueArg = (temp - 1.2) / 0.6;
           // Square the argument directly: pow(x, 2.0) with a negative base is
           // undefined in GLSL (IEEE NaN on some GPU compilers), which poisoned
@@ -866,7 +899,7 @@ void main() {
           float emitW = T * max(fire.r, max(fire.g, fire.b)) * uEmission * 13.0 * dt;
           float weight = T * (1.0 - segment) + emitW;
           optical += weight;
-          vec3 vel = texture(uVel, uv).xyz;
+          vec3 vel = sampleVel(uv).xyz;
           vec3 p1 = p + vel * uFrameSeconds;
           vec3 d0 = p - uRo;
           float z0 = max(dot(d0, uFwd), 1.0e-3);
@@ -891,7 +924,7 @@ void main() {
         float t = tS + (float(i) + jitter) * dt;
         vec3 p = ro + rd * t;
         vec3 uv = clamp(p / WORLD + 0.5, 0.001, 0.999);
-        vec4 f = texture(uFields, uv);
+        vec4 f = sampleFields(uv);
         float dens = max(f.r, 0.0);
         if (dens > 0.0004) {
           float temp = max(f.g, 0.0);
@@ -2071,7 +2104,7 @@ export class VolumeRenderer {
    * Draws one frame.
    * camera: { yaw, pitch, zoom } ; look: renderer settings ; view: 0..3
    */
-  render({ camera, look, view = 0, steps = 64, shadowSteps = 2, time = 0, sprites = null, toneMap = 0 }) {
+  render({ camera, look, view = 0, steps = 64, shadowSteps = 2, time = 0, sprites = null, toneMap = 0, atlasQuant = false }) {
     const gl = this.gl;
     this.shadowBuildMsThisFrame = 0;
     gl.useProgram(this.program);
@@ -2214,6 +2247,7 @@ export class VolumeRenderer {
     gl.uniform3fv(u.uBgTop, look.bgTop ?? [0.1, 0.13, 0.17]);
     gl.uniform3fv(u.uBgBottom, look.bgBottom ?? [0.03, 0.04, 0.055]);
     gl.uniform1f(u.uTime, time);
+    if (u.uAtlasQuant) gl.uniform1f(u.uAtlasQuant, atlasQuant ? 1 : 0);
     // WebGL 1 draws the four base views plus Pressure (12) and Six Point (13);
     // the remaining extra AOV passes fall back to Render.
     gl.uniform1i(u.uMode, this.isGL2 ? view : ((view <= 3 || view === 12 || view === 13) ? view : 0));

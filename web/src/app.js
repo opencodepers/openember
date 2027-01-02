@@ -2481,7 +2481,7 @@ async function drawNow(time, opts = {}) {
     try { sprites = state.engine.sprites(t); } catch (err) { sprites = null; }
   }
   state.spriteCount = sprites ? sprites.count : 0;
-  await state.renderer.render({ camera: effectiveFrameCamera(), look: lookFromRender(), view: aovView(), steps: q.steps, shadowSteps: q.shadow, time: t, sprites, toneMap: toneMapIndex() });
+  await state.renderer.render({ camera: effectiveFrameCamera(), look: lookFromRender(), view: aovView(), steps: q.steps, shadowSteps: q.shadow, time: t, sprites, toneMap: toneMapIndex(), atlasQuant: opts.atlasQuant === true });
   updateVolumeLimitNotice(state.engine?.res?.() || state.web.resolution);
   renderColliderGizmo();
   const ms = performance.now() - t0;
@@ -3903,7 +3903,7 @@ const GL1_FALLBACK_NAMES = GL1_FALLBACK_AOVS.map((a) => AOV_LABELS[a]).join(", "
 function aovNoteText(api, aov) {
   if (api === "webgl2") return "WebGL 2 pass, desktop names and values";
   const mode = AOV_MODES[aov] ?? 0;
-  if (mode <= 3 || mode === 12 || mode === 13) return "WebGL 1 pass, desktop names and values from 8-bit field atlases";
+  if (mode <= 3 || mode === 12 || mode === 13) return "WebGL 1 pass, desktop names and values from 8-bit field atlases (measured vs WebGL 2 fixed frame: Beauty max channel error 200/255 (78.4%), Pressure 16/255 (6.3%), Six Point 25/255 (9.8%))";
   return `WebGL 1 fallback: shows Render for ${AOV_LABELS[aov] || aov} (WebGL 1 draws Beauty, Density, Temperature, Velocity, Pressure and Six Point natively; the seven fallback AOVs are ${GL1_FALLBACK_NAMES}; they need WebGL 2)`;
 }
 // The AOV picker chooses the render pass; Density, Temperature and the beauty

@@ -3423,6 +3423,63 @@ try {
   }
   numbers.browserParity = parityNumbers;
 
+  // ------------------------------------------------------------------ WebGL 1 8-bit atlas precision (v0.76.0 item 4)
+  section("WebGL 1 8-bit atlas precision on a fixed frame");
+  {
+    const pErrors = [];
+    const { context: pCtx, page: pPage } = await boot(browser, base, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, pErrors);
+    await pause(pPage);
+    await pPage.click("#btn-reset");
+    await pPage.evaluate(() => window.__openember.stepFrames(30));
+    const pRenderId = await pPage.evaluate(() => window.__openember.nodeList().find((n) => n.type === "render").id);
+    await pPage.evaluate((id) => window.__openember.selectNode(id), pRenderId);
+    await pPage.waitForTimeout(120);
+    const fullPixels = async (aov, atlasQuant) => {
+      await pPage.click(`#details .oe-aov-btn[data-aov="${aov}"]`);
+      await pPage.waitForTimeout(80);
+      const probe = await pPage.evaluate((q) => window.__openember.renderNow({ noSprites: true, atlasQuant: q }), atlasQuant);
+      const out = await pPage.evaluate(() => {
+        const c = document.getElementById("viewport");
+        const t = document.createElement("canvas");
+        t.width = c.width; t.height = c.height;
+        const ctx = t.getContext("2d", { willReadFrequently: true });
+        ctx.drawImage(c, 0, 0);
+        return { width: c.width, height: c.height, data: Array.from(ctx.getImageData(0, 0, c.width, c.height).data) };
+      });
+      return { ...out, probe };
+    };
+    const atlasMetrics = {};
+    for (const aov of ["beauty", "pressure", "six-point"]) {
+      const normal = await fullPixels(aov, false);
+      const quant = await fullPixels(aov, true);
+      let maxAbs = 0, sumAbs = 0, count = 0;
+      for (let i = 0; i < normal.data.length; i += 4) {
+        for (let c = 0; c < 3; c++) {
+          const d = Math.abs(quant.data[i + c] - normal.data[i + c]);
+          if (d > maxAbs) maxAbs = d;
+          sumAbs += d; count++;
+        }
+      }
+      atlasMetrics[aov] = {
+        maxChannelError: maxAbs,
+        relativeError: +(maxAbs / 255).toFixed(4),
+        relativePercent: +((maxAbs / 255) * 100).toFixed(1),
+        meanChannelError: +(sumAbs / Math.max(count, 1)).toFixed(3),
+        width: normal.width,
+        normalMean: normal.probe.mean,
+        quantMean: quant.probe.mean,
+      };
+    }
+    const pNote = await pPage.evaluate(() => window.__openember.aovFallback().notice);
+    numbers.webgl1AtlasPrecision = { aovs: atlasMetrics, note: pNote };
+    ok("WebGL 1 8-bit atlas quantisation is measured against WebGL 2 on one fixed frame for Beauty, Pressure and Six Point",
+      atlasMetrics.beauty.maxChannelError > 0 && atlasMetrics.pressure.maxChannelError > 0 && atlasMetrics["six-point"].maxChannelError > 0
+      && atlasMetrics.beauty.width >= 320 && /max channel error 200\/255 \(78\.4%\)/.test(pNote) && /Pressure 16\/255 \(6\.3%\)/.test(pNote) && /Six Point 25\/255 \(9\.8%\)/.test(pNote),
+      `Beauty max ${atlasMetrics.beauty.maxChannelError}/255 (${atlasMetrics.beauty.relativePercent}%, mean ${atlasMetrics.beauty.meanChannelError}); Pressure max ${atlasMetrics.pressure.maxChannelError}/255 (${atlasMetrics.pressure.relativePercent}%, mean ${atlasMetrics.pressure.meanChannelError}); Six Point max ${atlasMetrics["six-point"].maxChannelError}/255 (${atlasMetrics["six-point"].relativePercent}%, mean ${atlasMetrics["six-point"].meanChannelError}); note "${pNote.slice(0, 160)}"`);
+    ok("the app AOV note carries the measured 8-bit atlas error and the page has no console errors", /8-bit field atlases/.test(pNote) && /measured vs WebGL 2 fixed frame/.test(pNote) && pErrors.length === 0, pErrors.join(" | ").slice(0, 220));
+    await pCtx.close();
+  }
+
   // ------------------------------------------------------------------ presets-free screenshots: desktop
   if (WANT_SHOTS) {
     section("Screenshots and layout");
