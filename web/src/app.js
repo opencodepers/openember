@@ -6326,6 +6326,17 @@ const api = {
   solverProject: () => JSON.parse(projectWithModulation()),
   colourValue: (id) => colourNodeValue(graph(), Number(id)),
   volumeChain: () => volumeProcessingChain(graph()).map((p) => ({ id: p.id, type: p.type, kind: p.kind })),
+  volumeChainFastPath: async (fastPath = "") => {
+    const evaluated = clone(state.project.document).graph;
+    applyGenericWrites(evaluated, state.frame || 0, nodeValueFps());
+    const chain = volumeProcessingChain(evaluated);
+    const time = (state.frame || 0) / Math.max(1, nodeValueFps());
+    const maxCells = Number(state.volumeMaxCells) || VOLUME_CPU_MAX_CELLS;
+    if (!state.solver.enabled || !state.solver.client) throw new Error("volumeChainFastPath needs the solver worker");
+    const r = await state.solver.client.call("volume-chain", { chain, time, raw: solverRaw(), maxCells, fastPath: String(fastPath || "") });
+    const stats = payloadFieldStats(r.payload);
+    return { fastPath: String(fastPath || ""), processMs: +Number(r.processMs || 0).toFixed(2), cells: r.cells, applied: r.applied !== false, stats };
+  },
   volumeProcessing: () => ({ maxCells: Number(state.volumeMaxCells) || VOLUME_CPU_MAX_CELLS, defaultMaxCells: VOLUME_CPU_MAX_CELLS, chain: volumeProcessingChain(graph()).map((p) => ({ id: p.id, type: p.type, kind: p.kind })), last: state.volumePass || null, solverWorker: Boolean(state.solver.enabled), second: Boolean(state.solver.enabled ? state.solver.second : state.secondActive) }),
   aovFallback: () => {
     const mode = aovView();
