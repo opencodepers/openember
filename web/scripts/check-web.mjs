@@ -54,6 +54,17 @@ async function grabDownload(page, trigger, timeout = 180000) {
   return { name, path: dest, buf: fs.readFileSync(dest) };
 }
 
+async function viewportPixels48(page) {
+  return page.evaluate(() => {
+    const c = document.getElementById("viewport");
+    const t = document.createElement("canvas");
+    t.width = 48; t.height = 32;
+    const ctx = t.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(c, 0, 0, 48, 32);
+    return Array.from(ctx.getImageData(0, 0, 48, 32).data);
+  });
+}
+
 async function boot(browser, url, contextOptions, errors, initScript = null) {
   const context = await browser.newContext({ acceptDownloads: true, ...contextOptions });
   if (initScript) await context.addInitScript(initScript);
@@ -943,23 +954,73 @@ try {
 
   // ---- all scenes + new plume
   section("Scenes");
+  // v0.73.0 flame shader guard: SwiftShader squares a negative-base pow, so
+  // the pixel check below cannot catch a regression on real GPU compilers.
+  // Assert the shipping shader source squares the blue-band argument directly.
+  const rendererSource = fs.readFileSync(path.join(here, "..", "src", "renderer.js"), "utf8");
+  const blueSquareCount = (rendererSource.match(/exp\(-blueArg \* blueArg\)/g) || []).length;
+  ok("shader source squares the blue emission band directly and has no negative-base pow", blueSquareCount === 4 && !/pow\s*\(\s*\(temp\s*-\s*1\.2\)/.test(rendererSource),
+    `${blueSquareCount} direct exp(-blueArg * blueArg) uses; negative-base pow present: ${/pow\s*\(\s*\(temp\s*-\s*1\.2\)/.test(rendererSource)}`);
   const sceneStats = [];
-  for (const id of [...PRESETS, "__new__"]) {
+  const aboveBgFor = async (id) => {
     await page.selectOption("#preset-select", id);
     await page.waitForFunction((p) => { const s = window.__openember.status(); return !s.loading && s.preset === p; }, id, { timeout: 30000 });
     await pause(page);
-    await page.evaluate(() => window.__openember.stepFrames(20));
+    // Reset to frame 0 so autoplay cannot leave a plume in the baseline. The
+    // frame-0 Render view is the empty volume background (sky + checker ground)
+    // at the same camera. Sampled region: the whole viewport canvas, downsampled
+    // to 48x32.
+    await page.click("#btn-reset");
+    await page.waitForFunction(() => { const s = window.__openember.status(); return s.frame === 0 && !s.loading; }, null, { timeout: 30000 });
+    await page.evaluate(() => window.__openember.renderNow({ noSprites: true }));
+    const bgPixels = await viewportPixels48(page);
+    return bgPixels;
+  };
+  for (const id of [...PRESETS, "__new__"]) {
+    const bgPixels = await aboveBgFor(id);
+    await page.evaluate(() => window.__openember.stepFrames(30));
     const s = await page.evaluate(() => window.__openember.status());
     const f = await page.evaluate(() => window.__openember.fields());
     const look = await page.evaluate(() => window.__openember.look());
     const p = await page.evaluate(() => window.__openember.renderNow());
-    const row = { id, nodes: s.nodes, emitters: s.emitters, res: s.res, densitySum: f.densitySum, temperatureMax: f.temperatureMax, speedMax: f.speedMax, stepMs: s.stepMs, substeps: s.substeps, adaptive: s.sim?.adaptive_substeps, probeMean: p.mean, brightPixels: p.brightPixels, warmPixels: p.warmPixels, emission: look.emissionStrength };
+    const pixels = await viewportPixels48(page);
+    let aboveBg = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const l = (pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3;
+      const bl = (bgPixels[i] + bgPixels[i + 1] + bgPixels[i + 2]) / 3;
+      if (l > bl + 12) aboveBg++;
+    }
+    const row = { id, nodes: s.nodes, emitters: s.emitters, res: s.res, densitySum: f.densitySum, temperatureMax: f.temperatureMax, speedMax: f.speedMax, stepMs: s.stepMs, substeps: s.substeps, adaptive: s.sim?.adaptive_substeps, probeMean: p.mean, brightPixels: p.brightPixels, warmPixels: p.warmPixels, emission: look.emissionStrength, aboveBackgroundPixels: aboveBg };
     sceneStats.push(row);
     const warmExpected = look.emissionStrength > 0.1;
     const pass = s.res === 32 && s.nodes >= 3 && s.emitters >= 1 && f.densitySum > 0.02 && f.temperatureMax > 0.1 && p.brightPixels > 5 && (!warmExpected || p.warmPixels > 0);
     ok(`scene ${id}: loads, steps and renders`, pass,
       `${s.nodes} nodes, ${s.emitters} emitters; density ${f.densitySum}, Tmax ${f.temperatureMax}; ${p.mean} mean, ${p.warmPixels} warm px; ${s.stepMs.toFixed(1)} ms/step, ${s.substeps} substep(s)`);
+    if (id !== "__new__") {
+      ok(`scene ${id}: Render view draws above the background`, aboveBg >= 8,
+        `${aboveBg} of 1536 sampled 48x32 pixels are >12/255 brighter than the frame-0 background`);
+    }
   }
+  // The two remaining shipped presets (particle-sparks and twin-domain) are
+  // built and selectable too; gate their Render view above the background as
+  // well without changing the adaptive-substep fixtures below.
+  const shippedExtra = [];
+  for (const id of ["particle-sparks", "twin-domain"]) {
+    const bgPixels = await aboveBgFor(id);
+    await page.evaluate(() => window.__openember.stepFrames(20));
+    const p = await page.evaluate(() => window.__openember.renderNow());
+    const pixels = await viewportPixels48(page);
+    let aboveBg = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      const l = (pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3;
+      const bl = (bgPixels[i] + bgPixels[i + 1] + bgPixels[i + 2]) / 3;
+      if (l > bl + 12) aboveBg++;
+    }
+    shippedExtra.push({ id, aboveBackgroundPixels: aboveBg, probeMean: p.mean });
+    ok(`scene ${id}: Render view draws above the background`, aboveBg >= 8,
+      `${aboveBg} of 1536 sampled 48x32 pixels are >12/255 brighter than the frame-0 background`);
+  }
+  numbers.scenesExtra = shippedExtra;
   numbers.scenes = sceneStats;
   const fast = sceneStats.filter((r) => ["fireball", "explosion-breakdown", "jet-afterburner"].includes(r.id));
   const slow = sceneStats.find((r) => r.id === "campfire-night");

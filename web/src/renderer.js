@@ -528,7 +528,11 @@ void main() {
           float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
           vec3 fire = flameColour(temp, dens, p, texture(uVel, uv).xyz, f.a) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
           // Blue chemiluminescence at the base: fresh fuel, cooler gas.
-          float blueBand = exp(-pow((temp - 1.2) / 0.6, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
+          float blueArg = (temp - 1.2) / 0.6;
+          // Square the argument directly: pow(x, 2.0) with a negative base is
+          // undefined in GLSL (IEEE NaN on some GPU compilers), which poisoned
+          // the whole flame term in Render view for cool smoke samples.
+          float blueBand = exp(-blueArg * blueArg) * reaction * smoothstep(0.02, 0.25, dens + fuel);
           fire += vec3(0.10, 0.36, 1.0) * (blueBand * 1.6 * heatGate);
           float hotCore = smoothstep(1.35, 2.35, temp);
           fire *= (1.0 - 0.45 * soot) * (1.0 + 2.2 * uSplit * hotCore) / max(0.15, 1.0 - 0.85 * uSplit * hotCore);
@@ -606,7 +610,11 @@ void main() {
           float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
           float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
           vec3 fire = flameColour(temp, dens, p, texture(uVel, uv).xyz, f.a) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
-          float blueBand = exp(-pow((temp - 1.2) / 0.6, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
+          float blueArg = (temp - 1.2) / 0.6;
+          // Square the argument directly: pow(x, 2.0) with a negative base is
+          // undefined in GLSL (IEEE NaN on some GPU compilers), which poisoned
+          // the whole flame term in Render view for cool smoke samples.
+          float blueBand = exp(-blueArg * blueArg) * reaction * smoothstep(0.02, 0.25, dens + fuel);
           fire += vec3(0.10, 0.36, 1.0) * (blueBand * 1.6 * heatGate);
           float hotCore = smoothstep(1.35, 2.35, temp);
           fire *= (1.0 - 0.45 * soot) * (1.0 + 2.2 * uSplit * hotCore) / max(0.15, 1.0 - 0.85 * uSplit * hotCore);
@@ -836,7 +844,11 @@ void main() {
           float coolingE = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
           float sootE = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * coolingE * clamp(dens * 1.2, 0.0, 1.0) * uSoot, 0.0, 1.0);
           vec3 fire = flameColour(temp, dens, p, texture(uVel, uv).xyz, f.a) * (heatGate * (1.0 - 0.45 * sootE) * (0.55 + 0.45 * reaction));
-          float blueBand = exp(-pow((temp - 1.2) / 0.6, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
+          float blueArg = (temp - 1.2) / 0.6;
+          // Square the argument directly: pow(x, 2.0) with a negative base is
+          // undefined in GLSL (IEEE NaN on some GPU compilers), which poisoned
+          // the whole flame term in Render view for cool smoke samples.
+          float blueBand = exp(-blueArg * blueArg) * reaction * smoothstep(0.02, 0.25, dens + fuel);
           fire += vec3(0.10, 0.36, 1.0) * (blueBand * 1.6 * heatGate);
           fire *= 1.0 - 0.45 * sootE;
           float emitW = T * max(fire.r, max(fire.g, fire.b)) * uEmission * 13.0 * dt;
@@ -1206,7 +1218,11 @@ void main() {
         float cooling = 1.0 - 0.80 * clamp((temp - 2.4) / 2.6, 0.0, 1.0);
         float soot = clamp(2.0 * 0.45 * smoothstep(0.22, 0.9, temp) * cooling * clamp(dens * 1.2, 0.0, 1.0), 0.0, 1.0);
         vec3 fire = flameColour(temp, dens, p, (atlasSample(uVel, uv).rgb * 2.0 - 1.0) * 16.0, atlasSample(uFields, uv).a * 4.0) * (heatGate * (1.0 - 0.45 * soot) * (0.55 + 0.45 * reaction));
-        float blueBand = exp(-pow((temp - 1.2) / 0.6, 2.0)) * reaction * smoothstep(0.02, 0.25, dens + fuel);
+        float blueArg = (temp - 1.2) / 0.6;
+          // Square the argument directly: pow(x, 2.0) with a negative base is
+          // undefined in GLSL (IEEE NaN on some GPU compilers), which poisoned
+          // the whole flame term in Render view for cool smoke samples.
+          float blueBand = exp(-blueArg * blueArg) * reaction * smoothstep(0.02, 0.25, dens + fuel);
         fire += vec3(0.10, 0.36, 1.0) * (blueBand * 1.6 * heatGate);
         float hotCore = smoothstep(1.35, 2.35, temp);
         fire *= (1.0 - 0.45 * soot) * (1.0 + 2.2 * uSplit * hotCore) / max(0.15, 1.0 - 0.85 * uSplit * hotCore);
