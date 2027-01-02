@@ -4278,7 +4278,16 @@ try {
     await cPage.waitForFunction(() => { const s = window.__openember.status(); return !s.loading && s.preset === "campfire-night"; }, null, { timeout: 30000 });
     await cPage.click("#btn-reset");
     await cPage.evaluate(() => window.__openember.stepFrames(30));
-    const renderColour = () => cPage.evaluate(() => window.__openember.renderNow({ noSprites: true }));
+    // Select the Render node before every capture so the details panel height
+    // (and with it the canvas backing height) is the same in each hash.
+    const renderColour = async () => {
+      await cPage.evaluate(() => {
+        const r = window.__openember.nodeList().find((n) => n.type === "render").id;
+        window.__openember.selectNode(r);
+      });
+      await cPage.waitForTimeout(60);
+      return cPage.evaluate(() => window.__openember.renderNow({ noSprites: true }));
+    };
     const cBase = await renderColour();
     const rampIds = await cPage.evaluate(() => {
       const id = window.__openember.addNode("colour_ramp");

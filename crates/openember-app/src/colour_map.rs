@@ -816,7 +816,9 @@ mod tests {
             (RampChannel::Density, 1, 1000.0, 0.0, 1000.0),
         ] {
             let mut graph = Graph::default();
-            let render = graph.add_node(NodeKind::Render(Default::default())).unwrap();
+            let render = graph
+                .add_node(NodeKind::Render(Default::default()))
+                .unwrap();
             let node = graph
                 .add_node(NodeKind::ColourRamp(ColourRampParams {
                     channel,
@@ -832,23 +834,65 @@ mod tests {
             assert!(quad(look.ramp[0], [first_pos, 0.0, 0.0, 1.0]));
             assert!(quad(
                 look.ramp[1],
-                [first_pos + (last_pos - first_pos) / 3.0, 0.666667, 0.333333, 0.333333]
+                [
+                    first_pos + (last_pos - first_pos) / 3.0,
+                    0.666667,
+                    0.333333,
+                    0.333333
+                ]
             ));
             assert!(quad(
                 look.ramp[2],
-                [first_pos + 2.0 * (last_pos - first_pos) / 3.0, 0.933333, 0.533333, 0.133333]
+                [
+                    first_pos + 2.0 * (last_pos - first_pos) / 3.0,
+                    0.933333,
+                    0.533333,
+                    0.133333
+                ]
             ));
             assert!(quad(look.ramp[3], [last_pos, 0.8, 0.6, 0.4]));
         }
         // Gradient Map: half strength, invert, inverted temperature.
         let map_cases = [
-            (0.5f32, false, RampChannel::Age, [[0.0, 0.0, 0.0, 0.5], [333.333333, 0.333333, 0.166667, 0.166667], [666.666667, 0.466667, 0.266667, 0.066667], [1000.0, 0.4, 0.3, 0.2]]),
-            (1.0, true, RampChannel::Age, [[0.0, 0.8, 0.6, 0.4], [333.333333, 0.933333, 0.533333, 0.133333], [666.666667, 0.666667, 0.333333, 0.333333], [1000.0, 0.0, 0.0, 1.0]]),
-            (1.0, true, RampChannel::Temperature, [[300.0, 0.8, 0.6, 0.4], [506.666667, 0.933333, 0.533333, 0.133333], [713.333333, 0.666667, 0.333333, 0.333333], [920.0, 0.0, 0.0, 1.0]]),
+            (
+                0.5f32,
+                false,
+                RampChannel::Age,
+                [
+                    [0.0, 0.0, 0.0, 0.5],
+                    [333.333333, 0.333333, 0.166667, 0.166667],
+                    [666.666667, 0.466667, 0.266667, 0.066667],
+                    [1000.0, 0.4, 0.3, 0.2],
+                ],
+            ),
+            (
+                1.0,
+                true,
+                RampChannel::Age,
+                [
+                    [0.0, 0.8, 0.6, 0.4],
+                    [333.333333, 0.933333, 0.533333, 0.133333],
+                    [666.666667, 0.666667, 0.333333, 0.333333],
+                    [1000.0, 0.0, 0.0, 1.0],
+                ],
+            ),
+            (
+                1.0,
+                true,
+                RampChannel::Temperature,
+                [
+                    [300.0, 0.8, 0.6, 0.4],
+                    [506.666667, 0.933333, 0.533333, 0.133333],
+                    [713.333333, 0.666667, 0.333333, 0.333333],
+                    [920.0, 0.0, 0.0, 1.0],
+                ],
+            ),
         ];
         for (strength, invert, channel, expected) in map_cases {
             let mut graph = Graph::default();
-            let render = graph.add_node(NodeKind::Render(Default::default())).unwrap();
+            let render = graph
+                .add_node(NodeKind::Render(Default::default()))
+                .unwrap();
             let ramp_node = graph
                 .add_node(NodeKind::ColourRamp(ColourRampParams {
                     channel,
@@ -856,7 +900,10 @@ mod tests {
                 }))
                 .unwrap();
             let map = graph
-                .add_node(NodeKind::GradientMap(GradientMapParams { strength, invert }))
+                .add_node(NodeKind::GradientMap(GradientMapParams {
+                    strength,
+                    invert,
+                }))
                 .unwrap();
             wire(&mut graph, ramp_node, map, PinKind::Colour);
             wire(&mut graph, map, render, PinKind::Colour);
@@ -868,21 +915,52 @@ mod tests {
         }
         // Colour Adjust: saturation 0, hue 90 and contrast 0 on the background.
         let adjust_cases = [
-            (ColourAdjustParams { saturation: 0.0, ..Default::default() }, [0.12651, 0.12651, 0.12651], [0.038957, 0.038957, 0.038957]),
-            (ColourAdjustParams { hue: 90.0, ..Default::default() }, [0.17, 0.11088, 0.15298], [0.055, 0.033275, 0.0479]),
-            (ColourAdjustParams { contrast: 0.0, ..Default::default() }, [0.5, 0.5, 0.5], [0.5, 0.5, 0.5]),
+            (
+                ColourAdjustParams {
+                    saturation: 0.0,
+                    ..Default::default()
+                },
+                [0.12651, 0.12651, 0.12651],
+                [0.038957, 0.038957, 0.038957],
+            ),
+            (
+                ColourAdjustParams {
+                    hue: 90.0,
+                    ..Default::default()
+                },
+                [0.17, 0.11088, 0.15298],
+                [0.055, 0.033275, 0.0479],
+            ),
+            (
+                ColourAdjustParams {
+                    contrast: 0.0,
+                    ..Default::default()
+                },
+                [0.5, 0.5, 0.5],
+                [0.5, 0.5, 0.5],
+            ),
         ];
         for (params, top, bottom) in adjust_cases {
             let mut graph = Graph::default();
-            let render = graph.add_node(NodeKind::Render(Default::default())).unwrap();
+            let render = graph
+                .add_node(NodeKind::Render(Default::default()))
+                .unwrap();
             let node = graph.add_node(NodeKind::ColourAdjust(params)).unwrap();
             wire(&mut graph, node, render, PinKind::Colour);
             let mut look = LookSettings::fire();
             look.background_top = [0.1, 0.13, 0.17];
             look.background_bottom = [0.03, 0.04, 0.055];
             assert!(apply(&graph, render, &mut look));
-            assert!(triple(look.background_top, top), "top {:?}", look.background_top);
-            assert!(triple(look.background_bottom, bottom), "bottom {:?}", look.background_bottom);
+            assert!(
+                triple(look.background_top, top),
+                "top {:?}",
+                look.background_top
+            );
+            assert!(
+                triple(look.background_bottom, bottom),
+                "bottom {:?}",
+                look.background_bottom
+            );
         }
         // Color: two enabled colours and one disabled.
         for (color, enabled, want_on, shade) in [
@@ -891,9 +969,14 @@ mod tests {
             ([0.9, 0.1, 0.2], true, 1, [0.9, 0.1, 0.2]),
         ] {
             let mut graph = Graph::default();
-            let render = graph.add_node(NodeKind::Render(Default::default())).unwrap();
+            let render = graph
+                .add_node(NodeKind::Render(Default::default()))
+                .unwrap();
             let node = graph
-                .add_node(NodeKind::Colour(openember_graph::ColourParams { color, enabled }))
+                .add_node(NodeKind::Colour(openember_graph::ColourParams {
+                    color,
+                    enabled,
+                }))
                 .unwrap();
             wire(&mut graph, node, render, PinKind::Colour);
             let mut look = LookSettings::fire();
@@ -901,7 +984,11 @@ mod tests {
             look.shade_colour_on = 0;
             assert!(apply(&graph, render, &mut look));
             assert_eq!(look.shade_colour_on, want_on);
-            assert!(triple(look.shade_colour, shade), "shade {:?}", look.shade_colour);
+            assert!(
+                triple(look.shade_colour, shade),
+                "shade {:?}",
+                look.shade_colour
+            );
         }
         // Color Selector: fixed .5, fixed .85 and wired ramp .25.
         for (position, wired, shade) in [
@@ -910,12 +997,16 @@ mod tests {
             (0.25, true, [0.5, 0.25, 0.5]),
         ] {
             let mut graph = Graph::default();
-            let render = graph.add_node(NodeKind::Render(Default::default())).unwrap();
+            let render = graph
+                .add_node(NodeKind::Render(Default::default()))
+                .unwrap();
             let selector = graph
-                .add_node(NodeKind::ColourSelector(openember_graph::ColourSelectorParams {
-                    position,
-                    enabled: true,
-                }))
+                .add_node(NodeKind::ColourSelector(
+                    openember_graph::ColourSelectorParams {
+                        position,
+                        enabled: true,
+                    },
+                ))
                 .unwrap();
             if wired {
                 let ramp_node = graph.add_node(NodeKind::ColourRamp(ramp.clone())).unwrap();
@@ -926,7 +1017,11 @@ mod tests {
             look.shade_colour_on = 0;
             assert!(apply(&graph, render, &mut look));
             assert_eq!(look.shade_colour_on, 1);
-            assert!(triple(look.shade_colour, shade), "shade {:?}", look.shade_colour);
+            assert!(
+                triple(look.shade_colour, shade),
+                "shade {:?}",
+                look.shade_colour
+            );
         }
     }
 
