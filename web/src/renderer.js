@@ -805,7 +805,9 @@ void main() {
           if (trans < 0.012) break;
         }
       }
-      acc = bg * trans + scattered;
+      // Desktop Six Point pass (raymarch.wgsl mode 9): the six-probe RGB split
+      // sits on an opaque black background, not the scene background.
+      acc = scattered;
     } else if (uMode == 11) {
       // Velocity/depth pass for motion blur (WebGL 2 only): coverage-weighted
       // screen-space velocity per frame (UV units), normalized depth and
