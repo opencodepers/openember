@@ -1,6 +1,6 @@
 # OpenEmber
 
-[![Release](https://img.shields.io/badge/release-v0.71.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.71.0)
+[![Release](https://img.shields.io/badge/release-v0.72.0-blue)](https://github.com/opencodepers/openember/releases/tag/v0.72.0)
 [![CI](https://github.com/opencodepers/openember/actions/workflows/ci.yml/badge.svg)](https://github.com/opencodepers/openember/actions/workflows/ci.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
@@ -16,7 +16,7 @@ EXR frame sequence with a manifest to a folder.
 
 Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 
-> **Status:** early. Version 0.72.0. The core works: the node graph, a GPU
+> **Status:** early. Version 0.73.0. The core works: the node graph, a GPU
 > simulation over several grids, a solver that cuts a grid into slabs so a
 > large one fits, eleven render passes, 69 presets, eight sample scenes, export
 > variations, the exports, a project file that keeps its undo history, the
