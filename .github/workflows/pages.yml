@@ -35,7 +35,9 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  # a PR preview build must never cancel the pending main deploy: GitHub keeps
+  # only one pending run per group, so each PR gets its own group
+  group: pages-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'main' }}
   cancel-in-progress: false
 
 jobs:
