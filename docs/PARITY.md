@@ -259,6 +259,20 @@ mesh/MIDI import bytes runtime-only, Six Point uses web albedo/light direction;
 OS native folder dialog owner eye-check; hardware GPU/display/Houdini/Safari/
 Firefox/phone checks.
 
+v0.76.0 (2 January 2027, after the tagged v0.75.0): colour nodes Colour
+Ramp, Gradient Map, Colour Adjust, Color and Color Selector now feed the web
+Render look with desktop maths and 3 Rust/web fixture cases each plus a
+rendered check (`v0.76.0-item2.md`); the bit-exact web CPU volume chain is
+64³ 839.40 -> 52.03 ms and 72³ 1216.26 -> 70.71 ms with identical density and
+temperature hashes, so the cap moved to 72³ (`v0.76.0-item3.md`); WebGL 1
+8-bit atlas error measured on a fixed frame is Beauty 200/255 (78.4%),
+Pressure 16/255 (6.3%), Six Point 25/255 (9.8%), atlas kept 8-bit and error
+in the AOV note (`v0.76.0-item4.md`); WebGL 1 draws all 13 AOVs natively and
+OpenVDB Age grid exists desktop and web (`v0.76.0-item5.md`). Remaining web
+limits: volume cap 72³ (96³+ skipped), WebGL 1 8-bit atlas precision and
+key-light-only Scattering, hardware/display/Houdini/Safari/Firefox/phone
+checks, native OS folder dialog owner eye-check.
+
 v0.76.0 item 5 (2 January 2027): WebGL 1 now draws all thirteen desktop AOV
 passes natively (Emission, Depth, Fuel, Normal, Motion Vector, Shadow and
 Scattering added to Pressure and Six Point) from the 8-bit field atlases;

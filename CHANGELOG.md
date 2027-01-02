@@ -2,6 +2,39 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.76.0] — 2027-01-02
+
+Round on `main` after the released `v0.75.0` (release id 507645533, 9
+assets). Workspace/CLI version `0.76.0`, web package `0.76.0-web.1`; README
+badge points at `v0.75.0`. Software-only measurements; no hardware GPU,
+display, Houdini, Safari, Firefox or phone check was made.
+
+- **Item 1 — triage and versions.** 0 open issues/PRs; README badge
+  `v0.75.0`; versions 0.76.0 / 0.76.0-web.1, check-web envelope and CLI
+  tests. PR #174; `docs/measurements/v0.76.0-item1.md`.
+- **Item 2 — web colour nodes feed the Render look.** Colour Ramp, Gradient
+  Map, Colour Adjust, Color and Color Selector use the desktop maths; 3
+  Rust/web fixture cases per node; rendered check changes the Render view for
+  each node and restores the default preset look. PR #175;
+  `docs/measurements/v0.76.0-item2.md`.
+- **Item 3 — bit-exact faster web CPU volume chain.** 64³ 839.40 -> 52.03 ms,
+  72³ 1216.26 -> 70.71 ms, identical density/temperature SHA-256; cap moved
+  64³ -> 72³ because 72³ optimized is below the old 64³ reference; 96³+ still
+  skipped. PR #176; `docs/measurements/v0.76.0-item3.md`.
+- **Item 4 — WebGL 1 8-bit atlas precision.** Fixed-frame GL2 emulation:
+  Beauty 200/255 (78.4%), Pressure 16/255 (6.3%), Six Point 25/255 (9.8%);
+  atlas stays 8-bit and the measured error is in the app AOV note. PR #177;
+  `docs/measurements/v0.76.0-item4.md`.
+- **Item 5 — WebGL 1 all 13 AOVs native and VDB Age grid.** No Render
+  fallbacks; Scattering key-light shadow only; OpenVDB `VdbField::Age` added,
+  five-field default `density,temperature,fuel,age,velocity`, web Age
+  checkbox bit 16 and 5-grid browser VDB check. PR #178;
+  `docs/measurements/v0.76.0-item5.md`.
+- **Item 6 — docs and release.** Release notes, ROADMAP, PARITY, CHANGELOG,
+  measurements and measured figures; full check suite green before tag
+  `v0.76.0` with 9 assets. PR #179;
+  `docs/measurements/v0.76.0-item6.md`.
+
 ## [0.75.0] — 2027-01-02
 
 Round on `main` after the released `v0.74.0` (release id 507465744, 9
