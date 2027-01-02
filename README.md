@@ -272,6 +272,7 @@ Built in Rust with wgpu. Runs on Windows, macOS and Linux. MIT licence.
 > 512²/1024² grid costs. Still open: volume pass capped at 64³ with notice,
 > mesh bytes runtime-only, hardware GPU/display/Houdini/Safari/Firefox/phone
 > checks. Measurements: `docs/measurements/v0.73.0-item*.md`; figures in
+> `plans/v0.73.0-measured-figures.md`.
 > The v0.74.0 round fixes the README release badge to `v0.73.0` and bumps
 > versions to 0.74.0 / 0.74.0-web.1; draws Pressure and Six Point natively on
 > WebGL 1 with the WebGL 2 direct-clamp output (the other seven extra AOVs
