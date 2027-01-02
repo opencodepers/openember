@@ -225,6 +225,9 @@ pub struct MeshImportParams {
     /// Triangle count of the file, 0 until it loads. Not saved.
     #[serde(skip)]
     pub triangles: u32,
+    /// Bytes of the mesh source file that was parsed. Not saved.
+    #[serde(skip)]
+    pub source_bytes: u64,
     /// Low corner of the file's bounds. Not saved.
     #[serde(skip)]
     pub bounds_min: [f32; 3],
@@ -247,6 +250,7 @@ impl Default for MeshImportParams {
             mesh: MeshShape::collide("assets/meshes/chalice.obj", [0.0; 3], 1.0),
             flow: MeshFlowParams::default(),
             triangles: 0,
+            source_bytes: 0,
             bounds_min: [0.0; 3],
             bounds_max: [0.0; 3],
             error: None,
@@ -256,6 +260,11 @@ impl Default for MeshImportParams {
 }
 
 impl MeshImportParams {
+    /// Runtime bytes kept for the parsed triangles: 36 bytes each.
+    pub fn runtime_bytes(&self) -> u64 {
+        self.triangles as u64 * 36
+    }
+
     /// One line for the node chip.
     pub fn summary(&self) -> String {
         let role = self.mesh.mode.label();
@@ -323,6 +332,7 @@ impl MeshImportParams {
     /// Clears what a failed or missing file left behind.
     pub fn clear_loaded(&mut self) {
         self.triangles = 0;
+        self.source_bytes = 0;
         self.bounds_min = [0.0; 3];
         self.bounds_max = [0.0; 3];
         self.flow.clear_loaded();
@@ -352,6 +362,9 @@ pub struct ImportParams {
     /// Triangle count of the mesh, 0 until it loads. Not saved.
     #[serde(skip)]
     pub triangles: u32,
+    /// Bytes of the mesh source file that was parsed. Not saved.
+    #[serde(skip)]
+    pub source_bytes: u64,
     /// Low corner of the mesh's bounds. Not saved.
     #[serde(skip)]
     pub bounds_min: [f32; 3],
@@ -375,6 +388,7 @@ impl Default for ImportParams {
             use_mesh: true,
             use_volume: false,
             triangles: 0,
+            source_bytes: 0,
             bounds_min: [0.0; 3],
             bounds_max: [0.0; 3],
             mesh_error: None,
@@ -384,6 +398,11 @@ impl Default for ImportParams {
 }
 
 impl ImportParams {
+    /// Runtime bytes kept for the parsed triangles: 36 bytes each.
+    pub fn runtime_bytes(&self) -> u64 {
+        self.triangles as u64 * 36
+    }
+
     /// True when the node has a mesh file to read.
     pub fn mesh_active(&self) -> bool {
         self.use_mesh && !self.mesh.path.trim().is_empty()
@@ -415,6 +434,7 @@ impl ImportParams {
     /// Clears what a failed or missing file left behind.
     pub fn clear_loaded(&mut self) {
         self.triangles = 0;
+        self.source_bytes = 0;
         self.bounds_min = [0.0; 3];
         self.bounds_max = [0.0; 3];
         self.flow.clear_loaded();
@@ -984,6 +1004,9 @@ pub struct MidiImportParams {
     /// Every note, in time order. Not saved.
     #[serde(skip)]
     pub notes: Vec<crate::midi::Note>,
+    /// Bytes of the MIDI source file that was parsed. Not saved.
+    #[serde(skip)]
+    pub source_bytes: u64,
     /// Why the file could not be read, when it could not. Not saved.
     #[serde(skip)]
     pub error: Option<String>,
@@ -1002,12 +1025,23 @@ impl Default for MidiImportParams {
             tempo: 0.0,
             tracks: Vec::new(),
             notes: Vec::new(),
+            source_bytes: 0,
             error: None,
         }
     }
 }
 
 impl MidiImportParams {
+    /// Runtime bytes kept for the loaded notes and track names.
+    pub fn runtime_bytes(&self) -> u64 {
+        self.notes.len() as u64 * std::mem::size_of::<crate::midi::Note>() as u64
+            + self
+                .tracks
+                .iter()
+                .map(|name| name.len() as u64)
+                .sum::<u64>()
+    }
+
     /// True when the node should read a file.
     pub fn active(&self) -> bool {
         !self.path.trim().is_empty()

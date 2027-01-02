@@ -102,6 +102,7 @@ fn an_import_saves_its_file_and_not_its_loaded_numbers() {
             mesh: MeshShape::collide("assets/meshes/sphere.obj", [0.1, 0.0, 0.0], 0.8),
             flow: Default::default(),
             triangles: 768,
+            source_bytes: 4321,
             bounds_min: [-0.5, -0.5, -0.5],
             bounds_max: [0.5, 0.5, 0.5],
             error: Some("a stale reason".to_string()),
@@ -112,6 +113,10 @@ fn an_import_saves_its_file_and_not_its_loaded_numbers() {
     let text = document.to_json().expect("json");
     assert!(!text.contains("a stale reason"), "the error is not saved");
     assert!(!text.contains("768"), "the count is not saved");
+    assert!(
+        !text.contains("4321"),
+        "the parsed source bytes are not saved"
+    );
     assert!(text.contains("sphere.obj"), "the path is saved");
     let read = Document::parse_json(&text).expect("reads back");
     let node = read.graph.node(import).expect("the node");
