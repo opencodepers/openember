@@ -19,7 +19,7 @@ No feature work until the workbench exists and the audit is clean.
 
 # OpenEmber — roadmap to 100% of EmberGen
 
-**Current version: 0.75.0** (2 January 2027; v0.73.0 tag `80ccc7a9` release id 507146529; v0.74.0 tag `afe0cac6` release id 507465744, 9 assets; v0.75.0 tagged from the green docs commit of this round).
+**Current version: 0.76.0** (2 January 2027; v0.73.0 tag `80ccc7a9` release id 507146529; v0.74.0 tag `afe0cac6` release id 507465744, 9 assets; v0.75.0 tagged from the green docs commit of this round).
 
 OpenEmber aims to match EmberGen in its window, its hotkeys and its features.
 The work is split into five groups. A box is ticked only when a test or a
