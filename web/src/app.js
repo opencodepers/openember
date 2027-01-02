@@ -1239,7 +1239,7 @@ function detailsForRender(node) {
     get: () => state.web.aov,
     set: (v) => setAov(v),
   });
-  h += selectHtml(aid, "AOV", AOVS.map((a) => ({ value: a, label: AOV_LABELS[a] })), state.web.aov, "Render pass shown in the viewport and written by the PNG, flipbook and EXR exports. All thirteen desktop passes, including Pressure and Six Point, are drawn by the WebGL 2 renderer; WebGL 1 draws the four base views plus Pressure and Six Point from 8-bit field atlases and falls back to Render for the other extra passes.");
+  h += selectHtml(aid, "AOV", AOVS.map((a) => ({ value: a, label: AOV_LABELS[a] })), state.web.aov, "Render pass shown in the viewport and written by the PNG, flipbook and EXR exports. All thirteen desktop passes, including Pressure and Six Point, are drawn by the WebGL 2 renderer; WebGL 1 draws the four base views plus Pressure and Six Point from 8-bit field atlases and falls back to Render for Emission, Motion Vector, Depth, Normal, Shadow, Scattering and Fuel.");
   h += `<div class="oe-aov-panel" role="group" aria-label="AOV pass quick pick">
     <div class="oe-aov-head"><span class="spectrum-FieldLabel">AOV pass</span><span class="oe-aov-note">${aovNoteText(state.renderer && state.renderer.api, state.web.aov)}</span></div>
     <div class="oe-aov-grid">${AOVS.map((a) => `<button class="spectrum-ActionButton spectrum-ActionButton--sizeS oe-aov-btn${state.web.aov === a ? " is-active" : ""}" type="button" data-action="set-aov" data-aov="${a}" aria-pressed="${state.web.aov === a ? "true" : "false"}" title="${esc(AOV_HINTS[a] || AOV_LABELS[a])}">${esc(AOV_LABELS[a])}</button>`).join("")}</div>
@@ -3882,13 +3882,16 @@ function setView(view) {
   state.renderDirty = true; state.lastRenderAt = 0;
 }
 // WebGL 1 has the four base views plus Pressure (12) and Six Point (13);
-// the other extra AOV passes fall back to Render. The note says which case
-// the current picker row is in for both APIs.
+// the other seven extra AOV passes fall back to Render. The note names the
+// exact seven passes that use the fallback (measured reason in
+// docs/measurements/v0.75.0-item2a.md).
+const GL1_FALLBACK_AOVS = ["emission", "motion-vector", "depth", "normal", "shadow", "scattering", "fuel"];
+const GL1_FALLBACK_NAMES = GL1_FALLBACK_AOVS.map((a) => AOV_LABELS[a]).join(", ");
 function aovNoteText(api, aov) {
   if (api === "webgl2") return "WebGL 2 pass, desktop names and values";
   const mode = AOV_MODES[aov] ?? 0;
   if (mode <= 3 || mode === 12 || mode === 13) return "WebGL 1 pass, desktop names and values from 8-bit field atlases";
-  return `WebGL 1 fallback: shows Render for ${AOV_LABELS[aov] || aov} (Pressure and Six Point work on WebGL 1; other extra AOVs need WebGL 2)`;
+  return `WebGL 1 fallback: shows Render for ${AOV_LABELS[aov] || aov} (WebGL 1 draws Beauty, Density, Temperature, Velocity, Pressure and Six Point natively; the seven fallback AOVs are ${GL1_FALLBACK_NAMES}; they need WebGL 2)`;
 }
 // The AOV picker chooses the render pass; Density, Temperature and the beauty
 // view stay in step with the view tabs.
@@ -6336,6 +6339,8 @@ const api = {
       effectiveMode: gl1 ? (supported ? mode : 0) : mode,
       fallback: Boolean(gl1 && !supported),
       notice: aovNoteText(state.renderer && state.renderer.api, state.web.aov),
+      fallbackAovs: GL1_FALLBACK_AOVS.slice(),
+      fallbackNames: GL1_FALLBACK_NAMES,
     };
   },
   setVolumeLimit: (cells) => { state.volumeMaxCells = cells === null || cells === undefined ? VOLUME_CPU_MAX_CELLS : Math.min(128 * 128 * 128, Math.max(1, Math.trunc(Number(cells) || 0))); return state.volumeMaxCells; },
