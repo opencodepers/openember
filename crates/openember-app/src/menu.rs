@@ -293,8 +293,12 @@ mod tests {
                 DialogKind::SaveScene => matches!(action, MenuAction::SaveScene(p) if p == path),
                 DialogKind::OpenScene => matches!(action, MenuAction::OpenScene(p) if p == path),
                 DialogKind::ExportVdb => matches!(action, MenuAction::ExportVdb(p) if p == path),
-                DialogKind::SaveProject => matches!(action, MenuAction::SaveProject(p) if p == path),
-                DialogKind::OpenProject => matches!(action, MenuAction::OpenProject(p) if p == path),
+                DialogKind::SaveProject => {
+                    matches!(action, MenuAction::SaveProject(p) if p == path)
+                }
+                DialogKind::OpenProject => {
+                    matches!(action, MenuAction::OpenProject(p) if p == path)
+                }
             };
             assert!(ok, "{} maps to its action", title);
         }
