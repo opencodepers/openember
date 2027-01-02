@@ -1,0 +1,14 @@
+{
+  "name": "openember-web",
+  "version": "0.76.0-web.1",
+  "coreVersion": "0.76.0",
+  "commit": "359266a",
+  "builtAt": "2027-01-02T15:14:16.790Z",
+  "wasmBytes": 4329713,
+  "wasmSha256": "d98855354b5be0664b4f2454f37b7021ece1c0336cc7a2e17249ddf3e4443b97",
+  "presets": 10,
+  "hdrs": [
+    "sky_dusk.hdr"
+  ],
+  "solver": "openember-core CPU reference solver + openember-graph compiler, Rust to wasm32-unknown-unknown"
+}
