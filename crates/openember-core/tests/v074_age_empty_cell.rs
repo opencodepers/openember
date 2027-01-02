@@ -52,7 +52,11 @@ fn smoke_moving_into_an_empty_cell_keeps_transported_age() {
     volume.density[source] = 1.0;
     solver.age_mut()[source] = 2.0;
     assert_eq!(volume.density[destination], 0.0, "destination starts empty");
-    assert_eq!(solver.age()[destination], 0.0, "empty destination has no age");
+    assert_eq!(
+        solver.age()[destination],
+        0.0,
+        "empty destination has no age"
+    );
 
     // k = dt / cell_size = 0.1; velocity * k = 1.0 cell along +X.
     let velocity = 1.0 / (dt / cell_size);
