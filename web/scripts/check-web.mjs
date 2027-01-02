@@ -3470,13 +3470,18 @@ try {
         quantMean: quant.probe.mean,
       };
     }
-    const pNote = await pPage.evaluate(() => window.__openember.aovFallback().notice);
+    // The measurement page is WebGL 2 (atlasQuant emulates the GL1 8-bit
+    // atlas on the same frame); read the app AOV note on a WebGL 1 page.
+    const noteErrors = [];
+    const { context: pNoteCtx, page: pNotePage } = await boot(browser, `${base}&gl=1`, { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, noteErrors);
+    const pNote = await pNotePage.evaluate(() => window.__openember.aovFallback().notice);
+    await pNoteCtx.close();
     numbers.webgl1AtlasPrecision = { aovs: atlasMetrics, note: pNote };
     ok("WebGL 1 8-bit atlas quantisation is measured against WebGL 2 on one fixed frame for Beauty, Pressure and Six Point",
       atlasMetrics.beauty.maxChannelError > 0 && atlasMetrics.pressure.maxChannelError > 0 && atlasMetrics["six-point"].maxChannelError > 0
       && atlasMetrics.beauty.width >= 320 && /max channel error 200\/255 \(78\.4%\)/.test(pNote) && /Pressure 16\/255 \(6\.3%\)/.test(pNote) && /Six Point 25\/255 \(9\.8%\)/.test(pNote),
       `Beauty max ${atlasMetrics.beauty.maxChannelError}/255 (${atlasMetrics.beauty.relativePercent}%, mean ${atlasMetrics.beauty.meanChannelError}); Pressure max ${atlasMetrics.pressure.maxChannelError}/255 (${atlasMetrics.pressure.relativePercent}%, mean ${atlasMetrics.pressure.meanChannelError}); Six Point max ${atlasMetrics["six-point"].maxChannelError}/255 (${atlasMetrics["six-point"].relativePercent}%, mean ${atlasMetrics["six-point"].meanChannelError}); note "${pNote.slice(0, 160)}"`);
-    ok("the app AOV note carries the measured 8-bit atlas error and the page has no console errors", /8-bit field atlases/.test(pNote) && /measured vs WebGL 2 fixed frame/.test(pNote) && pErrors.length === 0, pErrors.join(" | ").slice(0, 220));
+    ok("the app AOV note carries the measured 8-bit atlas error and the page has no console errors", /8-bit field atlases/.test(pNote) && /measured vs WebGL 2 fixed frame/.test(pNote) && pErrors.length === 0 && noteErrors.length === 0, [...pErrors, ...noteErrors].join(" | ").slice(0, 220));
     await pCtx.close();
   }
 
