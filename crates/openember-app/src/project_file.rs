@@ -370,7 +370,7 @@ mod tests {
     }
 
     #[test]
-    fn vdb_fields_round_trip_and_old_projects_default_to_all_four() {
+    fn vdb_fields_round_trip_and_old_projects_default_to_all_five() {
         let mut settings = ExportSettings {
             format: Format::Vdb,
             folder: "out".into(),
@@ -393,7 +393,7 @@ mod tests {
             openember_io::VdbUpAxis::Z
         );
 
-        // A project saved before v0.49 has no vdb_fields row: all four grids.
+        // A project saved before v0.49 has no vdb_fields row: all five grids.
         let old = ProjectExport::default();
         let mut json = serde_json::to_value(&old).expect("project export JSON");
         json.as_object_mut().unwrap().remove("vdb_fields");
@@ -402,7 +402,7 @@ mod tests {
         let parsed: ProjectExport = serde_json::from_value(json).expect("old file");
         assert_eq!(
             parsed.vdb_fields,
-            ["density", "temperature", "fuel", "velocity"]
+            ["density", "temperature", "fuel", "age", "velocity"]
         );
         assert_eq!(parsed.vdb_unit_scale, 1.0);
         assert_eq!(parsed.vdb_up_axis, "y");

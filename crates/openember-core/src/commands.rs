@@ -384,8 +384,8 @@ pub const COMMANDS: &[CommandSpec] = &[
             FlagSpec {
                 name: "--fields",
                 kind: Some(ArgKind::Text),
-                default: Some("density,temperature,fuel,velocity"),
-                help: "Comma-separated grids to write: density, temperature, fuel, velocity (or all).",
+                default: Some("density,temperature,fuel,age,velocity"),
+                help: "Comma-separated grids to write: density, temperature, fuel, age, velocity (or all).",
             },
             FlagSpec {
                 name: "--compression",

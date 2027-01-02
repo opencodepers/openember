@@ -93,6 +93,11 @@ pub struct VdbVolume {
     /// Dense fuel values, in the same x-major order as the volume, when the
     /// file has a 32-bit float grid named `fuel`.
     pub fuel_values: Option<Vec<f32>>,
+    /// Metadata of the age grid, when the file has one.
+    pub age: Option<VdbGridInfo>,
+    /// Dense smoke age values in seconds, in the same x-major order as the
+    /// volume, when the file has a 32-bit float grid named `age`.
+    pub age_values: Option<Vec<f32>>,
     /// Metadata of the velocity vector grid, when the file has one.
     pub velocity: Option<VdbGridInfo>,
     /// A level-set grid decoded beside a density grid, when present.
@@ -161,6 +166,7 @@ fn decode_grids(grids: &[AnyGrid], transform: VdbTransform) -> Result<VdbVolume,
     let mut level_set: Option<DecodedScalar> = None;
     let mut temperature: Option<(Vec<f32>, VdbGridInfo, Grid)> = None;
     let mut fuel: Option<(Vec<f32>, VdbGridInfo)> = None;
+    let mut age: Option<(Vec<f32>, VdbGridInfo)> = None;
     let mut velocity: Option<(Vec<[f32; 3]>, VdbGridInfo, Grid)> = None;
     let mut other_grids = Vec::new();
     // First pass: explicit names win over class-based level-set selection, so
@@ -187,6 +193,13 @@ fn decode_grids(grids: &[AnyGrid], transform: VdbTransform) -> Result<VdbVolume,
                 }
                 let decoded = extract_scalar(grid, transform)?;
                 fuel = Some((decoded.values, decoded.info));
+            }
+            "age" if age.is_none() => {
+                if !matches!(grid, AnyGrid::Float(_)) {
+                    return Err(wrong_type(&name, grid, "a 32-bit float grid"));
+                }
+                let decoded = extract_scalar(grid, transform)?;
+                age = Some((decoded.values, decoded.info));
             }
             "velocity" if velocity.is_none() => {
                 if !matches!(grid, AnyGrid::Vec3S(_)) {
@@ -262,6 +275,17 @@ fn decode_grids(grids: &[AnyGrid], transform: VdbTransform) -> Result<VdbVolume,
         }
         None => (None, None),
     };
+    let (age_values, age_info) = match age {
+        Some((values, info)) => {
+            if values.len() != cells || info.bbox_min != density_info.bbox_min {
+                return Err(ExportError::VdbUnsupported {
+                    message: "age grid extent or origin differs from density; both grids must have the same extent and origin".to_string(),
+                });
+            }
+            (Some(values), Some(info))
+        }
+        None => (None, None),
+    };
     let (velocity_values, velocity_info) = match velocity {
         Some((values, info, shape)) => {
             if values.len() != cells
@@ -279,12 +303,14 @@ fn decode_grids(grids: &[AnyGrid], transform: VdbTransform) -> Result<VdbVolume,
     let mut density_values = density_values;
     let mut temperature_values = temperature_values;
     let mut fuel_values = fuel_values;
+    let mut age_values = age_values;
     let mut velocity_values = velocity_values;
     if transform.up_axis == VdbUpAxis::Z {
         let file_size = grid.size;
         density_values = swap_yz_scalar(&density_values, file_size);
         temperature_values = swap_yz_scalar(&temperature_values, file_size);
         fuel_values = fuel_values.map(|values| swap_yz_scalar(&values, file_size));
+        age_values = age_values.map(|values| swap_yz_scalar(&values, file_size));
         velocity_values = swap_yz_velocity(&velocity_values, file_size);
         if let Some(set) = &mut level_set {
             set.values = swap_yz_scalar(&set.values, file_size);
@@ -303,6 +329,8 @@ fn decode_grids(grids: &[AnyGrid], transform: VdbTransform) -> Result<VdbVolume,
         temperature: temperature_info,
         fuel: fuel_info,
         fuel_values,
+        age: age_info,
+        age_values,
         velocity: velocity_info,
         level_set,
         other_grids,
@@ -451,7 +479,9 @@ fn scan_vdb_source(bytes: &[u8]) -> Option<SourceScan> {
         let meta = read_head_meta(&mut head)?;
         let name = unique_name.split('\x1e').next().unwrap_or("").to_string();
         let bytes_per_voxel = match name.as_str() {
-            "density" | "temperature" | "fuel" if grid_type == "Tree_float_5_4_3" => Some(4u64),
+            "density" | "temperature" | "fuel" | "age" if grid_type == "Tree_float_5_4_3" => {
+                Some(4u64)
+            }
             "velocity" if grid_type == "Tree_vec3s_5_4_3" => Some(12u64),
             _ if grid_type == "Tree_float_5_4_3" && meta.class.as_deref() == Some("level set") => {
                 Some(4u64)
@@ -461,7 +491,7 @@ fn scan_vdb_source(bytes: &[u8]) -> Option<SourceScan> {
         if let Some(bytes_per_voxel) = bytes_per_voxel {
             let key = if matches!(
                 name.as_str(),
-                "density" | "temperature" | "fuel" | "velocity"
+                "density" | "temperature" | "fuel" | "age" | "velocity"
             ) {
                 name.clone()
             } else {
@@ -513,7 +543,9 @@ fn scan_grids_source(grids: &[AnyGrid]) -> SourceScan {
         let name = grid.name().to_string();
         let class = grid.grid_class();
         let bytes_per_voxel = match name.as_str() {
-            "density" | "temperature" | "fuel" if matches!(grid, AnyGrid::Float(_)) => Some(4u64),
+            "density" | "temperature" | "fuel" | "age" if matches!(grid, AnyGrid::Float(_)) => {
+                Some(4u64)
+            }
             "velocity" if matches!(grid, AnyGrid::Vec3S(_)) => Some(12u64),
             _ if matches!(grid, AnyGrid::Float(_))
                 && class == OpenVDB_rs::grid::GridClass::LevelSet =>
@@ -527,7 +559,7 @@ fn scan_grids_source(grids: &[AnyGrid]) -> SourceScan {
         };
         let key = if matches!(
             name.as_str(),
-            "density" | "temperature" | "fuel" | "velocity"
+            "density" | "temperature" | "fuel" | "age" | "velocity"
         ) {
             name.clone()
         } else {

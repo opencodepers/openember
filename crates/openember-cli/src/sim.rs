@@ -118,6 +118,16 @@ impl Engine {
         }
     }
 
+    /// Reads the internal smoke age field in seconds after the last step.
+    pub fn read_age(&self) -> Result<Vec<f32>, CliError> {
+        match self {
+            Self::Gpu(solver) => solver
+                .read_age()
+                .map_err(|error| CliError::new("sim", error.to_string())),
+            Self::Cpu(solver) => Ok(solver.age().to_vec()),
+        }
+    }
+
     /// Per-pass times of the last step, indexed by `ProfilePass::index`.
     pub fn profile_times(&self) -> [f32; openember_core::ProfilePass::COUNT] {
         match self {

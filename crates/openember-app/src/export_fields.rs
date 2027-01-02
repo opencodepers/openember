@@ -203,6 +203,7 @@ fn format_options(ui: &mut Ui, s: &mut ExportSettings, extras: &[(String, Grid)]
                             openember_io::VdbField::Density => "Density",
                             openember_io::VdbField::Temperature => "Temperature",
                             openember_io::VdbField::Fuel => "Fuel",
+                            openember_io::VdbField::Age => "Age",
                             openember_io::VdbField::Velocity => "Velocity",
                         };
                         if ui

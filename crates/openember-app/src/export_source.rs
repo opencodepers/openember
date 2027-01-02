@@ -343,6 +343,10 @@ impl SceneSource {
             .solver
             .read_fuel()
             .map_err(|error| ExportFailure::Frames(error.to_string()))?;
+        let age = self
+            .solver
+            .read_age()
+            .map_err(|error| ExportFailure::Frames(error.to_string()))?;
         self.renderer.set_look(self.look);
         self.renderer.set_fov_degrees(self.fov);
         self.renderer.set_pass(self.pass);
@@ -457,6 +461,7 @@ impl SceneSource {
             layers,
             volume: Some(volume),
             fuel: Some(fuel),
+            age: (!age.is_empty()).then_some(age),
             grid: Some(self.grid),
             extras,
             aovs,

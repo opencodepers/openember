@@ -1219,6 +1219,7 @@ mod tests {
                 density: &plain_density,
                 temperature: &[],
                 fuel: &[],
+                age: &[],
                 velocity: &[],
             },
             0.0,

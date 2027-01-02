@@ -57,6 +57,15 @@ pub fn write_frame(
                 }
                 None => &[],
             };
+            let zero_age;
+            let age: &[f32] = match &frame.age {
+                Some(values) if !values.is_empty() => values,
+                _ if fields.contains(&VdbField::Age) => {
+                    zero_age = vec![0.0; grid.cell_count()];
+                    &zero_age
+                }
+                _ => &[],
+            };
             let transform = VdbTransform {
                 unit_scale: settings.vdb_unit_scale,
                 up_axis: settings.vdb_up_axis,
@@ -69,6 +78,7 @@ pub fn write_frame(
                     density: &volume.density,
                     temperature: &volume.temperature,
                     fuel,
+                    age,
                     velocity: &volume.velocity,
                 },
                 settings.vdb_background,

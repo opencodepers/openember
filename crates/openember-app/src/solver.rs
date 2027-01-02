@@ -172,11 +172,10 @@ impl AppSolver {
         }
     }
 
-    /// Reads the smoke age field in seconds. The CPU solver owns it on the
-    /// host; the GPU solver keeps it in its own texture.
+    /// Reads the smoke age field in seconds.
     pub fn read_age(&self) -> Result<Vec<f32>, openember_gpu::GpuError> {
         match self {
-            Self::Gpu(_) => Ok(Vec::new()),
+            Self::Gpu(solver) => solver.read_age(),
             Self::Cpu(cpu) => Ok(cpu.solver.age().to_vec()),
         }
     }

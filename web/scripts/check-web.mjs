@@ -533,19 +533,21 @@ try {
     `${vdbDownload.name}, ${Math.round(vdbDownload.buf.length / 1024)} KB, ${vdbReport.note}, magic ${vdbReport.magicOk}`);
   await page.check("#export-vdb-fuel");
   await page.check("#export-vdb-velocity");
+  await page.check("#export-vdb-age");
   await page.selectOption("#export-vdb-compression", "blosc");
   const vdbFullDownload = await grabDownload(page, () => page.click("#btn-export-vdb"), 180000);
   await page.waitForTimeout(200);
   const vdbFullReport = validateVdbHeader(vdbFullDownload.buf);
   const vdbFullFlash = await page.locator("#export-flash").textContent();
   numbers.exportVdbFull = { name: vdbFullDownload.name, bytes: vdbFullDownload.buf.length, report: vdbFullReport };
-  ok("OpenVDB export adds fuel and velocity grids with Blosc compression",
-    vdbFullReport.ok && vdbFullReport.version === 224 && vdbFullReport.gridCount === 4
+  ok("OpenVDB export adds fuel, velocity and age grids with Blosc compression",
+    vdbFullReport.ok && vdbFullReport.version === 224 && vdbFullReport.gridCount === 5
       && vdbFullDownload.buf.length > 0 && vdbFullDownload.name.endsWith(".vdb")
-      && /valid OpenVDB/.test(vdbFullFlash || "") && /4 grid\(s\)/.test(vdbFullFlash || ""),
+      && /valid OpenVDB/.test(vdbFullFlash || "") && /5 grid\(s\)/.test(vdbFullFlash || ""),
     `${vdbFullDownload.name}, ${Math.round(vdbFullDownload.buf.length / 1024)} KB, ${vdbFullReport.note}`);
   await page.uncheck("#export-vdb-fuel");
   await page.uncheck("#export-vdb-velocity");
+  await page.uncheck("#export-vdb-age");
   await page.selectOption("#export-vdb-compression", "none");
 
   if (WANT_SHOTS) {
@@ -3554,28 +3556,25 @@ try {
     await gl1.evaluate((id) => window.__openember.selectNode(id), glRenderId);
     await gl1.waitForTimeout(120);
     const glBeauty = await gl1.evaluate(() => window.__openember.renderNow());
-    const glExtra = ["emission", "motion-vector", "depth", "normal", "shadow", "scattering", "fuel", "pressure", "six-point"];
-    const GL1_FALLBACK = ["Emission", "Motion Vector", "Depth", "Normal", "Shadow", "Scattering", "Fuel"];
+    const glModes = { emission: 4, density: 1, temperature: 2, velocity: 3, "motion-vector": 8, depth: 5, normal: 7, shadow: 9, scattering: 10, fuel: 6, pressure: 12, "six-point": 13 };
+    const glExtra = ["emission", "density", "temperature", "velocity", "motion-vector", "depth", "normal", "shadow", "scattering", "fuel", "pressure", "six-point"];
     const glFallback = [];
     for (const aov of glExtra) {
       await gl1.click(`#details .oe-aov-btn[data-aov="${aov}"]`);
       await gl1.waitForTimeout(80);
       const gProbe = await gl1.evaluate(() => window.__openember.renderNow());
       const gInfo = await gl1.evaluate(() => ({ status: window.__openember.status(), fb: window.__openember.aovFallback(), note: document.querySelector("#details .oe-aov-note")?.textContent || "" }));
-      const nativeAov = aov === "pressure" || aov === "six-point";
-      const expectedMode = aov === "pressure" ? 12 : (aov === "six-point" ? 13 : 0);
-      const okPass = nativeAov
-        ? gInfo.status.aov === aov && gInfo.fb.fallback === false && gInfo.fb.mode === expectedMode && gInfo.fb.effectiveMode === expectedMode && /WebGL 1 pass, desktop names and values from 8-bit field atlases/.test(gInfo.note) && gProbe.mean > 0 && gProbe.max > 0 && (gProbe.mean !== glBeauty.mean || gProbe.max !== glBeauty.max)
-        : gInfo.status.aov === aov && gInfo.fb.fallback === true && gInfo.fb.effectiveMode === 0 && /WebGL 1 fallback: shows Render for/.test(gInfo.note) && /the seven fallback AOVs are Emission, Motion Vector, Depth, Normal, Shadow, Scattering, Fuel/.test(gInfo.note) && gProbe.mean === glBeauty.mean && gProbe.max === glBeauty.max;
-      const named = nativeAov || GL1_FALLBACK.every((name) => gInfo.note.includes(name));
+      const nativeAov = true;
+      const expectedMode = glModes[aov];
+      const okPass = gInfo.status.aov === aov && gInfo.fb.fallback === false && gInfo.fb.mode === expectedMode && gInfo.fb.effectiveMode === expectedMode && /WebGL 1 pass, desktop names and values from 8-bit field atlases; no fallback AOVs/.test(gInfo.note) && gProbe.mean > 0 && gProbe.max > 0 && (gProbe.mean !== glBeauty.mean || gProbe.max !== glBeauty.max);
+      const named = gInfo.fb.fallbackAovs?.length === 0 && gInfo.fb.fallbackNames === "";
       glFallback.push({ aov, mean: gProbe.mean, max: gProbe.max, bright: gProbe.brightPixels, nativeAov, fb: gInfo.fb, note: gInfo.note, named, ok: okPass && named });
     }
     numbers.webgl1.aovFallback = glFallback;
-    const glSupported = glFallback.filter((r) => r.nativeAov);
-    const glVector = { mean: glFallback[0].mean, max: glFallback[0].max };
     const glAov = await gl1.evaluate(() => window.__openember.status());
-    ok("WebGL 1 draws Pressure and Six Point natively and falls back to Render with a visible notice naming the seven fallback AOVs", glAov.renderer?.mode === "worker" && glFallback.length === 9 && glSupported.length === 2 && glSupported.every((r) => r.ok) && glFallback.filter((r) => !r.nativeAov).length === 7 && glFallback.every((r) => r.ok) && glFallback.filter((r) => !r.nativeAov).every((r) => r.fb.fallbackAovs?.length === 7 && r.fb.fallbackNames === GL1_FALLBACK.join(", ")),
-      glFallback.map((r) => `${r.aov}: mean ${r.mean} vs ${glBeauty.mean}, max ${r.max} vs ${glBeauty.max}, mode ${r.fb.effectiveMode}, fallback ${r.fb.fallback}, note "${r.note.slice(0, 52)}"`).join("; "));
+    const glVector = { mean: glFallback.find((r) => r.aov === "motion-vector")?.mean ?? 0, max: glFallback.find((r) => r.aov === "motion-vector")?.max ?? 0 };
+    ok("WebGL 1 draws all thirteen desktop AOV passes natively with no fallback and an updated notice", glAov.renderer?.mode === "worker" && glFallback.length === 12 && glFallback.every((r) => r.ok),
+      glFallback.map((r) => `${r.aov}: mean ${r.mean} vs ${glBeauty.mean}, max ${r.max} vs ${glBeauty.max}, mode ${r.fb.effectiveMode}, fallback ${r.fb.fallback}, note "${r.note.slice(0, 60)}"`).join("; "));
     ok("WebGL 1 page has no console errors", gErrors.length === 0, gErrors.join(" | ").slice(0, 220));
     await gCtx.close();
     shots.push("desktop-webgl1-1440.png", ...(numbers.extraShots || []));

@@ -464,6 +464,9 @@ impl Engine {
         if let Some(info) = &decoded.fuel {
             names.push(info.name.clone());
         }
+        if let Some(info) = &decoded.age {
+            names.push(info.name.clone());
+        }
         if let Some(info) = &decoded.velocity {
             names.push(info.name.clone());
         }
@@ -488,6 +491,7 @@ impl Engine {
             "temperature": temperature_stats,
             "max_speed": max_speed,
             "has_fuel": decoded.fuel_values.is_some(),
+            "has_age": decoded.age_values.is_some(),
             "domain": seed_domain,
             "domain_name": configs.get(index).map(|config| config.name.clone()).unwrap_or_default(),
             "seeded_domain": domain_active,
@@ -1674,7 +1678,8 @@ pub extern "C" fn oe_import_mesh(
 }
 
 /// Encodes the live volume as an OpenVDB file with selected grids and
-/// compression. `field_bits`: 1 density, 2 temperature, 4 fuel, 8 velocity.
+/// compression. `field_bits`: 1 density, 2 temperature, 4 fuel, 8 velocity,
+/// 16 age.
 /// `compression`: 0 none, 1 zip, 2 blosc. It calls the same shared encoder as
 /// the desktop VDB writer.
 #[unsafe(no_mangle)]
@@ -1702,6 +1707,9 @@ pub extern "C" fn oe_export_vdb_fields(
         if field_bits & 8 != 0 {
             fields.push(openember_io::VdbField::Velocity);
         }
+        if field_bits & 16 != 0 {
+            fields.push(openember_io::VdbField::Age);
+        }
         if fields.is_empty() {
             return Err("select at least one VDB grid".to_string());
         }
@@ -1720,11 +1728,13 @@ pub extern "C" fn oe_export_vdb_fields(
             },
         };
         let fuel = engine.solver.fuel();
+        let age = engine.solver.age();
         let data = openember_io::VdbFieldData {
             fields: &fields,
             density: &engine.volume.density,
             temperature: &engine.volume.temperature,
             fuel,
+            age,
             velocity: &engine.volume.velocity,
         };
         let bytes = openember_io::encode_vdb_with_fields_transform(
@@ -3492,6 +3502,7 @@ mod tests {
             density: &density,
             temperature: &temperature,
             fuel: &fuel,
+            age: &[],
             velocity: &velocity,
         };
         let mut sizes = Vec::new();
@@ -3611,6 +3622,7 @@ mod tests {
                     density: &density,
                     temperature: &temperature,
                     fuel: fuel_slice,
+                    age: &[],
                     velocity: &velocity,
                 };
                 let started = Instant::now();

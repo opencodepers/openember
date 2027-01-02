@@ -200,13 +200,21 @@ pub enum VdbField {
     Temperature,
     /// Unburnt fuel, a 32-bit float fog-volume grid named `fuel`.
     Fuel,
+    /// Smoke age in seconds, a 32-bit float fog-volume grid named `age`.
+    Age,
     /// Flow velocity, a 32-bit vector grid named `velocity`.
     Velocity,
 }
 
 impl VdbField {
-    /// Every field in canonical write order: density, temperature, fuel, velocity.
-    pub const ALL: [Self; 4] = [Self::Density, Self::Temperature, Self::Fuel, Self::Velocity];
+    /// Every field in canonical write order: density, temperature, fuel, age, velocity.
+    pub const ALL: [Self; 5] = [
+        Self::Density,
+        Self::Temperature,
+        Self::Fuel,
+        Self::Age,
+        Self::Velocity,
+    ];
 
     /// Stable grid and command-line name.
     pub fn name(self) -> &'static str {
@@ -214,6 +222,7 @@ impl VdbField {
             Self::Density => "density",
             Self::Temperature => "temperature",
             Self::Fuel => "fuel",
+            Self::Age => "age",
             Self::Velocity => "velocity",
         }
     }
@@ -224,6 +233,7 @@ impl VdbField {
             "density" => Some(Self::Density),
             "temperature" => Some(Self::Temperature),
             "fuel" => Some(Self::Fuel),
+            "age" => Some(Self::Age),
             "velocity" => Some(Self::Velocity),
             _ => None,
         }
@@ -245,7 +255,9 @@ pub fn parse_vdb_fields(text: &str) -> Result<Vec<VdbField>, String> {
             continue;
         }
         let field = VdbField::from_name(raw).ok_or_else(|| {
-            format!("unknown VDB field {raw:?}; use density, temperature, fuel, velocity or all")
+            format!(
+                "unknown VDB field {raw:?}; use density, temperature, fuel, age, velocity or all"
+            )
         })?;
         selected.push(field);
     }
@@ -253,7 +265,8 @@ pub fn parse_vdb_fields(text: &str) -> Result<Vec<VdbField>, String> {
     selected.dedup();
     if selected.is_empty() {
         return Err(
-            "select at least one VDB field: density, temperature, fuel or velocity".to_string(),
+            "select at least one VDB field: density, temperature, fuel, age or velocity"
+                .to_string(),
         );
     }
     Ok(selected)
@@ -270,6 +283,8 @@ pub struct VdbFieldData<'a> {
     pub temperature: &'a [f32],
     /// Fuel per cell.
     pub fuel: &'a [f32],
+    /// Smoke age in seconds per cell.
+    pub age: &'a [f32],
     /// Velocity per cell.
     pub velocity: &'a [[f32; 3]],
 }
@@ -393,6 +408,7 @@ fn validate_fields(
             VdbField::Density => data.density.len(),
             VdbField::Temperature => data.temperature.len(),
             VdbField::Fuel => data.fuel.len(),
+            VdbField::Age => data.age.len(),
             VdbField::Velocity => data.velocity.len(),
         };
         if found != expected {
@@ -461,6 +477,7 @@ fn build_grids(
                     VdbField::Density => ("density", data.density),
                     VdbField::Temperature => ("temperature", data.temperature),
                     VdbField::Fuel => ("fuel", data.fuel),
+                    VdbField::Age => ("age", data.age),
                     VdbField::Velocity => unreachable!("handled above"),
                 };
                 let mut out = new_scalar_grid(
@@ -763,6 +780,7 @@ pub fn encode_vdb_with_options(
         density: &volume.density,
         temperature: &volume.temperature,
         fuel: &[],
+        age: &[],
         velocity: &volume.velocity,
     };
     encode_vdb_with_fields_transform(
@@ -793,6 +811,7 @@ fn dense_grids(
         density: &volume.density,
         temperature: &volume.temperature,
         fuel: &[],
+        age: &[],
         velocity: &volume.velocity,
     };
     build_grids(grid, &fields, &data, background, compression, transform)
