@@ -62,8 +62,7 @@ fn fixture(grid: Grid) -> (Volume, Vec<f32>) {
                 ];
                 // Fuel sits in the hot lower part so combustion runs while the
                 // plume rises; its transport and burn are compared below.
-                let fuel_falloff =
-                    (-(dx * dx + (y as f32 - 4.0) * (y as f32 - 4.0)) / 24.0).exp();
+                let fuel_falloff = (-(dx * dx + (y as f32 - 4.0) * (y as f32 - 4.0)) / 24.0).exp();
                 if fuel_falloff > 0.05 {
                     fuel[i] = fuel_falloff;
                     volume.temperature[i] = volume.temperature[i].max(2.8 + fuel_falloff);
@@ -157,9 +156,7 @@ fn run_case(gpu: HeadlessGpu, fast_projection: bool, steps: u32) -> Vec<(&'stati
     let mut gpu_volume = gpu_initial;
     for step in 0..steps {
         cpu.step(&mut cpu_volume, &params).expect("CPU step");
-        gpu_solver
-            .step(&mut gpu_volume, &params)
-            .expect("GPU step");
+        gpu_solver.step(&mut gpu_volume, &params).expect("GPU step");
         assert!(
             cpu_volume.density.iter().all(|v| v.is_finite())
                 && gpu_volume.density.iter().all(|v| v.is_finite()),
@@ -213,7 +210,13 @@ fn check_bounds(fields: &[(&str, Diff)]) {
     // Density, temperature and velocity keep the same 1e-3 bound as gpu.rs;
     // fuel and pressure have their own measured bounds below because the two
     // paths do not use identical algorithms for pressure (see doc comment).
-    for name in ["density", "temperature", "velocity_x", "velocity_y", "velocity_z"] {
+    for name in [
+        "density",
+        "temperature",
+        "velocity_x",
+        "velocity_y",
+        "velocity_z",
+    ] {
         let d = by_name(name);
         assert!(
             d.max_abs <= 1.0e-3,
