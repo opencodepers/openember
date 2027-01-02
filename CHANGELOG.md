@@ -23,9 +23,9 @@ check was made.
   argument directly. 48³ before/after stills for Candle Flame, Fireball,
   Campfire Night and Candle Study; max luminance 51.0 -> 253.7, 103.0 ->
   253.3, 48.7 -> 248.0, 111.0 -> 255.0. Regression gate added for all ten
-  shipped presets (reset frame 0, no-sprites background, 20 steps, 48x32
+  shipped presets (reset frame 0, no-sprites background, 30 steps, 48x32
   sample, >=8 pixels >12/255 brighter) plus a source guard; above-background
-  counts 61/24/40/150/220/207/109/152/180/349. PR #155;
+  counts 73/33/76/199/225/231/149/193/180/349. PR #155;
   `docs/measurements/v0.73.0-item2.md`.
 - **Item 3 — 64³ volume-processing notice and WebGL 1 extra AOV fallback.**
   Volume processing stays capped at 64³ with the measured reason in
