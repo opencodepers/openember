@@ -2,6 +2,46 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.75.0] — 2027-01-02
+
+Round on `main` after the released `v0.74.0` (release id 507465744, 9
+assets). Workspace/CLI version `0.75.0`, web package `0.75.0-web.1`; README
+badge points at `v0.74.0`. Software-only measurements; no hardware GPU,
+display, Houdini, Safari, Firefox or phone check was made.
+
+- **Item 1 — triage and versions.** 0 open issues, PR #167 merged green
+  (10/10 checks); README badge `v0.74.0`; version files, web check script and
+  CLI tests checked against 0.75.0 / 0.75.0-web.1. PR #167;
+  `docs/measurements/v0.75.0-item1.md`.
+- **Item 2a — WebGL 1 fallback note.** Kept the Render fallback for the
+  seven AOVs (Emission, Motion Vector, Depth, Normal, Shadow, Scattering,
+  Fuel); note, select title, workbench card and API now name exactly those
+  seven; check-web asserts the full list in every fallback note. PR #168;
+  `docs/measurements/v0.75.0-item2a.md`.
+- **Item 2b — volume fast paths above 64³.** Tried half-density blur
+  (215.3 ms), separable blur (300.3 ms) and one-pass blur (138.3 ms) at 72³
+  against the 64³ reference 225.8 ms; all change the density sum versus full
+  72³, so none is enabled and the 64³ cap stays. Solver-only burn/buoyancy,
+  projection and Jacobi options do not exist in this chain and are recorded.
+  PR #171; `docs/measurements/v0.75.0-item2b.md`.
+- **Item 2c — parsed and runtime import bytes.** Desktop and web mesh/MIDI
+  panels report parsed source and retained runtime bytes (36 B/triangle; 16
+  B/note + track-name bytes). Real 512²/1024² meshes: 16,594,040/68,743,436
+  parsed, 18,800,712/75,350,088 runtime bytes, parse 794.8/2,949.0 ms; real
+  MIDI 547/1,029 bytes; 4,096-note JSON 276,601/65,536 bytes. PR #170;
+  `docs/measurements/v0.75.0-item2c.md`.
+- **Item 2d — web Six Point desktop terms.** Web Six Point uses key_direction
+  or light angles, scatter albedo/shade colour, Henyey-Greenstein anisotropy
+  and scatter tint; Rust fixture test and check-web compare three cases to
+  <= 1e-4. PR #169; `docs/measurements/v0.75.0-item2d.md`.
+- **Item 2e — desktop in-app path dialog.** Remembers last folder per
+  project, shows the full absolute path, refuses a missing folder with a
+  clear message while keeping the dialog open; 3 unit tests passed. Native
+  OS dialog stays an owner check. PR #172;
+  `docs/measurements/v0.75.0-item2e.md`.
+- **Docs batch.** Release note `docs/releases/v0.75.0.md`, ROADMAP, PARITY,
+  this entry, measurements and `plans/v0.75.0-measured-figures.md`.
+
 ## [0.74.0] — 2027-01-02
 
 Round on `main` after the released `v0.73.0` (tag on `80ccc7a9`, release id

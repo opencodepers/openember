@@ -259,6 +259,29 @@ mesh/MIDI import bytes runtime-only, Six Point uses web albedo/light direction;
 OS native folder dialog owner eye-check; hardware GPU/display/Houdini/Safari/
 Firefox/phone checks.
 
+v0.75.0 (2 January 2027, after the tagged v0.74.0): triage merged PR #167
+green and fixed the README badge to v0.74.0 with versions 0.75.0 /
+0.75.0-web.1. WebGL 1 keeps the Render fallback for exactly Emission, Motion
+Vector, Depth, Normal, Shadow, Scattering and Fuel; the note, select title,
+workbench card and `aovFallback()` now name all seven and check-web asserts
+the list (`docs/measurements/v0.75.0-item2a.md`). Web volume fast paths at
+72³ (half-density 215.3 ms, separable 300.3 ms, one-pass 138.3 ms vs 64³
+reference 225.8 ms) all change the density sum against full 72³
+(231,024.5314), so none is enabled and the 64³ cap stays; solver-only options
+recorded (`v0.75.0-item2b.md`). Desktop and web Mesh Import, Import and MIDI
+Import panels report parsed source bytes and retained runtime bytes (36
+B/triangle; 16 B/note + track-name bytes): 512² mesh 16,594,040 parsed /
+18,800,712 runtime B, 1024² 68,743,436 / 75,350,088 B, real MIDI 547 / 1,029
+B (`v0.75.0-item2c.md`). Web Six Point now uses the desktop key direction,
+scatter albedo/shade colour, anisotropy phase and scatter tint; Rust fixture
+and check-web compare number to number (`v0.75.0-item2d.md`). Desktop in-app
+path dialog shows the full path, remembers the last folder per project and
+refuses a missing folder with a clear message (3 tests); native OS dialog
+stays an owner check (`v0.75.0-item2e.md`). Remaining web limits: volume
+pass capped at 64³ with notice, WebGL 1 fallback for seven AOVs and 8-bit
+quantization for native passes, OS native folder dialog and hardware/display
+checks.
+
 v0.72.0 (1 January 2027, after the tagged v0.71.0): the v0.71.0 release was
 verified (tag `8e763453`, release id 506614951, 9 assets) and versions bumped
 to 0.72.0 / 0.72.0-web.1. The 72³/96³ volume processing pass was measured in
