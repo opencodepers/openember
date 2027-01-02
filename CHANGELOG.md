@@ -2,6 +2,46 @@
 
 All notable changes to OpenEmber go here. The project uses semantic versioning.
 
+## [0.73.0] — 2027-01-02
+
+Round on `main` after the released `v0.72.0` (tag on `65a738f`, release id
+507064529, 9 assets, notes from `docs/releases/v0.72.0.md`, verified in this
+round). Workspace/CLI version `0.73.0`, web package `0.73.0-web.1`. The 250 ms
+gate and the resize redraw fix were left untouched. Software-only
+measurements; no hardware GPU, display, Houdini, Safari, Firefox or phone
+check was made.
+
+- **Item 1 — triage and verified v0.72.0 release.** No open issues or PRs at
+  triage; tag `v0.72.0` created on `65a738f` with green main CI, Release run
+  `53221102511` success, release id `507064529` (9 assets; body equals
+  `docs/releases/v0.72.0.md`, 2,898 chars; SHA256SUMS OK for all four
+  archives); README badge/status and version files bumped together to 0.73.0.
+  PR #158; `docs/measurements/v0.73.0-item1.md`.
+- **Item 2 — Render view flame loss fixed at the root.** Negative-base
+  `pow((temp - 1.2) / 0.6, 2.0)` is undefined in GLSL and produced NaN for
+  cool smoke samples on some GPU compilers; all four uses now square the
+  argument directly. 48³ before/after stills for Candle Flame, Fireball,
+  Campfire Night and Candle Study; max luminance 51.0 -> 253.7, 103.0 ->
+  253.3, 48.7 -> 248.0, 111.0 -> 255.0. Regression gate added for all ten
+  shipped presets (reset frame 0, no-sprites background, 20 steps, 48x32
+  sample, >=8 pixels >12/255 brighter) plus a source guard; above-background
+  counts 61/24/40/150/220/207/109/152/180/349. PR #155;
+  `docs/measurements/v0.73.0-item2.md`.
+- **Item 3 — 64³ volume-processing notice and WebGL 1 extra AOV fallback.**
+  Volume processing stays capped at 64³ with the measured reason in
+  `v0.72.0-item2.md` and a visible viewport notice when skipped. WebGL 1
+  Render fallback is exposed by `aovFallback()` with a visible note and
+  checked across all nine extra AOVs. PR #156;
+  `docs/measurements/v0.73.0-item3.md`.
+- **Item 4 — Six Point web pass and runtime mesh bytes.** Six Point AOV sits
+  on the desktop's opaque black background (local 32³: mean 0.26, max 28.0 vs
+  Beauty 44.88/242.3). Mesh runtime bytes reported in `meshView`, panel and
+  `importMeshBytes`; real 512² grid 522,242 triangles / 18,800,712 bytes /
+  519.8 ms parse; 1024² grid 2,093,058 triangles / 75,350,088 bytes /
+  2,828.2 ms parse. PR #157; `docs/measurements/v0.73.0-item4.md`.
+- **Item 5 — docs batch** (this entry, README, ROADMAP, PARITY, release draft,
+  measurements and plans figures).
+
 ## [0.72.0] — 2027-01-01
 
 Round on `main` after the released `v0.71.0` (tag on `8e763453`, release id

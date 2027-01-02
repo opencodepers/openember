@@ -999,3 +999,35 @@ Safari, Firefox or phone check was made.
   No visual defect was observed by eye on this VM (no Playwright Chromium or
   display here); owner eye-check is row wrapping and contrast in dark and light
   at 390 px and 1440 px, plus the rotated mesh overlay on a real GPU.
+
+## v0.73.0 item 3: 64³ volume-processing notice and WebGL 1 extra-AOV note (2027-01-02)
+
+- **Visible notice, no new control.** `web/index.html` adds a second
+  `oe-scene-note` paragraph `#volume-limit-notice` under the scene note;
+  `web/src/app.js` fills it when a wired Volume Processing chain is skipped
+  above 64³ and hides it otherwise. The AOV header note now reads
+  "WebGL 1 fallback: shows Render (extra AOVs are WebGL 2 only)" and the AOV
+  select title documents the same. No literal colour, font-size, spacing or
+  radius was added; existing Spectrum 2 HelpText/scene-note classes are used.
+- **Workbench coverage.** `web/src/workbench.js` adds the card
+  `Volume limit notice and WebGL 1 AOV fallback note (0.73.0)` with the 72³
+  notice, the empty within-limit state and the WebGL 1 note, using the
+  existing `oe-scene-note` and `oe-section-note spectrum-HelpText` classes.
+  `web/scripts/workbench-shots.mjs` captures it as `volume-limit-notice` per
+  mode/density/size.
+- **Defects fixed in this turn.** No visual defect was observed by eye on this
+  VM (SwiftShader Chromium only, no hardware display); owner eye-check is
+  wrapping and contrast of the notice line at 390 px and 1440 px in dark and
+  light themes. CI `workbench-shots` produces fresh screenshots.
+
+## v0.73.0 item 2 and item 4: rendering-only changes (2027-01-02)
+
+- Item 2 changes the Render view shader (blue-band square) and the preset
+  regression check; it adds no UI control, text, colour, font, spacing or
+  layout. Before/after 1440x900 stills at 48³ are recorded in
+  `docs/measurements/v0.73.0-item2-{before,after}-*.png`.
+- Item 4 changes the WebGL 2 Six Point AOV background to opaque black and adds
+  runtime byte counts to the Mesh Import node status line
+  (`web/src/app.js`, existing `oe-mesh-view-status` class, no new style). No
+  new control or token; owner eye-check is the updated status line wrapping
+  and the Six Point AOV on hardware.

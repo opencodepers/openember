@@ -28,6 +28,7 @@ const v070Cases = [
   ["modulator-note", "Generic modulator evaluation note (0.71.0)"],
   ["age-channel-note", "Smoke age channel note (0.72.0)"],
   ["mesh-rotation", "Mesh rotation controls (0.72.0)"],
+  ["volume-limit-notice", "Volume limit notice and WebGL 1 AOV fallback note (0.73.0)"],
 ];
 const sizes = [[1440, 900], [390, 844]];
 const modes = ["dark", "light"];

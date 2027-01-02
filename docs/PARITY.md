@@ -215,6 +215,21 @@ split, mesh bytes runtime-only, generic Modulator MIDI import file bytes stay
 runtime-only. No hardware GPU, display, Houdini, Safari, Firefox or phone
 check was made. Measurements: `docs/measurements/v0.71.0-item{1..6}.md`.
 
+v0.73.0 (2 January 2027, after the tagged v0.72.0): tag `v0.72.0` release
+507064529 verified (9 assets, SHA256SUMS OK, notes match) and versions bumped
+to 0.73.0 / 0.73.0-web.1. The web Render view flame loss is fixed at the root
+(negative-base `pow` in the blue emission band replaced by a direct square in
+all four shaders; 48³ before/after stills; 10-preset above-background gate and
+source guard; `docs/measurements/v0.73.0-item2.md`). Web Volume Processing
+stays capped at 64³ with the measured reason and a new visible viewport
+notice; WebGL 1 extra-AOV Render fallback is explicit and checked for all nine
+extra passes (`v0.73.0-item3.md`). Web Six Point draws on the desktop opaque
+black background and runtime mesh bytes are reported with real 512²/1024² grid
+costs (`v0.73.0-item4.md`). Remaining web limits: volume pass capped at 64³
+with notice, mesh/MIDI import bytes runtime-only, Six Point uses web
+albedo/light direction, desktop GPU solver parity and hardware/OS checks.
+Measurements: `docs/measurements/v0.73.0-item{1..4}.md`.
+
 v0.72.0 (1 January 2027, after the tagged v0.71.0): the v0.71.0 release was
 verified (tag `8e763453`, release id 506614951, 9 assets) and versions bumped
 to 0.72.0 / 0.72.0-web.1. The 72³/96³ volume processing pass was measured in
