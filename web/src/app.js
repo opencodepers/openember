@@ -2457,6 +2457,7 @@ async function drawNow(time) {
   }
   state.spriteCount = sprites ? sprites.count : 0;
   await state.renderer.render({ camera: effectiveFrameCamera(), look: lookFromRender(), view: aovView(), steps: q.steps, shadowSteps: q.shadow, time: t, sprites, toneMap: toneMapIndex() });
+  updateVolumeLimitNotice(state.engine?.res?.() || state.web.resolution);
   renderColliderGizmo();
   const ms = performance.now() - t0;
   state.renderMs = state.renderMs ? state.renderMs * 0.75 + ms * 0.25 : ms;
@@ -2607,6 +2608,18 @@ function guardLineText() {
   return `Force-cost guard, last check run ${meta}: ${table("32")}; ${table("48")}.${proofText ? " " + proofText + "." : ""}`;
 }
 
+function updateVolumeLimitNotice(res) {
+  // v0.73.0 item 3: keep the 64³ volume-processing limit, but make the skip
+  // visible in the viewport chrome whenever a chain is active above it.
+  const limitNotice = document.getElementById("volume-limit-notice");
+  if (!limitNotice) return;
+  const chainLen = volumeProcessingChain(graph()).length;
+  const skipped = chainLen > 0 && res > 64 && state.volumePass && state.volumePass.applied === false;
+  limitNotice.hidden = !skipped;
+  const noticeText = skipped ? `Volume Processing skipped: ${res}³ is above the web limit of 64³, so the viewport shows the unprocessed solver fields. The measured cost reason is in docs/measurements/v0.72.0-item2.md; use 64³ or lower to apply the ${chainLen}-node chain.` : "";
+  if (limitNotice.textContent !== noticeText) limitNotice.textContent = noticeText;
+}
+
 function updateChrome() {
   const res = state.engine?.res?.() || state.web.resolution;
   const q = qualityFor();
@@ -2620,16 +2633,7 @@ function updateChrome() {
   setText("banner-text", parts.join(" · "));
   setText("stat-grid", `${res}³ · ${q.label}`);
   setText("scene-note", state.sceneNote || "");
-  // v0.73.0 item 3: keep the 64³ volume-processing limit, but make the skip
-  // visible in the viewport chrome whenever a chain is active above it.
-  const limitNotice = document.getElementById("volume-limit-notice");
-  if (limitNotice) {
-    const chainLen = volumeProcessingChain(graph()).length;
-    const skipped = chainLen > 0 && res > 64 && state.volumePass && state.volumePass.applied === false;
-    limitNotice.hidden = !skipped;
-    const noticeText = skipped ? `Volume Processing skipped: ${res}³ is above the web limit of 64³, so the viewport shows the unprocessed solver fields. The measured cost reason is in docs/measurements/v0.72.0-item2.md; use 64³ or lower to apply the ${chainLen}-node chain.` : "";
-    if (limitNotice.textContent !== noticeText) limitNotice.textContent = noticeText;
-  }
+  updateVolumeLimitNotice(res);
   setText("foot-note", `OpenEmber Web ${state.build.version} · solver openember-core ${state.build.coreVersion || "0.28.0"} (CPU reference, wasm32) · ${Math.round((state.build.wasmBytes || 0) / 1024)} KB WASM`);
   setText("foot-guard", guardLineText());
   const g = graph();
