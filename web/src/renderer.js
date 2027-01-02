@@ -2379,9 +2379,8 @@ export class VolumeRenderer {
     gl.uniform3fv(u.uBgTop, look.bgTop ?? [0.1, 0.13, 0.17]);
     gl.uniform3fv(u.uBgBottom, look.bgBottom ?? [0.03, 0.04, 0.055]);
     gl.uniform1f(u.uTime, time);
-    // WebGL 1 draws the four base views plus Pressure (12) and Six Point (13);
-    // the remaining extra AOV passes fall back to Render.
-    gl.uniform1i(u.uMode, this.isGL2 ? view : ((view <= 3 || view === 12 || view === 13) ? view : 0));
+    // WebGL 1 draws all thirteen desktop AOVs natively (no Render fallback).
+    gl.uniform1i(u.uMode, view);
     if (this.isGL2) gl.uniform1i(u.uToneMap, Math.max(0, Math.min(3, Math.round(toneMap) || 0)));
 
     gl.clearColor(0.02, 0.025, 0.035, 1);

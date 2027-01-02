@@ -980,7 +980,7 @@ try {
   // Assert the shipping shader source squares the blue-band argument directly.
   const rendererSource = fs.readFileSync(path.join(here, "..", "src", "renderer.js"), "utf8");
   const blueSquareCount = (rendererSource.match(/exp\(-blueArg \* blueArg\)/g) || []).length;
-  ok("shader source squares the blue emission band directly and has no negative-base pow", blueSquareCount === 4 && !/pow\s*\(\s*\(temp\s*-\s*1\.2\)/.test(rendererSource),
+  ok("shader source squares the blue emission band directly and has no negative-base pow", blueSquareCount === 5 && !/pow\s*\(\s*\(temp\s*-\s*1\.2\)/.test(rendererSource),
     `${blueSquareCount} direct exp(-blueArg * blueArg) uses; negative-base pow present: ${/pow\s*\(\s*\(temp\s*-\s*1\.2\)/.test(rendererSource)}`);
   const sceneStats = [];
   const aboveBgFor = async (id) => {
