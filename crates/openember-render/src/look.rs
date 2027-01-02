@@ -2074,7 +2074,9 @@ mod six_point_fixture_tests {
         // tint, zero anisotropy. Fixture shared with check-web.mjs.
         let look = LookSettings::fire();
         let (light, cosine, phase, albedo, tint, lit1) = terms(&look);
-        assert!(close(light[0], -0.4276744) && close(light[1], 0.7193398) && close(light[2], 0.5473983));
+        assert!(
+            close(light[0], -0.4276744) && close(light[1], 0.7193398) && close(light[2], 0.5473983)
+        );
         assert!(close(cosine, -0.5474791));
         assert!(close(phase, 0.55));
         assert_eq!(albedo, [0.88, 0.92, 0.96]);
@@ -2089,7 +2091,9 @@ mod six_point_fixture_tests {
         assert!(close(cosine, -0.5474791));
         assert!(close(phase, 0.1987238), "phase {}", phase);
         assert_eq!(tint, [0.7, 0.8, 0.9]);
-        assert!(close(lit1[0], 0.1224139) && close(lit1[1], 0.1462607) && close(lit1[2], 0.1716974));
+        assert!(
+            close(lit1[0], 0.1224139) && close(lit1[1], 0.1462607) && close(lit1[2], 0.1716974)
+        );
 
         // Colour graph shade colour on, anisotropy -0.3.
         let mut tinted = LookSettings::fire();
@@ -2099,7 +2103,9 @@ mod six_point_fixture_tests {
         let (_, _, phase, albedo, _, lit1) = terms(&tinted);
         assert!(close(phase, 0.7531622), "phase {}", phase);
         assert_eq!(albedo, [0.2, 0.4, 0.6]);
-        assert!(close(lit1[0], 0.1506324) && close(lit1[1], 0.3012649) && close(lit1[2], 0.4518973));
+        assert!(
+            close(lit1[0], 0.1506324) && close(lit1[1], 0.3012649) && close(lit1[2], 0.4518973)
+        );
 
         // Legacy look off with no shade node uses the old fixed grey.
         let mut legacy = LookSettings::legacy();
