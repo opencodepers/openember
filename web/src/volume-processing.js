@@ -30,15 +30,17 @@
 //
 // The pass runs only when a volume processing node is active and wired into
 // the Render node's Volume/Simulation input, and only up to
-// VOLUME_CPU_MAX_CELLS (64³); larger grids keep the plan readout and skip the
-// CPU pass so the page does not freeze. Deterministic for fixed inputs.
+// VOLUME_CPU_MAX_CELLS (72³, v0.76.0 item 3 after the bit-exact faster path
+// measured at or below the old 64³ reference time); larger grids keep the plan
+// readout and skip the CPU pass so the page does not freeze. Deterministic for
+// fixed inputs.
 
 import {
   volumeNodeValue, isVolumeNode, volumeBlendCell, volumeRemapSample,
   volumeRemapTransform, volumeSliceSample,
 } from "./node-math.js";
 
-export const VOLUME_CPU_MAX_CELLS = 64 * 64 * 64;
+export const VOLUME_CPU_MAX_CELLS = 72 * 72 * 72;
 
 const isFlowKind = (kind) => kind === "volume" || kind === "simulation";
 const finite = (v, fallback) => { const n = Number(v); return Number.isFinite(n) ? n : fallback; };
@@ -174,7 +176,7 @@ function pressureAt(payload, i) {
   return o < vel.length ? Math.abs(finite(vel[o], 0)) : 0;
 }
 
-function starBlur(src, res, radius, passes) {
+function starBlurReference(src, res, radius, passes) {
   const n = res * res * res;
   const out = new Float32Array(n);
   const r = Math.max(0, finite(radius, 0));
@@ -191,6 +193,77 @@ function starBlur(src, res, radius, passes) {
       );
     }
     out[cellAt(x, y, z, res)] = total / weight;
+  }
+  return out;
+}
+
+// v0.76.0 item 3: bit-exact star blur. Every blur tap is axis-aligned, so
+// the other two coordinates are integers and sampleCell collapses to the
+// one-dimensional lerp below (the zeros only multiply by 0 and add back the
+// same value). Tap tables are precomputed per ring; the loop order keeps x
+// contiguous and allocates only the output array.
+function axisTapTable(res, step, sign) {
+  const lo = new Int32Array(res), hi = new Int32Array(res), f = new Float64Array(res);
+  for (let x = 0; x < res; x++) {
+    const c = clamp(x + sign * step, 0, res - 1);
+    const x0 = Math.floor(c), x1 = Math.min(res - 1, x0 + 1);
+    lo[x] = x0; hi[x] = x1; f[x] = c - x0;
+  }
+  return { lo, hi, f };
+}
+
+function starBlur(src, res, radius, passes) {
+  const n = res * res * res;
+  const out = new Float32Array(n);
+  const r = Math.max(0, finite(radius, 0));
+  const p = clamp(Math.trunc(finite(passes, 2)), 1, 3);
+  const rings = [];
+  let weight = 1;
+  for (let ring = 1; ring <= p; ring++) {
+    const step = r * ring, share = 0.5 / ring;
+    weight += share * 6;
+    rings.push({
+      share,
+      xp: axisTapTable(res, step, 1), xm: axisTapTable(res, step, -1),
+      yp: axisTapTable(res, step, 1), ym: axisTapTable(res, step, -1),
+      zp: axisTapTable(res, step, 1), zm: axisTapTable(res, step, -1),
+    });
+  }
+  const res2 = res * res;
+  for (let z = 0; z < res; z++) {
+    for (let y = 0; y < res; y++) {
+      const bxBase = res * (y + res * z);
+      const byBase = res2 * z;
+      const bzBase = res * y;
+      for (let x = 0; x < res; x++) {
+        const i = bxBase + x;
+        let total = src[i];
+        for (let t = 0; t < rings.length; t++) {
+          const q = rings[t];
+          const px0 = q.xp.lo[x], px1 = q.xp.hi[x], pfx = q.xp.f[x];
+          const mx0 = q.xm.lo[x], mx1 = q.xm.hi[x], mfx = q.xm.f[x];
+          const a = bxBase + px0, b = bxBase + px1;
+          const sxp = src[a] + (src[b] - src[a]) * pfx;
+          const c = bxBase + mx0, d = bxBase + mx1;
+          const sxm = src[c] + (src[d] - src[c]) * mfx;
+          const py0 = q.yp.lo[y], py1 = q.yp.hi[y], pfy = q.yp.f[y];
+          const my0 = q.ym.lo[y], my1 = q.ym.hi[y], mfy = q.ym.f[y];
+          const e = byBase + py0 * res + x, f = byBase + py1 * res + x;
+          const syp = src[e] + (src[f] - src[e]) * pfy;
+          const g = byBase + my0 * res + x, h = byBase + my1 * res + x;
+          const sym = src[g] + (src[h] - src[g]) * mfy;
+          const pz0 = q.zp.lo[z] * res2, pz1 = q.zp.hi[z] * res2, pfz = q.zp.f[z];
+          const mz0 = q.zm.lo[z] * res2, mz1 = q.zm.hi[z] * res2, mfz = q.zm.f[z];
+          const bzx = bzBase + x;
+          const j = bzx + pz0, k = bzx + pz1;
+          const szp = src[j] + (src[k] - src[j]) * pfz;
+          const l = bzx + mz0, m = bzx + mz1;
+          const szm = src[l] + (src[m] - src[l]) * mfz;
+          total += q.share * (sxp + sxm + syp + sym + szp + szm);
+        }
+        out[i] = total / weight;
+      }
+    }
   }
   return out;
 }
@@ -336,7 +409,7 @@ function sourceValue(code, own, ctx) {
 const INTERP_NAMES = ["linear", "smooth", "constant"];
 const OP_NAMES = ["replace", "add_sub", "min", "max", "multiply"];
 
-function applyVolumeRemap(fields, plan, time) {
+function applyVolumeRemapReference(fields, plan, time) {
   const { res, den, tmp, fuel, age, payload } = fields;
   const p = {
     source_range: plan.source_range, target_range: plan.target_range,
@@ -368,6 +441,130 @@ function applyVolumeRemap(fields, plan, time) {
     if (all) oa[i] = Math.max(0, map(age[i])); else oa[i] = age[i];
   }
   fields.den = od; fields.tmp = ot; fields.fuel = of; fields.age = oa;
+}
+
+// v0.76.0 item 3: bit-exact Volume Remap. Plan rows are read once, output is
+// written in place (every cell reads only itself), and no per-cell context,
+// closure or vector object is allocated. The arithmetic and order match
+// volumeRemapTransform/sourceValue.
+function applyVolumeRemap(fields, plan, time) {
+  const { res, den, tmp, fuel, age, payload } = fields;
+  const sr = Array.isArray(plan.source_range) ? plan.source_range : [];
+  const tr = Array.isArray(plan.target_range) ? plan.target_range : [];
+  const mr = Array.isArray(plan.masking_range) ? plan.masking_range : [];
+  const cr = Array.isArray(plan.curve) ? plan.curve : [];
+  const sr0 = finite(sr[0], 0), sr1 = finite(sr[1], 1);
+  const tr0 = finite(tr[0], 0), tr1 = finite(tr[1], 1);
+  const ml0 = finite(mr[0], 0), ml1 = finite(mr[1], 1);
+  const curve0 = finite(cr[0], 0), curve1 = finite(cr[1], 1 / 3), curve2 = finite(cr[2], 2 / 3), curve3 = finite(cr[3], 1);
+  const curve = [curve0, curve1, curve2, curve3];
+  const span = Math.max(1.0e-4, sr1 - sr0);
+  const trDelta = tr1 - tr0;
+  const maskLow = ml0, maskWidth = Math.max(1.0e-4, ml1 - ml0);
+  const interp = clamp(Math.trunc(finite(plan.interpolation, 0)), 0, 2);
+  const op = clamp(Math.trunc(finite(plan.operator, 4)), 0, 4);
+  const target = Math.trunc(finite(plan.target, 1));
+  const srcCode = Math.trunc(finite(plan.source, 0));
+  const maskCode = Math.trunc(finite(plan.masking, 0));
+  const maskNone = maskCode === 0;
+  const all = target === 5;
+  const doDen = all || target === 1, doTmp = all || target === 2 || target === 4;
+  const doFuel = all || target === 3, doAge = all;
+  if (!doDen && !doTmp && !doFuel && !doAge) return;
+  const needP = srcCode >= 7 && srcCode <= 11 || maskCode >= 7 && maskCode <= 11;
+  const needHeight = srcCode === 7 || maskCode === 7;
+  const needSdf = srcCode === 10 || maskCode === 10;
+  const needNoise = srcCode === 11 || maskCode === 11;
+  const needVel5 = srcCode === 5 || maskCode === 5;
+  const needPres6 = srcCode === 6 || maskCode === 6;
+  const vel = payload?.velocity;
+  const packedVel = payload?.fields instanceof Float32Array || payload?.kind === "webgl2";
+  const hasVel = vel instanceof Float32Array;
+  const velStride = packedVel ? 4 : 3;
+  const constVal = finite(plan.constant, 1);
+  const invSpan = (v) => (v - sr0) / span;
+  const curveAt = (x) => {
+    if (x >= 1) return curve[3];
+    const scale = x * 3;
+    const index = Math.min(2, Math.floor(scale));
+    const t = scale - index;
+    const a = curve[index], b = curve[index + 1];
+    if (interp === 1) { const s = t * t * (3 - 2 * t); return a + (b - a) * s; }
+    if (interp === 2) return a;
+    return a + (b - a) * t;
+  };
+  const remap = (source, t, maskGain) => {
+    const normalized = clamp(invSpan(source), 0, 1);
+    const curved = curveAt(normalized);
+    const value = tr0 + trDelta * curved;
+    let changed;
+    if (op === 0) changed = value;
+    else if (op === 1) changed = t + value;
+    else if (op === 2) changed = Math.min(t, value);
+    else if (op === 3) changed = Math.max(t, value);
+    else changed = t * value;
+    const gain = maskNone ? 1 : maskGain;
+    return t + (changed - t) * gain;
+  };
+  const srcValue = (code, own, denI, tmpI, fuelI, vx, vy, vz, pressure, py, px, pz) => {
+    switch (code) {
+      case 1: case 8: case 9: return denI;
+      case 2: case 4: return tmpI;
+      case 3: return fuelI;
+      case 5: return Math.hypot(vx, vy, vz);
+      case 6: return pressure;
+      case 7: return clamp((py + 1) * 0.5, 0, 1);
+      case 10: return clamp(1 - Math.hypot(px, py, pz), 0, 1);
+      case 11: return vpNoise(plan, [px, py, pz], time);
+      case 12: return constVal;
+      default: return own;
+    }
+  };
+  for (let z = 0; z < res; z++) {
+    for (let y = 0; y < res; y++) {
+      const row = res * (y + res * z);
+      for (let x = 0; x < res; x++) {
+        const i = row + x;
+        const denI = den[i], tmpI = tmp[i], fuelI = fuel[i], ageI = age[i];
+        let px = 0, py = 0, pz = 0;
+        if (needP) {
+          px = ((x + 0.5) / res) * 2 - 1;
+          py = ((y + 0.5) / res) * 2 - 1;
+          pz = ((z + 0.5) / res) * 2 - 1;
+        }
+        let vx = 0, vy = 0, vz = 0, pressure = 0;
+        if (needVel5 && hasVel) {
+          const o = i * velStride;
+          vx = finite(vel[o], 0); vy = finite(vel[o + 1], 0); vz = finite(vel[o + 2], 0);
+        }
+        if (needPres6 && hasVel && packedVel) {
+          const o = i * 4 + 3;
+          pressure = o < vel.length ? Math.abs(finite(vel[o], 0)) : 0;
+        }
+        let maskGain = 0;
+        if (!maskNone) {
+          const mv = srcValue(maskCode, 0, denI, tmpI, fuelI, vx, vy, vz, pressure, py, px, pz);
+          maskGain = clamp((mv - maskLow) / maskWidth, 0, 1);
+        }
+        if (doDen) {
+          const sv = srcValue(srcCode, denI, denI, tmpI, fuelI, vx, vy, vz, pressure, py, px, pz);
+          den[i] = remap(sv, denI, maskGain);
+        }
+        if (doTmp) {
+          const sv = srcValue(srcCode, tmpI, denI, tmpI, fuelI, vx, vy, vz, pressure, py, px, pz);
+          tmp[i] = remap(sv, tmpI, maskGain);
+        }
+        if (doFuel) {
+          const sv = srcValue(srcCode, fuelI, denI, tmpI, fuelI, vx, vy, vz, pressure, py, px, pz);
+          fuel[i] = remap(sv, fuelI, maskGain);
+        }
+        if (doAge) {
+          const sv = srcValue(srcCode, ageI, denI, tmpI, fuelI, vx, vy, vz, pressure, py, px, pz);
+          age[i] = Math.max(0, remap(sv, ageI, maskGain));
+        }
+      }
+    }
+  }
 }
 
 function applyBlend(fields, plan, operand) {
@@ -500,7 +697,8 @@ function separableBlur(src, res, radius) {
   return out;
 }
 
-function blurChannel(src, res, plan, fastPath) {
+function blurChannel(src, res, plan, fastPath, reference = false) {
+  if (reference) return starBlurReference(src, res, plan.radius, plan.passes);
   if (fastPath === "half-density") return upsampleHalf(downsampleHalf(src, res), res);
   if (fastPath === "separable-blur") {
     let out = src;
@@ -522,6 +720,7 @@ export function applyVolumeProcessingChain(payload, chain, opts = {}) {
   if (!fields) return payload;
   const time = finite(opts.time, 0);
   const fastPath = String(opts.fastPath || "");
+  const reference = opts.reference === true;
   // v0.72.0 item 3: a second live solver output is the Blend second operand.
   // It is read once, unchanged by this chain; when it is absent or has a
   // different grid the single-solver processed-volume operand is kept.
@@ -535,9 +734,17 @@ export function applyVolumeProcessingChain(payload, chain, opts = {}) {
     const type = plan.type || plan.kind;
     switch (type) {
       case "blur":
-        fields.den = blurChannel(fields.den, fields.res, plan, fastPath);
-        fields.tmp = fastPath === "half-density" ? starBlur(fields.tmp, fields.res, plan.radius, plan.passes) : blurChannel(fields.tmp, fields.res, plan, fastPath);
-        fields.age = (fastPath === "half-density" ? starBlur(fields.age, fields.res, plan.radius, plan.passes) : blurChannel(fields.age, fields.res, plan, fastPath)).map((v) => Math.max(0, v));
+        if (reference) {
+          fields.den = starBlurReference(fields.den, fields.res, plan.radius, plan.passes);
+          fields.tmp = starBlurReference(fields.tmp, fields.res, plan.radius, plan.passes);
+          fields.age = starBlurReference(fields.age, fields.res, plan.radius, plan.passes).map((v) => Math.max(0, v));
+        } else {
+          fields.den = blurChannel(fields.den, fields.res, plan, fastPath);
+          fields.tmp = fastPath === "half-density" ? starBlur(fields.tmp, fields.res, plan.radius, plan.passes) : blurChannel(fields.tmp, fields.res, plan, fastPath);
+          const ageBlur = fastPath === "half-density" ? starBlur(fields.age, fields.res, plan.radius, plan.passes) : blurChannel(fields.age, fields.res, plan, fastPath);
+          for (let i = 0; i < ageBlur.length; i++) ageBlur[i] = Math.max(0, ageBlur[i]);
+          fields.age = ageBlur;
+        }
         break;
       case "remap": {
         const out = new Float32Array(fields.den.length);
@@ -551,7 +758,8 @@ export function applyVolumeProcessingChain(payload, chain, opts = {}) {
         transformFields(fields, { ...plan, xform_on: plan.on, slice_on: false });
         break;
       case "volume_remap":
-        applyVolumeRemap(fields, plan, time);
+        if (reference) applyVolumeRemapReference(fields, plan, time);
+        else applyVolumeRemap(fields, plan, time);
         break;
       case "volume_transform":
         transformFields(fields, plan);
