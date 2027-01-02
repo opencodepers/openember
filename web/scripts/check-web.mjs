@@ -1214,29 +1214,34 @@ try {
       after200.maxGapMs < 60 && before200.maxGapMs > after200.maxGapMs && after200.volume.last?.processMs > 0,
       `main-thread timer gap before ${before200.maxGapMs} ms, after ${after200.maxGapMs} ms; renderNow wall ${before200.totalMs} ms (main) vs ${after200.totalMs} ms (worker)`);
 
-    // v0.72.0 item 2: measure the same Blur+Volume Remap pass in the worker
-    // at 72³ and 96³ with the limit lifted only for the measurement, and one
-    // 72³ run at the default 64³ limit to prove the skip still applies. The
-    // 64³ image hash above is the reference. The default limit in the shipped
-    // page stays 64³ unless these numbers support lifting it.
+    // v0.72.0 item 2 / v0.74.0 item 2b: measure the same Blur+Volume Remap
+    // pass in the worker at 72³, 96³ and 128³ with the limit lifted only for
+    // the measurement, and one 72³ run at the default 64³ limit to prove the
+    // skip still applies. The 64³ image hash above is the reference. The
+    // default limit in the shipped page stays 64³ unless these numbers support
+    // lifting it.
     section("Volume processing cost above 64³ in the solver worker");
     const worker72Default = await runVolumeWorker("72-default", worker64.replace("res=64", "res=72"), "volume-worker-72-default", 0);
     const worker72 = await runVolumeWorker("72", worker64.replace("res=64", "res=72"), "volume-worker-72", 72 * 72 * 72);
     const worker96 = await runVolumeWorker("96", worker64.replace("res=64", "res=96"), "volume-worker-96", 96 * 96 * 96);
+    const worker128 = await runVolumeWorker("128", worker64.replace("res=64", "res=128"), "volume-worker-128", 128 * 128 * 128);
     numbers.volumeLimit = {
       reference64: { cells: after200.status.cells, hash: after200.probe.hash, mean: after200.probe.mean, processMs: after200.volume.last?.processMs, shotHash: after200.shotHash },
       default72: { cells: worker72Default.status.cells, processMs: worker72Default.volume.last?.processMs, applied: worker72Default.volume.last?.applied, hash: worker72Default.probe.hash, totalMs: worker72Default.totalMs },
       worker72: { cells: worker72.status.cells, processMs: worker72.volume.last?.processMs, applied: worker72.volume.last?.applied, hash: worker72.probe.hash, mean: worker72.probe.mean, totalMs: worker72.totalMs, maxGapMs: worker72.maxGapMs, shotHash: worker72.shotHash },
       worker96: { cells: worker96.status.cells, processMs: worker96.volume.last?.processMs, applied: worker96.volume.last?.applied, hash: worker96.probe.hash, mean: worker96.probe.mean, totalMs: worker96.totalMs, maxGapMs: worker96.maxGapMs, shotHash: worker96.shotHash },
+      worker128: { cells: worker128.status.cells, processMs: worker128.volume.last?.processMs, applied: worker128.volume.last?.applied, hash: worker128.probe.hash, mean: worker128.probe.mean, totalMs: worker128.totalMs, maxGapMs: worker128.maxGapMs, shotHash: worker128.shotHash, limitNotice: worker128.limitNotice },
     };
     ok("the default 64³ limit still skips the volume processing pass at 72³ and shows the visible notice",
       worker72Default.status.cells === 373248 && worker72Default.status.solver === "worker" && worker72Default.volume.last?.mode === "worker" && worker72Default.volume.last?.applied === false && /Volume Processing skipped/.test(worker72Default.limitNotice || "") && /64³/.test(worker72Default.limitNotice || "") && !/Volume Processing skipped/.test(worker72.limitNotice || ""),
       `72³ default: cells ${worker72Default.status.cells}, applied ${worker72Default.volume.last?.applied}, worker pass ${worker72Default.volume.last?.processMs} ms, renderNow wall ${worker72Default.totalMs} ms, probe hash ${worker72Default.probe.hash}, notice "${String(worker72Default.limitNotice).slice(0, 100)}"; lifted notice "${worker72.limitNotice}"`);
-    ok("the volume processing pass runs in the solver worker at 72³ and 96³ when the limit is lifted for the measurement",
+    ok("the volume processing pass runs in the solver worker at 72³, 96³ and 128³ when the limit is lifted for the measurement",
       worker72.status.cells === 373248 && worker72.status.solver === "worker" && worker72.volume.last?.mode === "worker" && worker72.volume.last?.applied === true && worker72.volume.last?.chain === 2
       && worker96.status.cells === 884736 && worker96.status.solver === "worker" && worker96.volume.last?.mode === "worker" && worker96.volume.last?.applied === true && worker96.volume.last?.chain === 2
-      && worker72.probe.hash !== undefined && worker96.probe.hash !== undefined && worker72.probe.mean > 0 && worker96.probe.mean > 0,
-      `reference 64³ hash ${after200.probe.hash} mean ${after200.probe.mean} pass ${after200.volume.last?.processMs} ms; 72³ cells ${worker72.status.cells} pass ${worker72.volume.last?.processMs} ms renderNow ${worker72.totalMs} ms gap ${worker72.maxGapMs} ms hash ${worker72.probe.hash} mean ${worker72.probe.mean}; 96³ cells ${worker96.status.cells} pass ${worker96.volume.last?.processMs} ms renderNow ${worker96.totalMs} ms gap ${worker96.maxGapMs} ms hash ${worker96.probe.hash} mean ${worker96.probe.mean}`);
+      && worker128.status.cells === 2097152 && worker128.status.solver === "worker" && worker128.volume.last?.mode === "worker" && worker128.volume.last?.applied === true && worker128.volume.last?.chain === 2
+      && worker72.probe.hash !== undefined && worker96.probe.hash !== undefined && worker128.probe.hash !== undefined && worker72.probe.mean > 0 && worker96.probe.mean > 0 && worker128.probe.mean > 0
+      && !/Volume Processing skipped/.test(worker128.limitNotice || ""),
+      `reference 64³ hash ${after200.probe.hash} mean ${after200.probe.mean} pass ${after200.volume.last?.processMs} ms; 72³ cells ${worker72.status.cells} pass ${worker72.volume.last?.processMs} ms renderNow ${worker72.totalMs} ms gap ${worker72.maxGapMs} ms hash ${worker72.probe.hash} mean ${worker72.probe.mean}; 96³ cells ${worker96.status.cells} pass ${worker96.volume.last?.processMs} ms renderNow ${worker96.totalMs} ms gap ${worker96.maxGapMs} ms hash ${worker96.probe.hash} mean ${worker96.probe.mean}; 128³ cells ${worker128.status.cells} pass ${worker128.volume.last?.processMs} ms renderNow ${worker128.totalMs} ms gap ${worker128.maxGapMs} ms hash ${worker128.probe.hash} mean ${worker128.probe.mean}`);
   }
 
   // v0.72.0 item 3: a second Simulation node gets a second live solver on the
