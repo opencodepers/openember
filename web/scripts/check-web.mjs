@@ -4316,16 +4316,16 @@ try {
       return a;
     }, { ...rampIds, m: mapId });
     const cAdjust = await renderColour();
-    const cRampAgain = await cPage.evaluate(({ id, r, a }) => {
+    await cPage.evaluate(({ id, r, a }) => {
       window.__openember.unlinkNodes(id, a);
       window.__openember.unlinkNodes(a, r);
       window.__openember.linkNodes(id, r);
-      return window.__openember.renderNow({ noSprites: true });
     }, { ...rampIds, a: adjustId });
-    const cBaseAgain = await cPage.evaluate(({ id, r }) => {
+    const cRampAgain = await renderColour();
+    await cPage.evaluate(({ id, r }) => {
       window.__openember.unlinkNodes(id, r);
-      return window.__openember.renderNow({ noSprites: true });
     }, rampIds);
+    const cBaseAgain = await renderColour();
     const colourId = await cPage.evaluate(() => {
       const id = window.__openember.addNode("colour");
       window.__openember.updateNode(id, { color: [0.05, 0.9, 0.15], enabled: true });
@@ -4334,10 +4334,10 @@ try {
       return { id, r };
     });
     const cColour = await renderColour();
-    const cBaseAfterColour = await cPage.evaluate(({ id, r }) => {
+    await cPage.evaluate(({ id, r }) => {
       window.__openember.unlinkNodes(id, r);
-      return window.__openember.renderNow({ noSprites: true });
     }, colourId);
+    const cBaseAfterColour = await renderColour();
     const selectorId = await cPage.evaluate(() => {
       const id = window.__openember.addNode("colour_selector");
       window.__openember.updateNode(id, { position: 0.85, enabled: true });
@@ -4346,10 +4346,10 @@ try {
       return { id, r };
     });
     const cSelector = await renderColour();
-    const cBaseAfterSelector = await cPage.evaluate(({ id, r }) => {
+    await cPage.evaluate(({ id, r }) => {
       window.__openember.unlinkNodes(id, r);
-      return window.__openember.renderNow({ noSprites: true });
     }, selectorId);
+    const cBaseAfterSelector = await renderColour();
     await cPage.evaluate(() => window.__openember.loadPreset("campfire-night"));
     await cPage.waitForFunction(() => { const s = window.__openember.status(); return !s.loading && s.preset === "campfire-night"; }, null, { timeout: 30000 });
     await cPage.click("#btn-reset");
